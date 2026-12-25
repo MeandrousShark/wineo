@@ -13,7 +13,7 @@ core-build-user-asked = { $user } ({ $asked })
 
 ## The refusal.
 
-core-build-in-use = { $name } is used by { $user } >w<
+core-build-in-use = { $name } is used by { $user }.
 core-build-in-use-two = { $name } is used by { $first } and { $second }.
 # $users is a list of all but the last.
 core-build-in-use-many = { $name } is used by { $users }, and { $last }.

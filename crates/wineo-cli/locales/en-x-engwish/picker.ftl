@@ -2,7 +2,7 @@
 # new. $name is the environment, $target a target's name, $targets several
 # joined with commas, and $exe a target's program.
 
-picker-enter-name = Enter a name, pwease.
+picker-enter-name = Enter a name.
 # $reason is core's English.
 picker-invalid-name = Invawid input: { $reason }.
 picker-exe-native = Executabwe, as a path or a name on PATH
@@ -81,7 +81,7 @@ picker-cwd = Wowking diwectowy, or empty for the executabwe's fowder
 picker-desktop-question = Desktop entwy?
 picker-desktop-name = Desktop entwy name
 picker-enter-desktop-name = Enter a name
-picker-not-a-directory = Oh noes, `{ $path }` is not a diwectowy >w<
+picker-not-a-directory = Oh noes, `{ $path }` is not a diwectowy
 
 ## The review of the changes, one line each.
 

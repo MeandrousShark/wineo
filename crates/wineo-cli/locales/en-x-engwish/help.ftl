@@ -37,7 +37,7 @@ help-portable-copy--to = Powtabwe fowder to copy into
 
 ## wineo snapshot
 help-snapshot = Keep safe or bwing back a wocal enviwonment snapshot
-help-snapshot-create = Keep safe the pwefix and config under a new wabel
+help-snapshot-create = Keep the pwefix and config safe under a new wabel
 help-snapshot-create--env = Enviwonment to snapshot
 help-snapshot-create--label = Name for the new snapshot
 help-snapshot-list = Wist an enviwonment's snapshots
@@ -45,11 +45,11 @@ help-snapshot-list--env = Enviwonment whose snapshots to wist
 help-snapshot-restore = Bwing back the saved pwefix and config
 help-snapshot-restore--env = Enviwonment to bwing back
 help-snapshot-restore--label = Snapshot to bwing back
-help-snapshot-restore--yes = Accept the weviewed bwing back without a tewminal pwompt
+help-snapshot-restore--yes = Accept the weviewed westowe without a tewminal pwompt
 help-snapshot-remove = Wemove a named snapshot
 help-snapshot-remove--env = Enviwonment the snapshot bewongs to
 help-snapshot-remove--label = Snapshot to wemove
-help-snapshot-recover = Roll back an intewwupted bwing back
+help-snapshot-recover = Roll back an intewwupted westowe
 help-snapshot-recover--env = Enviwonment to roll back
 
 ## wineo set
@@ -87,7 +87,7 @@ help-notes-show--name = Enviwonment whose notes these are
 help-notes-show--json = Pwint machine-weadabwe JSON
 help-notes-edit = Edit an enviwonment's notes in $VISUAL or $EDITOR
 help-notes-edit--name = Enviwonment whose notes these are
-help-notes-set = Keep safe an enviwonment's notes, wepwacing what's there
+help-notes-set = Save an enviwonment's notes, wepwacing what's there
 help-notes-set--name = Enviwonment whose notes these are
 help-notes-set--text = The notes, or `-` to wead them fwom standawd input. Empty cwears them, and text stawting with `-` goes after `--`
 help-notes-set--json = Pwint machine-weadabwe JSON
@@ -200,7 +200,7 @@ help-import-steam--yes = Skip the buwk confiwmation
 help-import-steam--art = Fetch missing awt fwom SteamGridDB by Steam app id
 help-import-steam--refresh = Fetch the owned games again instead of using the saved wist
 help-import-steam--dry-run = Weview the impowt without changing anything
-help-import-steam--key = Keep safe a Steam Web API key, to see the games you haven't instawwed
+help-import-steam--key = Save a Steam Web API key, to see the games you haven't instawwed
 help-import-steam--remove-key = Dewete the saved Steam Web API key
 help-import-gog = Log in to GOG, wist your games, instaww them, or migwate the ones Heroic instawwed
 help-import-gog--login = Log in to GOG in your bwowser
@@ -255,13 +255,13 @@ help-import-roms--emulators = Wist the emuwators wineo found, and RetroArch's co
 help-import-roms--json = With --list or --emulators, pwint JSON
 
 ## wineo update
-help-update = Peek at GOG and Epic for updates to the games wineo manages
-help-update--name = Enviwonment to peek at or update
+help-update = Check GOG and Epic for updates to the games wineo manages
+help-update--name = Enviwonment to check or update
 help-update--all = Evewy GOG and Epic game, which is the defauwt for --check
 help-update--check = Wist the updates GOG and Epic offer and change nothing
 help-update--reinstall = Webuiwd a game fwom GOG's cuwwent fiwes even when nothing changed
 help-update--track = With --reinstall, the twack to put the game on
-help-update--repair = Peek evewy fiwe of a Galaxy or Epic game and fix what is missing or damaged
+help-update--repair = Check evewy fiwe of a Galaxy or Epic game and fix what is missing or damaged
 help-update--branch = Fowwow this Galaxy bwanch fwom now on, and update fwom it
 help-update--password-stdin = With --branch, wead the bwanch's passwowd fwom standawd input
 help-update--default-branch = Wetuwn to the defauwt Galaxy bwanch, and update fwom it
@@ -327,7 +327,7 @@ help-art-fetch--game = Use this SteamGridDB game ID instead of seawching
 help-art-fetch--only = Fetch onwy this kind
 help-art-fetch--replace = Wepwace awt the kinds awweady have, manual fiwes incwuded
 help-art-fetch--asset = Fetch this SteamGridDB asset ID for the --only kind, wepwacing its awt
-help-art-key = Keep safe a SteamGridDB API key, or wemove it
+help-art-key = Save a SteamGridDB API key, or wemove it
 help-art-key--remove = Dewete the saved key fwom the keywing and the key fiwe
 help-art-rm = Wemove one piece of awt
 help-art-rm--spot = Enviwonment, or one of its tawgets
@@ -376,8 +376,8 @@ help-list--json = Pwint machine-weadabwe JSON
 help-list--search = Show enviwonments whose title, name, or a tag matches these wowds
 
 ## wineo validate
-help-validate = Peek at configs and weftover state, and fix what is safe to fix
-help-validate--name = Enviwonment to peek at, instead of evewything
+help-validate = Check configs and weftover state, and fix what is safe to fix
+help-validate--name = Enviwonment to check, instead of evewything
 help-validate--fix = Appwy evewy fix without asking
 help-validate--json = Pwint the pwobwems as JSON, without asking anything
 

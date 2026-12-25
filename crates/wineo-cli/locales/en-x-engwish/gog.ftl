@@ -2,14 +2,14 @@
 # a game's title, $id its GOG id, and $name an environment.
 
 gog-game = GOG game { $id }
-gog-login-needs-terminal = Oh noes, logging in to GOG needs a tewminal.
+gog-login-needs-terminal = Logging in to GOG needs a tewminal.
 gog-login-browser = Log in to GOG in your bwowser. If it doesn't open, go to:
-gog-login-copy-address = Then pwease copy the addwess of the page you land on.
+gog-login-copy-address = Then copy the addwess of the page you land on.
 gog-login-no-address = No addwess entewed >w<
 gog-logged-in = Logged in to GOG as { $name } :3
-gog-logged-in-account = Logged in to GOG as account { $id } ^w^
+gog-logged-in-account = Logged in to GOG as account { $id } :3
 gog-login-plain-text = no keywing, so the login is stowed in pwain text in { $path }
-gog-logout-none = No GOG login was kept safe.
+gog-logout-none = No GOG login was saved.
 gog-logout-removed = Wemoved the GOG login.
 gog-logout-owned-removed = Wemoved the owned-games wist for account { $id }.
 # $error is core's English.
@@ -35,12 +35,12 @@ gog-install-heading = Instaww { $title } ({ $id })
 gog-install-finish-heading = Finish the intewwupted instaww of { $title } ({ $id })
 # $label is a product, $detail core's English, and $code a number.
 gog-install-setup-stopped = Setting up { $title } stopped: { $label } faiwed ({ $detail }).
-gog-install-not-started = { $label }'s instawwer stopped befowe instawwing anything (exit code { $code }) ;w;
-gog-install-moved-aside = Wemoved your fiwes aside where the game has fiwes:
+gog-install-not-started = { $label }'s instawwer stopped befowe instawwing anything (exit code { $code }).
+gog-install-moved-aside = Moved your fiwes aside where the game has fiwes:
 gog-install-kept-changed = Kept these fiwes you changed, which the game no longer ships:
 gog-install-overwrote = Overwrote these fiwes that diffewed fwom the game's:
 gog-install-finished = Yay, finished the intewwupted instaww of { $name }.
-gog-install-installed = Instawwed { $title } as { $name } :3
+gog-install-installed = Instawwed { $title } as { $name } ^w^
 # $id is a GOG product id, for a product the plan has no label for.
 gog-product-fallback = GOG pwoduct { $id }
 
@@ -54,7 +54,7 @@ gog-review-arch = awch
 gog-review-downloads = downwoads
 gog-review-gamemode = gamemode
 gog-review-gamemode-off = off (not instawwed)
-gog-review-unknown-version = dunno vewsion
+gog-review-unknown-version = unknown vewsion
 gog-review-offline = none, uses the packages awweady downwoaded
 gog-review-installed = instawwed
 # $size is a size, like 3.2 GiB.
@@ -67,8 +67,8 @@ gog-review-folder-state = fowder state
 
 gog-list-in-heroic = in Heroic
 gog-list-imported = impowted
-gog-list-heroic-unreadable = Couldn't wead the games in Heroic: { $error }
-gog-list-heroic-gog-unreadable = Couldn't wead the GOG games in Heroic: { $error }
+gog-list-heroic-unreadable = Couldn't wead Heroic's games: { $error }
+gog-list-heroic-gog-unreadable = Couldn't wead Heroic's GOG games: { $error }
 gog-list-none = You don't own any GOG games owo
 gog-list-column-id = ID
 gog-list-column-environment = ENVIWONMENT
@@ -91,10 +91,10 @@ gog-migrate-places =
 gog-migrate-conflict = GOG game { $id } is { $conflict }.
 gog-migrate-already = Awweady migwated. { $name } owns { $path }.
 gog-migrate-needs-proton = { $title } needs a Proton wunner. Get one with: wineo runners download ge-proton
-gog-migrate-needs-wine = { $title } needs a Wine wunner, and the { $runner } fwom Heroic isn't instawwed in wineo.
+gog-migrate-needs-wine = { $title } needs a Wine wunner, and Heroic's { $runner } isn't instawwed in wineo.
 gog-migrate-heading = Migwate { $title } ({ $id })
-gog-migrate-migrated = Migwated { $title } as { $name } :3
-gog-migrate-heroic-note = Wemove it fwom the wibwawy in Heroic, without deweting its fiwes, so both don't update it.
+gog-migrate-migrated = Migwated { $title } as { $name } ^w^
+gog-migrate-heroic-note = Wemove it fwom Heroic's wibwawy, without deweting its fiwes, so both don't update it.
 gog-migrate-no-games = Heroic has no GOG games owo
 gog-migrate-summary =
     { $total ->
@@ -107,7 +107,7 @@ gog-migrate-needs-terminal = guided GOG migwation needs a tewminal; pass --game 
 gog-migrate-none = Heroic has no GOG games to migwate.
 # $path is a game's folder.
 gog-forgot = Fowgot the GOG state of { $path }.
-gog-forget-none = No GOG state is kept safe for { $path }.
+gog-forget-none = No GOG state is saved for { $path }.
 
 ## Private branches. $branch is a branch's name.
 

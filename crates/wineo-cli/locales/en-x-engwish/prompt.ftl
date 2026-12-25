@@ -3,9 +3,9 @@
 
 ## Key hints, shown under a menu or before a flow's first question.
 
-prompt-keys-first = Esc or Ctrl+C to nevewmind.
-prompt-keys-back = Esc to go back, Ctrl+C to nevewmind.
-prompt-keys = Ctrl+C to nevewmind.
+prompt-keys-first = Esc or Ctrl+C to stop.
+prompt-keys-back = Esc to go back, Ctrl+C to stop.
+prompt-keys = Ctrl+C to stop.
 # Under a review. $action is what Enter does, like "add it", and $keys one
 # of the key hints above.
 prompt-review-keys = Pwess Enter to { $action }, or pick a number. { $keys }

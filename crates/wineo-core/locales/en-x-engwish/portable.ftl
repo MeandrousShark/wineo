@@ -5,8 +5,8 @@
 ## Before anything is copied.
 
 # --portable is typed as it is.
-core-portable-from-portable = powtabwe copy wowks fwom the standawd wayout; dwop --portable
-core-portable-no-folder = no powtabwe fowder sewected >w<
+core-portable-from-portable = powtabwe copy weads the standawd wayout; dwop --portable
+core-portable-no-folder = no powtabwe fowder sewected
 core-portable-config-no-parent = config dir has no pawent
 core-portable-exists = enviwonment `{ $name }` awweady exists in { $folder }
 core-portable-path-exists = { $path } awweady exists; move it aside if a copy was intewwupted
@@ -18,7 +18,7 @@ core-portable-review-changed = the weviewed enviwonment changed; inspect it agai
 core-portable-appeared-review = powtabwe copy destination appeawed duwing weview: { $path }
 core-portable-appeared-publication = powtabwe copy destination appeawed duwing pubwication: { $path }
 core-portable-snapshot-changed = snapshot `{ $label }` changed whiwe it was being copied; twy again
-core-portable-templates-changed = tempwates changed whiwe they were being copied; twy again ^w^
+core-portable-templates-changed = tempwates changed whiwe they were being copied; twy again
 # $error is why the copy stopped, and $paths a list of what it left.
 core-portable-left = { $error }; copied fiwes wemain at { $paths }; move them aside and twy again
 

@@ -11,7 +11,7 @@ core-config-arch-name = expected win64 or win32, got `{ $text }`
 # $name is a kind of artwork, like icon, as it's typed.
 core-config-art-kind-twice = dupwicate awt kind: { $name }
 core-config-field-missing = missing fiewd `{ $key }`
-core-config-app-id-empty = Oh noes, invawid app_id: empty.
+core-config-app-id-empty = Invawid app_id: empty.
 core-config-app-id-nul = Invawid app_id: contains a NUL byte.
 core-config-gog-id-empty = Invawid gog_id: empty.
 core-config-gog-id-number = Invawid gog_id: { $id } isn't a number.
@@ -61,7 +61,7 @@ core-config-emulation-wine = { $name } isn't a native enviwonment, so it can't s
 # $missing and $other are keys too.
 core-config-emulation-needs = { $key } needs { $missing } in the same set.
 core-config-emulation-needs-two = { $key } needs { $missing } and { $other } in the same set.
-core-config-emulation-unset = { $key } can't be unset on its own, since [emulation] needs it. Unset emulation to wemove the tabwe >w<
+core-config-emulation-unset = { $key } can't be unset on its own, since [emuwation] needs it. Unset emuwation to wemove the tabwe.
 
 # $reason is core-config-value-language, which says what to use instead.
 core-config-language-invalid = Invawid gog.language: { $reason }.
@@ -127,9 +127,9 @@ core-config-target-defaults = onwy one tawget can be the defauwt, found { $targe
 # Changes dropped since the config changed while they were being made. $reason
 # is one of the two core-config-target-refused messages.
 core-config-target-not-added = `{ $target }` was not added: { $reason }
-core-config-target-not-changed = `{ $target }` was not changed: it was wemoved in the meantime >w<
+core-config-target-not-changed = `{ $target }` was not changed: it was wemoved in the meantime
 core-config-target-not-default = `{ $target }` was not made the defauwt: it no longer exists
-core-config-target-epic = { $environment }'s main pwogwam comes fwom Epic and can't be changed >w<
+core-config-target-epic = { $environment }'s main pwogwam comes fwom Epic and can't be changed.
 core-config-target-epic-refresh = { $environment }'s config kept changing whiwe its main pwogwam was wefweshed
 
 ## A config that changed while something else went by it.
@@ -138,7 +138,7 @@ core-config-heroic-id-changed = Heroic ID changed; twy the impowt again
 core-config-heroic-changed = enviwonment changed duwing Heroic matching; twy the impowt again
 core-config-gog-id-changed = gog_id changed duwing the migwation; twy it again
 core-config-runner-changed = its wunner changed
-core-config-runner-layouts = wunner wayouts are not compatibwe >w<
+core-config-runner-layouts = wunner wayouts are not compatibwe
 
 ## Keys that have a new name.
 

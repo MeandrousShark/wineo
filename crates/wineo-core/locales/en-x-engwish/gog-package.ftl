@@ -2,7 +2,7 @@
 
 core-gog-package-script = This GOG package has a setup scwipt wineo doesn't suppowt.
 # $reason is one of the messages below it, or another program's own words.
-core-gog-package-invalid = Oh noes, this isn't a vawid GOG package: { $reason }.
+core-gog-package-invalid = This isn't a vawid GOG package: { $reason }.
 # $needed and $free are sizes, like 1.5 GiB, and $place a folder.
 core-gog-package-no-space = Not enough space: needs { $needed }, { $free } fwee on { $place }.
 core-gog-package-space-check = faiwed to check fwee space on { $path }

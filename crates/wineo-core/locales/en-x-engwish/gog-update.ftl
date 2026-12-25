@@ -6,12 +6,12 @@
 ## GOG's offline installers. $os is Linux or Windows, and $language a language
 ## as GOG or a config writes it, like en or fr-FR.
 
-core-gog-installer-none = { $label } has no { $os } instawwer ;w;
+core-gog-installer-none = { $label } has no { $os } instawwer.
 core-gog-installer-none-in = { $label } has no { $os } instawwer in { $language }.
 core-gog-installer-none-or-english = { $label } has no { $os } instawwer in { $language } or English.
 core-gog-installer-english = { $label } has no { $os } instawwer in { $language }, so it instawws in English.
 core-gog-installer-several = { $label } has mowe than one { $os } instawwer in { $language }.
-core-gog-installer-no-files = GOG wists no fiwes for { $label }'s { $os } instawwer >w<
+core-gog-installer-no-files = GOG wists no fiwes for { $label }'s { $os } instawwer.
 core-gog-installer-no-version = GOG wists no vewsion for { $label }'s { $os } instawwer.
 # $files is how many, as digits, and $count only picks the form.
 core-gog-installer-pieces =
@@ -24,14 +24,14 @@ core-gog-product-unlisted = GOG wists no details for { $label }.
 ## Checking a game for updates.
 
 core-gog-galaxy-windows-only = GOG's Galaxy buiwds are onwy for Windows games.
-core-gog-base-missing = The base game isn't instawwed ;w;
+core-gog-base-missing = The base game isn't instawwed.
 core-gog-install-unfinished = The instaww hasn't finished.
 core-gog-install-not-started = { $name }'s GOG instaww hasn't stawted.
 core-gog-installed-version-unknown = The instawwed vewsion of { $label } isn't known owo
 # $build is the build's number.
 core-gog-build-recorded = Wecowded the buiwd { $build }, which another tool instawwed owo
-core-gog-dlc-owned-check = Couldn't peek which DLC you own, so DLC you bought since isn't wisted: { $error }
-core-gog-dlc-owned-install = Couldn't peek which DLC you own, so none is instawwed: { $error }
+core-gog-dlc-owned-check = Couldn't check which DLC you own, so DLC you bought since isn't wisted: { $error }
+core-gog-dlc-owned-install = Couldn't check which DLC you own, so none is instawwed: { $error }
 core-gog-dlc-update-unknown = Couldn't tell which DLC of { $label } an update would instaww: { $error }
 # The command to type goes to the end.
 core-gog-branch-password-again = Enter its passwowd again with: wineo update { $name } --branch { $branch }
@@ -55,9 +55,9 @@ core-gog-pinned-app-version = Pinned to buiwd { $build } ({ $version }). Use Cha
 ## Refused or stopped updates. $why is a whole sentence, or a word.
 
 core-gog-update-not-tracked = { $name } doesn't twack a GOG game.
-core-gog-update-unloadable = { $name } can't be peeked at: its config can't be wead ({ $error }).
+core-gog-update-unloadable = { $name } can't be checked: its config can't be wead ({ $error }).
 core-gog-update-on-galaxy = { $name } is on the Galaxy twack, which galaxy::plan_update updates.
-core-gog-update-no-branches = Onwy Galaxy games have bwanches >w<
+core-gog-update-no-branches = Onwy Galaxy games have bwanches.
 core-gog-update-no-branches-move = Onwy Galaxy games have bwanches. Move it with --reinstall --track galaxy.
 core-gog-update-later =
     { $work ->
@@ -66,12 +66,12 @@ core-gog-update-later =
         [reinstall] { $name } has an unfinished GOG weinstaww, which galaxy::plan_update finishes.
        *[repair] { $name } has an unfinished GOG wepair, which galaxy::plan_update finishes.
     }
-core-gog-update-cant = Oh noes, { $name } can't be updated: { $why }
+core-gog-update-cant = { $name } can't be updated: { $why }
 # $path is a file in the game that one product ships, and $parent the folder
 # it needs. $product and $other are products' numbers on GOG.
 core-gog-update-layers = { $path } fwom GOG pwoduct { $product } can't go inside { $parent }, which GOG pwoduct { $other } ships as a fiwe or symlink.
 core-gog-update-running = { $name } is wunning. Stop it befowe updating, pwease.
-core-gog-update-changed = { $name }'s GOG game changed whiwe updating; wun wineo update { $name } again ;w;
+core-gog-update-changed = { $name }'s GOG game changed whiwe updating; wun wineo update { $name } again.
 core-gog-update-no-game = { $name }'s GOG state names no game
 core-gog-update-repair-alone = A wepair can't be combined with a weinstaww or a twack.
 core-gog-update-repair-builds = A wepair can't be combined with a bwanch or buiwd.
@@ -92,8 +92,8 @@ core-gog-warnings-between = { " " }
 
 ## Downloading and opening the packages.
 
-core-gog-download-failed = Oh noes, couldn't downwoad { $label }
-core-gog-download-no-checksum = GOG pubwishes no checksum for { $label }'s package, so onwy its size was peeked owo
+core-gog-download-failed = Couldn't downwoad { $label }
+core-gog-download-no-checksum = GOG pubwishes no checksum for { $label }'s package, so onwy its size was checked owo
 core-gog-package-open-failed = faiwed to open { $label }'s package
 core-gog-package-unopened = Couldn't open { $label }'s package: { $error }
 core-gog-packages-not-removed = Couldn't wemove the downwoaded GOG packages: { $error }
@@ -110,9 +110,9 @@ core-gog-setup-programs =
        *[other] { $label }'s Windows instawwer has { $programs } setup pwogwams, so wineo can't tell which to wun.
     }
 # $needed and $free are sizes, like 1.5 GiB, and $place a folder.
-core-gog-setup-no-space = Oh noes, not enough space: needs about { $needed } (an estimate, twice the instawwers' size), { $free } fwee on { $place }.
+core-gog-setup-no-space = Not enough space: needs about { $needed } (an estimate, twice the instawwers' size), { $free } fwee on { $place }.
 core-gog-setup-not-started = { $label }'s instawwer stopped befowe instawwing anything (exit code { $code }).
-core-gog-setup-canceled = { $label }'s instawwer was cancewed befowe instawwing anything ;w;
+core-gog-setup-canceled = { $label }'s instawwer was cancewed befowe instawwing anything.
 # $detail is one of the three below it, or another message.
 core-gog-setup-partway = { $label }'s instawwer stopped pawtway ({ $detail }). Finish it with wineo update { $name }.
 core-gog-setup-still-running = something it stawted may still be wunning; stop it with wineo stop { $name }
@@ -138,7 +138,7 @@ core-gog-publish-place = faiwed to pubwish { $path }
 core-gog-publish-put = faiwed to put { $path } in pwace
 core-gog-publish-aside = faiwed to move { $path } aside
 core-gog-publish-staged = faiwed to move { $path } out of staging
-core-gog-publish-check = faiwed to peek { $path }
+core-gog-publish-check = faiwed to check { $path }
 core-gog-publish-sync-open = faiwed to open { $path } to sync it
 core-gog-publish-no-replace = { $path }'s fiwesystem can't wename a fiwe without wepwacing another, which wineo needs to instaww Galaxy buiwds safewy
 core-gog-publish-kept-changing = { $path } kept changing whiwe it was put in pwace
@@ -177,7 +177,7 @@ core-gog-update-finished =
 core-gog-product = GOG pwoduct { $product }
 # The rest go beside a label. $version, $from, and $to are versions.
 core-gog-version-change = { $from } -> { $to }
-core-gog-version-change-unknown = Dunno -> { $to }
+core-gog-version-change-unknown = dunno -> { $to }
 core-gog-version-rebuilt = { $version } (webuiwt)
 core-gog-review-left = left as it is
 core-gog-review-no-owner = none yet, { $name } takes this fowder

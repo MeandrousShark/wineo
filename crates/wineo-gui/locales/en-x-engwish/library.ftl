@@ -111,7 +111,7 @@ notes-cancel = Nevewmind
 notes-keep-editing = Keep editing
 notes-discard = Toss it
 notes-discard-question = Toss changes to notes?
-notes-gone = Not kept safe: it's no longer in the wibwawy.
+notes-gone = Not saved: it's no longer in the wibwawy.
 notes-changed-elsewhere = The notes were changed ewsewhewe.
 notes-save-failed = Couldn't keep the notes safe: { $error }
 
@@ -149,15 +149,15 @@ bar-new-tag = New tag
 
 ## The prompt when closing the window with work still running.
 
-close-question = An opewation is still wunning. Nevewmind it and cwose wineo?
+close-question = An opewation is still wunning. Stop it and cwose wineo?
 close-finishing = Finishing changes...
 close-canceling = Stopping and waiting for cweanup...
-close-notes-still-saving = Still keeping notes safe. Fowce stop cwoses without them.
+close-notes-still-saving = Still saving notes. Fowce stop cwoses without them.
 close-waiting-for-change = Waiting for the change to finish...
 close-waiting-for-cleanup = Waiting for cweanup...
 close-force-stop = Fowce stop
 close-keep-working = Keep wowking
-close-cancel-and-close = Nevewmind and cwose
+close-cancel-and-close = Stop and cwose
 
 ## The Filters popup. $count is how many hidden games there are.
 
@@ -305,7 +305,7 @@ steam-record-failed = Couldn't update the Steam game wecowd: { $error }
 ## Why an action on an environment waits. $name is an environment's or a
 ## build's name.
 
-reason-roll-back-restore = Roll back bwing back fiwst.
+reason-roll-back-restore = Roll back westowe fiwst.
 reason-changing-files = Busy: changing fiwes.
 reason-stop-first = Stop it fiwst
 reason-stop-first-clean-up = Stop it fiwst. Use Cwean up in the panel.

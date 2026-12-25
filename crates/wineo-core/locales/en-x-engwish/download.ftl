@@ -5,8 +5,8 @@
 core-download-unknown-provider = unknown downwoad pwovider `{ $provider }`
 core-download-unsupported-host = downwoads cuwwentwy suppowt Linux x86_64 hosts onwy
 # $name is a file's or a folder's.
-core-download-running = Another downwoad of { $name } is wunning ^w^
-core-download-lock = Oh noes, couldn't wock the destination
+core-download-running = Another downwoad of { $name } is wunning.
+core-download-lock = couldn't wock the destination
 core-download-lock-waiting = faiwed to wock the downwoad destination
 core-download-publish = cannot pubwish without wepwacing { $path }
 
@@ -23,11 +23,11 @@ core-download-unverified = unavaiwabwe (instawwation will be wefused)
 core-download-request = wequest faiwed: { $url }
 # $status is a number and its name, like 404 Not Found.
 core-download-answered = sewver answewed { $status }
-core-download-rate-limited = GitHub denied or rate-wimited the wequest ({ $status }); twy again later, pwease
+core-download-rate-limited = GitHub denied or rate-wimited the wequest ({ $status }); twy again later
 core-download-not-https = downwoad URL must use HTTPS
 core-download-api-not-https = API URL must use HTTPS
 core-download-no-api-requests = this twanspowt can't make an API wequest to { $url }
-core-download-interrupted = intewwupted awchive downwoad >w<
+core-download-interrupted = intewwupted awchive downwoad
 # WINEO_TEST_RELEASES_API is a variable only wineo's own tests set.
 core-download-test-api-not-url = WINEO_TEST_RELEASES_API is not a URL
 core-download-test-api-not-http = WINEO_TEST_RELEASES_API must be a pwain http:// addwess
@@ -64,7 +64,7 @@ core-download-destination-differs = existing destination has diffewent downwoad 
 ## Checking what was downloaded. $asset is the archive's name, and $document
 ## the name of a file of checksums.
 
-core-download-archive-too-large = awchive exceeds advewtised size owo
+core-download-archive-too-large = awchive exceeds advewtised size
 # $expected is how many bytes there should be.
 core-download-archive-short =
     { $count ->
@@ -104,5 +104,5 @@ core-download-receipt-in-build = awchive contains a wesewved instaww weceipt
 core-download-several-builds = awchive must contain one buiwd diwectowy
 core-download-no-proton = wunner awchive has no proton executabwe
 core-download-proton-not-executable = proton is not executabwe
-core-download-no-wine = wunner awchive has no compwete Wine paywoad >w<
+core-download-no-wine = wunner awchive has no compwete Wine paywoad
 core-download-no-dlls = component awchive is missing expected DLLs

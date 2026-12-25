@@ -38,8 +38,8 @@ validate-clean =
     }
 validate-fixed =
     { $count ->
-        [one] Yay, fixed { $count } pwobwem.
-       *[other] Yay, fixed { $count } pwobwems.
+        [one] Fixed { $count } pwobwem.
+       *[other] Fixed { $count } pwobwems.
     }
 validate-fixed-left = { $done } { $counts } left.
 

@@ -103,7 +103,7 @@ new-field-prefix = Pwefix
 new-adopted = This compatibwe existing pwefix will be wegistewed in pwace.
 new-adopted-short = This will wegister the existing pwefix in pwace.
 new-omitted = This Proton wunner bundwes DXVK and vkd3d-proton, so the tempwate's component picks will be omitted.
-new-omitted-short = Proton uses its own DXVK and vkd3d-proton, not the tempwate's.
+new-omitted-short = Proton's own DXVK and vkd3d-proton wepwace the tempwate's.
 new-dropped = { $runner } can't use the tempwate's { $list }, so they're left out.
 new-dropped-short = Left out for { $runner }: { $list }.
 
@@ -180,7 +180,7 @@ new-missing-runner = Missing wesowved wunner
 new-installer-not-started = Oh noes, instawwer could not stawt: { $error }
 new-installed = Instawwed successfuwwy ^w^
 new-installer-code = Instawwer wepowted an ewwor (code { $code })
-new-installer-unknown = Instawwer finished, but its wesuwt is dunno.
+new-installer-unknown = Instawwer finished, but its wesuwt isn't known
 new-installer-canceled = Instawwer cancewed. Add a tawget in Settings.
 new-installer-still-running = Pwogwams the instawwer stawted may still be wunning: { $error }
 new-installer-failed = Instawwer faiwed: { $error }

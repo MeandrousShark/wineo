@@ -12,11 +12,11 @@ runners-none = No wunners instawwed. Extwact one into { $dir }
 runners-different-one = ({ $source } has a diffewent buiwd)
 runners-different-two = ({ $first } and { $second } have diffewent buiwds)
 runners-different-many = ({ $rest }, and { $last } have diffewent buiwds)
-runners-unknown-version = dunno vewsion
+runners-unknown-version = unknown vewsion
 
 ## Removing one. $freed is a size, like 320 MiB.
 
-remove-build-needs-terminal = Wemoving wequiwes a tewminal or --yes; nothing was wemoved
+remove-build-needs-terminal = wemoving wequiwes a tewminal or --yes; nothing was wemoved
 remove-build-canceled = Cancewed. Nothing was wemoved.
 remove-build-runner-removed = Wemoved wunner { $name } ({ $freed } fweed)
 remove-build-removed = Wemoved { $component } buiwd { $name } ({ $freed } fweed)
@@ -30,12 +30,12 @@ download-elsewhere = { $provider } downwoads with wineo { $command }.
 download-more = Mowe weweases: { $command }
 # $received and $total are sizes, like 320 MiB.
 download-progress = Downwoaded { $received } / { $total }
-download-verifying = Vewifying downwoad ^w^
-download-extracting = Extwacting buiwd ^w^
+download-verifying = Vewifying downwoad
+download-extracting = Extwacting buiwd
 download-installed = Instawwed in { $path }
 download-already-installed = Awweady instawwed in { $path }
 download-latest-picks-up = Enviwonments set to `latest` pick this up at their next weconciwiation owo
-download-unpinned-can-select = New and unpinned enviwonments can sewect this wewease :3
+download-unpinned-can-select = New and unpinned enviwonments can sewect this wewease.
 download-asset = { "  " }asset: { $asset } ({ $size })
 # $verification is core's English.
 download-verification = { "  " }vewification: { $verification }
@@ -45,20 +45,20 @@ download-destination = { "  " }destination: { $path }
 ## builds, $names several joined, and $provider a family, like GE-Proton.
 
 build-update-nothing = Nothing to update ^w^
-build-update-download-failed = Oh noes, couldn't downwoad { $name }: { $error }
-build-update-installed = Yay, instawwed { $names }.
+build-update-download-failed = Couldn't downwoad { $name }: { $error }
+build-update-installed = Instawwed { $names } ^w^
 build-update-already = Awweady instawwed: { $names }.
 build-update-downloading = Downwoading { $name }
 build-update-canceled = Update cancewed
 build-update-up-to-date = up to date ({ $installed })
 build-update-available = { $installed } -> { $available } ({ $size })
 # $error is core's English, and $command what downloads the family.
-build-update-not-installed = { $error }. Downwoad it with wineo { $command }, pwease.
-build-update-check-failed = Couldn't peek { $provider }: { $error }
+build-update-not-installed = { $error }. Downwoad it with wineo { $command }.
+build-update-check-failed = Couldn't check { $provider }: { $error }
 build-update-check-summary =
     { $total ->
-        [one] Couldn't peek { $failed } of { $total } famiwy: { $names }.
-       *[other] Couldn't peek { $failed } of { $total } famiwies: { $names }.
+        [one] Couldn't check { $failed } of { $total } famiwy: { $names }.
+       *[other] Couldn't check { $failed } of { $total } famiwies: { $names }.
     }
 build-update-update-summary =
     { $total ->
@@ -87,7 +87,7 @@ download-release-label = Wewease
 # $release is the release's row.
 download-latest-row = { $release }  [watest]
 download-more-choice = mowe
-download-next-page = Onwawd page
+download-next-page = Next page
 download-previous-page = Pwevious page
 download-this-release = Downwoad this wewease?
 download-failed = Downwoad faiwed: { $error }

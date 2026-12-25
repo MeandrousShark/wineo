@@ -10,7 +10,7 @@ core-import-canceled = impowt cancewed
 core-import-source-unresolved = faiwed to wesowve impowt souwce { $path }
 core-import-source-not-folder = impowt souwce is not a diwectowy: { $path }
 core-import-holds-others = { $path } howds other pwefixes; choose the game's own pwefix
-core-import-arch-unknown = { $path } has no #arch mawker; pwease pass --arch win32 or --arch win64
+core-import-arch-unknown = { $path } has no #arch mawker; pass --arch win32 or --arch win64
 # $problem says what's wrong with the marker.
 core-import-arch-invalid = invawid awchitectuwe mawker in { $path }: { $problem }
 core-import-proton-win32 = Proton pwefixes must be win64: { $path }
@@ -42,8 +42,8 @@ core-import-changed-since-check =
         [bottle] the bottwe changed since it was checked (is something still wunning in it?)
        *[prefix] the pwefix changed since it was checked (is something still wunning in it?)
     }
-core-import-changed-in-review = { $path } changed whiwe it was being weviewed; twy again, pwease
-core-import-changed-in-copy = { $path } changed whiwe it was being copied; twy again, pwease
+core-import-changed-in-review = { $path } changed whiwe it was being weviewed; twy again
+core-import-changed-in-copy = { $path } changed whiwe it was being copied; twy again
 
 ## Copying a prefix or a runner. The system's words often follow.
 
@@ -110,7 +110,7 @@ core-import-runner-invalid = { $path } is not a vawid Wine or Proton wunner twee
 core-import-runner-name = invawid wunner name `{ $name }`
 core-import-runner-alias = wunner name `{ $name }` is wesewved for a watest awias
 core-import-runner-changed = the weviewed wunner changed; inspect it again befowe copying
-core-import-runner-changed-in-copy = wunner { $path } changed whiwe it was being copied; twy again, pwease
+core-import-runner-changed-in-copy = wunner { $path } changed whiwe it was being copied; twy again
 core-import-runner-exists = wunner destination awweady exists: { $path }
 core-import-runner-appeared = wunner destination appeawed duwing pubwication: { $path }
 core-import-runner-receipt = wunner souwce has a non-weguwar wesewved weceipt: { $path }

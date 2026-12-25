@@ -13,25 +13,25 @@ progress-cleared = Cweawed pwogwess for { $name }
 progress-already = { $name } is awweady { $progress }
 progress-none = { $name } has no pwogwess
 progress-none-is-not-a-value = `none` isn't a pwogwess vawue; use `wineo progress clear` instead owo
-progress-unknown = dunno pwogwess `{ $value }`: use { $keys }
-progress-unknown-filter = dunno pwogwess `{ $value }`: use { $keys }, or { $none }
+progress-unknown = unknown pwogwess `{ $value }`: use { $keys }
+progress-unknown-filter = unknown pwogwess `{ $value }`: use { $keys }, or { $none }
 
 ## notes. $path is a file and $error the system's reason, in English.
 
-notes-stdin-unreadable = Oh noes, faiwed to wead the notes fwom standawd input >w<
+notes-stdin-unreadable = faiwed to wead the notes fwom standawd input
 notes-cleared = Cweawed notes for { $name }
 notes-none = { $name } has no notes owo
-notes-saved = Kept safe notes for { $name }
+notes-saved = Kept the notes for { $name } safe
 notes-unchanged = The notes for { $name } are unchanged
 notes-edit-needs-terminal = `wineo notes edit` needs a tewminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to wead standawd input.
 notes-no-editor = Neither VISUAL nor EDITOR is set, so there's no editor to open. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to wead standawd input.
 notes-file-unreadable = faiwed to wead { $path }
 notes-editor-did-not-start = faiwed to stawt the editor: { $error }
-notes-not-utf8 = the notes aren't UTF-8 text >w<
-notes-changed-meanwhile = the notes for { $name } were changed whiwe the editor was open, so nothing was kept safe
-notes-editor-exited = the editor exited with code { $code }, so nothing was kept safe
-notes-editor-signaled = the editor was stopped by signal { $signal }, so nothing was kept safe
-notes-editor-failed = the editor faiwed, so nothing was kept safe
+notes-not-utf8 = the notes aren't UTF-8 text
+notes-changed-meanwhile = the notes for { $name } were changed whiwe the editor was open, so nothing was saved
+notes-editor-exited = the editor exited with code { $code }, so nothing was saved
+notes-editor-signaled = the editor was stopped by signal { $signal }, so nothing was saved
+notes-editor-failed = the editor faiwed, so nothing was saved
 notes-text-kept = The text is kept in { $path }
 notes-file-not-removed = faiwed to wemove { $path }: { $error }
 
@@ -80,7 +80,7 @@ prune-heading = Pewmanentwy dewete these twash entwies:
 prune-entry = { "  " }{ $id }  { $name }  { $removed }  pwefix: not incwuded
 prune-entry-with-prefix = { "  " }{ $id }  { $name }  { $removed }  pwefix: incwuded
 prune-entry-unreadable = { "  " }{ $id }  { $scope }  unweadabwe: { $reason }
-prune-needs-terminal = Pwuning wequiwes a tewminal or --yes; nothing was deweted
+prune-needs-terminal = pwuning wequiwes a tewminal or --yes; nothing was deweted
 prune-canceled = Cancewed. Nothing was deweted.
 prune-question = Dewete pewmanentwy?
 prune-pruned = Pwuned { $id }
@@ -93,5 +93,5 @@ prune-need-attention =
 
 ## An environment replaced while it was being saved.
 
-library-gone-progress = enviwonment `{ $name }` changed befowe its pwogwess could be kept safe
-library-gone-notes = enviwonment `{ $name }` changed befowe its notes could be kept safe
+library-gone-progress = enviwonment `{ $name }` changed befowe its pwogwess could be saved
+library-gone-notes = enviwonment `{ $name }` changed befowe its notes could be saved

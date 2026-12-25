@@ -11,7 +11,7 @@ stop-waiting-after-force = Waiting for the after hook, wun stop --force again to
 stop-waiting-after = Waiting for the after hook :3
 stop-before-canceled = The befowe hook was cancewed.
 stop-after-killed = The after hook was kiwwed.
-stop-after-finished = The after hook finished, yay.
+stop-after-finished = The after hook finished, yay!
 stop-stopped = Stopped { $name }
 stop-not-running = { $name } is not wunning owo
 restart-restarted = Westawted { $name }
@@ -53,7 +53,7 @@ build-bottle = Cweating a CrossOver bottwe for { $name } in { $dir }, this takes
 
 install-asked = Asked Steam to instaww { $name }.
 uninstall-asked = Asked Steam to uninstaww { $name }.
-install-done = Instawwed, yay.
+install-done = Instawwed, yay!
 uninstall-done = Uninstawwed.
 install-steam-canceled = Steam cancewed the instaww.
 uninstall-steam-canceled = Steam cancewed the uninstaww.

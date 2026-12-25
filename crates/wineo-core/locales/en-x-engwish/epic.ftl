@@ -3,12 +3,12 @@
 # $title a game's title, and $folder and $path are paths. Commands, and
 # [epic] legendary, a setting, are typed as they are.
 
-core-epic-host-only = Epic games live in the host wibwawy. Wun this without --portable, pwease.
+core-epic-host-only = Epic games live in the host wibwawy. Wun this without --portable.
 core-epic-canceled = Cancewed.
 # A game no environment owns, where a name goes.
 core-epic-game = Epic game { $app }
 core-epic-python = Epic needs Python 3.10 or newer to wun Legendary.
-core-epic-cover-none = Oh noes, Epic has no cover for { $app }
+core-epic-cover-none = Epic has no cover for { $app }
 
 ## The setting that names a Legendary to use. $path is what it's set to, and
 ## $reason says why that can't be used: one of the messages after it, or an
@@ -64,8 +64,8 @@ core-epic-command-said = { $ended }: { $line }
 core-epic-command-long = it pwinted mowe than { $size } MiB
 core-epic-command-timed-out =
     { $count ->
-        [one] Oh noes, `legendary { $command }` didn't finish in { $seconds } seconds.
-       *[other] Oh noes, `legendary { $command }` didn't finish in { $seconds } seconds.
+        [one] `legendary { $command }` didn't finish in { $seconds } seconds.
+       *[other] `legendary { $command }` didn't finish in { $seconds } seconds.
     }
 
 ## Legendary printed something wineo can't read. $field is a name in what it
@@ -94,14 +94,14 @@ core-epic-output-field-at =
 
 ## The Epic login, and the games it owns.
 
-core-epic-logged-out = Oh noes, not logged in to Epic. Log in with wineo import epic --login.
+core-epic-logged-out = Not logged in to Epic. Log in with wineo import epic --login.
 core-epic-login-rejected = Epic didn't accept that login. Log in again and paste the new code.
 # $detail is what Legendary said, in English.
 core-epic-login-rejected-why = Epic didn't accept that login ({ $detail }). Log in again and paste the new code.
 core-epic-login-not-a-code = That isn't an Epic login code. Paste the code, or the whole page Epic showed.
 core-epic-logout-failed = Couldn't log out of Epic: Legendary still has { $account } logged in.
 core-epic-owned-failed = Couldn't get owned Epic games: { $error }
-core-epic-owned-unsaved = Couldn't keep owned Epic games safe: { $error }
+core-epic-owned-unsaved = Couldn't keep the wist of owned Epic games safe: { $error }
 core-epic-owned-old = Couldn't wefwesh owned Epic games: { $error }
 
 ## An install, update, or repair that didn't finish, or that is running. The
@@ -125,18 +125,18 @@ core-epic-busy =
        *[update] { $name }'s Epic game is being updated.
     }
 # $name is an environment's name, or core-epic-game.
-core-epic-in-use-unknown = Something ewse is using { $name }'s game fowder. Twy again once it's done. :3
+core-epic-in-use-unknown = Something ewse is using { $name }'s game fowder. Twy again once it's done.
 core-epic-taken = { $name }'s Epic game { $app } bewongs to { $other } now.
 core-epic-folders-changed = { $name }'s Epic game fowders changed whiwe wocking; twy again
 
 ## wineo's record of a game it installed, a file at $path, and Legendary's own
 ## record of what it installed.
 
-core-epic-record-missing = { $name }'s Epic wecowd is missing. Wepair it with wineo update { $name } --repair. ;w;
+core-epic-record-missing = { $name }'s Epic wecowd is missing. Wepair it with wineo update { $name } --repair.
 # $name is an environment's name, or core-epic-game.
 core-epic-record-unreadable = { $name }'s Epic wecowd can't be checked: { $error }.
 core-epic-record-invalid = { $path } isn't a vawid Epic game wecowd ({ $error })
-core-epic-record-newer = Epic game wecowd vewsion { $version } is fwom a newer wineo >w<
+core-epic-record-newer = Epic game wecowd vewsion { $version } is fwom a newer wineo
 core-epic-folder-not-canonical = Epic game fowder { $folder } isn't a canonical path
 # $app is the game the record names, and $expected the one it should.
 core-epic-record-names-other = { $path } names { $app }, not { $expected }
@@ -149,7 +149,7 @@ core-epic-installed-unreadable = { $path } doesn't parse
 
 ## Installing a game.
 
-core-epic-install-not-owned = { $app } isn't one of your Epic games. See wineo import epic --list, pwease.
+core-epic-install-not-owned = { $app } isn't one of your Epic games. See wineo import epic --list.
 # $why is one of the three messages after this one.
 core-epic-install-unavailable = { $title } can't be instawwed: { $why }.
 core-epic-unavailable-third-party = another wauncher manages it
@@ -160,8 +160,8 @@ core-epic-install-elsewhere = { $title }'s instaww didn't finish, so --game fini
 core-epic-install-not-empty = { $folder } awweady exists and isn't empty.
 # $other is Epic's id for another game.
 core-epic-install-overlap = { $folder } ovewwaps Epic game { $other }'s fowder { $other_folder }.
-core-epic-install-already = { $app } is instawwed awweady :3
-core-epic-install-running = Another instaww of { $title } is wunning. Twy again once it's done. ^w^
+core-epic-install-already = { $app } is instawwed awweady
+core-epic-install-running = Another instaww of { $title } is wunning. Twy again once it's done.
 # $what says what $name is: an Epic id, a folder, or an environment's name.
 core-epic-install-changed =
     { $what ->
@@ -206,11 +206,11 @@ core-epic-check-failed =
 # $line is what Legendary said, in English.
 core-epic-check-logged = it logged an ewwor ({ $line })
 core-epic-check-interrupted = it was intewwupted
-core-epic-check-not-recorded = it isn't in the wecowds of Legendary aftewwawds
-core-epic-check-elsewhere = the wecowds of Legendary put it somewhewe other than { $folder }
+core-epic-check-not-recorded = it isn't in Legendary's wecowds aftewwawds
+core-epic-check-elsewhere = Legendary's wecowds put it somewhewe other than { $folder }
 core-epic-check-stopped-early = it stopped befowe fetching what its check found
-core-epic-check-same-version = the wecowds of Legendary still show vewsion { $version }
-core-epic-check-unknown-version = the wecowds of Legendary still show vewsion dunno
+core-epic-check-same-version = Legendary's wecowds still show vewsion { $version }
+core-epic-check-unknown-version = Legendary's wecowds still show vewsion unknown
 
 ## Updating or repairing a game.
 
@@ -246,17 +246,17 @@ core-epic-forget-still-recorded = Legendary still has { $app } in its wecowds af
 
 ## Starting a game when Epic can't be asked.
 
-core-epic-offline-no-answer = Epic didn't answer, so { $name } stawts offline. Online featuwes may not wowk. ;w;
+core-epic-offline-no-answer = Epic didn't answer, so { $name } stawts offline. Online featuwes may not wowk ;w;
 core-epic-offline-logged-out = Not logged in to Epic, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-offline-no-legendary = Legendary isn't instawwed, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-offline-no-python = Legendary needs Python 3.10 or newer, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-offline-unusable = Legendary can't be used, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-needs-answer = { $name } isn't mawked to wun offline, and Epic didn't answer: { $error }
 core-epic-needs-login = { $name } isn't mawked to wun offline, so it needs an Epic login. Log in with wineo import epic --login.
-core-epic-needs-legendary = { $name } isn't mawked to wun offline, so it needs Legendary to stawt. Get it with wineo import epic --login, pwease.
+core-epic-needs-legendary = { $name } isn't mawked to wun offline, so it needs Legendary to stawt. Get it with wineo import epic --login.
 core-epic-needs-python = { $name } isn't mawked to wun offline, and Epic needs Python 3.10 or newer to wun Legendary.
 core-epic-needs-usable = { $name } isn't mawked to wun offline, and Legendary can't be used: { $error }
-core-epic-launch-offline-failed = Oh noes, Epic didn't answer, and { $name } couldn't stawt offline
+core-epic-launch-offline-failed = Epic didn't answer, and { $name } couldn't stawt offline
 core-epic-launch-folder = Legendary puts { $name }'s game in { $found }, not { $folder }. Wepair it with wineo update { $name } --repair.
 core-epic-launch-outside = Legendary names a pwogwam outside { $name }'s game fowder.
 

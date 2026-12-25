@@ -113,8 +113,8 @@ stats-never-played-total = { $count } never pwayed. Total { $total }.
 stats-steam-note = Steam games count Steam's total, without sessions owo
 stats-steam-unknown =
     { $count ->
-        [one] { $count } Steam game's pwaytime is dunno.
-       *[other] { $count } Steam games' pwaytime is dunno.
+        [one] { $count } Steam game's pwaytime isn't known.
+       *[other] { $count } Steam games' pwaytime isn't known.
     }
 stats-steam-unreadable = dunno (Steam's pwaytime can't be wead)
 stats-never = never
@@ -139,6 +139,6 @@ stats-target = { $target } { $time } ({ $sessions })
 ## stats --import-heroic. $error is core's English.
 
 stats-heroic-unreadable-environment = could not wead { $name }: { $error }
-stats-heroic-unreadable-playtime = could not wead pwaytime fwom Heroic for { $name }: { $error }
-stats-heroic-import-failed = Oh noes, could not impowt pwaytime for { $name }: { $error }
+stats-heroic-unreadable-playtime = could not wead Heroic's pwaytime for { $name }: { $error }
+stats-heroic-import-failed = could not impowt pwaytime for { $name }: { $error }
 stats-heroic-imported = { $name }: { $time } fwom Heroic

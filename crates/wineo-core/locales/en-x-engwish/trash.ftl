@@ -5,7 +5,7 @@
 ## Reading the trash.
 
 core-trash-id-invalid = invawid twash ID `{ $id }`
-core-trash-reading = peeking at { $path }
+core-trash-reading = weading { $path }
 core-trash-storage-unavailable = twash stowage unavaiwabwe
 core-trash-metadata-unavailable = twash metadata unavaiwabwe
 core-trash-storage-pending = twash metadata stowage at { $path } is unavaiwabwe; pending wecovewy wemains
@@ -61,7 +61,7 @@ core-trash-prefix-identity-missing = missing pwefix identity
 core-trash-prefix-inconsistent = its pwefix ownewship is inconsistent
 core-trash-prefix-native = pwefix paywoad bewongs to a native config
 core-trash-prefix-proxied = pwefix paywoad bewongs to a pwoxied config
-core-trash-prefix-differs = its pwefix differs fwom its kept safe config
+core-trash-prefix-differs = its pwefix differs fwom its saved config
 
 ## Why wineo can't delete an unreadable entry itself. $why is one of these.
 
@@ -72,23 +72,23 @@ core-trash-keep-unparsed = its manifest can't be pawsed
 core-trash-keep-unowned = wineo can't tell which enviwonment it bewongs to
 core-trash-keep-outside = it keeps { $path } outside its fowder
 core-trash-keep-pending = it has pending wecovewy
-core-trash-keep-unchecked = its pending wecovewy can't be peeked at: { $error }
+core-trash-keep-unchecked = its pending wecovewy can't be checked: { $error }
 
 ## Something in the trash stands in the way of other work.
 
-core-trash-blocks-prefix = pwefix wocation bewongs to twash entwy { $id }; bwing back or pwune it fiwst
+core-trash-blocks-prefix = pwefix wocation bewongs to twash entwy { $id }; bwing it back or pwune it fiwst
 # $work is what was begun: remove, restore, or prune.
 core-trash-pending =
     { $work ->
         [remove] twash entwy { $id } has pending Wemove for { $name }; wecover with `wineo validate --fix`
-        [restore] twash entwy { $id } has pending Bwing back for { $name }; wecover with `wineo validate --fix`
+        [restore] twash entwy { $id } has pending Westowe for { $name }; wecover with `wineo validate --fix`
        *[prune] twash entwy { $id } has pending Pwune for { $name }; wecover with `wineo validate --fix`
     }
 # $phase is where it stopped: removing, restoring, or pruning.
 core-trash-interrupted =
     { $phase ->
         [removing] twash entwy { $id } has intewwupted Wemoving for { $name }; wecover with `wineo validate --fix`
-        [restoring] twash entwy { $id } has intewwupted Bwinging back for { $name }; wecover with `wineo validate --fix`
+        [restoring] twash entwy { $id } has intewwupted Westowing for { $name }; wecover with `wineo validate --fix`
        *[pruning] twash entwy { $id } has intewwupted Pwuning for { $name }; wecover with `wineo validate --fix`
     }
 
@@ -152,7 +152,7 @@ core-trash-remove-no-prefix = { $name } has no pwefix. Wun wineo rm { $name }
 core-trash-remove-prefix-unknown = { $name }'s config cannot identify its pwefix; wemove without --include-prefix instead
 core-trash-remove-symlink = { $path } is a symlink, so its pwefix was not moved. Wun `wineo rm { $name }` without --include-prefix instead
 core-trash-remove-overlaps = pwefix ovewwaps Wineo twash or metadata stowage: { $path }
-core-trash-remove-not-prefix = { $path } is not a wine pwefix. Wun `wineo rm { $name }` without --include-prefix after peeking at its contents
+core-trash-remove-not-prefix = { $path } is not a wine pwefix. Wun `wineo rm { $name }` without --include-prefix after checking its contents
 # $names is a list of environments.
 core-trash-remove-shared = pwefix { $path } is awso used by { $names }
 core-trash-remove-sharing-unknown = { $names } can't be wead, so it's unknown whether { $path } is in use
@@ -165,8 +165,8 @@ core-trash-remove-library = Can't wemove { $name } fwom library.toml: { $error }
 ## Restoring an environment, or undoing a removal that stopped partway.
 
 core-trash-restore-exists = enviwonment `{ $name }` awweady exists
-core-trash-restore-collision = bwing back cowwision at { $path }
-core-trash-restore-collision-kept = bwing back cowwision at { $path }; wetained copy stays at { $kept }
+core-trash-restore-collision = westowe cowwision at { $path }
+core-trash-restore-collision-kept = westowe cowwision at { $path }; wetained copy stays at { $kept }
 core-trash-restore-missing = paywoad missing at both { $path } and { $kept }
 core-trash-restore-copy-changed = wetained copy changed at { $path }
 core-trash-restore-copy-missing = wetained copy missing at { $path }
@@ -203,7 +203,7 @@ core-trash-recover-data-stray = twash entwy { $id } contains data without its ma
 core-trash-recover-manifest-lost =
     { $work ->
         [remove] twash entwy { $id } lost its manifest duwing Wemove; mawker wetained
-        [restore] twash entwy { $id } lost its manifest duwing Bwing back; mawker wetained
+        [restore] twash entwy { $id } lost its manifest duwing Westowe; mawker wetained
        *[prune] twash entwy { $id } lost its manifest duwing Pwune; mawker wetained
     }
 core-trash-recover-not-interrupted = entwy { $id } is not intewwupted

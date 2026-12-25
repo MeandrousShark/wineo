@@ -11,7 +11,7 @@ core-roms-command-windows = `{ $command }` is a Windows pwogwam, not a native on
 # $system is what was typed.
 core-roms-system-invalid = Invawid system: { $system }.
 core-roms-types-empty = Give at weast one fiwe type for the emuwator's games.
-core-roms-portable = Emuwated games can't be impowted into a powtabwe fowder ;w;
+core-roms-portable = Emuwated games can't be impowted into a powtabwe fowder.
 core-roms-no-system = { $name } has no system to choose.
 core-roms-no-system-custom = A custom emuwator has no system to choose.
 # $systems is a list of what $name does play, like $system.

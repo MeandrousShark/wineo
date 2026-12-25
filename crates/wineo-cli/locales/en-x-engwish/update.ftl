@@ -7,7 +7,7 @@ update-flag-galaxy-only = { $flag } is for Galaxy games, so leave out --track in
 update-host-only = GOG and Epic games live in the host wibwawy. Wun this without --portable.
 update-flag-gog-only = { $flag } is for GOG games.
 update-failed = Faiwed { $name }: { $reason }
-update-no-gog-games = No GOG games to peek.
+update-no-gog-games = No GOG games to check.
 update-needs-yes = Updating without a tewminal needs --yes.
 update-name-a-game = Pwease name a game to update, or use --all.
 update-needs-desktop = Updating a Windows game needs a gwaphical session. Wun this fwom your desktop.
@@ -46,8 +46,8 @@ update-moved-aside = Moved your fiwes aside where the new vewsion has fiwes:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }
 update-kept-changed = Kept these owd fiwes you changed, which the new vewsion no longer ships:
 update-overwrote = Overwrote these fiwes that diffewed fwom the new vewsion:
-update-desktop-failed = Oh noes, couldn't update desktop entwies: { $error }
-update-main-program = { $name }'s main pwogwam is now { $path } owo
+update-desktop-failed = Couldn't update desktop entwies: { $error }
+update-main-program = { $name }'s main pwogwam is now { $path }.
 
 ## The check's table and the review's rows.
 
@@ -62,7 +62,7 @@ update-state-up-to-date = up to date
 update-state-available = update avaiwabwe
 update-state-on-gog = update on GOG
 update-state-cant-compare = can't compawe
-dlc-version-unknown = vewsion dunno
+dlc-version-unknown = vewsion unknown
 dlc-failed = faiwed
 dlc-unavailable = unavaiwabwe
 dlc-not-installed = not instawwed
@@ -89,7 +89,7 @@ update-review-track-move = { $from } -> { $to }
 update-track-galaxy = Galaxy
 update-track-installer = installer
 update-review-record = wecowd
-update-review-record-rebuilt = missing, webuiwt fwom Legendary
+update-review-record-rebuilt = missing, webuiwt fwom Legendary's
 update-review-check = peek
 update-review-every-file = evewy fiwe
 update-review-only-damaged = onwy what's missing or damaged
@@ -103,10 +103,10 @@ update-epic-action-repair = Wepair { $name }
 update-epic-action-finish-repair = Finish the intewwupted wepair of { $name }
 update-epic-action-finish-update = Finish the intewwupted update of { $name }
 update-epic-action-update = Update { $name }
-update-epic-repaired = Wepaiwed { $name } :3
+update-epic-repaired = Wepaiwed { $name } ^w^
 update-epic-finished-repair = Finished the intewwupted wepair of { $name }.
 update-epic-finished-update = Finished the intewwupted update of { $name }.
-update-epic-updated = Updated { $name } yay.
+update-epic-updated = Updated { $name } :3
 
 ## update --builds. $title is a game's title.
 

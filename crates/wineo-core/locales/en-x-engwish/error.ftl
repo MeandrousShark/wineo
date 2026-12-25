@@ -51,7 +51,7 @@ core-error-theme-unknown = There is no custom theme `{ $id }`.
 core-error-theme-id-invalid = invawid theme id `{ $id }`
 # $most and $length have their digits grouped already.
 core-error-notes-too-long = Notes can be at most { $most } chawacters long, and these are { $length }.
-core-error-library-newer = library.toml was witten by a newer wineo; update wineo to use it >w<
+core-error-library-newer = library.toml was witten by a newer wineo; update wineo to use it.
 # Checkup is a page of the desktop app.
 core-error-library-unreadable = Can't keep changes safe in library.toml: it can't be wead. Fix it, or wepair it in Checkup.
 
@@ -67,15 +67,15 @@ core-error-busy-emulated = emuwated game impowts is busy: { $doing }
 core-error-busy-environment-hook = { $name } is busy { $doing }
 core-error-busy-prefix-hook = pwefix { $path } is busy { $doing }
 
-core-error-already-running = { $name } is awweady wunning owo
-core-error-already-running-steam = { $name } is awweady wunning (stawted fwom Steam) owo
-core-error-running-first = { $name } is wunning, stop it fiwst, pwease.
+core-error-already-running = { $name } is awweady wunning
+core-error-already-running-steam = { $name } is awweady wunning (stawted fwom Steam).
+core-error-running-first = { $name } is wunning, stop it fiwst
 core-error-running-winetricks = { $name } is wunning, stop it befowe wunning winetricks
 core-error-running-removing = { $name } is wunning, stop it befowe wemoving it
 core-error-running-target = { $name } is awweady wunning tawget `{ $running }`, stop it befowe stawting `{ $requested }`
 core-error-run-lost = { $name }'s wast wun was lost, so wine may still be wunning in its pwefix. Cwean it up with `wineo stop { $name }` fiwst
 core-error-installer-unresolved = { $name }'s wast instawwer did not finish cweanwy, so wine may still be wunning in its pwefix. Cwean it up with `wineo stop { $name }` fiwst
-core-error-prefix-changed = { $name }'s pwefix changed whiwe this was being pwepawed, so nothing ran. Twy again >w<
+core-error-prefix-changed = { $name }'s pwefix changed whiwe this was being pwepawed, so nothing ran. Twy again
 core-error-still-running =
     { $count ->
         [one] still wunning after { $seconds } seconds
@@ -105,11 +105,11 @@ core-error-canceled =
        *[winetricks] winetricks cancewed
     }
 # $code is the program's exit code.
-core-error-before-hook-failed = Oh noes, waunch cancewed: the befowe hook exited with code { $code }.
+core-error-before-hook-failed = Waunch cancewed: the befowe hook exited with code { $code }.
 
 ## Environments.
 
-core-error-environment-unknown = enviwonment `{ $name }` does not exist >w<
+core-error-environment-unknown = enviwonment `{ $name }` does not exist
 core-error-environment-exists = enviwonment `{ $name }` awweady exists
 # $names is a list of environments.
 core-error-environments-unreadable = could not inspect enviwonments: { $names }
@@ -170,7 +170,7 @@ core-error-alias = cannot wesowve wunner awias `{ $name }`: { $reason }
 core-error-alias-exists = { $path } awweady exists; wename it befowe using this awias
 core-error-alias-platform = onwy Linux x86_64 buiwds are suppowted
 # $family is typed as it is.
-core-error-alias-not-installed = no compatibwe stabwe wewease is instawwed; use `wineo runners download { $family }` or sewect an instawwed vewsion >w<
+core-error-alias-not-installed = no compatibwe stabwe wewease is instawwed; use `wineo runners download { $family }` or sewect an instawwed vewsion
 core-error-build-name-invalid = invawid { $component } name `{ $name }`: use wetters, digits, `-`, `_`, and `.`
 core-error-build-unknown =
     { $component } buiwd `{ $name }` is not instawwed, instawwed buiwds are: { $installed }
@@ -186,7 +186,7 @@ core-error-build-unmanaged = { $name } is not a managed buiwd and cannot be wemo
 # $launcher is a program's own name, like Lutris.
 core-error-build-external = { $name } bewongs to { $launcher }.
 core-error-component-on-proton = `{ $component }` onwy means something to wine, and `{ $environment }` wuns on { $runner }, which bundwes its own
-core-error-vkd3d-needs-dxvk = vkd3d-proton uses DXGI fwom DXVK wather than shipping its own, so `vkd3d` needs `dxvk` set as well. Set one with `wineo set { $name } dxvk=latest`
+core-error-vkd3d-needs-dxvk = vkd3d-proton uses DXVK's DXGI wather than shipping its own, so `vkd3d` needs `dxvk` set as well. Set one with `wineo set { $name } dxvk=latest`
 
 # Each error goes on a line of its own after the sentence, so $errors has to
 # stay at the very end.
@@ -198,7 +198,7 @@ core-error-configs-unreadable =
 
 ## What the platform or the system lacks.
 
-core-error-not-on-macos = Not avaiwabwe on macOS >w<
+core-error-not-on-macos = Not avaiwabwe on macOS.
 core-error-only-crossover = Onwy CrossOver wuns Windows pwogwams on macOS.
 core-error-program-not-found = `{ $program }` was not found on PATH
 core-error-gamemode-missing =
@@ -222,7 +222,7 @@ core-error-art-not-removed = library.toml can't be wead. Awtwowk for `{ $name }`
 core-error-art-too-large = { $path } is wawger than 32 MiB
 # $accepted is image formats, like PNG, JPEG, or WebP.
 core-error-art-format = { $path } is not a { $accepted } image
-core-error-icon-decode = Oh noes, { $path } could not be decoded as an image
+core-error-icon-decode = { $path } could not be decoded as an image
 core-error-art-none =
     { $kind ->
         [icon] `{ $name }` has no icon awt
@@ -236,7 +236,7 @@ core-error-steamgriddb-no-key = no SteamGridDB key, wun `wineo art key` or set W
 
 core-error-exe-not-found = `{ $path }` does not exist
 core-error-exe-relative = invawid exe `{ $path }`: use an absowute path or one stawting with ~/
-core-error-exe-native-windows = { $name } is native, so its tawget can't be a Windows pwogwam >w<
+core-error-exe-native-windows = { $name } is native, so its tawget can't be a Windows pwogwam
 core-error-exe-not-executable = { $path } is not executabwe. Wun chmod +x on it, pwease.
 core-error-exe-app-bundle = { $path } is a macOS app. Name the pwogwam inside it, in Contents/MacOS, instead.
 core-error-cwd-not-found = wowking diwectowy `{ $path }` does not exist

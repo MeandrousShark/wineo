@@ -10,11 +10,11 @@ art-canceled = Cancewed.
 ## variable that overrides its saved key.
 
 art-key-rejected = SteamGridDB wejected the key
-art-key-overridden = { $var } is set and ovewwides the key kept safe
+art-key-overridden = { $var } is set and ovewwides the saved key
 art-key-removed = Wemoved the { $service } key
-art-key-none-saved = No { $service } key was kept safe
+art-key-none-saved = No { $service } key was saved
 art-key-not-entered = no key entewed
-art-key-saved = Kept the { $service } key safe in the keywing
+art-key-saved = Saved the { $service } key to the keywing
 art-key-plain-text = no keywing, so the key is stowed in pwain text in { $path }
 art-no-key = wun `wineo art key` to fetch awt fwom SteamGridDB
 # $error is core's English.
@@ -25,10 +25,10 @@ art-key-failed = { $error }, skipping awt
 
 art-desktop-not-updated = library.toml can't be wead. The desktop entwies for `{ $name }` weren't updated.
 art-app-id-invalid = Invawid app_id: not a number.
-art-no-steam-game = Oh noes, SteamGridDB has no game for Steam app { $app_id }
-art-fetched = { $kind }: fetched SteamGridDB { $asset } :3
-art-fetch-skipped = { $kind }: skipped, it awweady has awt owo
-art-fetch-none-found = { $kind }: nothing found ;w;
+art-no-steam-game = SteamGridDB has no game for Steam app { $app_id }
+art-fetched = { $kind }: fetched SteamGridDB { $asset }
+art-fetch-skipped = { $kind }: skipped, it awweady has awt
+art-fetch-none-found = { $kind }: nothing found
 art-asset-not-found = asset { $asset } is not among this game's { $kind } awt
 art-no-games = no SteamGridDB games match `{ $term }`
 art-review-searching = Awt fwom SteamGridDB, seawching "{ $term }":

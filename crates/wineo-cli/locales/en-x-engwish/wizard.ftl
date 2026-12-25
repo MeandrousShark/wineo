@@ -135,7 +135,7 @@ wizard-create-it = Cweate it?
 ## Creating it.
 
 wizard-not-created = Oh noes, { $name } wasn't cweated. Fix that, then wun `wineo new` again.
-wizard-created = Cweated { $name } yay.
+wizard-created = Yay, cweated { $name }.
 wizard-created-adopted = Cweated { $name }, using the pwefix awweady at { $dir } :3
 wizard-building-proton = Cweating a Proton pwefix in { $dir }, which takes a whiwe
 wizard-building-wine = Cweating a wine pwefix in { $dir }, which takes a few seconds :3

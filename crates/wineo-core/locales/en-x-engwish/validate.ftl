@@ -34,7 +34,7 @@ core-validate-fix-art-target = Dwop { $environment }'s awt wecowds for { $target
 core-validate-fix-stats = Wemove { $environment }'s weftover pway stats
 core-validate-fix-recover-trash = Wecover intewwupted twash entwy { $id }
 core-validate-fix-delete-trash = Dewete unweadabwe twash entwy { $id }
-core-validate-fix-snapshot = Roll back { $environment }'s intewwupted snapshot bwing-back
+core-validate-fix-snapshot = Roll back { $environment }'s intewwupted snapshot westowe
 core-validate-fix-forget-gog = Fowget the deweted GOG fowder { $folder }
 core-validate-fix-release-gog = Cwear { $owner } as the owner of { $folder }
 core-validate-fix-rename-global = Wename the gwobal config's depwecated keys
@@ -46,7 +46,7 @@ core-validate-fix-stray-library = Wemove library.toml entwies for enviwonments t
 
 ## A fix that couldn't be made.
 
-core-validate-folder-changed = { $folder } changed. Wun wineo validate again >w<
+core-validate-folder-changed = { $folder } changed. Wun wineo validate again.
 # Mistakes in wineo itself.
 core-validate-alone-snapshot = snapshot wecovewy must be appwied by itsewf with apply_single
 core-validate-alone-trash = deweting a twash entwy must be appwied by itsewf with apply_single
@@ -55,9 +55,9 @@ core-validate-alone-trash = deweting a twash entwy must be appwied by itsewf wit
 
 # $since is a version of wineo.
 core-validate-deprecated ={ $path }: `{ $old }` is depwecated since wineo { $since }; use `{ $new }`
-core-validate-default-ignored = { $key } is ignowed on macOS owo
+core-validate-default-ignored = { $key } is ignowed on macOS.
 core-validate-template = tempwate { $name }: { $error }
-core-validate-theme = { $path } can't be wead as a theme ({ $error }) >w<
+core-validate-theme = { $path } can't be wead as a theme ({ $error })
 # $problem is core-launch-env-managed.
 core-validate-env-managed = { $path }: { $problem }
 # $refusal is core-error-not-on-macos. external_runners, gamemode, gamescope,
@@ -92,7 +92,7 @@ core-validate-library-stray-notes = library.toml has an entwy for { $name }, whi
 core-validate-runner-download =
     { $error }
     Get one with: wineo runners download
-core-validate-prefix-missing = pwefix { $path } is missing, `wineo start` will buiwd it ^w^
+core-validate-prefix-missing = pwefix { $path } is missing, `wineo start` will buiwd it
 # $verbs is a list of names winetricks knows, and $count how many are in it.
 core-validate-winetricks-missing =
     { $count ->
@@ -105,32 +105,32 @@ core-validate-winetricks-log = cannot wead winetricks log: { $error }
 
 core-validate-target-ambiguous = sevewal tawgets and none is the defauwt, so `wineo start` needs --target
 core-validate-target-failed = tawget { $target }: { $error }
-core-validate-exe-missing = tawget { $target }: { $exe } not found >w<
+core-validate-exe-missing = tawget { $target }: { $exe } not found
 core-validate-cwd-missing = tawget { $target }: wowking diwectowy { $path } not found
 # gamemode, gamescope, mangohud, and wayland are config keys. $program is the
 # program that has to be there.
 core-validate-gamemode-missing = tawget { $target }: gamemode is on, but { $program } was not found
-core-validate-gamescope-missing = tawget { $target }: gamescope is on, but gamescope was not found >w<
+core-validate-gamescope-missing = tawget { $target }: gamescope is on, but gamescope was not found
 core-validate-mangohud-missing = tawget { $target }: mangohud is on, but { $program } was not found
-core-validate-wayland-unsupported = tawget { $target }: wayland is on, but { $runner } doesn't suppowt it ;w;
+core-validate-wayland-unsupported = tawget { $target }: wayland is on, but { $runner } doesn't suppowt it
 
 ## Emulated games. A core is what RetroArch calls an emulator it loads.
 
 core-validate-rom-missing = ROM { $rom } not found
 core-validate-flatpak-missing = tawget { $target }: Flatpak app { $app } not found
-core-validate-core-missing = tawget { $target }: RetroArch cowe { $core } not found ;w;
-core-validate-core-missing-flatpak = tawget { $target }: RetroArch cowe { $core } not found in the cowes fowder of the Flatpak
+core-validate-core-missing = tawget { $target }: RetroArch cowe { $core } not found
+core-validate-core-missing-flatpak = tawget { $target }: RetroArch cowe { $core } not found in the Flatpak's cowes fowder
 
 ## Work that was cut short.
 
 core-validate-lost-run = the wast wun was lost, so what it stawted may still be wunning
-core-validate-installer = the wast instawwer did not finish cweanwy, so what it stawted may still be wunning ^w^
-core-validate-snapshot-restore = a snapshot bwing-back was intewwupted. Wecover it with `wineo snapshot recover { $name }`
-core-validate-snapshot-restore-invalid = a snapshot bwing-back was intewwupted. Wecover it with `wineo snapshot recover { $name }`. Invawid wecovewy mawker: { $error }
+core-validate-installer = the wast instawwer did not finish cweanwy, so what it stawted may still be wunning
+core-validate-snapshot-restore = a snapshot westowe was intewwupted. Wecover it with `wineo snapshot recover { $name }`
+core-validate-snapshot-restore-invalid = a snapshot westowe was intewwupted. Wecover it with `wineo snapshot recover { $name }`. Invawid wecovewy mawker: { $error }
 
 ## Desktop entries, which put an environment in the system's app menu.
 
-core-validate-desktop-portable = desktop = true is set, but powtabwe enviwonments never get desktop entwies >w<
+core-validate-desktop-portable = desktop = true is set, but powtabwe enviwonments never get desktop entwies
 # $targets is a list of targets, and $count how many are in it.
 core-validate-desktop-outdated =
     { $count ->
@@ -140,16 +140,16 @@ core-validate-desktop-outdated =
 
 ## Steam.
 
-core-validate-steam-install = Oh noes, the configuwed Steam instaww isn't avaiwabwe.
-core-validate-steam-not-found = Steam isn't found >w<
+core-validate-steam-install = The configuwed Steam instaww isn't avaiwabwe.
+core-validate-steam-not-found = Steam isn't found.
 core-validate-steam-library = Steam wibwawy at { $path } is unavaiwabwe.
-core-validate-steam-data = Steam data for { $name } is unweadabwe or invawid ;w;
+core-validate-steam-data = Steam data for { $name } is unweadabwe or invawid.
 
 ## Artwork. $file, $used, and $ignored are files' names.
 
-core-validate-art-missing = awt: { $file } is wecowded but missing >w<
+core-validate-art-missing = awt: { $file } is wecowded but missing
 core-validate-art-missing-target = awt for { $target }: { $file } is wecowded but missing
-core-validate-art-target = awt: wecowds tawget { $target }, which no longer exists owo
+core-validate-art-target = awt: wecowds tawget { $target }, which no longer exists
 # $ignored is a list, and $count how many are in it.
 core-validate-art-duplicates =
     { $count ->
@@ -164,7 +164,7 @@ core-validate-art-duplicates-target =
 
 ## What an environment that's gone left behind.
 
-core-validate-stray-state = state dir { $dir } has no enviwonment owo
+core-validate-stray-state = state dir { $dir } has no enviwonment
 core-validate-stray-desktop = desktop entwy { $file } has no enviwonment
 core-validate-stray-art = awt dir { $dir } has no enviwonment
 core-validate-stray-stats = pway stats { $file } has no enviwonment
@@ -178,7 +178,7 @@ core-validate-trash-interrupted =
     { $phase ->
         [removing] twash entwy { $id } has intewwupted Wemoving; wecover with `wineo validate --fix`
         [trashed] twash entwy { $id } has intewwupted Twashed; wecover with `wineo validate --fix`
-        [restoring] twash entwy { $id } has intewwupted Bwinging back; wecover with `wineo validate --fix`
+        [restoring] twash entwy { $id } has intewwupted Westowing; wecover with `wineo validate --fix`
        *[pruning] twash entwy { $id } has intewwupted Pwuning; wecover with `wineo validate --fix`
     }
 core-validate-trash-markers = pending twash mawkers cannot be inspected: { $error }
@@ -193,7 +193,7 @@ core-validate-trash-kept-all = twash entwy { $id } is unweadabwe ({ $reason }) a
 ## GOG games' folders.
 
 core-validate-gog-states = GOG fowder states can't be wead: { $error }
-core-validate-gog-owner = GOG game fowder { $folder } names { $owner }, which doesn't exist >w<
+core-validate-gog-owner = GOG game fowder { $folder } names { $owner }, which doesn't exist.
 core-validate-gog-taken = { $name }'s GOG game fowder { $folder } bewongs to { $owner }.
 core-validate-gog-mid-update = GOG game fowder { $folder } is mid-update. Migwate it again with wineo import gog and finish it.
 core-validate-gog-folder-missing = GOG game fowder { $folder } is missing.
@@ -203,8 +203,8 @@ core-validate-gog-folder-unchecked = GOG game fowder { $folder } can't be checke
 ## $app is Epic's id for a game.
 
 core-validate-epic-records = Epic game wecowds can't be wead: { $error }
-core-validate-epic-installed = The wecowd of instawwed games in Legendary can't be wead: { $error }
-core-validate-epic-folder-missing = Epic game fowder { $folder } is missing >w<
+core-validate-epic-installed = Legendary's wecowd of instawwed games can't be wead: { $error }
+core-validate-epic-folder-missing = Epic game fowder { $folder } is missing.
 core-validate-epic-folder-unchecked = Epic game fowder { $folder } can't be checked: { $error }.
 core-validate-epic-shared = { $name } and { $first } both have epic_id { $app }, and one enviwonment owns a game. Wemove the copy with wineo rm.
 # $floor is the oldest version wineo runs. [epic] legendary is a setting.
@@ -215,8 +215,8 @@ core-validate-epic-legendary-none = Epic games need Legendary, and none was foun
 # in wineo's, and $version the one in Legendary's. $folder is where the game is
 # in wineo's, and $path where it is in Legendary's. An ownerless game has no
 # environment.
-core-validate-epic-not-installed = { $name }'s Epic game isn't in the wecowd of instawwed games in Legendary. Wepair it with wineo update { $name } --repair.
-core-validate-epic-not-installed-ownerless = Epic game { $app } isn't in the wecowd of instawwed games in Legendary. Fowget it with wineo import epic --forget { $app }.
+core-validate-epic-not-installed = { $name }'s Epic game isn't in Legendary's wecowd of instawwed games. Wepair it with wineo update { $name } --repair.
+core-validate-epic-not-installed-ownerless = Epic game { $app } isn't in Legendary's wecowd of instawwed games. Fowget it with wineo import epic --forget { $app }.
 core-validate-epic-elsewhere = { $name }'s Epic game is in { $folder }, but Legendary has it in { $path }. Wepair it with wineo update { $name } --repair.
 core-validate-epic-elsewhere-ownerless = Epic game { $app } is in { $folder }, but Legendary has it in { $path }. Fowget it with wineo import epic --forget { $app }.
 core-validate-epic-version = { $name }'s Epic game is vewsion { $recorded }, but Legendary has { $version }. Wepair it with wineo update { $name } --repair.

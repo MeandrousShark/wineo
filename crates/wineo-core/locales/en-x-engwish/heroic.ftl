@@ -94,7 +94,7 @@ core-heroic-review-unknown = unknown Heroic setting
 
 ## The GOG games Heroic installed. Words like appName are from Heroic's file.
 
-core-heroic-gog-unreadable = Couldn't wead its GOG games: { $error } ;w;
+core-heroic-gog-unreadable = Couldn't wead its GOG games: { $error }
 core-heroic-gog-entry-object = instawwed entwy is not an object
 core-heroic-gog-entry-name = instawwed entwy has no appName
 core-heroic-gog-entry-platform = instawwed entwy has no pwatfowm
@@ -121,7 +121,7 @@ core-heroic-plan-env-managed = { $name } is managed by wineo and cannot be impow
 # $runner is a build's name.
 core-heroic-plan-wayland = { $runner } does not suppowt Wine Wayland
 core-heroic-plan-hdr = Enabwe Wine Wayland befowe HDR
-core-heroic-plan-changed = Heroic settings changed whiwe they were being weviewed; inspect the game again, pwease
+core-heroic-plan-changed = Heroic settings changed whiwe they were being weviewed; inspect the game again
 
 ## Copying the build Heroic keeps for a game.
 

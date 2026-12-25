@@ -72,7 +72,7 @@ toast-desktop-entries-removed =
         [one] { $count } desktop entwy wemoved.
        *[other] { $count } desktop entwies wemoved.
     }
-toast-snapshots-kept = Snapshots kept ^w^
+toast-snapshots-kept = Snapshots kept.
 toast-warning = Heads up: { $warning }
 toast-restored = Bwought back { $name }.
 toast-restore-failed = Oh noes, couldn't bwing back { $name }: { $error }
@@ -81,7 +81,7 @@ toast-imported = Impowted { $title }
 toast-imported-steam =
     { $count ->
         [one] Impowted { $count } Steam game
-       *[other] Impowted { $count } Steam games :3
+       *[other] Impowted { $count } Steam games
     }
 
 ## Notices over the library. $title is what the library calls a game or

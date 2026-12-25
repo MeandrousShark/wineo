@@ -27,8 +27,8 @@ core-gog-folder-in-use =
 ## the end of the sentence, or to the comma. $gog_id is a game's number on GOG.
 
 core-gog-folder-remove-mid-update = { $name } is mid-update. Finish it with wineo update { $name }, or wemove it anyway with --force.
-core-gog-folder-unset-mid-update = { $name } is mid-update. Pwease finish it with wineo update { $name }.
-core-gog-folder-mid-update = { $name }'s game fowder is mid-update. Pwease finish it with wineo update { $name }.
+core-gog-folder-unset-mid-update = { $name } is mid-update. Finish it with wineo update { $name }.
+core-gog-folder-mid-update = { $name }'s game fowder is mid-update. Finish it with wineo update { $name }.
 core-gog-folder-ownerless-mid-update = GOG game { $gog_id }'s fowder is mid-update. Migwate it again with wineo import gog --game { $gog_id } and finish it.
 core-gog-folder-remove-mid-install = { $name }'s GOG instaww didn't finish. Finish it with wineo import gog --game { $gog_id }, or wemove it anyway with --force.
 core-gog-folder-mid-install = { $name }'s GOG instaww didn't finish. Finish it with wineo import gog --game { $gog_id }.
@@ -58,8 +58,8 @@ core-gog-game-in = the GOG game in { $folder }
 ## what's under way. $path is the state file.
 
 core-gog-folder-no-state = No GOG state for { $folder }.
-core-gog-folder-unreadable = Oh noes, { $name }'s GOG state can't be checked: { $error }.
-core-gog-folder-unreadable-at = Oh noes, the GOG state for { $folder } can't be checked: { $error }.
+core-gog-folder-unreadable = { $name }'s GOG state can't be checked: { $error }.
+core-gog-folder-unreadable-at = The GOG state for { $folder } can't be checked: { $error }.
 core-gog-folder-state-missing = { $name }'s GOG state is missing. Migwate it again with wineo import gog --game { $gog_id }, or stop twacking it with wineo set { $name } --unset gog_id.
 core-gog-folder-state-version = unsuppowted GOG fowder state vewsion { $version }
 core-gog-folder-state-owner = invawid GOG fowder owner { $owner }
@@ -77,7 +77,7 @@ core-gog-folder-state-names-key = { $path } names { $folder }, which isn't its k
 core-gog-folder-write-in = faiwed to wite in { $path }
 core-gog-folder-no-parent = { $path } has no pawent
 core-gog-folder-record-holder = faiwed to wecowd who howds the game fowder in { $path }
-core-gog-folder-changed = { $name }'s GOG fowders changed whiwe wocking; twy again >w<
+core-gog-folder-changed = { $name }'s GOG fowders changed whiwe wocking; twy again
 
 # Mistakes in wineo itself.
 core-gog-folder-wrong-lock = state for { $folder } witten under the wong wock

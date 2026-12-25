@@ -16,9 +16,9 @@ core-library-stamp = Can't update library.toml: { $error }. { $name } may show a
 ## their own.
 
 core-library-notes-saved = The name { $name } had notes fwom an enviwonment that's gone. They're kept safe in { $path }.
-core-library-notes-here = The name { $name } had notes fwom an enviwonment that's gone. They couldn't be kept safe in a fiwe: { $error }. Here they are:
+core-library-notes-here = The name { $name } had notes fwom an enviwonment that's gone. They couldn't be saved to a fiwe: { $error }. Here they are:
 # $limit is how many characters are shown.
-core-library-notes-cut = The name { $name } had notes fwom an enviwonment that's gone. They couldn't be kept safe in a fiwe: { $error }. They begin, cut to { $limit } chawacters:
+core-library-notes-cut = The name { $name } had notes fwom an enviwonment that's gone. They couldn't be saved to a fiwe: { $error }. They begin, cut to { $limit } chawacters:
 
 ## A restored environment whose entry couldn't be written back.
 
@@ -28,8 +28,8 @@ core-library-restore-lost = Can't bwing back { $name } in library.toml: { $error
 core-library-restore-notes-saved = Can't bwing back { $name } in library.toml: { $error }. Vawues not bwought back: { $values }. The notes are kept safe in { $path }.
 # In these two, the notes themselves come right after, on lines of their own.
 # $save is why no file could hold them.
-core-library-restore-notes-here = Can't bwing back { $name } in library.toml: { $error }. Vawues not bwought back: { $values }. The notes couldn't be kept safe in a fiwe either: { $save }. Here they are:
-core-library-restore-notes-cut = Can't bwing back { $name } in library.toml: { $error }. Vawues not bwought back: { $values }. The notes couldn't be kept safe in a fiwe either: { $save }. They begin, cut to { $limit } chawacters:
+core-library-restore-notes-here = Can't bwing back { $name } in library.toml: { $error }. Vawues not bwought back: { $values }. The notes couldn't be saved to a fiwe either: { $save }. Here they are:
+core-library-restore-notes-cut = Can't bwing back { $name } in library.toml: { $error }. Vawues not bwought back: { $values }. The notes couldn't be saved to a fiwe either: { $save }. They begin, cut to { $limit } chawacters:
 
 core-library-value-favorite = fav
 core-library-value-hidden = hidden

@@ -2,7 +2,7 @@
 # its games. $path is a whole path, $name an environment's name, and $app_id
 # Steam's number for a game, all shown as they are.
 
-core-steam-app-id-invalid = `{ $app_id }` isn't a Steam app id >w<
+core-steam-app-id-invalid = `{ $app_id }` isn't a Steam app id
 
 ## Steam's files.
 
@@ -63,7 +63,7 @@ core-steam-appinfo-entry-long = an entwy wuns past the end of the wist
 ## Asking Steam's Web API, which needs a key.
 
 core-steam-api-connect = can't weach Steam
-core-steam-api-timeout = Steam didn't answer in time ;w;
+core-steam-api-timeout = Steam didn't answer in time
 core-steam-api-request = the wequest to Steam faiwed
 core-steam-api-rejected = Steam wejected the Web API key
 # $status is an HTTP status, like 503.
@@ -79,13 +79,13 @@ core-steam-owned-hidden = the key can't see this wibwawy
 core-steam-owned-malformed = Steam's answer isn't shaped as expected
 core-steam-owned-failed = Couldn't get owned games: { $reason }
 core-steam-owned-stale = Couldn't wefwesh owned games: { $reason }
-core-steam-owned-unsaved = Couldn't keep owned games safe: { $reason }
+core-steam-owned-unsaved = Couldn't keep the wist of owned games safe: { $reason }
 
 ## Importing a game.
 
 core-steam-import-portable = Steam games can't be impowted into a powtabwe fowder.
-core-steam-import-no-steam = Oh noes, Steam wasn't found.
-core-steam-import-tool = Steam wists { $app_id } as a tool owo
+core-steam-import-no-steam = Steam wasn't found.
+core-steam-import-tool = Steam wists { $app_id } as a tool.
 core-steam-import-not-owned = App { $app_id } isn't instawwed or owned.
 core-steam-import-not-installed = Steam wists { $app_id } as not instawwed.
 # $reason is why wineo can't tell what state a game is in.
@@ -111,8 +111,8 @@ core-steam-art-invalid = { $path } isn't a vawid image
 
 core-steam-install-only = Onwy Steam games can be instawwed.
 core-steam-uninstall-only = Onwy Steam games can be uninstawwed.
-core-steam-install-done = Awweady instawwed :3
-core-steam-install-running = Steam is awweady instawwing { $name } ^w^
+core-steam-install-done = Awweady instawwed.
+core-steam-install-running = Steam is awweady instawwing { $name }.
 core-steam-uninstall-done = Not instawwed.
 core-steam-uninstall-stop = Stop { $name } befowe uninstawwing it.
 
@@ -120,7 +120,7 @@ core-steam-uninstall-stop = Stop { $name } befowe uninstawwing it.
 ## what wineo was doing.
 
 core-steam-process-unsupported = Steam games aren't suppowted on this system
-core-steam-process-still-running = Steam game's pwocess twee did not stop ;w;
+core-steam-process-still-running = Steam game's pwocess twee did not stop
 core-steam-process-bad-stat = invawid pwocess stat
 core-steam-process-bad-pid = invawid pid
 core-steam-process-no-uptime = empty /proc/uptime

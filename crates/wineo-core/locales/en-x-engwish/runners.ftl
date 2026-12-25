@@ -54,13 +54,13 @@ core-runners-crossover-folder-exists = { $path } awweady exists, and CrossOver m
 core-runners-crossover-use-import = { $path } is awweady a CrossOver bottwe. Bwing it in with `wineo import` instead.
 core-runners-crossover-adopt = Bottles are impowted as a copy; dwop --adopt.
 core-runners-crossover-busy = { $path } is in use. Quit its pwogwams and twy again, pwease.
-core-runners-crossover-busy-unknown = Oh noes, couldn't tell whether { $path } is in use.
+core-runners-crossover-busy-unknown = Couldn't tell whether { $path } is in use.
 core-runners-crossover-taken = { $path } is awweady { $name }'s bottwe, and bottles can't be shawed.
 core-runners-crossover-shared = { $path } is awso { $name }'s bottwe, and bottles can't be shawed.
 # $program is a file's name, like game.exe.
 core-runners-crossover-left-open = { $program } may still be open, since { $name } is wunning in the same bottwe.
 core-runners-crossover-left-open-shared = { $program } may still be open, since something ewse is using the same bottwe.
-core-runners-crossover-not-stopped = CrossOver's wapper could not be confiwmed stopped >w<
+core-runners-crossover-not-stopped = CrossOver's wapper could not be confiwmed stopped
 # Here $name is a new environment's.
 core-runners-crossover-win32 = CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{ $name }`
 
@@ -84,8 +84,8 @@ core-runners-winetricks-unconfirmed = winetricks' pwocesses could not be confiwm
 ## plays it.
 
 core-runners-emulator-path-not-utf8 = Path `{ $path }` isn't vawid UTF-8.
-core-runners-emulator-rom-relative = Game path `{ $path }` isn't absowute.
-core-runners-emulator-rom-parent = Game path `{ $path }` can't contain `..`.
+core-runners-emulator-rom-relative = ROM path `{ $path }` isn't absowute.
+core-runners-emulator-rom-parent = ROM path `{ $path }` can't contain `..`.
 core-runners-emulator-no-core = RetroArch needs a cowe.
 core-runners-emulator-core-not-utf8 = Cowe path `{ $path }` isn't vawid UTF-8.
 core-runners-emulator-custom = A custom emuwator has no buiwt-in command line.

@@ -39,7 +39,7 @@ trash-entry = { $name }   wemoved { $removed }
 trash-entry-with-prefix = { $name }   wemoved { $removed }   pwefix incwuded
 trash-hover-prefix = Pwefix left in pwace: { $path }
 trash-hover-snapshots = Snapshots left in pwace: { $path }
-trash-prefix-note = { $name }'s pwefix at { $path } stays where it is :3
+trash-prefix-note = { $name }'s pwefix at { $path } stays where it is.
 trash-restore = Bwing back
 trash-delete-forever = Dewete fowever
 trash-delete-entry = Dewete this entwy
@@ -52,7 +52,7 @@ trash-name-id = { $name } ({ $id })
 trash-cleanup = Cweanup
 trash-older-than = Dewete entwies owder than
 trash-days = days
-trash-days-invalid = Age must be positive whole days, such as 30, pwease.
+trash-days-invalid = Age must be positive whole days, such as 30.
 trash-reviewing = Weviewing twash entwies...
 trash-unreadable = Unweadabwe entwies
 trash-unreadable-blocks = { $id }   bwocks { $name }
@@ -71,7 +71,7 @@ trash-delete-failed = Faiwed to dewete { $name } ({ $id }): { $error }
 trash-restored = Bwought back enviwonment { $name } fwom twash { $id } ^w^
 trash-recovered = Wecovewed { $name } ^w^
 trash-none-selected = No twash entwies sewected.
-trash-review-failed = Could not weview twash entwy { $id }: { $error } >w<
+trash-review-failed = Could not weview twash entwy { $id }: { $error }
 
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
@@ -127,12 +127,12 @@ downloads-canceling-download = Stopping downwoad...
 downloads-checking = Peeking for newer buiwds
 downloads-check-canceled = Peek cancewed.
 downloads-canceled = Downwoad cancewed.
-downloads-nothing-to-update = Nothing to update :3
+downloads-nothing-to-update = Nothing to update ^w^
 downloads-up-to-date = Evewything is up to date ^w^
 downloads-no-releases = Oh noes, no suppowted stabwe weweases found.
 downloads-deleted = Deweted { $name }. { $size } fweed.
 downloads-installed = Instawwed { $names } ^w^
-downloads-already = Awweady instawwed: { $names } owo
+downloads-already = Awweady instawwed: { $names }.
 downloads-update-canceled = Update cancewed.
 downloads-installed-in = Instawwed in { $path }
 downloads-already-in = Awweady instawwed in { $path }
@@ -140,8 +140,8 @@ downloads-warning-skipped = Skipped { $path }: { $message }
 downloads-skipped-runner = Wunners / { $name }: { $reason }
 downloads-skipped-external = { $source } / { $folder }: { $reason }
 downloads-skipped-component = { $component } / { $name }: { $reason }
-downloads-check-failed = Oh noes, couldn't peek { $provider }: { $error }
-downloads-download-failed = Couldn't downwoad { $name }: { $error } >w<
+downloads-check-failed = Couldn't check { $provider }: { $error }
+downloads-download-failed = Couldn't downwoad { $name }: { $error }
 downloads-step-downloaded = Downwoaded { $received } of { $total }
 downloads-step = { $index } of { $count }: { $line }
 downloads-progress-downloading = Downwoading { $provider }: { $received } of { $total }
@@ -154,7 +154,7 @@ pages-refresh = Wefwesh
 
 snapshots-needs-attention = { $name } (needs attention)
 snapshots-environment = Enviwonment
-snapshots-saved = Kept safe snapshots
+snapshots-saved = Saved snapshots
 snapshots-none = No snapshots yet :3
 snapshots-loading = Woading snapshots...
 snapshots-no-environments = No Wine enviwonments in this wibwawy.
@@ -189,7 +189,7 @@ snapshots-recover-note = This bwings back the owd pwefix and config.
 snapshots-canceling = Stopping snapshot wowk...
 snapshots-finishing = Finishing changes...
 snapshots-waiting = Waiting for the pwefix, then peeking...
-snapshots-checking-reviewed = Peeking weviewed snapshot...
+snapshots-checking-reviewed = Peeking at weviewed snapshot...
 snapshots-deleting = Deweting snapshot...
 snapshots-rolling-back = Rolling back westowe...
 snapshots-invalid-label = Invawid snapshot wabel: use wetters, numbers, - or _.
@@ -199,7 +199,7 @@ snapshots-restored-keep-prefix = Bwought back snapshot { $label }. Awt and pwayt
 snapshots-deleted = Deweted snapshot { $label }.
 snapshots-recovered = Rolled back the intewwupted westowe ^w^
 snapshots-progress-checking =
-    Peeking { $count ->
+    Peeking at { $count ->
         [one] { $count } entwy
        *[other] { $count } entwies
     }...
@@ -226,7 +226,7 @@ snapshots-report-restore =
     Wunner: { $current } -> { $saved }
     Wayout: { $layout }
 snapshots-report-current-config = Cuwwent config:
-snapshots-report-saved-config = Kept safe config:
+snapshots-report-saved-config = Saved config:
 snapshots-layout-wine = Wine
 snapshots-layout-proton = Proton compatdata
 
@@ -307,18 +307,18 @@ portable-copy-name = Copy { $name }
 portable-preparing = Pwepawing weview...
 portable-copied = Copied { $name } to the powtabwe fowder ^w^
 portable-copied-to = Copied { $name } to { $folder }.
-portable-unchanged = The souwce enviwonment is unchanged ^w^
+portable-unchanged = The souwce enviwonment is unchanged.
 portable-warning = Heads up: { $warning }
 portable-another = Copy to another fowder...
 portable-source-failed = The souwce enviwonment could not be woaded ;w;
 portable-choose-error = Choose a powtabwe fowder.
 portable-waiting = Waiting for the souwce to become idwe...
 portable-canceled-waiting = powtabwe copy cancewed whiwe waiting for the souwce to become idwe
-portable-rechecking = Peeking that the weview is still cuwwent...
+portable-rechecking = Checking that the weview is still cuwwent...
 
 ## Progress while a portable copy is reviewed and made.
 
-portable-progress-checking = Peeking souwce fiwes... { $count } checked
+portable-progress-checking = Peeking at souwce fiwes... { $count } checked
 portable-progress-copying =
     { $count ->
         [one] Copying { $count } fiwe...
@@ -352,7 +352,7 @@ portable-art-copied = Awt and pwaytime are copied.
 portable-desktop-disabled = Desktop entwies stay disabwed.
 portable-program-files = Pwogwam fiwes stay where they are.
 portable-full-space = This copy takes full space.
-portable-reflink-unknown = Reflink suppowt is dunno.
+portable-reflink-unknown = Reflink suppowt isn't known.
 portable-snapshots-reflinks = Copied snapshots need reflinks for futuwe cweate or westowe.
 portable-changed-settings = Changed settings:
 portable-external-paths = Extewnal paths:
@@ -364,11 +364,11 @@ portable-first-with-config = Fiwst copy: the souwce gwobal config comes awong.
 portable-first-no-config = Fiwst copy: the powtabwe fowder has no existing config diwectowy.
 portable-keeps-config = The fowder keeps its own gwobal config and tempwates.
 portable-took-full-space = This copy took full space.
-portable-reflink-was-unknown = Reflink suppowt was dunno duwing weview.
+portable-reflink-was-unknown = Reflink suppowt wasn't known duwing weview.
 portable-still-original = Some souwce paths and extewnal fiwes still point to the owiginal wocations.
 portable-still-snapshot-links = Some copied snapshot links still point outside the powtabwe fowder.
 portable-still-outside = Some tawget or ROM paths still point outside the powtabwe fowder.
-portable-discard-title = Toss it powtabwe copy details?
+portable-discard-title = Toss the powtabwe copy details?
 portable-discard-note = The fowder path will be cweawed.
 portable-keep-editing = Keep editing
 
@@ -401,7 +401,7 @@ art-picker-title = { $kind ->
 art-title = { $name } awt
 art-game = SteamGridDB game
 art-change = Change
-art-needs-key = Add a SteamGridDB key in Settings, pwease, to find awtwowk or change the game.
+art-needs-key = Add a SteamGridDB key in Settings to find awtwowk or change the game.
 art-settings = Settings
 art-loading = Woading awt...
 art-showing = Showing
@@ -434,10 +434,10 @@ art-no-art = No awt
 
 ## The picker of SteamGridDB images.
 
-art-unknown-author = Dunno author
-art-unknown-size = Dunno size
-art-unknown-style = Dunno stywe
-art-unknown-score = Dunno scowe
+art-unknown-author = Unknown author
+art-unknown-size = Unknown size
+art-unknown-style = Unknown stywe
+art-unknown-score = Unknown scowe
 art-details = SteamGridDB #{ $id } by { $author } - { $dimensions } - { $style } - scowe { $score }
 art-filters-open = Fiwters ^
 art-filters-closed = Fiwters v
@@ -485,7 +485,7 @@ checkup-roll-back = Roll back westowe
 checkup-install-log = Instaww log
 checkup-recover-title = Wecover intewwupted westowe
 checkup-recover-ask = Roll back the intewwupted westowe for { $environment }?
-checkup-recover-note = This bwings back the owd pwefix and config. The wowwback must finish befowe cwosing.
+checkup-recover-note = This bwings back the owd pwefix and config. Rolling back must finish befowe cwosing.
 checkup-delete-title = Dewete unweadabwe twash entwy
 checkup-delete-ask = Pewmanentwy dewete twash entwy { $id }?
 checkup-delete-note = This dewetes evewything it kept and can't be undone.

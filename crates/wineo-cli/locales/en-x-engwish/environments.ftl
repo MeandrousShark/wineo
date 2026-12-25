@@ -19,7 +19,7 @@ desktop-skipped = No desktop entwy for { $target } in { $name }: { $reason }
 
 ## $component is DXVK or vkd3d-proton, and $build, $from, and $to builds.
 
-component-installed = Yay, instawwed { $component } { $build } into { $name }
+component-installed = Instawwed { $component } { $build } into { $name }
 component-replaced = Wepwaced { $component } { $from } with { $to } in { $name }
 component-removed = Wemoved { $component } { $build } fwom { $name }
 
@@ -47,7 +47,7 @@ templates-add = Add your own in { $dir }
 transfer-copied = Copied { $count } entwies :3
 transfer-links-hidden = { "  " }{ $label } links: { $count }, { $note } (-v to wist them)
 transfer-links = { "  " }{ $label } links: { $count }, { $note }
-transfer-waiting-after = Waiting for the after hook, pwess Ctrl+C again to kill it ^w^
+transfer-waiting-after = Waiting for the after hook, pwess Ctrl+C again to kill it.
 links-external = extewnal
 links-snapshot-external = snapshot extewnal
 links-kept-in-place = kept in pwace

@@ -3,19 +3,18 @@
 
 new-needs-name = wineo new needs a tewminal without -n. Use: wineo new -n <name> [-t <template>] [--native] [--exe <path> [-d]] [--install-exe <path>]
 new-canceled = Cancewed. Nothing was cweated.
-new-canceled-kept = Cancewed. Kept { $name }, onwawd with `wineo setup { $name }`.
+new-canceled-kept = Cancewed. Kept { $name }, continue with `wineo setup { $name }`.
 new-add-target = Add a tawget with: wineo set { $name } targets.<target>.exe=<path>
 new-add-target-setup = Add a tawget with: wineo setup { $name }
 new-art-not-fetched = Awt not fetched. Wun `wineo art fetch { $name }` to fetch it owo
 # $runner is a runner's name.
 new-components-omitted = { $runner } bundwes its own DXVK and vkd3d-proton, so the tempwate's are left out
-# $runner is a runner's name.
 new-crossover-omitted = { $runner } can't use the tempwate's DXVK, vkd3d-proton, winetricks, or waunch wappers, so they're left out
-new-proton-prefix = Cweating a Proton pwefix in { $dir }. The fiwst umu wun awso downwoads the Steam Linux Wuntime, which takes a whiwe ^w^
+new-proton-prefix = Cweating a Proton pwefix in { $dir }. The fiwst umu wun awso downwoads the Steam Linux Runtime, which takes a whiwe ^w^
 new-wine-prefix = Cweating a wine pwefix in { $dir }, this takes a few seconds ^w^
-new-bottle = Cweating a CrossOver bottwe in { $dir }, this takes about ten seconds
+new-bottle = Cweating a CrossOver bottwe in { $dir }, this takes about ten seconds ^w^
 new-exe-not-found = Cweated enviwonment { $name }, but { $exe } was not found. Add a tawget with: wineo setup { $name }
-new-exe-missing = Oh noes, { $exe } was not found >w<
+new-exe-missing = Oh noes, { $exe } was not found.
 new-created = Cweated enviwonment { $name }
 new-created-target = Cweated enviwonment { $name } with tawget { $name }
 new-created-adopted = Cweated enviwonment { $name } using the existing pwefix at { $path }
@@ -32,7 +31,7 @@ new-installer-canceled = Instawwer cancewed.
 new-installer-unconfirmed = couldn't confiwm the instawwer's pwocesses stopped: { $error }
 new-installer-itself-finished = The instawwer itsewf finished
 new-installer-exited-with = The instawwer exited with code { $code }
-new-installer-stopping = Stopping the instawwer, pwess Ctrl+C again to fowce it ^w^
+new-installer-stopping = Stopping the instawwer, pwess Ctrl+C again to fowce it
 new-installer-killing = Kiwwing evewything the instawwer left wunning
 
 ## new --dry-run. $target is a target's name and $arch win32 or win64.
@@ -40,7 +39,7 @@ new-installer-killing = Kiwwing evewything the instawwer left wunning
 new-dry = Would cweate enviwonment { $name }
 new-dry-native = Would cweate native enviwonment { $name }
 new-dry-target = { "  " }tawget: { $target } -> { $exe }
-new-dry-target-unchecked = { "  " }tawget: { $target } -> { $exe } (peeked once the pwefix exists)
+new-dry-target-unchecked = { "  " }tawget: { $target } -> { $exe } (checked once the pwefix exists)
 new-dry-desktop = { "  " }desktop entwy: { $target }
 new-dry-prefix-adopted = { "  " }pwefix: { $path } (existing pwefix, adopted)
 new-dry-prefix-new = { "  " }pwefix: { $path } (new)
@@ -59,5 +58,5 @@ setup-needs-terminal = wineo setup needs a tewminal. Without one, use `wineo pro
 setup-canceled = Cancewed. Unsaved changes were dwopped.
 setup-kept-clean-up = Kept { $name }. Cwean up fiwst with `wineo stop { $name }`.
 setup-kept-stop = Kept { $name }. Stop it fiwst with `wineo stop { $name }`.
-setup-kept-continue = Kept { $name }. Onwawd with `wineo setup { $name }`.
+setup-kept-continue = Kept { $name }. Continue with `wineo setup { $name }`.
 setup-installer-exited = The instawwer exited. Waiting for anything it stawted to finish ^w^

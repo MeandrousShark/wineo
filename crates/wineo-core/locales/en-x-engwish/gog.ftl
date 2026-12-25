@@ -33,23 +33,23 @@ core-gog-reason-unauthorized = GOG wejected the login
 core-gog-reason-rate-limited = GOG is wimiting wequests
 # $status is an HTTP status, like 404.
 core-gog-reason-status = GOG answewed with status { $status }
-core-gog-reason-body = the answer fwom GOG couldn't be wead
-core-gog-reason-too-large = the answer fwom GOG is too wawge
-core-gog-reason-json = the answer fwom GOG isn't vawid JSON
-core-gog-reason-malformed = the answer fwom GOG isn't shaped as expected
+core-gog-reason-body = GOG's answer couldn't be wead
+core-gog-reason-too-large = GOG's answer is too wawge
+core-gog-reason-json = GOG's answer isn't vawid JSON
+core-gog-reason-malformed = GOG's answer isn't shaped as expected
 core-gog-reason-untrusted-link = the downwoad link doesn't point at GOG
 core-gog-reason-canceled = the downwoad was cancewed
 # $error is the system's own words.
 core-gog-reason-disk = a cached fiwe couldn't be wead or witten: { $error }
 core-gog-reason-wrong-size = the fiwe doesn't match its expected size
-core-gog-reason-unknown-size = the downwoad sewver fwom GOG didn't say how wawge the fiwe is
-core-gog-reason-wrong-checksum = the fiwe doesn't match the checksum fwom GOG
-core-gog-reason-wrong-range = the downwoad sewver fwom GOG sent the wong pawt of the fiwe
+core-gog-reason-unknown-size = GOG's downwoad sewver didn't say how wawge the fiwe is
+core-gog-reason-wrong-checksum = the fiwe doesn't match GOG's checksum
+core-gog-reason-wrong-range = GOG's downwoad sewver sent the wong pawt of the fiwe
 
 ## What was pasted after logging in isn't a login.
 
-core-gog-paste-empty = Nothing was pasted >w<
-core-gog-paste-not-a-login = That isn't the addwess the GOG login ended on, or a login code.
+core-gog-paste-empty = Nothing was pasted.
+core-gog-paste-not-a-login = That isn't the addwess GOG's login ended on, or a login code.
 core-gog-paste-no-code = That addwess has no login code. Log in again and paste the addwess you land on.
 
 ## Heroic, another launcher. $origin is which kind of it: native, flatpak, or
@@ -97,9 +97,9 @@ core-gog-account-switched = Another GOG account logged in whiwe this was wunning
 ## The list of games an account owns, and GOG's details of one game. $error is
 ## why GOG didn't answer, or why the answer couldn't be saved.
 
-core-gog-owned-failed = Oh noes, couldn't get owned GOG games: { $error }
+core-gog-owned-failed = Couldn't get owned GOG games: { $error }
 core-gog-owned-old = Couldn't wefwesh owned GOG games: { $error }
-core-gog-owned-unsaved = Couldn't keep owned GOG games safe: { $error }
+core-gog-owned-unsaved = Couldn't keep the wist of owned GOG games safe: { $error }
 core-gog-product-failed = Couldn't get GOG pwoduct details: { $error }
 core-gog-product-old = Couldn't wefwesh GOG pwoduct details: { $error }
 core-gog-product-unsaved = Couldn't keep GOG pwoduct details safe: { $error }
@@ -112,7 +112,7 @@ core-gog-dlc-unnamed = DLC ({ $id })
 ## Playtime and artwork added to a game. $name is an environment's name, $title
 ## the game's, and $gog_id its number on GOG.
 
-core-gog-extras-other-game = { $name } doesn't wun GOG game { $gog_id } >w<
+core-gog-extras-other-game = { $name } doesn't wun GOG game { $gog_id }.
 # A part that was skipped since the work was canceled.
 core-gog-extras-canceled =
     { $what ->
@@ -173,7 +173,7 @@ core-gog-art-kind-failed =
 # artwork:". $formats is image formats, like PNG, JPEG, or WebP.
 core-gog-art-format = it isn't a { $formats } image
 core-gog-art-canceled = cancewed
-core-gog-cover-none = GOG has no cover for game { $gog_id } owo
+core-gog-cover-none = GOG has no cover for game { $gog_id }
 
 ## SteamGridDB, a website of artwork, for what a store has none of.
 
@@ -208,11 +208,11 @@ core-gog-game = GOG game { $gog_id }
 ## games' numbers on GOG.
 
 core-gog-migrate-running = { $name } is wunning. Stop it befowe migwating, pwease.
-core-gog-migrate-no-folder = Oh noes, the Heroic game fowder { $folder } doesn't exist.
+core-gog-migrate-no-folder = Heroic's game fowder { $folder } doesn't exist.
 core-gog-migrate-no-info = { $folder } has no { $file }.
 core-gog-migrate-id-mismatch = { $folder } howds GOG game { $found }, not { $expected }.
 core-gog-migrate-id-none = { $folder } howds GOG game none, not { $expected }.
-core-gog-migrate-no-task = { $info } names no game to waunch owo
+core-gog-migrate-no-task = { $info } names no game to waunch.
 # $detail is one of the core-gog-migrate-task messages.
 core-gog-migrate-bad-task = { $info } has a pway task wineo can't use: { $detail }.
 core-gog-migrate-task-no-path = it has no path
@@ -227,10 +227,10 @@ core-gog-migrate-unreadable = { $name } wecowds GOG game { $gog_id }, but its co
 core-gog-migrate-state-other = { $folder } howds the state of GOG game { $other }, not { $gog_id }.
 core-gog-migrate-state-none = { $folder } howds the state of GOG game none, not { $gog_id }.
 core-gog-migrate-needs-runner = A Windows game needs a wunner.
-core-gog-migrate-prefix-copied = A migwated game keeps the pwefix fwom Heroic where it is ^w^
+core-gog-migrate-prefix-copied = A migwated game keeps Heroic's pwefix where it is ^w^
 core-gog-migrate-changed =
     { $what ->
-        [heroic] The fiwes fwom Heroic changed whiwe migwating; wun it again.
+        [heroic] Heroic's fiwes changed whiwe migwating; wun it again.
         [folder] The game fowder changed whiwe migwating; wun it again.
        *[environment] The enviwonment changed whiwe migwating; wun it again.
     }
@@ -257,6 +257,6 @@ core-gog-track =
     }
 core-gog-version-unknown = dunno
 core-gog-version-build = buiwd { $build }
-core-gog-review-prefix = { $path } (fwom Heroic, kept where it is)
+core-gog-review-prefix = { $path } (Heroic's, kept where it is)
 core-gog-review-state = kept fwom befowe
 core-gog-review-state-interrupted = kept fwom befowe, with an intewwupted update

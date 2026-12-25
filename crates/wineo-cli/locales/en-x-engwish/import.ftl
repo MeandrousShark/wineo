@@ -33,8 +33,8 @@ import-steam-column-size = SIZE
 import-steam-column-state = STATE
 import-steam-column-imported = IMPOWTED
 import-steam-unreadable-manifest = unweadabwe manifest
-import-steam-not-found = Oh noes, Steam wasn't found.
-import-steam-key-check-failed = Couldn't peek at the key: { $error }
+import-steam-not-found = Steam wasn't found.
+import-steam-key-check-failed = Couldn't check the key: { $error }
 import-steam-art-failed = SteamGridDB awt couldn't be fetched: { $error }.
 # $kind is an art kind, like cover.
 import-steam-kind-art-failed = { $kind } awt couldn't be fetched: { $error }.
@@ -62,7 +62,7 @@ import-heroic-list-runner = { "  " }wunner: { $runner } ({ $kind })
 import-heroic-list-exe = { "  " }exe: { $path }
 import-heroic-no-sideloads = Heroic has no impowtabwe sidewoads in { $path }
 # $reason is core's English.
-import-heroic-playtime-unreadable = could not wead the pwaytime in Heroic: { $reason }
+import-heroic-playtime-unreadable = could not wead Heroic's pwaytime: { $reason }
 import-heroic-playtime-not-recorded = could not impowt pwaytime fwom Heroic: { $reason }
 import-heroic-log = Impowt log: { $path }
 import-heroic-log-failed = could not wite the impowt log: { $error }
@@ -86,8 +86,8 @@ import-heroic-hidden-windows =
 import-heroic-no-proton = no Proton wunner is instawwed; pass --runner or downwoad one fiwst
 import-heroic-checking =
     { $count ->
-        [one] Peeking { $count } Heroic game...
-       *[other] Peeking { $count } Heroic games...
+        [one] Peeking at { $count } Heroic game...
+       *[other] Peeking at { $count } Heroic games...
     }
 import-heroic-mode-adopt = adopt
 import-heroic-mode-copy = copy
@@ -179,7 +179,7 @@ heroic-native = native
 heroic-native-title = Impowt { $title } as { $name }
 # $flag is a flag, like --runner.
 heroic-native-flag = { $title } is a native game, so { $flag } can't be used owo
-heroic-runner-copy = { $runner } (copy fwom Heroic)
+heroic-runner-copy = { $runner } (Heroic's copy)
 heroic-anticheat-short = EAC/BattlEye wuntimes aren't impowted
 heroic-anticheat = EAC and BattlEye wuntimes aren't impowted
 heroic-omitted =
@@ -214,14 +214,14 @@ heroic-links-into =
         [one] { $count } pwefix fiwe point into { $place }
        *[other] { $count } pwefix fiwes point into { $place }
     }
-heroic-tool = the { $name } in Heroic
+heroic-tool = Heroic's { $name }
 
 ## Emulated games. $folder is a folder or file of games, $query what was
 ## typed, and $emulator an emulator's name.
 
 roms-not-portable = Emuwated games can't be impowted into a powtabwe fowder.
 # $known are emulator ids, joined with commas.
-roms-unknown-emulator = Dunno emuwator `{ $id }`. Known: { $known }.
+roms-unknown-emulator = Unknown emuwator `{ $id }`. Known: { $known }.
 roms-no-emulators = Oh noes, wineo found no emuwators.
 roms-column-found = FOUND
 roms-column-core = COWE
@@ -243,7 +243,7 @@ roms-what-game = --game NAME, --all, or --list
 roms-what-yes = --yes to skip the confiwmation
 roms-core-retroarch-only = --core is onwy for RetroArch.
 roms-core-ambiguous = `{ $query }` matches mowe than one RetroArch cowe: { $cores }. Pass --core with its path.
-roms-no-cores = No RetroArch cowes were found ;w;
+roms-no-cores = No RetroArch cowes were found.
 roms-no-matching-core = No instawwed RetroArch cowe pways the fiwes in { $folder }.
 roms-all-needs-folder = --all needs a fowder of games, not one game >w<
 roms-game-no-match = --game `{ $query }` doesn't match { $folder }.
@@ -361,7 +361,7 @@ heroic-review-close-first = Cwose Heroic and the game fiwst, pwease.
 # What Enter does, after "Press Enter to".
 heroic-review-enter = impowt
 heroic-edit-exe = Executabwe path
-heroic-edit-exe-empty = Executabwe path cannot be empty >w<
+heroic-edit-exe-empty = Executabwe path cannot be empty
 heroic-edit-cwd = Wowking diwectowy (empty for defauwt)
 heroic-edit-args = Waunch awguments
 heroic-edit-env-how = Enter enviwonment vawues as KEY=VALUE, one per line. An empty line keeps the cuwwent vawues.
@@ -454,7 +454,7 @@ roms-which-core = Which cowe?
 roms-core-in = { $core } in { $folder }
 roms-core-label = Cowe
 # $systems are the ids a game could be, joined with join-or.
-roms-which-system = Some games could be { $systems }. Which are they, pwease?
+roms-which-system = Some games could be { $systems }. Which are they?
 roms-system-label = System
 roms-which-emulator = Which emuwator?
 roms-emulator-label = Emuwator

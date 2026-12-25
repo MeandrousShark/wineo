@@ -4,11 +4,11 @@
 epic-login-needs-terminal = Logging in to Epic needs a tewminal.
 epic-dry-run-unchanged = Dwy wun, nothing was changed :3
 epic-login-browser = Log in to Epic in your bwowser. If it doesn't open, go to:
-epic-login-paste = Then pwease paste what the page shows, or onwy its authorizationCode.
+epic-login-paste = Then paste what the page shows, or onwy its authorizationCode.
 epic-login-no-code = No code entewed.
 epic-logged-in = Logged in to Epic as { $name } :3
 epic-logout-removed = Wemoved the Epic login.
-epic-logout-none = No Epic login was kept safe.
+epic-logout-none = No Epic login was saved.
 # $id is the id as typed, in quotes.
 epic-bad-id = { $id } isn't an Epic game id.
 # $error is core's English.
@@ -28,9 +28,9 @@ epic-forgot = Fowgot Epic game { $app }. Its fiwes are still in { $path }.
 epic-list-failed = Faiwed: { $error }
 epic-dry-run-not-fetched = Dwy wun, so the owned Epic games weren't fetched.
 epic-dry-run-not-refreshed = Dwy wun, so the wist wasn't wefweshed.
-epic-saved-list-no-legendary = Legendary isn't instawwed, so this is the wist kept safe.
+epic-saved-list-no-legendary = Legendary isn't instawwed, so this is the saved wist owo
 # $error is core's English, a sentence.
-epic-saved-list-python = { $error } This is the wist kept safe.
+epic-saved-list-python = { $error } This is the saved wist.
 epic-list-none = You don't own any Epic games owo
 epic-state-unfinished = unfinished
 epic-state-downloaded = downwoaded
