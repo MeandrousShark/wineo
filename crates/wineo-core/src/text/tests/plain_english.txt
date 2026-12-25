@@ -1,6 +1,5 @@
 # English that stays plain in core, one site a line, with why. `plain_english`
-# in wineo-l10n's checks says how a line reads. Snapshots, clone, and portable
-# are listed at the end until they're converted.
+# in wineo-l10n's checks says how a line reads.
 
 # Part of the TOML parser's own error, which quotes it among its words.
 config.rs: Error::custom "expected all, icon, none, or an array of art kinds, got {raw}": inside the parser's error
@@ -41,87 +40,3 @@ trash/rebind.rs: bail! "{} has no birth time on this filesystem": a test's helpe
 trash/rebind.rs: anyhow! "identity has no birth time": a test's helper
 trash/rebind.rs: anyhow! "identity field missing": a test's helper
 trash/rebind.rs: anyhow! "birth time is too short": a test's helper
-
-# Step 6b converts these, and then they go.
-clone.rs: anyhow! "could not inspect existing environments: {}": until step 6b
-clone.rs: anyhow! "prefix {} and config {} are ready, but registration could not finish: {err}": until step 6b
-clone.rs: anyhow! "target `{name}` has an unsupported TOML shape" x2: until step 6b
-clone.rs: anyhow! "target field `{field}` is missing or not a value": until step 6b
-clone.rs: anyhow! "{err}; copied prefix remains at {}; move it aside and retry clone, or register it manually": until step 6b
-clone.rs: anyhow! "{err}; its art was copied to {}, move it aside and retry clone": until step 6b
-clone.rs: anyhow! "{}; registration could not lock {}: {err}": until step 6b
-clone.rs: anyhow! "{}; registration failed: {err}": until step 6b
-clone.rs: bail! "clone destination already exists: {}": until step 6b
-clone.rs: bail! "configured prefix root does not match inspected source root": until step 6b
-clone.rs: bail! "environment `{new_name}` already exists" x2: until step 6b
-clone.rs: bail! "invalid environment name `{new_name}`" x2: until step 6b
-clone.rs: bail! "source environment config changed while it was being copied; try again": until step 6b
-clone.rs: bail! "the reviewed environment changed; inspect it again before cloning" x2: until step 6b
-clone.rs: bail! "{source_name} is not a native environment": until step 6b
-clone.rs: bail! "{} already exists; move it aside if a clone was interrupted" x2: until step 6b
-clone.rs: bail! "{} changed while it was being copied; try again": until step 6b
-clone.rs: bail! "{}; config {} appeared after publication": until step 6b
-clone.rs: with_context "failed to read {}" x2: until step 6b
-clone.rs: with_context "failed to resolve {}": until step 6b
-portable.rs: Text::plain "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, added date, progress, or notes.": until step 6b
-portable.rs: Text::plain "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.": until step 6b
-portable.rs: anyhow! "config dir has no parent" x3: until step 6b
-portable.rs: anyhow! "no portable folder selected" x2: until step 6b
-portable.rs: anyhow! "snapshot storage has no parent": until step 6b
-portable.rs: anyhow! "{err}; copied files remain at {}; move them aside and retry" x2: until step 6b
-portable.rs: bail! "configured prefix root does not match inspected source root": until step 6b
-portable.rs: bail! "environment `{name}` already exists in {}" x2: until step 6b
-portable.rs: bail! "portable copy destination appeared during publication: {}": until step 6b
-portable.rs: bail! "portable copy destination appeared during review: {}": until step 6b
-portable.rs: bail! "portable copy reads the standard layout; drop --portable" x2: until step 6b
-portable.rs: bail! "snapshot `{label}` changed while it was being copied; try again": until step 6b
-portable.rs: bail! "source environment config changed while it was being copied; try again": until step 6b
-portable.rs: bail! "templates changed while they were being copied; try again" x2: until step 6b
-portable.rs: bail! "the reviewed environment changed; inspect it again before copying" x2: until step 6b
-portable.rs: bail! "{name} is not a native environment": until step 6b
-portable.rs: bail! "{} already exists; move it aside if a copy was interrupted" x2: until step 6b
-portable.rs: bail! "{} changed while it was being copied; try again": until step 6b
-portable.rs: bail! "{} overlaps the portable folder {}": until step 6b
-portable.rs: with_context "failed to read {}" x3: until step 6b
-snapshot.rs: Text::plain "failed to inspect {}": until step 6b
-snapshot.rs: Text::plain "interrupted snapshot restore; run `wineo snapshot recover {name}`": until step 6b
-snapshot.rs: anyhow! "expected directory without symlink: {}": until step 6b
-snapshot.rs: anyhow! "marker has no parent": until step 6b
-snapshot.rs: anyhow! "prefix has no parent": until step 6b
-snapshot.rs: anyhow! "prefix is outside the portable folder": until step 6b
-snapshot.rs: anyhow! "snapshot has no parent" x2: until step 6b
-snapshot.rs: anyhow! "snapshot storage has no parent" x2: until step 6b
-snapshot.rs: anyhow! "{} can't be read, so it's unknown whether its prefix is inside {name}'s. Fix it and run `wineo snapshot recover {name}` again.": until step 6b
-snapshot.rs: bail! "The snapshot's epic_id {saved} doesn't match {name}'s Epic game {current}.": until step 6b
-snapshot.rs: bail! "The snapshot's gog_id {gog_id} doesn't match {name}'s GOG game {}.": until step 6b
-snapshot.rs: bail! "cannot identify original prefix at {} or {}": until step 6b
-snapshot.rs: bail! "config changed while creating snapshot; retry": until step 6b
-snapshot.rs: bail! "configured prefix root changed during inspection": until step 6b
-snapshot.rs: bail! "environment prefix changed; retry": until step 6b
-snapshot.rs: bail! "expected directory without symlink: {}": until step 6b
-snapshot.rs: bail! "expected regular file: {}": until step 6b
-snapshot.rs: bail! "invalid restore marker at {}" x3: until step 6b
-snapshot.rs: bail! "invalid snapshot label `{label}`": until step 6b
-snapshot.rs: bail! "original prefix changed at {}" x2: until step 6b
-snapshot.rs: bail! "prefix changed while creating snapshot; retry": until step 6b
-snapshot.rs: bail! "prefix is shared with environment(s): {}": until step 6b
-snapshot.rs: bail! "restore could not clear marker: {err}; rollback failed: {rollback}; original copy at {}; recovery marker at {}; run `wineo snapshot recover {}`": until step 6b
-snapshot.rs: bail! "restore failed: {err}; rollback failed: {rollback}; original copy at {}; recovery marker at {}; run `wineo snapshot recover {}`": until step 6b
-snapshot.rs: bail! "restore marker config points to a different prefix" x2: until step 6b
-snapshot.rs: bail! "restore stopped while publishing recovery marker: {err}; staged prefix remains at {}; marker at {}; run `wineo snapshot recover {}`": until step 6b
-snapshot.rs: bail! "reviewed environment changed; inspect it again": until step 6b
-snapshot.rs: bail! "reviewed restore changed; inspect it again": until step 6b
-snapshot.rs: bail! "snapshot `{label}` already exists": until step 6b
-snapshot.rs: bail! "snapshot config points to a different prefix" x2: until step 6b
-snapshot.rs: bail! "snapshot manifest does not match `{name}/{label}` and prefix {}": until step 6b
-snapshot.rs: bail! "unknown environment `{name}`" x2: until step 6b
-snapshot.rs: bail! "{name} owns more than one GOG game folder.": until step 6b
-snapshot.rs: bail! "{name}'s prefix has a mount at {}. Unmount it first.": until step 6b
-snapshot.rs: bail! "{} has a mount at {}, so it was kept": until step 6b
-snapshot.rs: bail! "{} now leads to {}, but the restore was writing {}, so nothing was changed. Point it back and run `wineo snapshot recover {name}` again.": until step 6b
-snapshot.rs: with_context "atomic directory exchange unavailable for {} and {}": until step 6b
-snapshot.rs: with_context "failed to remove {}": until step 6b
-snapshot.rs: with_context "failed to sync {}": until step 6b
-snapshot.rs: with_context "original prefix is back, but the restored copy remains at {}": until step 6b
-snapshot.rs: with_context "restore completed, but marker durability is uncertain; old prefix remains at {}": until step 6b
-snapshot.rs: with_context "restored environment, but old prefix remains at {}": until step 6b
