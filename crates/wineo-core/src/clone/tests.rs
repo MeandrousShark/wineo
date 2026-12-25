@@ -842,4 +842,99 @@ core-clone-left-config = { $left ->
     );
 }
 
+/// A folder where the lock's file goes keeps the build from being locked.
+#[test]
+fn a_clone_that_cant_lock_its_build_says_what_it_left() {
+    for art in [false, true] {
+        let root = crate::test_script::tempdir();
+        let (paths, _, text) = setup(root.path(), false);
+        fs::write(
+            paths.environment_config("source"),
+            text.replace("runner = 'wine'", "runner = 'gone'"),
+        )
+        .unwrap();
+        if art {
+            fs::create_dir_all(paths.art_dir("source")).unwrap();
+            fs::write(paths.art_dir("source").join("hero.png"), "art").unwrap();
+        }
+        let lock = build_lock::Lock::new(&paths, build_lock::Kind::Runner, "gone");
+        let lock = serde_json::to_value(&lock).unwrap();
+        let lock = Path::new(lock["path"].as_str().unwrap());
+        fs::create_dir_all(lock).unwrap();
+        let global = GlobalConfig::default();
+        let destination = root.path().join("copy");
+        let review = inspect(&paths, &global, "source", "copy", Some(&destination)).unwrap();
+        let error = execute_reviewed(&paths, &global, &review, &Token::new(), |_| {}).unwrap_err();
+        assert!(review.destination.join("system.reg").exists());
+        assert!(!paths.environment_config("copy").exists());
+        let prefix = review.destination.display();
+        let left = if art {
+            let art = paths.art_dir("copy");
+            assert!(art.join("hero.png").exists());
+            format!("{prefix} and its art at {}; move them", art.display())
+        } else {
+            format!("{prefix}; move it")
+        };
+        assert_eq!(
+            Message::top(&error).to_string(),
+            format!(
+                "copied prefix remains at {left} aside and retry clone, or register it manually; registration failed: failed to open {}: Is a directory (os error 21)",
+                lock.display()
+            )
+        );
+    }
+}
+
+#[test]
+fn a_native_clone_that_cant_lock_its_config_says_what_it_left() {
+    for art in [false, true] {
+        let root = crate::test_script::tempdir();
+        let paths = paths(root.path());
+        fs::create_dir_all(paths.environments_dir()).unwrap();
+        fs::write(
+            paths.environment_config("source"),
+            "kind = 'native'\n[targets.app]\nexe = '/opt/app'\n",
+        )
+        .unwrap();
+        if art {
+            fs::create_dir_all(paths.art_dir("source")).unwrap();
+            fs::write(paths.art_dir("source").join("hero.png"), "art").unwrap();
+        }
+        let review = inspect_native(&paths, "source", "copy").unwrap();
+        let config = paths.environment_config("copy");
+        drop(Locks::new(&paths).config(&config).unwrap());
+        let lock = fs::read_dir(paths.build_locks_dir())
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| {
+                path.file_name()
+                    .unwrap()
+                    .to_str()
+                    .unwrap()
+                    .starts_with("config-")
+            })
+            .unwrap();
+        fs::remove_file(&lock).unwrap();
+        fs::create_dir(&lock).unwrap();
+        let error = execute_native(&paths, &review, |_| {}).unwrap_err();
+        assert!(!config.exists());
+        let said = Message::top(&error).to_string();
+        if art {
+            let art = paths.art_dir("copy");
+            assert!(art.join("hero.png").exists());
+            assert_eq!(
+                said,
+                format!(
+                    "failed to open {}: Is a directory (os error 21); its art was copied to {}, move it aside and retry clone",
+                    lock.display(),
+                    art.display()
+                )
+            );
+        } else {
+            assert_eq!(said, format!("failed to open {}", lock.display()));
+            assert!(error.is::<crate::Error>());
+        }
+    }
+}
+
 mod english_text;

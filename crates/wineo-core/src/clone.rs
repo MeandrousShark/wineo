@@ -233,7 +233,10 @@ pub fn execute_reviewed(
     }
     let parsed = EnvironmentConfig::parse(&config_path, &reviewed.config_text)?;
     let wine = parsed.require_wine(&reviewed.new_name)?;
-    let _build_guards = build_lock::wine(paths, global, wine)?;
+    let _build_guards = build_lock::wine(paths, global, wine).map_err(|err| {
+        let error = Message::of_error(&err);
+        text!("core-clone-left-unregistered", left, prefix, art, error)
+    })?;
     import::write_config_once(&config_path, &reviewed.config_text).map_err(|err| {
         let error = Message::top(&err);
         text!("core-clone-left-unregistered", left, prefix, art, error)
@@ -507,7 +510,12 @@ pub fn execute_native(
     )
     .and_then(StagedArt::publish)?;
     let config_path = paths.environment_config(&reviewed.new_name);
-    let _config_lock = locks.config(&config_path)?;
+    let _config_lock = locks.config(&config_path).map_err(|err| -> anyhow::Error {
+        match &art {
+            Some(art) => text!("core-clone-left-art", error = Message::of_error(&err), art).into(),
+            None => err.into(),
+        }
+    })?;
     import::write_config_once(&config_path, &reviewed.config_text).map_err(|err| match &art {
         Some(art) => text!("core-clone-left-art", error = Message::top(&err), art).into(),
         None => err,
