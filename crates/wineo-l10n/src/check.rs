@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use fluent_bundle::{FluentArgs, FluentValue};
 use fluent_syntax::ast::{Entry, Resource};
-use proc_macro2::{TokenStream, TokenTree};
+use proc_macro2::{Spacing, TokenStream, TokenTree};
 use syn::parse::{ParseStream, Parser};
 use syn::visit::Visit;
 
@@ -394,12 +394,16 @@ fn allowed_site(line: &str) -> Option<(&str, &str)> {
 /// macro, `error::chain`, and `one_line`, inside `tr!`'s arguments too.
 ///
 /// Source has no types to go by, so an error is told by how it's written: a
-/// name like `error` or `warning`, a method like `.message()`, or an error
-/// type's own variant. One under any other name isn't seen.
+/// name like `error` or `warning`, a function or method named like one, or an
+/// error type's own variant. One under any other name isn't seen, nor is a
+/// function or a type imported under another name. `line` isn't one of them,
+/// since it's what both front ends call a line of output they've worded.
 ///
 /// `allowed` has one site a line, the code in backticks, like
 /// ``commands/list.rs: `error.to_string()`: for JSON``, with the rules
-/// `comparisons` has for its list.
+/// `comparisons` has for its list. Code the file has more than once says how
+/// often, as in `` `error.to_string()` x2: for JSON``, so a new copy of it
+/// needs a look too.
 pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
     let (mut problems, scanned) = live_scans(sources);
     let mut listed = BTreeMap::new();
@@ -407,11 +411,11 @@ pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        match line.rsplit_once("`: ") {
-            Some((site, why)) if site.contains(": `") && !why.trim().is_empty() => {
-                listed.insert(format!("{site}`"), false);
+        match counted_site(line) {
+            Some((site, times)) => {
+                listed.insert(site, (times, 0));
             }
-            _ => problems.push(format!("allowlist: {line} needs a site and a reason")),
+            None => problems.push(format!("allowlist: {line} needs a site and a reason")),
         }
     }
     for (file, scan) in &scanned {
@@ -420,9 +424,8 @@ pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
             .find_map(|source| file.strip_prefix(source).ok())
             .unwrap_or(file);
         for (line, code) in &scan.flattened {
-            let site = format!("{}: `{code}`", shown.display());
-            match listed.get_mut(&site) {
-                Some(found) => *found = true,
+            match listed.get_mut(&format!("{}: `{code}`", shown.display())) {
+                Some((_, found)) => *found += 1,
                 None => problems.push(format!(
                     "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
                     file.display()
@@ -430,12 +433,32 @@ pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
             }
         }
     }
-    for (site, found) in listed {
-        if !found {
+    for (site, (times, found)) in listed {
+        if found == 0 {
             problems.push(format!("allowlist: {site} isn't in the source any more"));
+        } else if found != times {
+            problems.push(format!(
+                "allowlist: {site} is listed for {times} and the source has {found}; look at each one"
+            ));
         }
     }
     problems
+}
+
+/// ``file: `code` x2: why`` as its site and how often the code is there.
+fn counted_site(line: &str) -> Option<(String, usize)> {
+    let open = line.find(": `")? + 3;
+    let close = open + line[open..].find('`')?;
+    let (times, why) = line[close + 1..].split_once(": ")?;
+    let times = match times {
+        "" => 1,
+        times => times
+            .strip_prefix(" x")?
+            .parse()
+            .ok()
+            .filter(|times| *times > 1)?,
+    };
+    (!why.trim().is_empty()).then(|| (line[..=close].to_owned(), times))
 }
 
 /// Every message core makes in the non-test `.rs` files under `sources` is
@@ -915,7 +938,9 @@ impl<'ast> Visit<'ast> for Scan {
         let arguments = if is_matches {
             as_matches().or_else(|_| as_exprs())
         } else {
-            as_exprs().or_else(|_| as_matches())
+            as_exprs()
+                .or_else(|_| as_matches())
+                .or_else(|_| syn::Result::Ok((pieces(mac.tokens.clone()), None)))
         };
         if let Ok((arguments, pattern)) = arguments {
             let mut inner = Scan::new(&self.file);
@@ -1040,7 +1065,8 @@ impl<'ast> Visit<'ast> for Scan {
             // Not `serde_json::to_string` and its like.
             Some("to_string") => {
                 names.len() >= 2
-                    && (["ToString", "Message", "CoreMessage", "Text"].contains(&named(2))
+                    && (["ToString", "Display", "Message", "CoreMessage", "Text"]
+                        .contains(&named(2))
                         || named(2).ends_with("Error"))
             }
             _ => false,
@@ -1145,11 +1171,11 @@ fn placeholders(format: &str) -> Vec<(Placed, bool)> {
 /// Whether a value called `name` is an error or a message by how code here
 /// names them.
 fn is_error_name(name: &str) -> bool {
-    const NAMES: [&str; 12] = [
-        "cause", "error", "failure", "message", "note", "notice", "outcome", "problem", "reason",
-        "refused", "warning", "why",
+    const NAMES: [&str; 15] = [
+        "cause", "detail", "error", "failure", "issue", "message", "msg", "note", "notice",
+        "outcome", "problem", "reason", "refused", "warning", "why",
     ];
-    matches!(name, "e" | "err")
+    matches!(name, "e" | "err" | "m" | "s")
         || NAMES
             .iter()
             .any(|part| name == *part || name.ends_with(&format!("_{part}")))
@@ -1170,10 +1196,22 @@ fn says_an_error(expr: &syn::Expr) -> bool {
         syn::Expr::Paren(inner) => says_an_error(&inner.expr),
         syn::Expr::Unary(inner) => says_an_error(&inner.expr),
         syn::Expr::Try(inner) => says_an_error(&inner.expr),
-        syn::Expr::Struct(made) => is_variant(&made.path),
-        syn::Expr::Call(call) => {
-            matches!(&*call.func, syn::Expr::Path(path) if is_variant(&path.path))
+        // One of `warnings`, or of what a table keeps under a name.
+        syn::Expr::Index(index) => says_errors(&index.expr) || says_an_error(&index.expr),
+        syn::Expr::If(choice) => {
+            ends_in_an_error(&choice.then_branch)
+                || choice
+                    .else_branch
+                    .as_ref()
+                    .is_some_and(|(_, other)| says_an_error(other))
         }
+        syn::Expr::Match(choice) => choice.arms.iter().any(|arm| says_an_error(&arm.body)),
+        syn::Expr::Block(block) => ends_in_an_error(&block.block),
+        syn::Expr::Struct(made) => is_variant(&made.path),
+        syn::Expr::Call(call) => matches!(&*call.func, syn::Expr::Path(path)
+        if is_variant(&path.path) || path.path.segments.last().is_some_and(|name| {
+            is_error_name(&name.ident.to_string())
+        })),
         syn::Expr::MethodCall(call) => {
             let name = call.method.to_string();
             match name.as_str() {
@@ -1186,6 +1224,25 @@ fn says_an_error(expr: &syn::Expr) -> bool {
     }
 }
 
+/// Whether `expr` is a list named for errors, like `errors` or
+/// `report.warnings`.
+fn says_errors(expr: &syn::Expr) -> bool {
+    let name = match expr {
+        syn::Expr::Path(path) => path.path.segments.last().map(|last| last.ident.to_string()),
+        syn::Expr::Field(field) => match &field.member {
+            syn::Member::Named(name) => Some(name.to_string()),
+            syn::Member::Unnamed(_) => None,
+        },
+        syn::Expr::MethodCall(call) => Some(call.method.to_string()),
+        _ => None,
+    };
+    name.is_some_and(|name| name.strip_suffix('s').is_some_and(is_error_name))
+}
+
+fn ends_in_an_error(block: &syn::Block) -> bool {
+    matches!(block.stmts.last(), Some(syn::Stmt::Expr(last, None)) if says_an_error(last))
+}
+
 /// `Error::Busy`, `GalaxyError::NoBuild`.
 fn is_variant(path: &syn::Path) -> bool {
     let mut names = path
@@ -1194,6 +1251,41 @@ fn is_variant(path: &syn::Path) -> bool {
         .rev()
         .map(|name| name.ident.to_string());
     names.next().is_some() && names.next().is_some_and(|of| of.ends_with("Error"))
+}
+
+/// The expressions in a macro's own syntax, like the values in `json!`'s
+/// objects and both halves of `vec![x; n]`: each part between its
+/// separators that reads as one, and those inside a part that doesn't.
+fn pieces(tokens: TokenStream) -> Vec<syn::Expr> {
+    let mut parts = vec![Vec::new()];
+    let mut joined = false;
+    for token in tokens {
+        // The colons of a path come in pairs, the first joined to the next.
+        let separates = matches!(&token, TokenTree::Punct(mark)
+            if matches!(mark.as_char(), ',' | ';')
+                || (mark.as_char() == ':' && !joined && mark.spacing() == Spacing::Alone));
+        joined = matches!(&token, TokenTree::Punct(mark) if mark.spacing() == Spacing::Joint);
+        if separates {
+            parts.push(Vec::new());
+        } else if let Some(part) = parts.last_mut() {
+            part.push(token);
+        }
+    }
+    let mut found = Vec::new();
+    for part in parts {
+        let part: TokenStream = part.into_iter().collect();
+        match syn::parse2(part.clone()) {
+            Ok(expr) => found.push(expr),
+            Err(_) => {
+                for token in part {
+                    if let TokenTree::Group(group) = token {
+                        found.extend(pieces(group.stream()));
+                    }
+                }
+            }
+        }
+    }
+    found
 }
 
 /// The expressions in `matches!`'s arguments: what's matched and the

@@ -1363,6 +1363,129 @@ fn a_sentence_gets_a_full_stop_unless_its_language_ended_it() {
 }
 
 #[test]
+fn an_error_in_an_unusual_place_is_found_too() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = [
+        // Macros with syntax of their own.
+        (
+            r#"json!({ "error": e.to_string(), "n": 1 })"#,
+            "e.to_string()",
+        ),
+        (
+            r#"json!([{ "a": { "b": err.to_string() } }])"#,
+            "err.to_string()",
+        ),
+        ("vec![error.to_string(); 2]", "error.to_string()"),
+        ("vec![0; error.to_string().len()]", "error.to_string()"),
+        // Values with an error in them.
+        ("warnings[0].to_string()", "warnings[0].to_string()"),
+        (
+            "report.errors()[n].to_string()",
+            "report.errors()[n].to_string()",
+        ),
+        ("format!(\"{}\", errors[0])", "{errors[0]}"),
+        (
+            "(if a { b } else { error }).to_string()",
+            "(if a{ b} else{ error}).to_string()",
+        ),
+        (
+            "(if a { why } else { b }).to_string()",
+            "(if a{ why} else{ b}).to_string()",
+        ),
+        (
+            "(match a { _ => error }).to_string()",
+            "(match a{ _ => error}).to_string()",
+        ),
+        ("{ a(); error }.to_string()", "{ a(); error}.to_string()"),
+        // Functions named for what they give.
+        (
+            "key_message(name).to_string()",
+            "key_message(name).to_string()",
+        ),
+        (
+            "bail!(\"{}\", text::key_message(name))",
+            "{text::key_message(name)}",
+        ),
+        (
+            "errors.iter().map(Display::to_string)",
+            "Display::to_string",
+        ),
+        // Names an error goes by.
+        ("format!(\"{msg}\")", "{msg}"),
+        ("detail.to_string()", "detail.to_string()"),
+        ("format!(\"{}\", check.issue)", "{check.issue}"),
+        ("list.map(|m| m.to_string())", "m.to_string()"),
+        ("list.map(|s| s.to_string())", "s.to_string()"),
+    ];
+    for (source, code) in cases {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        let problems = check::flattened(&[root.path()], "");
+        assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+        let squeezed = |text: &str| text.replace(' ', "");
+        assert!(
+            squeezed(&problems[0]).contains(&squeezed(&format!(":1: `{code}` makes"))),
+            "{source}: {problems:?}"
+        );
+    }
+    for source in [
+        r#"json!({ "size": size.to_string(), "a": b::c(d) })"#,
+        "names[0].to_string()",
+        "(if error { a } else { b }).to_string()",
+        "{ error; }.to_string()",
+        "size_of(name).to_string()",
+        "line.to_string()",
+    ] {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        assert_eq!(
+            check::flattened(&[root.path()], ""),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+/// A listed expression says how often it's there, so a copy of it isn't let
+/// through with the first.
+#[test]
+fn a_new_copy_of_a_listed_error_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |times: usize| {
+        let source = "fn a() { error.to_string(); }\n".repeat(times);
+        std::fs::write(root.path().join("a.rs"), source).unwrap();
+    };
+    let check = |allowed: &str| check::flattened(&[root.path()], allowed);
+    let once = "a.rs: `error.to_string()`: for `--json`: a value";
+    let twice = "a.rs: `error.to_string()` x2: for `--json`";
+    write(1);
+    assert_eq!(check(once), Vec::<String>::new());
+    assert_eq!(
+        check(twice),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 2 and the source has 1; look at each one"
+        ]
+    );
+    write(2);
+    assert_eq!(check(twice), Vec::<String>::new());
+    assert_eq!(
+        check(once),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 1 and the source has 2; look at each one"
+        ]
+    );
+    for bad in [
+        "a.rs: `error.to_string()` x1: why",
+        "a.rs: `error.to_string()` 2: why",
+        "a.rs: `error.to_string()` x2:",
+    ] {
+        let problems = check(bad);
+        assert!(
+            problems.contains(&format!("allowlist: {bad} needs a site and a reason")),
+            "{problems:?}"
+        );
+    }
+}
+
+#[test]
 fn a_message_made_outside_its_macros_is_named() {
     let root = tempfile::tempdir().unwrap();
     let source = r#"
