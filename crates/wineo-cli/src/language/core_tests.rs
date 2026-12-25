@@ -216,7 +216,7 @@ fn the_terminals_sentence_around_an_error_is_worded_with_it() {
     assert_eq!(super::error(&error).whole(), format!("{english}: {system}"));
     with_language("en-x-pirate", || {
         assert_eq!(super::error(&error).whole(), format!("{pirate}: {system}"));
+        assert_eq!(format!("{error:#}"), format!("{english}: {system}"));
     });
-    assert_eq!(format!("{error:#}"), format!("{english}: {system}"));
     assert!(error.downcast_ref::<std::io::Error>().is_some());
 }

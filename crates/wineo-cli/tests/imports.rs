@@ -1184,6 +1184,27 @@ fn a_native_heroic_game_refuses_wine_flags_and_a_missing_exe() {
     );
 }
 
+/// Where the config came from and what each game is are words, in English and
+/// from the catalogs in another language.
+#[test]
+fn the_heroic_list_words_its_origin_and_kinds() {
+    let f = Fixture::new();
+    let (heroic, _) = native_heroic(&f);
+    let english = stdout(&heroic_native(&f, &heroic, &["--list"]));
+    assert!(english.contains(" (Explicit)\n"), "{english}");
+    assert!(english.contains("dusk  Dusklight  Native\n"), "{english}");
+    let output = crate::common::pseudo::pseudo(&f)
+        .args(["import", "heroic", "--list", "--config-dir"])
+        .arg(&heroic)
+        .output()
+        .unwrap();
+    assert_success(&output);
+    let shown = stdout(&output);
+    assert!(shown.contains("dusk  Dusklight  ["), "{shown}");
+    assert!(!shown.contains("Native"), "{shown}");
+    assert!(!shown.contains("Explicit"), "{shown}");
+}
+
 #[test]
 fn heroic_all_imports_native_games_and_recognizes_them_again() {
     let f = Fixture::new();
