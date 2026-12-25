@@ -690,5 +690,10 @@ core-list-and = { " & " }
     let later = line.replace("core-list-comma", "core-list-later");
     assert_ne!(later, line);
     let back = Message::decode(&later).unwrap();
-    assert_eq!(said(OWN, &back), commas.to_string());
+    // This language could word it, so only the check stops it.
+    const LATER: &str = r#"
+core-trash-remove-shared = { $names } SHARE { $path }
+core-list-later = { " / " }
+"#;
+    assert_eq!(said(LATER, &back), commas.to_string());
 }
