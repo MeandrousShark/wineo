@@ -220,7 +220,10 @@ impl Page {
                 Task::none()
             }
             Event::Warning(generation, warning) => {
-                if generation == self.generation && self.step == Step::Copying {
+                // It can come after the copy's end, which is sent another way.
+                if generation == self.generation
+                    && matches!(self.step, Step::Copying | Step::Finished)
+                {
                     self.warnings.push(Saying::from(warning).one_line());
                 }
                 Task::none()
@@ -1314,6 +1317,40 @@ core-clone-desktop-disabled = { $setting } IS OFF
                 "{shown:?}"
             );
         });
+    }
+
+    /// Core's warnings and the copy's end reach the page by different ways.
+    #[test]
+    fn a_warning_shows_whether_it_comes_before_the_end_or_after() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths = Paths::from_lookup(move |key| {
+            (key == "HOME").then(|| std::ffi::OsString::from(home.as_os_str()))
+        })
+        .unwrap();
+        let warned = || Event::Warning(1, CoreText::plain("notes kept").into());
+        let ended = || Event::CopyFinished(1, Ok(()));
+        for events in [[warned(), ended()], [ended(), warned()]] {
+            let (mut page, _) = Page::new(paths.clone(), "origin".into());
+            page.step = Step::Copying;
+            page.generation = 1;
+            for event in events {
+                let _ = page.update(event);
+            }
+            let shown = crate::layout_probe::texts(
+                page.view(Palette::DARK, false),
+                iced::Size::new(1000.0, 1400.0),
+            );
+            assert!(
+                shown.iter().any(|line| line == "Warning: notes kept"),
+                "{shown:?}"
+            );
+
+            // One from before the next copy isn't about it.
+            let _ = page.update(Event::CopyAnother);
+            let _ = page.update(warned());
+            assert!(page.warnings.is_empty());
+        }
     }
 
     /// Under the pseudo-locale the page shows only catalog text, besides
