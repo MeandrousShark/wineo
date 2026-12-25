@@ -31,6 +31,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "config.ftl"),
     catalog!("en-US", "error.ftl"),
     catalog!("en-US", "files.ftl"),
+    catalog!("en-US", "keys.ftl"),
     catalog!("en-US", "library.ftl"),
     catalog!("en-US", "operation.ftl"),
     catalog!("en-US", "supervisor.ftl"),
