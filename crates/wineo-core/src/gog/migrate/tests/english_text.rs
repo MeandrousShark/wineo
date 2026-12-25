@@ -47,3 +47,33 @@ fn a_folders_kept_record_says_whether_an_update_was_interrupted() {
     assert_eq!(kept(false), "kept from before");
     assert_eq!(kept(true), "kept from before, with an interrupted update");
 }
+
+/// The review's rows about an environment that's there already, and a game
+/// on GOG's Galaxy builds.
+#[test]
+fn a_review_says_which_environment_and_how_updates_are_found() {
+    let row = |migration: &Migration, wanted| {
+        migration
+            .review_rows(None, |path| path.display().to_string())
+            .into_iter()
+            .find(|(label, _)| *label == wanted)
+            .unwrap()
+            .1
+            .to_string()
+    };
+    let mut fx = Fixture::new();
+    let folder = fx.rimworld();
+    fx.native("rimworld", &folder.join("start.sh"), "");
+    let mut migration = fx.migration(RIMWORLD);
+    assert_eq!(
+        row(&migration, ReviewLabel::Environment),
+        "rimworld (existing)"
+    );
+    assert_eq!(row(&migration, ReviewLabel::Track), "installer");
+    migration.committed.track = Track::Galaxy;
+    migration.committed.products[0].build = Some("55".to_owned());
+    assert_eq!(row(&migration, ReviewLabel::Track), "galaxy");
+    assert_eq!(row(&migration, ReviewLabel::Version), "build 55");
+    migration.committed.products[0].build = None;
+    assert_eq!(row(&migration, ReviewLabel::Version), "unknown");
+}

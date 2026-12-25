@@ -1656,3 +1656,47 @@ fn short_playtime_is_in_minutes() {
     assert_eq!(says(25 * 60), "Imported 25 min of GOG playtime.");
     assert_eq!(says(3600), "Imported 1 h of GOG playtime.");
 }
+
+/// Every kind of art has words of its own in each note, so none falls to
+/// another's.
+#[test]
+fn a_note_names_the_kind_of_art_it_is_about() {
+    for kind in Kind::ALL {
+        let key = kind.as_str();
+        for (note, said) in [
+            (
+                text!("core-gog-art-kind", kind = key),
+                if kind == Kind::Grid { "poster" } else { key }.to_owned(),
+            ),
+            (
+                text!("core-gog-steamgriddb-none", kind = key, title = "T"),
+                format!("SteamGridDB has no {key} artwork for T."),
+            ),
+            (
+                text!("core-gog-steamgriddb-failed", kind = key, error = "why"),
+                format!("Couldn't fetch {key} artwork from SteamGridDB: why"),
+            ),
+            (
+                text!("core-gog-art-kind-failed", kind = key, error = "why"),
+                format!("Couldn't fetch GOG {key} artwork: why"),
+            ),
+        ] {
+            assert_eq!(note.to_string(), said);
+        }
+    }
+}
+
+#[test]
+fn a_cancel_names_each_part_it_skipped() {
+    let parts = [
+        (Part::Playtime, "GOG playtime"),
+        (Part::Artwork, "GOG artwork"),
+        (Part::Kind(Kind::Icon), "icon artwork"),
+        (Part::Kind(Kind::Grid), "grid artwork"),
+        (Part::Kind(Kind::Hero), "hero artwork"),
+        (Part::Kind(Kind::Logo), "logo artwork"),
+    ];
+    for (part, what) in parts {
+        assert_eq!(canceled(part).to_string(), format!("Skipped {what}: canceled."));
+    }
+}

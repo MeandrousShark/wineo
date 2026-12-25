@@ -139,6 +139,7 @@ stats-running-suffix
 update-would-fail
 dlc-failed
 dlc-not-installed
+dlc-note
 
 # validate.ftl
 validate-group-ok

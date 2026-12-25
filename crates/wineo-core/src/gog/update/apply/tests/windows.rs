@@ -2124,3 +2124,28 @@ fn a_windows_install_creates_its_environment_from_the_gaming_template() {
     assert!(text.contains("dxvk = \"latest\""), "{text}");
     assert!(text.contains("gamemode = true"), "{text}");
 }
+
+#[test]
+fn a_dlc_whose_installer_was_canceled_says_so() {
+    let fx = offered();
+    fx.exits(DLC, 2);
+    let installed = fx.install_windows(&request()).unwrap();
+    assert_eq!(
+        installed.warnings,
+        [format!(
+            "Royalty ({DLC}) failed and wasn't installed: its installer was canceled before installing anything."
+        )]
+    );
+
+    let fx = installed_windows();
+    base_v2(&fx);
+    dlc_v2(&fx);
+    fx.exits(DLC, 2);
+    let updated = fx.update();
+    assert_eq!(
+        updated.warnings,
+        [format!(
+            "Royalty ({DLC}) wasn't updated: its installer was canceled before installing anything."
+        )]
+    );
+}

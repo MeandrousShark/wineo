@@ -39,6 +39,8 @@ update-setup-stopped = Setting up { $title } stopped: { $label } failed ({ $deta
 # $label is a product, $code a number.
 update-installer-not-started-finish = { $label }'s installer never started (exit code { $code }). Finish the update with: wineo update { $name }
 update-installer-not-started = { $label }'s installer never started (exit code { $code }), so nothing changed.
+# $finished says what was done, with no full stop.
+update-finished = { $finished }.
 update-now-owns = { $name } now owns { $path }.
 update-moved-aside = Moved your files aside where the new version has files:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }
@@ -64,6 +66,10 @@ dlc-version-unknown = version unknown
 dlc-failed = failed
 dlc-unavailable = unavailable
 dlc-not-installed = not installed
+# $state is one of the dlc words, or two versions. An unnamed DLC's $label says
+# DLC already.
+dlc-note = DLC { $label }: { $state }
+dlc-note-unnamed = { $label }: { $state }
 update-version-unknown = unknown
 update-review-folder = folder
 update-review-owner = owner

@@ -27,7 +27,7 @@ use std::fs::File;
 use std::io::Read;
 use std::os::fd::OwnedFd;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use md5::{Digest, Md5};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags, RenameFlags};
 use rustix::io::Errno;
@@ -36,6 +36,7 @@ use super::UpdateError;
 use crate::cancel;
 use crate::gog::folder::{Attempted, EntryType, WinningEntry, failpoint};
 use crate::gog::package::{self, open_dir_at, remove_at};
+use crate::text::{Say, fail, text};
 
 const BUFFER: usize = 256 * 1024;
 
@@ -414,7 +415,7 @@ impl<'a> Publisher<'a> {
     ) -> Result<()> {
         let temp = self.temp_name();
         rustix::fs::symlinkat(target, dir, temp.as_str())
-            .with_context(|| format!("failed to create {path}"))?;
+            .say(|| text!("core-files-create", path))?;
         // A symlink isn't synced itself, only its folder, which `place`
         // marks as changed.
         self.place(dir, &temp, path, known)
@@ -434,15 +435,15 @@ impl<'a> Publisher<'a> {
                 // What native publishing did before it could refuse.
                 Err(error) if self.looks_first(error) => {
                     rustix::fs::renameat(dir, temp, dir, leaf)
-                        .with_context(|| format!("failed to publish {path}"))?;
+                        .say(|| text!("core-gog-publish-place", path))?;
                     self.changed.insert(parent_of(path).to_owned());
                     return Ok(());
                 }
-                Err(error) => return Err(no_replace_error(error, path)),
+                Err(error) => return no_replace_error(error, path),
             }
             self.move_aside(dir, path, known)?;
         }
-        bail!("{path} kept changing while it was put in place")
+        fail!("core-gog-publish-kept-changing", path)
     }
 
     /// Whether a rename that can't refuse to replace, failing with `error`,
@@ -515,9 +516,9 @@ impl<'a> Publisher<'a> {
         failpoint("galaxy.aside.before")?;
         match self.rename_free(dir, leaf_of(path), &aside) {
             Ok(true) => {}
-            Ok(false) => return Err(no_replace_error(Errno::EXIST, path)),
+            Ok(false) => return no_replace_error(Errno::EXIST, path),
             Err(Errno::NOENT) => return Ok(None),
-            Err(error) => return Err(no_replace_error(error, path)),
+            Err(error) => return no_replace_error(error, path),
         }
         self.changed.insert(parent_of(path).to_owned());
         failpoint("galaxy.aside.after")?;
@@ -563,7 +564,7 @@ impl<'a> Publisher<'a> {
         match rustix::fs::unlinkat(dir, aside, AtFlags::empty()) {
             Ok(()) | Err(Errno::NOENT) => {}
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to remove {path}"));
+                return Err(error).say(|| text!("core-files-remove", path));
             }
         }
         self.changed.insert(parent_of(path).to_owned());
@@ -576,7 +577,7 @@ impl<'a> Publisher<'a> {
         match self.rename_free(dir, aside, leaf_of(path)) {
             Ok(true) => {}
             Ok(false) => return Ok(false),
-            Err(error) => return Err(no_replace_error(error, path)),
+            Err(error) => return no_replace_error(error, path),
         }
         self.changed.insert(parent_of(path).to_owned());
         self.report.kept.push(path.to_owned());
@@ -599,7 +600,7 @@ impl<'a> Publisher<'a> {
             match self.rename_free(dir, aside, &saved) {
                 Ok(true) => break saved,
                 Ok(false) => {}
-                Err(error) => return Err(no_replace_error(error, path)),
+                Err(error) => return no_replace_error(error, path),
             }
         };
         let parent = parent_of(path);
@@ -623,9 +624,9 @@ impl<'a> Publisher<'a> {
         while let Some((path, dir)) = pending.pop() {
             let mut names = Vec::new();
             let mut listing = rustix::fs::Dir::read_from(&dir)
-                .with_context(|| format!("failed to read {path:?}"))?;
+                .say(|| text!("core-files-read", path = format!("{path:?}")))?;
             while let Some(entry) = listing.read() {
-                let entry = entry.with_context(|| format!("failed to read {path:?}"))?;
+                let entry = entry.say(|| text!("core-files-read", path = format!("{path:?}")))?;
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name != "." && name != ".." {
                     names.push(name);
@@ -650,7 +651,7 @@ impl<'a> Publisher<'a> {
                     Ok(fd) => pending.push((child, fd)),
                     Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => {}
                     Err(error) => {
-                        return Err(error).with_context(|| format!("failed to open {child}"));
+                        return Err(error).say(|| text!("core-files-open", path = child));
                     }
                 }
             }
@@ -672,37 +673,36 @@ impl<'a> Publisher<'a> {
         let path = entry.path.as_str();
         let dir = self
             .open_parent(path)?
-            .ok_or_else(|| anyhow!("{path}'s folder is missing while publishing"))?;
+            .ok_or_else(|| text!("core-gog-publish-no-folder", path))?;
         let leaf = leaf_of(path);
         match entry.kind {
             EntryType::Directory => match current(&dir, leaf, path)? {
                 None => {
                     failpoint("update.publish.before")?;
                     rustix::fs::mkdirat(&dir, leaf, crate::os::mode(entry.mode))
-                        .with_context(|| format!("failed to create {path}"))?;
-                    let made = open_dir_at(&dir, leaf)
-                        .with_context(|| format!("failed to open {path}"))?;
+                        .say(|| text!("core-files-create", path))?;
+                    let made = open_dir_at(&dir, leaf).say(|| text!("core-files-open", path))?;
                     rustix::fs::fchmod(&made, crate::os::mode(entry.mode))
-                        .with_context(|| format!("failed to set {path}'s mode"))?;
+                        .say(|| text!("core-gog-package-mode", path))?;
                     self.changed.insert(parent_of(path).to_owned());
                     failpoint("update.publish.after")?;
                 }
                 Some(Current::Directory) => {}
-                Some(_) => bail!("{path} changed while publishing"),
+                Some(_) => fail!("core-gog-publish-changed", path),
             },
             EntryType::File => {
                 let staging = self.open_staged_parent(entry.product, path)?;
                 let temp = self.temp_name();
                 failpoint("update.publish.before")?;
                 rustix::fs::renameat(&staging, leaf, &dir, temp.as_str())
-                    .with_context(|| format!("failed to move {path} out of staging"))?;
+                    .say(|| text!("core-gog-publish-staged", path))?;
                 failpoint("update.publish.temp")?;
                 hook("publish", path);
                 match known {
                     Some(known) => self.place_new(&dir, &temp, path, known)?,
                     None => {
                         rustix::fs::renameat(&dir, temp.as_str(), &dir, leaf)
-                            .with_context(|| format!("failed to publish {path}"))?;
+                            .say(|| text!("core-gog-publish-place", path))?;
                         self.changed.insert(parent_of(path).to_owned());
                         self.written.push(path.to_owned());
                     }
@@ -713,18 +713,18 @@ impl<'a> Publisher<'a> {
                 let target = entry
                     .target
                     .as_deref()
-                    .ok_or_else(|| anyhow!("{path} has no target"))?;
+                    .ok_or_else(|| text!("core-gog-publish-no-target", path))?;
                 let temp = self.temp_name();
                 failpoint("update.publish.before")?;
                 rustix::fs::symlinkat(target, &dir, temp.as_str())
-                    .with_context(|| format!("failed to create {path}"))?;
+                    .say(|| text!("core-files-create", path))?;
                 failpoint("update.publish.temp")?;
                 hook("publish", path);
                 match known {
                     Some(known) => self.place(&dir, &temp, path, known)?,
                     None => {
                         rustix::fs::renameat(&dir, temp.as_str(), &dir, leaf)
-                            .with_context(|| format!("failed to publish {path}"))?;
+                            .say(|| text!("core-gog-publish-place", path))?;
                         self.changed.insert(parent_of(path).to_owned());
                     }
                 }
@@ -740,7 +740,7 @@ impl<'a> Publisher<'a> {
     pub(super) fn finish(&mut self, products: &[u64]) -> Result<()> {
         for &product in products {
             let name = package::staging_name(self.operation, product);
-            remove_named(&self.root, &name).with_context(|| format!("failed to remove {name}"))?;
+            remove_named(&self.root, &name).say(|| text!("core-files-remove", path = name))?;
             self.changed.insert(String::new());
         }
         for dir in remove_temporaries(&self.root, self.operation)? {
@@ -749,15 +749,15 @@ impl<'a> Publisher<'a> {
         for path in std::mem::take(&mut self.written) {
             let dir = self
                 .open_parent(&path)?
-                .ok_or_else(|| anyhow!("{path}'s folder is missing while syncing"))?;
+                .ok_or_else(|| text!("core-gog-publish-sync-no-folder", path))?;
             let file = rustix::fs::openat(
                 &dir,
                 leaf_of(&path),
                 OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
                 Mode::empty(),
             )
-            .with_context(|| format!("failed to open {path} to sync it"))?;
-            rustix::fs::fsync(&file).with_context(|| format!("failed to sync {path}"))?;
+            .say(|| text!("core-gog-publish-sync-open", path))?;
+            rustix::fs::fsync(&file).say(|| text!("core-files-sync", path))?;
             record_sync(format!("file:{path}"));
         }
         let changed = std::mem::take(&mut self.changed);
@@ -775,7 +775,7 @@ impl<'a> Publisher<'a> {
                     None => continue,
                 }
             };
-            rustix::fs::fsync(&fd).with_context(|| format!("failed to sync {dir:?}"))?;
+            rustix::fs::fsync(&fd).say(|| text!("core-files-sync", path = format!("{dir:?}")))?;
             record_sync(format!("dir:{dir}"));
         }
         Ok(())
@@ -798,7 +798,10 @@ impl<'a> Publisher<'a> {
     /// then nothing there can be wineo's.
     pub(super) fn open_parent(&self, path: &str) -> Result<Option<OwnedFd>> {
         let parent = parent_of(path);
-        let mut dir = self.root.try_clone().context("failed to open the game")?;
+        let mut dir = self
+            .root
+            .try_clone()
+            .say(|| text!("core-gog-publish-game"))?;
         if parent.is_empty() {
             return Ok(Some(dir));
         }
@@ -807,7 +810,7 @@ impl<'a> Publisher<'a> {
                 Ok(next) => next,
                 Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => return Ok(None),
                 Err(error) => {
-                    return Err(error).with_context(|| format!("failed to open {parent}"));
+                    return Err(error).say(|| text!("core-files-open", path = parent));
                 }
             };
         }
@@ -817,12 +820,12 @@ impl<'a> Publisher<'a> {
     /// A folder in the game, which has to be a real one.
     fn open_folder(&self, path: &str) -> Result<OwnedFd> {
         if path.is_empty() {
-            return self.root.try_clone().context("failed to open the game");
+            return self.root.try_clone().say(|| text!("core-gog-publish-game"));
         }
         let parent = self
             .open_parent(path)?
-            .ok_or_else(|| anyhow!("{path} is missing"))?;
-        open_dir_at(&parent, leaf_of(path)).with_context(|| format!("failed to open {path}"))
+            .ok_or_else(|| text!("core-gog-publish-missing", path))?;
+        open_dir_at(&parent, leaf_of(path)).say(|| text!("core-files-open", path))
     }
 
     /// `open_folder`, or None when the path isn't a real folder.
@@ -833,14 +836,14 @@ impl<'a> Publisher<'a> {
         match open_dir_at(&parent, leaf_of(path)) {
             Ok(fd) => Ok(Some(fd)),
             Err(Errno::NOENT | Errno::NOTDIR | Errno::LOOP) => Ok(None),
-            Err(error) => Err(error).with_context(|| format!("failed to open {path}")),
+            Err(error) => Err(error).say(|| text!("core-files-open", path)),
         }
     }
 
     fn open_staged_parent(&self, product: u64, path: &str) -> Result<OwnedFd> {
         let name = package::staging_name(self.operation, product);
-        let staging = open_dir_at(&self.root, name.as_str())
-            .with_context(|| format!("failed to open {name}"))?;
+        let staging =
+            open_dir_at(&self.root, name.as_str()).say(|| text!("core-files-open", path = name))?;
         Ok(package::open_parent(&staging, path)?.0)
     }
 
@@ -882,9 +885,9 @@ impl<'a> Publisher<'a> {
         ) {
             Ok(fd) => fd,
             Err(Errno::NOENT | Errno::LOOP) => return Ok(None),
-            Err(error) => return Err(error).with_context(|| format!("failed to open {path}")),
+            Err(error) => return Err(error).say(|| text!("core-files-open", path)),
         };
-        let stat = rustix::fs::fstat(&fd).with_context(|| format!("failed to check {path}"))?;
+        let stat = rustix::fs::fstat(&fd).say(|| text!("core-gog-publish-check", path))?;
         if crate::os::file_type(&stat) != FileType::RegularFile {
             return Ok(None);
         }
@@ -897,7 +900,7 @@ impl<'a> Publisher<'a> {
                 Ok(0) => break,
                 Ok(read) => read,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(error) => return Err(error).with_context(|| format!("failed to read {path}")),
+                Err(error) => return Err(error).say(|| text!("core-files-read", path)),
             };
             hasher.update(&buffer[..read]);
         }
@@ -910,7 +913,7 @@ impl<'a> Publisher<'a> {
         match rustix::fs::unlinkat(dir, leaf, AtFlags::REMOVEDIR) {
             Ok(()) | Err(Errno::NOENT) => {}
             Err(Errno::NOTEMPTY | Errno::EXIST) => return Ok(false),
-            Err(error) => return Err(error).with_context(|| format!("failed to remove {path}")),
+            Err(error) => return Err(error).say(|| text!("core-files-remove", path)),
         }
         // Nothing is left of it to sync; its parent holds the change now.
         let inside = format!("{path}/");
@@ -941,17 +944,16 @@ impl<'a> Publisher<'a> {
                 let mut synced = Vec::new();
                 for nested in nested {
                     if let Some(fd) = self.open_folder_if_there(&nested)? {
-                        rustix::fs::fsync(&fd)
-                            .with_context(|| format!("failed to sync {nested}"))?;
+                        rustix::fs::fsync(&fd).say(|| text!("core-files-sync", path = nested))?;
                         synced.push(nested);
                     }
                 }
-                rustix::fs::fsync(&folder).with_context(|| format!("failed to sync {path}"))?;
+                rustix::fs::fsync(&folder).say(|| text!("core-files-sync", path))?;
                 synced.push(path.to_owned());
                 synced
             }
             Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => Vec::new(),
-            Err(error) => return Err(error).with_context(|| format!("failed to open {path}")),
+            Err(error) => return Err(error).say(|| text!("core-files-open", path)),
         };
         let mut number = 1;
         let saved = loop {
@@ -967,10 +969,10 @@ impl<'a> Publisher<'a> {
                 Err(error @ (Errno::INVAL | Errno::NOSYS | Errno::NOTSUP))
                     if self.no_replace_only =>
                 {
-                    return Err(no_replace_error(error, path));
+                    return no_replace_error(error, path);
                 }
                 Err(error) => {
-                    return Err(error).with_context(|| format!("failed to move {path} aside"));
+                    return Err(error).say(|| text!("core-gog-publish-aside", path));
                 }
             }
         };
@@ -1037,14 +1039,11 @@ fn rename_new(
     rustix::fs::renameat_with(from_dir, from, to_dir, to, RenameFlags::NOREPLACE)
 }
 
-fn no_replace_error(error: Errno, path: &str) -> anyhow::Error {
+fn no_replace_error<T>(error: Errno, path: &str) -> Result<T> {
     if error == Errno::INVAL || error == Errno::NOSYS || error == Errno::NOTSUP {
-        anyhow!(
-            "{path}'s filesystem can't rename a file without replacing another, which wineo needs to install Galaxy builds safely"
-        )
-    } else {
-        anyhow::Error::from(error).context(format!("failed to put {path} in place"))
+        fail!("core-gog-publish-no-replace", path)
     }
+    Err(error).say(|| text!("core-gog-publish-put", path))
 }
 
 fn content_of(kind: EntryType, md5: &Option<String>, target: &Option<String>) -> Option<String> {
@@ -1111,14 +1110,14 @@ pub(super) fn current(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Option<Cu
     let stat = match rustix::fs::statat(dir, leaf, AtFlags::SYMLINK_NOFOLLOW) {
         Ok(stat) => stat,
         Err(Errno::NOENT) => return Ok(None),
-        Err(error) => return Err(error).with_context(|| format!("failed to inspect {path}")),
+        Err(error) => return Err(error).say(|| text!("core-files-inspect", path)),
     };
     Ok(Some(match crate::os::file_type(&stat) {
         FileType::RegularFile => Current::File,
         FileType::Directory => Current::Directory,
         FileType::Symlink => {
             let target = rustix::fs::readlinkat(dir, leaf, Vec::new())
-                .with_context(|| format!("failed to read {path}"))?;
+                .say(|| text!("core-files-read", path))?;
             Current::Symlink(target.to_string_lossy().into_owned())
         }
         _ => Current::Other,
@@ -1153,7 +1152,7 @@ fn is_temporary(name: &[u8], operation: &str) -> bool {
 }
 
 fn remove_named(dir: &OwnedFd, name: &str) -> Result<()> {
-    let name = std::ffi::CString::new(name).context("a name has a NUL")?;
+    let name = std::ffi::CString::new(name).say(|| text!("core-gog-publish-nul"))?;
     remove_at(dir, &name)
 }
 
@@ -1165,10 +1164,10 @@ pub(super) fn remove_temporaries(root: &OwnedFd, operation: &str) -> Result<BTre
     let mut pending = vec![(String::new(), root.try_clone()?)];
     while let Some((path, dir)) = pending.pop() {
         let mut names = Vec::new();
-        let mut listing =
-            rustix::fs::Dir::read_from(&dir).with_context(|| format!("failed to read {path:?}"))?;
+        let mut listing = rustix::fs::Dir::read_from(&dir)
+            .say(|| text!("core-files-read", path = format!("{path:?}")))?;
         while let Some(entry) = listing.read() {
-            let entry = entry.with_context(|| format!("failed to read {path:?}"))?;
+            let entry = entry.say(|| text!("core-files-read", path = format!("{path:?}")))?;
             let name = entry.file_name().to_owned();
             if name.as_bytes() != b"." && name.as_bytes() != b".." {
                 names.push(name);
@@ -1182,14 +1181,14 @@ pub(super) fn remove_temporaries(root: &OwnedFd, operation: &str) -> Result<BTre
                 format!("{path}/{shown}")
             };
             if is_temporary(name.as_bytes(), operation) {
-                remove_at(&dir, &name).with_context(|| format!("failed to remove {child}"))?;
+                remove_at(&dir, &name).say(|| text!("core-files-remove", path = child))?;
                 changed.insert(path.clone());
                 continue;
             }
             match open_dir_at(&dir, name.as_c_str()) {
                 Ok(fd) => pending.push((child, fd)),
                 Err(Errno::NOTDIR | Errno::LOOP | Errno::NOENT) => {}
-                Err(error) => return Err(error).with_context(|| format!("failed to open {child}")),
+                Err(error) => return Err(error).say(|| text!("core-files-open", path = child)),
             }
         }
     }
@@ -1207,7 +1206,7 @@ pub(super) fn sync_folders(
     dirs.sort_by_key(|dir| std::cmp::Reverse(depth(dir)));
     for dir in dirs {
         let fd = publisher.open_folder(&dir)?;
-        rustix::fs::fsync(&fd).with_context(|| format!("failed to sync {dir:?}"))?;
+        rustix::fs::fsync(&fd).say(|| text!("core-files-sync", path = format!("{dir:?}")))?;
         record_sync(format!("dir:{dir}"));
     }
     Ok(())

@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use wineo_gog::DownloadCache;
 
 use super::apply::{
@@ -51,7 +51,7 @@ use crate::gog::package::{self, SpaceNeeded};
 use crate::gog::{language, names, product};
 use crate::import::{self, ImportedSettings};
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, count, list, text};
 
 use super::windows::{self, Event, SetupError};
 
@@ -62,23 +62,40 @@ const FALLBACK: &str = "en";
 const TARGET: &str = windows::TARGET;
 
 /// Refusals a frontend may want to tell apart.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum InstallError {
     /// The base game has no installer wineo can use for the platform.
-    #[error("{title} can't be installed: {why}")]
     NoInstaller { title: String, why: Text },
     /// The environment or folder isn't what the plan saw any more.
-    #[error("{what} changed since the install was planned; plan it again.")]
     Changed { what: String },
     /// The name's own install stopped in another folder.
-    #[error("{name}'s install in {folder} didn't finish. Install it again there to finish it.")]
     PendingElsewhere { name: String, folder: PathBuf },
     /// The name's own install is a Galaxy one, which this offline planner
     /// can't finish. Only a direct caller reaches it, since front ends plan
     /// through `galaxy::plan`.
-    #[error("{name}'s Galaxy install didn't finish, which galaxy::plan finishes.")]
     GalaxyPending { name: String },
 }
+
+impl InstallError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::NoInstaller { title, why } => text!("core-gog-install-cant", title, why),
+            Self::Changed { what } => text!("core-gog-install-changed", what),
+            Self::PendingElsewhere { name, folder } => {
+                text!("core-gog-install-elsewhere", name, folder)
+            }
+            Self::GalaxyPending { name } => text!("core-gog-install-on-galaxy", name),
+        }
+    }
+}
+
+impl std::fmt::Display for InstallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for InstallError {}
 
 /// What to install, and where.
 #[derive(Debug, Clone, Default)]
@@ -367,7 +384,7 @@ pub fn plan(
         .language
         .clone()
         .unwrap_or_else(|| global.gog_language().to_owned());
-    let code = language::installer_code(&requested).map_err(anyhow::Error::msg)?;
+    let code = language::installer_code(&requested)?;
     let name = request.name.as_str();
     let exists = paths.environment_config(name).exists();
     if !exists {
@@ -516,9 +533,12 @@ pub fn plan(
     };
     if base.language != code {
         warnings.push(
-            Text::plain(format!(
-                "{title} has no {shown} installer in {requested}, so it installs in English."
-            ))
+            text!(
+                "core-gog-installer-english",
+                label = title,
+                os = shown,
+                language = requested
+            )
             .into(),
         );
     }
@@ -545,9 +565,10 @@ pub fn plan(
         Err(error) => {
             if !game.dlc_ids.is_empty() {
                 warnings.push(
-                    Text::plain(format!(
-                        "Couldn't check which DLC you own, so none is installed: {error}"
-                    ))
+                    text!(
+                        "core-gog-dlc-owned-install",
+                        error = Message::top_error(&error)
+                    )
                     .into(),
                 );
             }
@@ -570,14 +591,17 @@ pub fn plan(
         // installed is only reported, never followed.
         let picked = match entry {
             Some(entry) => pick(entry, &label, &language, platform),
-            None => Err(Text::plain(format!("GOG lists no details for {label}."))),
+            None => Err(text!("core-gog-product-unlisted", label)),
         };
         match picked {
             Ok(picked) => {
                 let note = (picked.language != language).then(|| {
-                    Text::plain(format!(
-                        "{label} has no {shown} installer in {requested}, so it installs in English."
-                    ))
+                    text!(
+                        "core-gog-installer-english",
+                        label,
+                        os = shown,
+                        language = requested
+                    )
                 });
                 picked.add(id, (dlc_title, label), note, &mut products, &mut files);
             }
@@ -911,7 +935,7 @@ pub(super) fn pick<'a>(
         .filter(|installer| installer.os == os)
         .collect();
     if offered.is_empty() {
-        return Err(Text::plain(format!("{label} has no {shown} installer.")));
+        return Err(text!("core-gog-installer-none", label, os = shown));
     }
     let mut chosen = None;
     for language in [code, FALLBACK] {
@@ -926,36 +950,42 @@ pub(super) fn pick<'a>(
                 break;
             }
             _ => {
-                return Err(Text::plain(format!(
-                    "{label} has more than one {shown} installer in {language}."
-                )));
+                return Err(text!(
+                    "core-gog-installer-several",
+                    label,
+                    os = shown,
+                    language
+                ));
             }
         }
     }
     let Some(installer) = chosen else {
-        return Err(Text::plain(format!(
-            "{label} has no {shown} installer in {code} or English."
-        )));
+        return Err(text!(
+            "core-gog-installer-none-or-english",
+            label,
+            os = shown,
+            language = code
+        ));
     };
     let files: Vec<&wineo_gog::DownloadFile> = installer.files.iter().collect();
     match (platform, files.len()) {
         (_, 0) => {
-            return Err(Text::plain(format!(
-                "GOG lists no files for {label}'s {shown} installer."
-            )));
+            return Err(text!("core-gog-installer-no-files", label, os = shown));
         }
         (Platform::Linux, 1) | (Platform::Windows, _) => {}
-        (Platform::Linux, count) => {
-            return Err(Text::plain(format!(
-                "{label}'s Linux installer comes in {count} files, which wineo can't unpack."
-            )));
+        (Platform::Linux, files) => {
+            return Err(text!(
+                "core-gog-installer-pieces",
+                count = count(files),
+                label,
+                files
+            ));
         }
     }
-    let version = installer.version.clone().ok_or_else(|| {
-        Text::plain(format!(
-            "GOG lists no version for {label}'s {shown} installer."
-        ))
-    })?;
+    let version = installer
+        .version
+        .clone()
+        .ok_or_else(|| text!("core-gog-installer-no-version", label, os = shown))?;
     Ok(Picked {
         installer,
         files,
@@ -1066,7 +1096,7 @@ fn run(
                 return Err(error);
             }
             Err(error) => {
-                failed.insert(file.product, format!("{error:#}"));
+                failed.insert(file.product, Message::of(&error));
             }
         }
     }
@@ -1087,7 +1117,7 @@ fn run(
                     if plan.resume || product == plan.gog_id {
                         return Err(error.into());
                     }
-                    failed.insert(product, error.to_string());
+                    failed.insert(product, Message::top_error(&error));
                 }
             }
         }
@@ -1103,12 +1133,18 @@ fn run(
                     kept.push((file, path));
                 }
                 Err(error) if plan.resume || file.product == plan.gog_id || is_cancel(&error) => {
-                    return Err(error.context(format!("failed to open {}'s package", file.label)));
+                    return Err(error)
+                        .say(|| text!("core-gog-package-open-failed", label = file.label));
                 }
                 Err(error) => {
                     failed.insert(
                         file.product,
-                        format!("Couldn't open {}'s package: {error:#}", file.label),
+                        text!(
+                            "core-gog-package-unopened",
+                            label = file.label,
+                            error = Message::of(&error)
+                        )
+                        .into(),
                     );
                 }
             }
@@ -1123,10 +1159,11 @@ fn run(
         product.status = ProductStatus::Failed;
         product.version = None;
         warnings.push(
-            Text::plain(format!(
-                "{} failed and wasn't installed: {why}",
-                plan.dlc_label(*id)
-            ))
+            text!(
+                "core-gog-dlc-not-installed",
+                label = plan.dlc_label(*id),
+                error = why
+            )
             .into(),
         );
     }
@@ -1196,7 +1233,7 @@ fn run(
             let mut state = FolderState::new(folder.to_owned(), Some(name.to_owned()));
             state
                 .stamp_filesystem(folder)
-                .with_context(|| format!("failed to inspect {}", folder.display()))?;
+                .say(|| text!("core-files-inspect", path = folder))?;
             state.journal = Some(Journal {
                 operation: operation_id(),
                 kind: JournalKind::Install,
@@ -1304,12 +1341,16 @@ fn run(
         // still named when the install stops after this.
         if !stamp_warnings.is_empty() {
             warnings.extend(stamp_warnings.iter().cloned());
-            let said: Vec<String> = stamp_warnings.iter().map(Message::to_string).collect();
-            library_warning = Some(said.join(" "));
+            library_warning = Some(list(&stamp_warnings, text!("core-gog-warnings-between")));
         }
         identity = EnvironmentIdentity::created(paths, name, stamped);
         failpoint("install.config.after").map_err(|error| match &library_warning {
-            Some(warning) => anyhow::anyhow!("{error:#}; {warning}"),
+            Some(warning) => text!(
+                "core-gog-install-failed-warned",
+                error = Message::of(&error),
+                warning
+            )
+            .into(),
             None => error,
         })?;
     }
@@ -1336,7 +1377,12 @@ fn run(
         &mut warnings,
     )
     .map_err(|error| match &library_warning {
-        Some(warning) => anyhow::anyhow!("{error:#}; {warning}"),
+        Some(warning) => text!(
+            "core-gog-install-failed-warned",
+            error = Message::of(&error),
+            warning
+        )
+        .into(),
         None => error,
     })?;
     drop(operation);

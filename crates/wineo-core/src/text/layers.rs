@@ -214,10 +214,10 @@ known! {
     crate::gog::product::LoadError => |error: &crate::gog::product::LoadError| {
         Says::Text(error.text())
     },
-    crate::gog::update::UpdateError,
+    crate::gog::update::UpdateError => |error: &crate::gog::update::UpdateError| Says::Text(error.text()),
     crate::gog::update::galaxy::LayoutError,
-    crate::gog::update::install::InstallError,
-    crate::gog::update::windows::SetupError,
+    crate::gog::update::install::InstallError => |error: &crate::gog::update::install::InstallError| Says::Text(error.text()),
+    crate::gog::update::windows::SetupError => |error: &crate::gog::update::windows::SetupError| Says::Text(error.text()),
     crate::heroic_import::ApplyError,
     crate::import::ArchUnknown,
     crate::import::Cancelled,
