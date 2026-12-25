@@ -357,6 +357,16 @@ settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
 settings-source-here
+settings-emulator-vsync
+settings-emulator-native
+settings-emulator-times
+settings-emulator-vulkan
+settings-emulator-opengl
+settings-emulator-automatic
+settings-emulator-on
+settings-emulator-off
+settings-emulator-option-name-dolphin
+settings-emulator-option-name-retroarch
 settings-gamescope-width
 settings-gamescope-height
 settings-gamescope-output-width

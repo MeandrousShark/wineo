@@ -4088,3 +4088,6 @@ mod switch;
 
 #[path = "tests/buttons.rs"]
 mod buttons;
+
+#[path = "tests/emulator.rs"]
+mod emulator;

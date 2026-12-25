@@ -19,7 +19,7 @@ use press::{DISCARD_ID, KEEP_EDITING_ID};
 use view::{BACK_ID, RELOAD_ID, REVERT_ID, SAVE_ID};
 
 /// Tall enough to show a whole page, so a click reaches every button.
-const TALL: Size = Size::new(1200.0, 6000.0);
+pub(super) const TALL: Size = Size::new(1200.0, 6000.0);
 /// The narrowest window the app allows.
 const NARROW: Size = Size::new(500.0, 6000.0);
 
@@ -73,7 +73,7 @@ fn walk(window: &mut Window, modifiers: Modifiers) -> Vec<String> {
 
 /// Walks the page both ways, checks it's `expected`, and that no two
 /// controls share an id.
-fn walks(window: &mut Window, expected: &[&str]) {
+pub(super) fn walks(window: &mut Window, expected: &[&str]) {
     let mut seen = walk(window, Modifiers::empty());
     assert_eq!(seen, expected);
     let mut back = walk(window, Modifiers::SHIFT);
@@ -141,14 +141,14 @@ fn click_on(window: &mut Window, id: impl Into<Id>) {
 }
 
 /// Presses `id` from the keyboard and checks where that leaves focus.
-fn lands(window: &mut Window, id: &str, expected: Option<&str>) {
+pub(super) fn lands(window: &mut Window, id: &str, expected: Option<&str>) {
     window.focus(id.to_owned());
     window.key(Named::Enter);
     let expected = expected.map(|id| Id::from(id.to_owned()));
     assert_eq!(window.focused(), expected, "{id}");
 }
 
-fn clicks(window: &mut Window, id: &str) {
+pub(super) fn clicks(window: &mut Window, id: &str) {
     click_on(window, id.to_owned());
     assert_eq!(window.focused(), None, "{id} clicked");
 }

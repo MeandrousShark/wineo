@@ -149,6 +149,16 @@ art-humor
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
+settings-emulator-resolution
+settings-emulator-renderer
+settings-emulator-aspect-ratio
+settings-emulator-vsync
+settings-emulator-native
+settings-emulator-times
+settings-emulator-vulkan
+settings-emulator-opengl
+settings-emulator-option-name-dolphin
+settings-emulator-option-name-retroarch
 settings-gamescope-width
 settings-gamescope-height
 settings-gamescope-output-width

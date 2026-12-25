@@ -47,6 +47,12 @@ settings/appearance.rs: match "high-contrast": a built-in theme's id
 settings/appearance.rs: match "dracula": a built-in theme's id
 settings/appearance.rs: match "catppuccin-macchiato": a built-in theme's id
 settings/appearance.rs: match "catppuccin-latte": a built-in theme's id
+settings/form/emulator.rs: match "vulkan": a value typed in the config
+settings/form/emulator.rs: match "opengl": a value typed in the config
+settings/form/emulator.rs: match "auto": a value typed in the config
+settings/form/emulator.rs: match "stretch": a value typed in the config
+settings/form/emulator.rs: match "true": a value typed in the config
+settings/form/emulator.rs: match "false": a value typed in the config
 settings/global.rs: match "gamemode": a config key
 settings/global.rs: match "mangohud": a config key
 settings/global.rs: match "wayland": a config key

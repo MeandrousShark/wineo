@@ -24,6 +24,34 @@ settings-source-global = fleet-wide
 settings-source-environment = from the environment
 settings-source-here = set right here
 
+## An emulated game's own settings, in a section named for its emulator.
+## $times is how many times the console's own resolution, which Native is, and
+## $emulator is Dolphin or RetroArch. The two option names show how the
+## emulator writes one, and are typed as they are. $name is a setting's label,
+## or an option as it's typed. $reason says why the emulator wouldn't use it,
+## from wineo's core, and ends without a full stop.
+
+settings-emulator-resolution = Resolution
+settings-emulator-renderer = Renderer
+settings-emulator-aspect-ratio = Aspect ratio
+settings-emulator-vsync = VSync
+settings-emulator-native = Native
+settings-emulator-times = { $times }x
+settings-emulator-vulkan = Vulkan
+settings-emulator-opengl = OpenGL
+settings-emulator-automatic = Let 'er choose
+settings-emulator-stretch = Stretched taut
+settings-emulator-on = aye
+settings-emulator-off = nay
+settings-emulator-note = Standard uses { $emulator }'s own settin'. If { $emulator } be keepin' settin's for this game, those win.
+settings-emulator-resolution-note = Resolution be found in RetroArch's core options.
+settings-emulator-options = Options o' yer own
+settings-emulator-option-name-dolphin = System.Section.Key
+settings-emulator-option-name-retroarch = setting_name
+settings-emulator-ignored = Paid no heed: { $reason }.
+settings-emulator-would-ignore = { $name } would be paid no heed: { $reason }.
+settings-emulator-option-duplicate = Option { $name } be doubled.
+
 ## Gamescope's fields.
 
 settings-gamescope-width = Width
