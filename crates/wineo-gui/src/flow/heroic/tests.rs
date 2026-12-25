@@ -665,15 +665,15 @@ fn short_dialogs_pin_every_steps_actions_below_the_scroll() {
         ("batch review", |_| {}, true),
         ("working", |_| {}, true),
         ("finished", |_| {}, true),
-        ("single details", |page| page.status = BUSY.to_owned(), true),
-        ("batch details", |page| page.status = BUSY.to_owned(), true),
-        ("single review", |page| page.status = BUSY.to_owned(), true),
-        ("batch review", |page| page.status = BUSY.to_owned(), true),
+        ("single details", |page| page.status = BUSY.into(), true),
+        ("batch details", |page| page.status = BUSY.into(), true),
+        ("single review", |page| page.status = BUSY.into(), true),
+        ("batch review", |page| page.status = BUSY.into(), true),
         (
             "working",
             |page| {
                 page.token.as_ref().unwrap().cancel();
-                page.status = "Cancel requested...".to_owned();
+                page.status = "Cancel requested...".into();
             },
             true,
         ),
@@ -3180,5 +3180,53 @@ fn ctrl_enter_on_a_chip_submits_once_and_removes_nothing() {
         let started = u64::from(typed.is_empty());
         assert_eq!(page.generation, generation + started, "{id}");
         assert_eq!(page.draft.arguments, ["-a", "-a"], "{id}");
+    }
+}
+
+#[test]
+fn progress_lines_follow_the_language_they_are_drawn_in() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    let tree = root.path().join("GE-Wine");
+    fs::create_dir_all(tree.join("bin")).unwrap();
+    for name in ["wine", "wineserver"] {
+        write_script(tree.join("bin").join(name), "#!/bin/sh\n");
+    }
+    let operation = Prerequisite::CopyRunner(heroic_import::RunnerCopy {
+        inspection: import::inspect_runner_copy(&tree).unwrap(),
+        name: "GE-Wine".to_owned(),
+        source: tree,
+    });
+    let lines = std::cell::RefCell::new(Vec::new());
+    install_prerequisite(&paths, operation, &Token::new(), &|line| {
+        lines.borrow_mut().push(line);
+    })
+    .unwrap();
+    let mut lines = lines.into_inner();
+    lines.push(import_line(
+        "Hades",
+        Some((1, 2)),
+        CopyProgress::default().record(
+            &import::ImportProgress::Checking { entries: 3 },
+            Instant::now(),
+        ),
+    ));
+    assert_eq!(
+        *lines.last().unwrap(),
+        "(1 of 2) Importing Hades: checking prefix (3 files)"
+    );
+    let english: Vec<String> = lines.iter().map(Saying::whole).collect();
+    assert!(
+        english.iter().any(|line| line.contains("GE-Wine")),
+        "{english:?}"
+    );
+    let shown = wineo_l10n::with_language("en-x-pseudo", || {
+        lines.iter().map(Saying::whole).collect::<Vec<_>>()
+    });
+    for (english, shown) in english.iter().zip(&shown) {
+        assert_ne!(english, shown);
+        for word in ["opying", "hecking", "mporting", "files"] {
+            assert!(!shown.contains(word), "{shown}");
+        }
     }
 }

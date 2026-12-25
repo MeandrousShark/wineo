@@ -526,7 +526,7 @@ impl Install {
         let work = task::blocking(
             move || {
                 heroic::install_prerequisite(&paths, operation, &token, &|line| {
-                    let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
+                    let _ = sender.unbounded_send(Event::Progress(generation, line));
                 })
             },
             move |result| Event::PrerequisiteFinished(generation, result),

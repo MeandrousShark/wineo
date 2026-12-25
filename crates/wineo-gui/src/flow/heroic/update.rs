@@ -374,7 +374,7 @@ impl Page {
             Event::SkipArt => {
                 self.error = None;
                 self.step = Step::Finished;
-                self.status = tr!("flow-heroic-finished");
+                self.status = tr!("flow-heroic-finished").into();
                 Task::none()
             }
             Event::FinishedRegistered(generation, result) if generation == self.generation => {

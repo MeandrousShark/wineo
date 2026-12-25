@@ -54,7 +54,7 @@ impl Page {
                     Some(Review::Single { game, .. }) => game.title(),
                     _ => &registered.environment.name,
                 };
-                self.status = tr!("flow-heroic-adding-art", title = title);
+                self.status = tr!("flow-heroic-adding-art", title = title).into();
                 let name = registered.environment.name.clone();
                 self.art_identity = registered.identity;
                 self.art_changed = false;
@@ -93,9 +93,9 @@ impl Page {
         } else {
             self.step = Step::Finished;
             self.status = if canceled {
-                tr!("flow-heroic-batch-canceled")
+                tr!("flow-heroic-batch-canceled").into()
             } else {
-                tr!("flow-heroic-batch-finished")
+                tr!("flow-heroic-batch-finished").into()
             };
             Task::none()
         }
@@ -136,7 +136,7 @@ impl Page {
                 self.error = Some(error.saying());
                 self.token = None;
                 self.step = Step::Working;
-                self.status = tr!("flow-heroic-art-issue");
+                self.status = tr!("flow-heroic-art-issue").into();
                 Task::none()
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
@@ -196,10 +196,10 @@ impl Page {
         }
         if self.error.is_some() {
             self.step = Step::Working;
-            self.status = tr!("flow-heroic-art-issue");
+            self.status = tr!("flow-heroic-art-issue").into();
         } else {
             self.step = Step::Finished;
-            self.status = tr!("flow-heroic-finished");
+            self.status = tr!("flow-heroic-finished").into();
         }
         Task::none()
     }

@@ -28,20 +28,20 @@ use wineo_core::paths::Paths;
 use super::import_grid::{GridKey, ImportGrid};
 use super::{Action, artwork, frame, posters};
 use crate::focus_button::ListRows;
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::runner_label::{self, Choice};
 use crate::task;
 use crate::theme::Palette;
-#[cfg(test)]
-use work::store_heroic_poster;
 use work::{
     BatchPoster, CopyProgress, Hook, apply_game, batch_options, finish_batch_game, finish_entries,
-    heroic_id, hook_paths, import_status, plan_review, playtime_saying, prepare_game, quote_args,
+    heroic_id, hook_paths, import_line, plan_review, playtime_saying, prepare_game, quote_args,
     refresh,
 };
 pub(super) use work::{
     Prerequisite, install_prerequisite, playtime_note, review_warnings, runner_choices, suggest,
 };
+#[cfg(test)]
+use work::{import_status, store_heroic_poster};
 
 const SOURCE_LIST: &str = "heroic-sources";
 
@@ -337,7 +337,7 @@ pub(crate) enum Event {
     Import,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     GameResult(u64, String, Result<Vec<Saying>, Saying>),
     SingleRegistered(u64, Result<Arc<Registered>, ImportFailure>),
     BatchFinished(u64, Result<(bool, bool), Saying>),
@@ -380,7 +380,7 @@ pub(crate) struct Page {
     /// so only Skip is offered and the desktop entries are left alone.
     art_changed: bool,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     results: Vec<(String, Result<Vec<Saying>, Saying>)>,
     error: Option<Saying>,
     notes: Vec<Saying>,
@@ -419,7 +419,7 @@ impl Page {
             art_identity: None,
             art_changed: false,
             token: None,
-            status: tr!("flow-heroic-finding"),
+            status: tr!("flow-heroic-finding").into(),
             results: Vec::new(),
             error: None,
             notes: Vec::new(),
@@ -473,7 +473,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -702,7 +702,7 @@ impl Page {
         // Choosing a source answers an open discard prompt with keep editing.
         self.leave_prompt = false;
         self.step = Step::Games;
-        self.status = tr!("flow-heroic-reading");
+        self.status = tr!("flow-heroic-reading").into();
         self.error = None;
         self.listing = None;
         self.already.clear();
@@ -759,7 +759,7 @@ impl Page {
         }
         self.selected = Some(index);
         self.details_session = self.details_session.wrapping_add(1);
-        self.status = tr!("flow-heroic-inspecting", title = candidate.title.as_str());
+        self.status = tr!("flow-heroic-inspecting", title = candidate.title.as_str()).into();
         self.error = None;
         let paths = self.paths.clone();
         let source = listing.source.clone();
@@ -781,7 +781,7 @@ impl Page {
         self.prepared = None;
         self.details_session = self.details_session.wrapping_add(1);
         self.step = Step::Details;
-        self.status = tr!("flow-heroic-checking-runners");
+        self.status = tr!("flow-heroic-checking-runners").into();
         let paths = self.paths.clone();
         let generation = self.next_generation();
         task::blocking(
@@ -990,7 +990,7 @@ impl Page {
         };
         let draft = self.draft.clone();
         self.error = None;
-        self.status = tr!("flow-heroic-checking-choices");
+        self.status = tr!("flow-heroic-checking-choices").into();
         let paths = self.paths.clone();
         let selected = self.selected;
         let generation = self.next_generation();
@@ -1003,7 +1003,7 @@ impl Page {
     fn prerequisite(&mut self, operation: Prerequisite) -> Task<Event> {
         let token = Token::new();
         self.token = Some(token.clone());
-        self.status = operation.label();
+        self.status = operation.label().into();
         self.error = None;
         self.step = Step::Working;
         let generation = self.next_generation();
@@ -1038,8 +1038,8 @@ impl Page {
         self.error = None;
         self.results.clear();
         self.status = match &review {
-            Review::Single { game, .. } => import_status(game.title(), None, None),
-            Review::Batch(_) => tr!("flow-heroic-importing"),
+            Review::Single { game, .. } => import_line(game.title(), None, None),
+            Review::Batch(_) => tr!("flow-heroic-importing").into(),
         };
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -1062,7 +1062,7 @@ impl Page {
                                 if let Some(phase) = copy.record(&progress, Instant::now()) {
                                     let _ = sender.unbounded_send(Event::Progress(
                                         generation,
-                                        import_status(&title, None, Some(&phase)),
+                                        import_line(&title, None, Some(phase)),
                                     ));
                                 }
                             })
@@ -1089,8 +1089,8 @@ impl Page {
                         if let Err(error) = library.record_backfills(&paths) {
                             let _ = sender.unbounded_send(Event::Progress(
                                 generation,
-                                language::top(&error)
-                                    .within(|error| tr!("flow-heroic-backfill", error = error)),
+                                Saying::top(&error)
+                                    .framed(|error| tr!("flow-heroic-backfill", error = error)),
                             ));
                         }
                         let mut source_changed = false;
@@ -1109,8 +1109,8 @@ impl Page {
                             let name = game.name().to_owned();
                             let title = game.title().to_owned();
                             let position = Some((index + 1, count));
-                            let status = |phase: Option<&str>| {
-                                Event::Progress(generation, import_status(&title, position, phase))
+                            let status = |phase: Option<Saying>| {
+                                Event::Progress(generation, import_line(&title, position, phase))
                             };
                             let _ = sender.unbounded_send(status(None));
                             let mut copy = CopyProgress::default();
@@ -1124,7 +1124,7 @@ impl Page {
                                     |progress| {
                                         if let Some(phase) = copy.record(&progress, Instant::now())
                                         {
-                                            let _ = sender.unbounded_send(status(Some(&phase)));
+                                            let _ = sender.unbounded_send(status(Some(phase)));
                                         }
                                     },
                                 )?;
@@ -1151,7 +1151,7 @@ impl Page {
                                         let _ = sender.unbounded_send(status(Some(phase)));
                                     },
                                 );
-                                notes.extend(finished.into_iter().map(Into::into));
+                                notes.extend(finished);
                                 Ok::<_, anyhow::Error>(notes)
                             })()
                             .map_err(|error| {
@@ -1181,7 +1181,7 @@ impl Page {
         };
         let paths = self.paths.clone();
         let generation = self.next_generation();
-        self.status = tr!("flow-heroic-finalizing");
+        self.status = tr!("flow-heroic-finalizing").into();
         let identity = self.art_identity;
         task::blocking(
             move || {
