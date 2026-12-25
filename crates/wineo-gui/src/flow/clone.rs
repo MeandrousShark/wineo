@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::PathBuf;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
 
 use iced::widget::{column, container, row, text};
 use iced::{Element, Fill, Task, border};
@@ -14,7 +14,7 @@ use wineo_core::runners::Runners;
 
 use super::frame;
 use crate::chips::input_style;
-use crate::language::{Saying, tr};
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -28,7 +28,7 @@ pub(crate) enum Event {
     DestinationPicked(u64, Result<Option<PathBuf>, Saying>),
     Review,
     ReviewLoaded(u64, Result<Box<Review>, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Warning(u64, CoreMessage),
     Clone,
     CloneFinished(u64, Result<String, Saying>),
@@ -65,7 +65,7 @@ pub(crate) struct Page {
     step: Step,
     error: Option<Saying>,
     warning: Option<Saying>,
-    status: String,
+    status: Saying,
     show_dependencies: bool,
     dirty: bool,
     discard_prompt: bool,
@@ -86,7 +86,7 @@ impl Page {
             step: Step::Details,
             error: None,
             warning: None,
-            status: String::new(),
+            status: Saying::default(),
             show_dependencies: false,
             dirty: false,
             discard_prompt: false,
@@ -254,7 +254,7 @@ impl Page {
             Step::Details => self.details(palette),
             Step::Review => self.review_view(palette),
             Step::Working => column![
-                text(self.status.as_str()).color(palette.muted),
+                text(&self.status).color(palette.muted),
                 self.token.as_ref().map(|token| frame::cancel_button(
                     token,
                     Event::Cancel,
@@ -333,10 +333,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping");
+                self.status = tr!("status-force-stopping").into();
             } else {
                 token.cancel();
-                self.status = tr!("status-canceling");
+                self.status = tr!("status-canceling").into();
             }
         }
     }
@@ -528,7 +528,7 @@ impl Page {
         }
         self.generation = self.generation.wrapping_add(1);
         self.step = Step::Working;
-        self.status = tr!("flow-clone-waiting");
+        self.status = tr!("flow-clone-waiting").into();
         self.error = None;
         let generation = self.generation;
         let token = Token::new();
@@ -541,10 +541,9 @@ impl Page {
             async move {
                 task::join(
                     move || inspect_clone(&paths, &source, &name, &destination, &token),
-                    anyhow::Error::from,
+                    |error| Saying::top(&error),
                 )
                 .await
-                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::ReviewLoaded(generation, result.map(Box::new)),
         )
@@ -563,7 +562,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-clone-cloning");
+        self.status = tr!("flow-clone-cloning").into();
         self.error = None;
         self.warning = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -593,7 +592,9 @@ impl Page {
                                             if copied.is_multiple_of(250) {
                                                 let _ = sender.unbounded_send(Event::Progress(
                                                     progress_generation,
-                                                    tr!("flows-copied", count = copied),
+                                                    Saying::said(move || {
+                                                        tr!("flows-copied", count = copied)
+                                                    }),
                                                 ));
                                             }
                                         }
@@ -636,17 +637,25 @@ fn inspect_clone(
     name: &str,
     destination: &str,
     token: &Token,
-) -> Result<Review, anyhow::Error> {
-    inspect_clone_with_wait(
+) -> Result<Review, Saying> {
+    reviewed(inspect_clone_with_wait(
         paths,
         source,
         name,
         destination,
         token,
         |runner, prefix, token| runner.wait_idle_for_copy(prefix, token),
-    )
+    ))
 }
 
+/// What the page shows of a review, or of one canceled before it began.
+fn reviewed(result: anyhow::Result<Option<Review>>) -> Result<Review, Saying> {
+    result
+        .map_err(|error| Saying::top_of(&error))?
+        .ok_or_else(|| Saying::said(|| tr!("flow-clone-canceled-waiting")))
+}
+
+/// None when it was canceled while waiting for the source to become idle.
 fn inspect_clone_with_wait(
     paths: &Paths,
     source: &str,
@@ -658,12 +667,11 @@ fn inspect_clone_with_wait(
         &std::path::Path,
         &Token,
     ) -> wineo_core::error::Result<()>,
-) -> anyhow::Result<Review> {
+) -> anyhow::Result<Option<Review>> {
     let environment = Environment::load(paths, source)?;
     let Some(wine) = environment.config.wine() else {
-        return Ok(Review::Native(Box::new(clone::inspect_native(
-            paths, source, name,
-        )?)));
+        let review = clone::inspect_native(paths, source, name)?;
+        return Ok(Some(Review::Native(Box::new(review))));
     };
     let global = GlobalConfig::load(paths)?;
     let (runner, _build_guard) =
@@ -671,7 +679,7 @@ fn inspect_clone_with_wait(
     let prefix = environment.prefix(paths)?;
     wait(&runner, &prefix, token)?;
     if token.is_canceled() {
-        anyhow::bail!(tr!("flow-clone-canceled-waiting"));
+        return Ok(None);
     }
     let destination = if destination.trim().is_empty() {
         None
@@ -679,20 +687,20 @@ fn inspect_clone_with_wait(
         Some(paths.absolute(destination)?)
     };
     let review = clone::inspect(paths, &global, source, name, destination.as_deref())?;
-    Ok(Review::Wine(Box::new(review)))
+    Ok(Some(Review::Wine(Box::new(review))))
 }
 
 fn display_targets(targets: &[String]) -> String {
     if targets.is_empty() {
         tr!("flow-clone-no-targets")
     } else {
-        targets.join(", ")
+        language::text(&listed(targets))
     }
 }
 
 fn review_notes<'a>(
     mut content: iced::widget::Column<'a, Event>,
-    changes: &'a [String],
+    changes: &[CoreText],
     external_targets: &'a [String],
     literal_paths: &'a [String],
     art: bool,
@@ -710,7 +718,7 @@ fn review_notes<'a>(
         .push(text(tr!("flow-clone-resets")).color(palette.warning));
     for change in changes {
         content = content.push(
-            text(tr!("flow-clone-changed", change = change.as_str()))
+            text(tr!("flow-clone-changed", change = language::text(change)))
                 .size(13)
                 .color(palette.muted),
         );
@@ -1056,6 +1064,72 @@ mod tests {
         assert!(page.dirty);
         assert_eq!(page.step, Step::Details);
         assert!(page.take_action().is_none());
+    }
+
+    #[test]
+    fn a_review_canceled_while_waiting_is_worded_when_its_drawn() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        fake_runner(&paths);
+        wine_source(&paths, root.path());
+        let review = inspect_clone_with_wait(
+            &paths,
+            "origin",
+            "copy",
+            "",
+            &Token::new(),
+            |_, _, token| {
+                token.cancel();
+                Ok(())
+            },
+        );
+        let error = reviewed(review).unwrap_err();
+        assert_eq!(
+            error,
+            "clone canceled while waiting for the source to become idle"
+        );
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(
+                error,
+                "clone belayed while waitin' fer the source to settle down"
+            );
+        });
+    }
+
+    #[test]
+    fn the_targets_are_listed_as_the_language_lists_them() {
+        let targets = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(display_targets(&targets), "a, b");
+        const CATALOG: &str = "core-list-comma = { \" + \" }\ncore-list-items = { $items }";
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(display_targets(&targets), "a + b");
+        });
+    }
+
+    #[test]
+    fn a_reviews_changes_are_worded_when_theyre_drawn() {
+        const CATALOG: &str = "core-clone-desktop-disabled = { $setting } IS OFF";
+        let home = crate::english_text::Home::new();
+        home.config(
+            "origin",
+            "kind = 'native'\n[targets.game]\nexe = '/bin/true'\ndesktop = true\n",
+        );
+        let review = inspect_clone(&home.paths, "origin", "copy", "", &Token::new()).unwrap();
+        let mut page = Page::new(home.paths.clone(), "origin".to_owned()).0;
+        page.step = Step::Review;
+        page.review = Some(review);
+        let shows = |line: &str| {
+            let size = iced::Size::new(900.0, 1200.0);
+            let shown = crate::layout_probe::texts(page.view(Palette::DARK), size);
+            assert!(
+                shown.iter().any(|text| text.contains(line)),
+                "{line:?} in {shown:?}"
+            );
+        };
+        shows("Changed: targets.game.desktop disabled");
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            shows("targets.game.desktop IS OFF");
+        });
     }
 
     #[test]

@@ -859,7 +859,7 @@ fn portable_copies_over_a_stale_entry_without_notes_say_nothing() {
 
 /// Copies the fixture's environment with `head` added to the config's root
 /// keys. Returns the review's changed settings and the copy's config text.
-fn copy_with(native: bool, head: &str) -> (Vec<String>, String) {
+fn copy_with(native: bool, head: &str) -> (Vec<Text>, String) {
     let f = Fixture::new(native);
     let config = f.from.environment_config("game");
     let text = fs::read_to_string(&config).unwrap();
@@ -889,10 +889,10 @@ fn game_tags(text: &str) -> usize {
         .count()
 }
 
-fn game_tag_lines(changed: &[String]) -> usize {
+fn game_tag_lines(changed: &[Text]) -> usize {
     changed
         .iter()
-        .filter(|line| *line == clone::GAME_TAG_ADDED)
+        .filter(|line| line.to_string() == "game tag added")
         .count()
 }
 
@@ -1015,6 +1015,191 @@ fn reflinks_supported(dir: &Path) -> bool {
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported
+}
+
+#[test]
+fn a_copy_that_stops_or_loses_something_is_worded_whole() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-list-comma = { \" + \" }
+core-portable-left = { $error }, SEE { $paths }
+core-portable-overlap = { $path } MEETS { $folder }
+core-portable-library-newer = TOO NEW FOR { $name }
+core-portable-library-unreadable = UNREAD ({ $error }) FOR { $name }
+core-portable-library-unwritten = UNWRITTEN ({ $error }) FOR { $name }
+core-library-cause-unreadable = BROKEN: { $error }
+core-error-config-syntax = BAD { $path }
+";
+    let published = [PathBuf::from("/a"), PathBuf::from("/b")];
+    let stopped =
+        || anyhow::Error::from(text!("core-portable-overlap", path = "/x", folder = "/y"));
+    let error = copied_files_left(&published, stopped());
+    assert_eq!(
+        said_in(OWN, Message::of(&error)),
+        "/x MEETS /y, SEE /a + /b"
+    );
+    // Before anything is published there's nothing to add.
+    let error = copied_files_left(&[], stopped());
+    assert_eq!(said_in(OWN, Message::of(&error)), "/x MEETS /y");
+
+    let warned = |source: Option<&str>, destination: Option<&str>| {
+        let f = Fixture::new(true);
+        for (paths, text) in [(&f.from, source), (&f.to, destination)] {
+            if let Some(text) = text {
+                let file = paths.library_file();
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+        }
+        if source.is_none() {
+            library::put(&f.from, "game", Some(&test_entry(true, false, None))).unwrap();
+        }
+        let review = inspect_native(&f.from, &f.to, "game").unwrap();
+        let mut found = Vec::new();
+        execute_native(&f.from, &f.to, &review, &Token::new(), |warning| {
+            found.push(said_in(OWN, warning));
+        })
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.remove(0)
+    };
+    assert_eq!(
+        warned(Some("[broken\n"), None),
+        "UNREAD (unclosed table, expected `]`) FOR game"
+    );
+    assert_eq!(
+        warned(Some("schema_version = 99\n"), None),
+        "TOO NEW FOR game"
+    );
+    let text = warned(None, Some("[broken\n"));
+    assert!(text.starts_with("UNWRITTEN (BROKEN: BAD /"), "{text}");
+    assert!(text.ends_with("expected `]`) FOR game"), "{text}");
+}
+
+#[test]
+fn a_librarys_reason_loses_its_space_and_then_its_stops() {
+    for (reason, shown) in [
+        ("why .", "why "),
+        ("why..\n", "why"),
+        ("why. .", "why. "),
+        ("why", "why"),
+    ] {
+        let problem = library::Problem {
+            reason: Text::plain(reason),
+            line: None,
+            newer_version: false,
+        };
+        assert_eq!(
+            library_unread("game", &problem).to_string(),
+            format!(
+                "Can't read the source library.toml: {shown}. The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+            )
+        );
+    }
+}
+
+/// Where a copy publishes a file on its own, and what the source has there.
+fn lone_files(f: &Fixture) -> [(PathBuf, PathBuf); 2] {
+    let log = f.from.stats_log("game");
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, "played\n").unwrap();
+    [
+        (log, f.to.stats_log("game")),
+        (f.from.global_config(), f.to.global_config()),
+    ]
+}
+
+/// Copies `f`'s environment, running `at_publishing` as publishing begins,
+/// and returns what the copy failed with.
+fn failed_copy(f: &Fixture, native: bool, mut at_publishing: impl FnMut()) -> String {
+    let mut events = |event| {
+        if event == CopyEvent::Publishing {
+            at_publishing();
+        }
+    };
+    let error = if native {
+        let review = inspect_native(&f.from, &f.to, "game").unwrap();
+        execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut events)
+    } else {
+        let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+        execute_reviewed_with(
+            &f.from,
+            &f.to,
+            &f.global,
+            &review,
+            &Token::new(),
+            &mut events,
+        )
+    }
+    .unwrap_err();
+    Message::top(&error).to_string()
+}
+
+/// A folder that can be written in but not read takes the file, and then
+/// can't be synced.
+#[test]
+fn a_file_whose_last_sync_failed_is_listed_as_left() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    for native in [false, true] {
+        for which in 0..2 {
+            let f = Fixture::new(native);
+            let (_, file) = &lone_files(&f)[which];
+            let folder = file.parent().unwrap();
+            let mode = |mode| fs::set_permissions(folder, fs::Permissions::from_mode(mode));
+            let error = failed_copy(&f, native, || {
+                fs::create_dir_all(folder).unwrap();
+                mode(0o300).unwrap();
+            });
+            mode(0o700).unwrap();
+            assert!(file.exists());
+            assert!(!f.to.environment_config("game").exists());
+            assert_eq!(
+                error.matches(&*file.display().to_string()).count(),
+                1 + usize::from(which == 0),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_file_someone_else_puts_there_meanwhile_isnt_listed() {
+    let root = crate::test_script::tempdir();
+    let path = root.path().join("file");
+    let mut published = Vec::new();
+    for (written, listed) in [("theirs", false), ("ours and more", true)] {
+        let result = publish_file(&path, b"ours", &mut published, || {
+            fs::write(&path, written)?;
+            fail!("core-portable-templates-changed")
+        });
+        assert!(result.is_err());
+        assert_eq!(published.contains(&path), listed, "{written}");
+        fs::remove_file(&path).unwrap();
+    }
+}
+
+/// Even one that says just what the copy would have.
+#[test]
+fn a_file_that_was_there_first_isnt_listed_as_left() {
+    for native in [false, true] {
+        for which in 0..2 {
+            let f = Fixture::new(native);
+            let (source, file) = &lone_files(&f)[which];
+            let error = failed_copy(&f, native, || {
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::copy(source, file).unwrap();
+            });
+            assert!(!f.to.environment_config("game").exists());
+            assert_eq!(
+                error.matches(&*file.display().to_string()).count(),
+                1,
+                "{error}"
+            );
+        }
+    }
 }
 
 mod english_text;

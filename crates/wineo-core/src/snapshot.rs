@@ -5,7 +5,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use rustix::fs::{RenameFlags, renameat_with};
 use serde::{Deserialize, Serialize};
 
@@ -21,7 +21,7 @@ use crate::operation::{ConfigGuard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::Text;
+use crate::text::{Message, Say, count, fail, text};
 
 const VERSION: u32 = 1;
 const MANIFEST: &str = "manifest.json";
@@ -159,17 +159,14 @@ pub fn check_recovery_marker(paths: &Paths, name: &str) -> crate::Result<()> {
         Err(err) => {
             return Err(crate::Error::Io {
                 source: err,
-                context: Text::plain(format!("failed to inspect {}", marker.display())),
+                context: text!("core-files-inspect", path = marker),
             });
         }
     };
     if exists {
         return Err(crate::Error::ConfigInvalid {
             path: paths.environment_config(name),
-            message: Text::plain(format!(
-                "interrupted snapshot restore; run `wineo snapshot recover {name}`"
-            ))
-            .into(),
+            message: text!("core-snapshot-interrupted", name).into(),
         });
     }
     Ok(())
@@ -201,7 +198,7 @@ pub fn inspect_create_with(
     let snapshot = paths.snapshot_root(&prefix, name).join(label);
     import::reject_overlapping_paths(&prefix, &snapshot)?;
     if fs::symlink_metadata(&snapshot).is_ok() {
-        bail!("snapshot `{label}` already exists");
+        fail!("core-snapshot-exists", label);
     }
     Ok(CreateInspection {
         name: name.to_owned(),
@@ -259,7 +256,7 @@ pub fn create_reviewed_with(
     let parent = reviewed
         .snapshot
         .parent()
-        .ok_or_else(|| anyhow!("snapshot has no parent"))?;
+        .say(|| text!("core-snapshot-no-parent"))?;
     ensure_storage_dirs(parent)?;
     let staging = import::Staging::new_in(".wineo-create-", parent)?;
     let staged_prefix = staging.path().join("prefix");
@@ -276,10 +273,10 @@ pub fn create_reviewed_with(
         events(SnapshotEvent::Progress(progress))
     })? != reviewed.fingerprint
     {
-        bail!("prefix changed while creating snapshot; retry");
+        fail!("core-snapshot-prefix-changed");
     }
     if fs::read_to_string(paths.environment_config(&reviewed.name))? != reviewed.config_text {
-        bail!("config changed while creating snapshot; retry");
+        fail!("core-snapshot-config-changed");
     }
     import::validate_staged_prefix(
         &staged_prefix,
@@ -375,10 +372,7 @@ pub fn inspect_restore_with(
     // The old prefix is deleted after the swap, and that would reach into
     // whatever is mounted inside it.
     if let Some(mount) = crate::trash::foreign_mount(&prefix)? {
-        bail!(
-            "{name}'s prefix has a mount at {}. Unmount it first.",
-            mount.display()
-        );
+        fail!("core-snapshot-mount", name, path = mount);
     }
     let current = inspect_prefix(paths, global, &env, &prefix, cancel, &mut progress)?;
     let snapshot = paths.snapshot_root(&prefix, name).join(label);
@@ -389,10 +383,10 @@ pub fn inspect_restore_with(
     let gog_id_added = saved_gog_id(paths, name, &saved)?;
     let epic_id_added = saved_epic_id(paths, name, env.config.epic_id.as_deref(), &saved)?;
     let Some(saved) = saved.wine() else {
-        bail!("snapshot config points to a different prefix");
+        fail!("core-snapshot-config-elsewhere");
     };
     if paths::resolve(&paths.config_path(&saved.prefix)?) != prefix {
-        bail!("snapshot config points to a different prefix");
+        fail!("core-snapshot-config-elsewhere");
     }
     let snap_prefix = snapshot.join("prefix");
     import::validate_staged_prefix(&snap_prefix, &snap_prefix, manifest.layout)?;
@@ -457,7 +451,7 @@ pub fn restore_reviewed_with(
     let parent = reviewed
         .prefix
         .parent()
-        .ok_or_else(|| anyhow!("prefix has no parent"))?;
+        .say(|| text!("core-snapshot-prefix-no-parent"))?;
     let staging = import::Staging::new_in(".wineo-restore-", parent)?;
     let staging_path = staging.path().to_owned();
     // A saved link into the live prefix is internal to what the restore
@@ -508,11 +502,12 @@ pub fn restore_reviewed_with(
     let staging_path = staging.keep();
     if let Err(err) = write_marker(&marker_path, &stored) {
         if fs::symlink_metadata(&marker_path).is_ok() {
-            bail!(
-                "restore stopped while publishing recovery marker: {err}; staged prefix remains at {}; marker at {}; run `wineo snapshot recover {}`",
-                staging_path.display(),
-                marker_path.display(),
-                reviewed.name
+            fail!(
+                "core-snapshot-restore-marker-unfinished",
+                error = Message::top(&err),
+                staged = staging_path,
+                marker = marker_path,
+                name = reviewed.name
             );
         } else {
             remove_tree(&staging_path)?;
@@ -548,41 +543,37 @@ pub fn restore_reviewed_with(
     })();
     if let Err(err) = result {
         if let Err(rollback) = rollback_locked(paths, &marker_path, &marker, &config_lock) {
-            bail!(
-                "restore failed: {err}; rollback failed: {rollback}; original copy at {}; recovery marker at {}; run `wineo snapshot recover {}`",
-                staging_path.display(),
-                marker_path.display(),
-                reviewed.name
+            fail!(
+                "core-snapshot-restore-failed",
+                error = Message::top(&err),
+                rollback = Message::top(&rollback),
+                staged = staging_path,
+                marker = marker_path,
+                name = reviewed.name
             );
         }
         return Err(err);
     }
     if let Err(err) = fs::remove_file(&marker_path) {
         if let Err(rollback) = rollback_locked(paths, &marker_path, &marker, &config_lock) {
-            bail!(
-                "restore could not clear marker: {err}; rollback failed: {rollback}; original copy at {}; recovery marker at {}; run `wineo snapshot recover {}`",
-                staging_path.display(),
-                marker_path.display(),
-                reviewed.name
+            fail!(
+                "core-snapshot-restore-marker-kept",
+                error = Message::top_error(&err),
+                rollback = Message::top(&rollback),
+                staged = staging_path,
+                marker = marker_path,
+                name = reviewed.name
             );
         }
         return Err(err.into());
     }
-    sync_dir(marker_path.parent().unwrap()).with_context(|| {
-        format!(
-            "restore completed, but marker durability is uncertain; old prefix remains at {}",
-            staging_path.display()
-        )
-    })?;
+    sync_dir(marker_path.parent().unwrap())
+        .say(|| text!("core-snapshot-restore-marker-unsure", path = staging_path))?;
     let retained_old_prefix = if old_is_subvolume {
         Some(staging_path.clone())
     } else {
-        remove_tree(&staging_path).with_context(|| {
-            format!(
-                "restored environment, but old prefix remains at {}",
-                staging_path.display()
-            )
-        })?;
+        remove_tree(&staging_path)
+            .say(|| text!("core-snapshot-restore-old-kept", path = staging_path))?;
         None
     };
     events(SnapshotEvent::Progress(ImportProgress::Finished {
@@ -610,9 +601,11 @@ fn saved_gog_id(paths: &Paths, name: &str, saved: &EnvironmentConfig) -> Result<
             if let Some(state) = owned.iter().find(|state| !state.is_game(gog_id))
                 && !owned.iter().any(|state| state.is_game(gog_id))
             {
-                bail!(
-                    "The snapshot's gog_id {gog_id} doesn't match {name}'s GOG game {}.",
-                    state.gog_id().map_or_else(String::new, |id| id.to_string())
+                fail!(
+                    "core-snapshot-gog-other",
+                    id = gog_id,
+                    name,
+                    current = state.gog_id().map_or_else(String::new, |id| id.to_string())
                 );
             }
             Ok(None)
@@ -620,7 +613,7 @@ fn saved_gog_id(paths: &Paths, name: &str, saved: &EnvironmentConfig) -> Result<
         None => {
             let ids: BTreeSet<u64> = owned.iter().filter_map(|state| state.gog_id()).collect();
             if ids.len() > 1 {
-                bail!("{name} owns more than one GOG game folder.");
+                fail!("core-snapshot-gog-several", name);
             }
             Ok(ids.into_iter().next().map(|id| id.to_string()))
         }
@@ -646,7 +639,7 @@ fn saved_epic_id(
     match (current, saved.epic_id.as_deref()) {
         (Some(current), None) => Ok(Some(current.to_owned())),
         (Some(current), Some(saved)) if saved != current => {
-            bail!("The snapshot's epic_id {saved} doesn't match {name}'s Epic game {current}.")
+            fail!("core-snapshot-epic-other", id = saved, name, current)
         }
         (None, Some(saved)) => {
             if let Some(other) = crate::epic::game::owners(paths, saved)?
@@ -682,7 +675,7 @@ pub fn delete(paths: &Paths, name: &str, label: &str) -> Result<()> {
     let _config_lock = locks.config(&paths.environment_config(name))?;
     let (_, _, current_prefix) = registered(paths, name)?;
     if current_prefix != prefix {
-        bail!("environment prefix changed; retry");
+        fail!("core-snapshot-delete-prefix-changed");
     }
     let snapshot = paths.snapshot_root(&prefix, name).join(label);
     read_manifest(paths, &snapshot, name, label, &prefix)?;
@@ -694,7 +687,7 @@ pub fn delete(paths: &Paths, name: &str, label: &str) -> Result<()> {
 /// Recovery still checks runtime, locks, directory identity, and contents when applied.
 pub fn inspect_recovery(paths: &Paths, name: &str) -> Result<()> {
     if !name::is_valid(name) || !paths.environment_config(name).is_file() {
-        bail!("unknown environment `{name}`");
+        fail!("core-snapshot-environment-unknown", name);
     }
     let marker = read_marker(paths, &marker_path(paths, name), name)?;
     validate_marker_config(paths, name, &marker)
@@ -702,7 +695,7 @@ pub fn inspect_recovery(paths: &Paths, name: &str) -> Result<()> {
 
 pub fn recover(paths: &Paths, name: &str) -> Result<()> {
     if !name::is_valid(name) || !paths.environment_config(name).is_file() {
-        bail!("unknown environment `{name}`");
+        fail!("core-snapshot-environment-unknown", name);
     }
     let path = marker_path(paths, name);
     let marker = read_marker(paths, &path, name)?;
@@ -717,15 +710,21 @@ pub fn recover(paths: &Paths, name: &str) -> Result<()> {
     check_config_target(paths, name, &marker, &config_lock)?;
     // Rollback deletes whichever tree is not put back.
     environment::check_nesting(paths, name, &marker.prefix).map_err(|err| match err {
-        crate::Error::UnreadableEnvironments(names) => anyhow!(
-            "{} can't be read, so it's unknown whether its prefix is inside {name}'s. Fix it and run `wineo snapshot recover {name}` again.",
-            names
+        crate::Error::UnreadableEnvironments(names) => {
+            let configs: Vec<PathBuf> = names
                 .iter()
-                .map(|other| paths.environment_config(other).display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        ),
-        err => err.into(),
+                .map(|other| paths.environment_config(other))
+                .collect();
+            let configs = crate::text::list(&configs, text!("core-list-comma"));
+            text!(
+                "core-snapshot-recover-unread",
+                count = count(names.len()),
+                configs,
+                name
+            )
+            .into()
+        }
+        err => anyhow::Error::from(err),
     })?;
     rollback_locked(paths, &path, &marker, &config_lock)
 }
@@ -749,11 +748,12 @@ fn check_config_target(
         _ => restored.clone(),
     };
     if recorded != now {
-        bail!(
-            "{} now leads to {}, but the restore was writing {}, so nothing was changed. Point it back and run `wineo snapshot recover {name}` again.",
-            paths.environment_config(name).display(),
-            now.display(),
-            restored.display()
+        fail!(
+            "core-snapshot-recover-config-moved",
+            config = paths.environment_config(name),
+            now,
+            restored,
+            name
         );
     }
     Ok(())
@@ -762,10 +762,10 @@ fn check_config_target(
 fn validate_marker_config(paths: &Paths, name: &str, marker: &RestoreMarker) -> Result<()> {
     let config = EnvironmentConfig::parse(&paths.environment_config(name), &marker.old_config)?;
     let Some(wine) = config.wine() else {
-        bail!("restore marker config points to a different prefix");
+        fail!("core-snapshot-marker-elsewhere");
     };
     if paths::resolve(&paths.config_path(&wine.prefix)?) != marker.prefix {
-        bail!("restore marker config points to a different prefix");
+        fail!("core-snapshot-marker-elsewhere");
     }
     Ok(())
 }
@@ -786,7 +786,7 @@ fn prefix_identity(paths: &Paths, prefix: &Path) -> Result<PathBuf> {
     }
     paths
         .portable_relative(prefix)
-        .ok_or_else(|| anyhow!("prefix is outside the portable folder"))
+        .say(|| text!("core-snapshot-prefix-outside"))
 }
 
 /// Points a copied snapshot's manifest at `prefix`, named the way `to` names
@@ -836,14 +836,14 @@ fn inspect_prefix(
     let inspected =
         import::inspect_root_with(prefix, runner.as_ref(), wine.arch, cancel, progress)?;
     if inspected.source_root != prefix {
-        bail!("configured prefix root changed during inspection");
+        fail!("core-snapshot-prefix-moved");
     }
     Ok(inspected)
 }
 
 fn validate_label(label: &str) -> Result<()> {
     if !name::is_valid(label) {
-        bail!("invalid snapshot label `{label}`");
+        fail!("core-snapshot-label-invalid", label);
     }
     Ok(())
 }
@@ -851,9 +851,10 @@ fn validate_label(label: &str) -> Result<()> {
 fn check_sharing(paths: &Paths, name: &str, prefix: &Path) -> Result<()> {
     let shared = environment::checked_sharing(paths, name, prefix)?;
     if !shared.names.is_empty() {
-        bail!(
-            "prefix is shared with environment(s): {}",
-            shared.names.join(", ")
+        fail!(
+            "core-snapshot-shared",
+            count = count(shared.names.len()),
+            names = crate::text::list(&shared.names, text!("core-list-comma"))
         );
     }
     Ok(())
@@ -866,7 +867,7 @@ fn ensure_create_same(a: &CreateInspection, b: &CreateInspection) -> Result<()> 
         || a.config_text != b.config_text
         || a.fingerprint != b.fingerprint
     {
-        bail!("reviewed environment changed; inspect it again");
+        fail!("core-snapshot-review-changed");
     }
     Ok(())
 }
@@ -884,7 +885,7 @@ fn ensure_restore_same(a: &RestoreInspection, b: &RestoreInspection) -> Result<(
         || a.current_fingerprint != b.current_fingerprint
         || a.snapshot_fingerprint != b.snapshot_fingerprint
     {
-        bail!("reviewed restore changed; inspect it again");
+        fail!("core-snapshot-restore-review-changed");
     }
     Ok(())
 }
@@ -896,14 +897,11 @@ fn read_manifest(
     label: &str,
     prefix: &Path,
 ) -> Result<Manifest> {
-    ensure_directory(
-        path.parent()
-            .ok_or_else(|| anyhow!("snapshot has no parent"))?,
-    )?;
+    ensure_directory(path.parent().say(|| text!("core-snapshot-no-parent"))?)?;
     ensure_directory(
         path.parent()
             .and_then(Path::parent)
-            .ok_or_else(|| anyhow!("snapshot storage has no parent"))?,
+            .say(|| text!("core-snapshot-storage-no-parent"))?,
     )?;
     ensure_directory(path)?;
     ensure_regular(&path.join(MANIFEST))?;
@@ -913,10 +911,7 @@ fn read_manifest(
         || manifest.label != label
         || manifest.prefix != prefix_identity(paths, prefix)?
     {
-        bail!(
-            "snapshot manifest does not match `{name}/{label}` and prefix {}",
-            prefix.display()
-        );
+        fail!("core-snapshot-manifest-mismatch", name, label, prefix);
     }
     ensure_directory(&path.join("prefix"))?;
     ensure_regular(&path.join("config.toml"))?;
@@ -926,7 +921,7 @@ fn read_manifest(
 fn ensure_storage_dirs(parent: &Path) -> Result<()> {
     let root = parent
         .parent()
-        .ok_or_else(|| anyhow!("snapshot storage has no parent"))?;
+        .say(|| text!("core-snapshot-storage-no-parent"))?;
     if !root.exists() {
         fs::create_dir(root)?;
     }
@@ -939,14 +934,14 @@ fn ensure_storage_dirs(parent: &Path) -> Result<()> {
 
 fn ensure_directory(path: &Path) -> Result<()> {
     if !fs::symlink_metadata(path)?.file_type().is_dir() {
-        bail!("expected directory without symlink: {}", path.display());
+        fail!("core-snapshot-not-directory", path);
     }
     Ok(())
 }
 
 fn ensure_regular(path: &Path) -> Result<()> {
     if !fs::symlink_metadata(path)?.file_type().is_file() {
-        bail!("expected regular file: {}", path.display());
+        fail!("core-snapshot-not-file", path);
     }
     Ok(())
 }
@@ -958,7 +953,7 @@ fn marker_path(paths: &Paths, name: &str) -> PathBuf {
 fn write_marker(path: &Path, marker: &RestoreMarker) -> Result<()> {
     let parent = path
         .parent()
-        .ok_or_else(|| anyhow!("marker has no parent"))?;
+        .say(|| text!("core-snapshot-marker-no-parent"))?;
     fs::create_dir_all(parent)?;
     ensure_directory(parent)?;
     let mut file = tempfile::NamedTempFile::new_in(parent)?;
@@ -973,14 +968,14 @@ fn read_marker(paths: &Paths, path: &Path, name: &str) -> Result<RestoreMarker> 
     let mut marker: RestoreMarker = serde_json::from_slice(&fs::read(path)?)?;
     if let Some(root) = paths.portable_root() {
         if marker.prefix.is_absolute() || marker.staging.is_absolute() {
-            bail!("invalid restore marker at {}", path.display());
+            fail!("core-snapshot-marker-invalid", path);
         }
         marker.prefix = root.join(&marker.prefix);
         marker.staging = root.join(&marker.staging);
         if marker.config_target.as_ref().is_some_and(|target| {
             !target.is_absolute() && target.components().any(|part| part == Component::ParentDir)
         }) {
-            bail!("invalid restore marker at {}", path.display());
+            fail!("core-snapshot-marker-invalid", path);
         }
         marker.config_target = marker.config_target.map(|target| root.join(target));
     }
@@ -997,7 +992,7 @@ fn read_marker(paths: &Paths, path: &Path, name: &str) -> Result<RestoreMarker> 
             .file_name()
             .is_some_and(|s| s.to_string_lossy().starts_with(".wineo-restore-"))
     {
-        bail!("invalid restore marker at {}", path.display());
+        fail!("core-snapshot-marker-invalid", path);
     }
     Ok(marker)
 }
@@ -1014,19 +1009,19 @@ fn rollback_locked(
             .old_directory
             .matches(directory_identity(&marker.staging)?)
         {
-            bail!(
-                "cannot identify original prefix at {} or {}",
-                marker.prefix.display(),
-                marker.staging.display()
+            fail!(
+                "core-snapshot-original-unknown",
+                prefix = marker.prefix,
+                staged = marker.staging
             );
         }
         if import::fingerprint(&marker.staging)? != marker.old_fingerprint {
-            bail!("original prefix changed at {}", marker.staging.display());
+            fail!("core-snapshot-original-changed", path = marker.staging);
         }
         exchange(&marker.prefix, &marker.staging)?;
         sync_dir(marker.prefix.parent().unwrap())?;
     } else if import::fingerprint(&marker.prefix)? != marker.old_fingerprint {
-        bail!("original prefix changed at {}", marker.prefix.display(),);
+        fail!("core-snapshot-original-changed", path = marker.prefix);
     }
     let config_path = paths.environment_config(&marker.environment);
     // Build discovery must not leave the exchanged prefix awaiting recovery.
@@ -1048,12 +1043,8 @@ fn rollback_locked(
     )?;
     fs::remove_file(marker_path)?;
     sync_dir(marker_path.parent().unwrap())?;
-    remove_tree(&marker.staging).with_context(|| {
-        format!(
-            "original prefix is back, but the restored copy remains at {}",
-            marker.staging.display()
-        )
-    })?;
+    remove_tree(&marker.staging)
+        .say(|| text!("core-snapshot-recover-copy-kept", path = marker.staging))?;
     Ok(())
 }
 
@@ -1075,7 +1066,7 @@ fn with_config_build_locks<T>(
 fn directory_identity(path: &Path) -> Result<DirectoryIdentity> {
     let seen = crate::files::observe(path)?
         .filter(|seen| seen.kind == rustix::fs::FileType::Directory)
-        .ok_or_else(|| anyhow!("expected directory without symlink: {}", path.display()))?;
+        .say(|| text!("core-snapshot-not-directory", path))?;
     Ok(DirectoryIdentity {
         device: seen.device,
         inode: seen.inode,
@@ -1092,13 +1083,7 @@ fn exchange(a: &Path, b: &Path) -> Result<()> {
         b,
         RenameFlags::EXCHANGE,
     )
-    .with_context(|| {
-        format!(
-            "atomic directory exchange unavailable for {} and {}",
-            a.display(),
-            b.display()
-        )
-    })
+    .say(|| text!("core-snapshot-exchange", prefix = a, staged = b))
 }
 
 fn write_synced(path: &Path, content: &[u8]) -> Result<()> {
@@ -1117,20 +1102,16 @@ fn write_config_atomic(path: &Path, content: &str) -> Result<()> {
 fn sync_dir(path: &Path) -> Result<()> {
     File::open(path)?
         .sync_all()
-        .with_context(|| format!("failed to sync {}", path.display()))
+        .say(|| text!("core-files-sync", path))
 }
 
 fn remove_tree(path: &Path) -> Result<()> {
     ensure_directory(path)?;
     // remove_dir_all would empty a mount before failing on its mount point.
     if let Some(mount) = crate::trash::foreign_mount(path)? {
-        bail!(
-            "{} has a mount at {}, so it was kept",
-            path.display(),
-            mount.display()
-        );
+        fail!("core-snapshot-tree-mount", path, mount);
     }
-    fs::remove_dir_all(path).with_context(|| format!("failed to remove {}", path.display()))
+    fs::remove_dir_all(path).say(|| text!("core-files-remove", path))
 }
 
 fn is_btrfs_subvolume(path: &Path) -> Result<bool> {

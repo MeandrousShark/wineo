@@ -926,6 +926,24 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
 }
 
 #[test]
+fn a_copys_review_words_what_changes() {
+    let f = Fixture::new();
+    let game = f.script("game.sh", GAME);
+    f.native("dusk", &format!("{}desktop = true\n", target(&game)));
+    let dir = f.root.path().join("usb");
+    for args in [
+        &["clone", "dusk", "copy"][..],
+        &["portable", "copy", "dusk", "--to", dir.to_str().unwrap()][..],
+    ] {
+        let output = common::pseudo::pseudo(&f).args(args).output().unwrap();
+        assert_success(&output);
+        let out = stdout(&output);
+        assert!(out.contains("targets.game.desktop"), "{out}");
+        assert!(!out.contains("disabled"), "{out}");
+    }
+}
+
+#[test]
 fn portable_copy_takes_a_native_config_and_lists_host_paths() {
     let f = Fixture::new();
     let game = f.script("game.sh", GAME);
