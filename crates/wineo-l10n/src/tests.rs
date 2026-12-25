@@ -1639,6 +1639,7 @@ fn b() {}"#,
         r#"Text::plain(format!("{a}..."));"#,
         r#"Text::plain("");"#,
         r#"bail!("{too_many_words}");"#,
+        r#"Text::plain(format!("{a} h"));"#,
         // Core's sentences, and a value from elsewhere.
         r#"bail!(text!("core-no-way"));"#,
         r#"a.context(|| text!("core-no-way", b = "no way"));"#,
