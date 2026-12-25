@@ -732,7 +732,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             generation,
             Err(tr!(
                 "store-install-interrupted",
-                hint = finish_hint(&epic.paths, "offline-game")
+                hint = finish_hint(&epic.paths, "offline-game").whole()
             )
             .into()),
         ));
@@ -786,11 +786,39 @@ fn a_problem_after_an_install_is_worded_when_its_shown() {
         assert!(text.contains("NO PYTHON"), "{text}");
         assert!(!text.contains(own), "{text}");
     }
-    let stopped = unfinished(&error, "HINT".to_owned());
-    assert_eq!(
-        stopped.whole(),
-        "Epic needs Python 3.10 or newer to run Legendary. HINT"
-    );
-    let text = wineo_l10n::with_catalog(PSEUDO, CATALOG, || stopped.whole());
-    assert_eq!(text, "NO PYTHON HINT");
+}
+
+/// How to finish an install is worded when it's drawn, as its failure is.
+#[test]
+fn a_stopped_installs_hint_follows_a_change_of_language() {
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let epic = Epic::new();
+    let config = epic.paths.environment_config("game");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(config, "").unwrap();
+    let error = anyhow::Error::from(wineo_core::epic::Error::Python);
+    for (name, words) in [
+        (
+            "game",
+            (|| tr!("store-finish-install-library", name = "game")) as fn() -> String,
+        ),
+        ("other", || tr!("store-finish-install-again")),
+    ] {
+        let hint = || finish_hint(&epic.paths, name);
+        let english = words();
+        let stopped = unfinished(&error, hint());
+        assert_eq!(
+            stopped.whole(),
+            format!("Epic needs Python 3.10 or newer to run Legendary. {english}")
+        );
+        let canceled = interrupted(hint());
+        assert!(canceled.contains(&english), "{canceled}");
+        wineo_l10n::with_catalog(PSEUDO, CATALOG, || {
+            assert_eq!(stopped.whole(), format!("NO PYTHON {}", words()));
+            let text = canceled.whole();
+            assert!(text.contains(&words()), "{text}");
+            assert!(!text.contains(&english), "{text}");
+        });
+    }
 }

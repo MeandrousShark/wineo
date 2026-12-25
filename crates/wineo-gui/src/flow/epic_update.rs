@@ -528,14 +528,14 @@ pub(crate) fn update_with(
         Ok(updated) => updated,
         Err(error) if update::is_cancel(&error) || token.is_canceled() => {
             return Err(match left {
-                Some(work) => interrupted(plan.environment(), work).into(),
-                None => canceled().into(),
+                Some(work) => interrupted(plan.environment(), work),
+                None => Saying::said(canceled),
             });
         }
         Err(error) => {
             let message = Saying::of(&error);
             return Err(match left {
-                Some(_) => Saying::Hinted(Box::new(message), finish_hint(plan.environment())),
+                Some(_) => message.with_hint(finish_hint(plan.environment())),
                 None => message,
             });
         }
@@ -544,15 +544,17 @@ pub(crate) fn update_with(
 }
 
 /// Which button finishes it, as GOG's update page says.
-fn finish_hint(name: &str) -> String {
-    tr!("store-finish-update-hint", name = name)
+fn finish_hint(name: &str) -> Saying {
+    let name = name.to_owned();
+    Saying::said(move || tr!("store-finish-update-hint", name = name.as_str()))
 }
 
-fn interrupted(name: &str, work: Work) -> String {
+fn interrupted(name: &str, work: Work) -> Saying {
+    let hint = finish_hint(name);
     if work == Work::Repair {
-        tr!("epic-repair-interrupted", hint = finish_hint(name))
+        Saying::said(move || tr!("epic-repair-interrupted", hint = hint.whole()))
     } else {
-        tr!("store-update-interrupted", hint = finish_hint(name))
+        Saying::said(move || tr!("store-update-interrupted", hint = hint.whole()))
     }
 }
 

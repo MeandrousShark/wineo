@@ -318,7 +318,7 @@ fn every_stage_of_an_epic_update_is_all_from_catalogs() {
         look(&mut sweep, "canceling", &page);
         let _ = page.update(Event::Finished(
             generation,
-            Err(interrupted("offline-game", Work::Update).into()),
+            Err(interrupted("offline-game", Work::Update)),
         ));
         look(&mut sweep, "interrupted", &page);
         let done = update_with(&epic.paths, &plan, install::STALL, &Token::new(), |_| {}).unwrap();
@@ -330,4 +330,26 @@ fn every_stage_of_an_epic_update_is_all_from_catalogs() {
         sweep.done();
         assert!(epic.sweep().is_empty());
     });
+}
+
+/// How to finish an update is worded when it's drawn, and so is what's
+/// around it.
+#[test]
+fn a_stopped_updates_hint_follows_a_change_of_language() {
+    const PSEUDO: &str = "en-x-pseudo";
+    let hint = || tr!("store-finish-update-hint", name = "game");
+    let english = hint();
+    let failed = Saying::from(wineo_core::text::Text::plain("It stopped"));
+    for saying in [
+        interrupted("game", Work::Repair),
+        interrupted("game", Work::Update),
+        failed.with_hint(finish_hint("game")),
+    ] {
+        assert!(saying.contains(&english), "{saying}");
+        wineo_l10n::with_language(PSEUDO, || {
+            let text = saying.whole();
+            assert!(text.contains(&hint()), "{text}");
+            assert!(!text.contains(&english), "{text}");
+        });
+    }
 }

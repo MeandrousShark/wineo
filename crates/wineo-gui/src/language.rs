@@ -99,9 +99,7 @@ pub(crate) enum Saying {
     Own(String),
     Core(Message),
     /// With the app's own sentence after it, saying what to do.
-    Hinted(Box<Self>, String),
-    /// `Hinted` with a hint each draw words too.
-    Followed(Box<Self>, Box<Self>),
+    Hinted(Box<Self>, Box<Self>),
     /// Ended with a full stop, for one that isn't a sentence of its own.
     Stopped(Box<Self>),
     /// Each on a line of its own.
@@ -200,8 +198,8 @@ impl Saying {
     /// adds no other.
     pub(crate) fn with_hint(self, hint: impl Into<Self>) -> Self {
         match self {
-            Self::Hinted(..) | Self::Followed(..) => self,
-            saying => Self::Followed(Box::new(saying), Box::new(hint.into())),
+            Self::Hinted(..) => self,
+            saying => Self::Hinted(Box::new(saying), Box::new(hint.into())),
         }
     }
 
@@ -212,8 +210,7 @@ impl Saying {
         match self {
             Self::Own(text) => text.clone(),
             Self::Core(text) => text.to_string(),
-            Self::Hinted(saying, hint) => hinted(&stopped_english(&saying.english()), hint),
-            Self::Followed(saying, hint) => {
+            Self::Hinted(saying, hint) => {
                 hinted(&stopped_english(&saying.english()), &hint.english())
             }
             Self::Stopped(saying) => stopped_english(&saying.english()),
@@ -233,10 +230,6 @@ impl Saying {
             Self::Own(text) => Self::Own(paths.contract_text(&text)),
             Self::Core(text) => Self::Core(text.contracted(paths)),
             Self::Hinted(saying, hint) => Self::Hinted(
-                Box::new(saying.contracted(paths)),
-                paths.contract_text(&hint),
-            ),
-            Self::Followed(saying, hint) => Self::Followed(
                 Box::new(saying.contracted(paths)),
                 Box::new(hint.contracted(paths)),
             ),
@@ -268,10 +261,7 @@ impl Saying {
         match self {
             Self::Own(text) => text.clone().into(),
             Self::Core(text) => message(text),
-            Self::Hinted(saying, hint) => {
-                saying.worded().inside(|text| hinted(&stopped(&text), hint))
-            }
-            Self::Followed(saying, hint) => saying
+            Self::Hinted(saying, hint) => saying
                 .worded()
                 .inside(|text| hinted(&stopped(&text), &hint.whole())),
             Self::Stopped(saying) => saying.worded().inside(|text| stopped(&text)),

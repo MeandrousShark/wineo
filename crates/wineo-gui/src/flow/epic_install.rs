@@ -883,12 +883,17 @@ fn unrecoverable(error: &anyhow::Error) -> bool {
 
 /// How to finish an install that stopped: from the library once its
 /// environment exists, else by installing it again, as GOG's says.
-fn finish_hint(paths: &Paths, name: &str) -> String {
+fn finish_hint(paths: &Paths, name: &str) -> Saying {
     if !name.is_empty() && paths.environment_config(name).exists() {
-        tr!("store-finish-install-library", name = name)
+        let name = name.to_owned();
+        Saying::said(move || tr!("store-finish-install-library", name = name.as_str()))
     } else {
-        tr!("store-finish-install-again")
+        Saying::said(|| tr!("store-finish-install-again"))
     }
+}
+
+fn interrupted(hint: Saying) -> Saying {
+    Saying::said(move || tr!("store-install-interrupted", hint = hint.whole()))
 }
 
 /// Runs the install with a line for each step, then adds `extras`.
@@ -930,13 +935,9 @@ pub(crate) fn install_with(
         Ok(installed) => installed,
         Err(error) if install::is_cancel(&error) || token.is_canceled() => {
             return Err(if install::left_unfinished(paths, app) {
-                tr!(
-                    "store-install-interrupted",
-                    hint = finish_hint(paths, plan.environment())
-                )
-                .into()
+                interrupted(finish_hint(paths, plan.environment()))
             } else {
-                canceled().into()
+                Saying::said(canceled)
             });
         }
         // The mark there is the other install's, which is still going.
@@ -981,9 +982,13 @@ pub(crate) fn install_with(
 }
 
 /// Why an install stopped, and how to finish it.
-fn unfinished(error: &anyhow::Error, hint: String) -> Saying {
+fn unfinished(error: &anyhow::Error, hint: Saying) -> Saying {
     let error = Saying::of(error);
-    Saying::made(move || error.worded().inside(|error| format!("{error} {hint}")))
+    Saying::made(move || {
+        error
+            .worded()
+            .inside(|error| format!("{error} {}", hint.whole()))
+    })
 }
 
 fn skipped_art(error: &anyhow::Error) -> Saying {
