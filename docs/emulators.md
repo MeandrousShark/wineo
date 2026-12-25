@@ -216,6 +216,9 @@ target. It looks for the part the import wrote: `-e` and the ROM for Dolphin,
 When the default target has no such part, the game starts without its settings,
 with a warning, and `wineo validate` says so too.
 
+If your script takes a `-v`, `-C`, `-e`, or `-L` of its own, put `--` after the
+script's options, so wineo can tell them from the emulator's.
+
 Your own `-C` and `-v` options for Dolphin beat wineo's.
 
 PCSX2 can't take settings for one game in its stable releases yet. Until it can,
