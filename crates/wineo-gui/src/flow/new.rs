@@ -1453,6 +1453,8 @@ impl Page {
             Event::Progress(generation, line)
                 if generation == self.generation && self.stage == Stage::Working =>
             {
+                // The log is a transcript, like the tools page's: a line stays
+                // as it was worded, whatever the language does later.
                 let logged = format!("{}\n", line.whole());
                 self.status = line;
                 if self.append_log(&logged) {

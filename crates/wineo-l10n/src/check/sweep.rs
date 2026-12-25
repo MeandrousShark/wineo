@@ -4,10 +4,10 @@
 //! What they can't see: English that has the form of a path, an address, or a
 //! flag, like `/gone` or `--gone`; a word that's also in the test's data or a
 //! product's name; an error of wineo's inside a longer text a test names as
-//! its data; and a message that's only a couple of words between two values,
-//! like `{ $name } is busy { $doing }`, named the same way.
+//! its data; and a message of nothing but joining words, like
+//! `{ $name } is busy { $doing }`, named the same way.
 
-use fluent_syntax::ast::{Entry, Expression, Pattern, PatternElement};
+use fluent_syntax::ast::{Entry, Expression, InlineExpression, Pattern, PatternElement};
 
 use crate::bundles::parse;
 use crate::languages::EN_US;
@@ -53,24 +53,27 @@ fn flat(text: &str) -> String {
     kept
 }
 
-/// Whether a message of these parts has words of its own to know it by: all
-/// of it when it takes no value, a word before the first value or after the
-/// last, or a few between two. Less than that, like `, and `, only joins
-/// values, and is in anyone's text.
+/// Words that only join the values around them, so a message with no others
+/// fits anyone's text.
+const JOINERS: &[&str] = &[
+    "and",
+    "or",
+    "in",
+    "of",
+    "is",
+    "busy",
+    "core",
+    "replacing",
+    "exited",
+];
+
+/// Whether a message of these parts has a word of its own to know it by. A
+/// single letter, like a unit's, isn't one.
 fn says_something(parts: &[String]) -> bool {
-    const A_FEW: usize = 3;
-    let words = |part: &String| {
-        part.split(|c: char| !c.is_alphabetic())
-            .filter(|word| word.chars().count() > 1)
-            .count()
-    };
-    match parts {
-        [only] => words(only) > 0,
-        [first, middle @ .., last] => {
-            words(first) + words(last) > 0 || middle.iter().any(|part| words(part) >= A_FEW)
-        }
-        [] => false,
-    }
+    parts
+        .iter()
+        .flat_map(|part| part.split(|c: char| !c.is_alphabetic()))
+        .any(|word| word.chars().count() > 1 && !JOINERS.contains(&word))
 }
 
 /// Every form `pattern` can take, each as the text between its placeables.
@@ -94,6 +97,14 @@ fn forms(pattern: &Pattern<&str>) -> Vec<Vec<String>> {
                     .iter()
                     .flat_map(|before| picked.iter().map(|after| glued(before, after)))
                     .collect();
+            }
+            // Text in quotes, like the spaces that indent a line.
+            PatternElement::Placeable {
+                expression: Expression::Inline(InlineExpression::StringLiteral { value }),
+            } => {
+                for form in &mut found {
+                    form.last_mut().expect("it starts with one").push_str(value);
+                }
             }
             PatternElement::Placeable { .. } => {
                 for form in &mut found {
@@ -190,6 +201,10 @@ seven = { $name } is busy { $doing }
 eight = Remove { $name }?
 nine = { $name } settings
 ten = { $name } couldn't be moved to { $path }
+twelve = { $name } belongs to { $owner }.
+thirteen = { $count } already imported: { $names }
+fourteen = { $rom }, core { $core }
+fifteen = { \"  \" }config: { $path }
 eleven =
     This removes { $name }
     from the library.
@@ -213,6 +228,9 @@ five =
             "Remove hades?",
             "hades settings",
             "hades couldn't be moved to /tmp/a",
+            "/tmp/a belongs to hades",
+            "2 already imported: hades, tunic",
+            "  config: /tmp/a",
             "This removes hades from the library",
             "This removes hades\nfrom the library.",
             // The shared ones too.
@@ -227,6 +245,8 @@ five =
             "Rock, Paper, and Scissors",
             "expected a, b, and c",
             "the device is busy right now",
+            "a planet, core and all",
+            "invalid config: parse error",
             "hades is busy",
             "It left 3 old files behind",
             "still busy",

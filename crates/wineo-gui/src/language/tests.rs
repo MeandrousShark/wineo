@@ -32,14 +32,36 @@ fn no_code_flattens_an_error() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Files that pass `Saying::plain` as a function, how often, and why what it's
+/// given isn't kept.
+const DRAWN: &[(&str, usize, &str)] = &[
+    (
+        "flow/emulated/view.rs",
+        2,
+        "a tile's words, made for each draw",
+    ),
+    ("flow/epic.rs", 2, "a tile's words, made for each draw"),
+    ("flow/gog.rs", 2, "a tile's words, made for each draw"),
+    ("flow/steam.rs", 1, "a tile's words, made for each draw"),
+    (
+        "settings/view.rs",
+        1,
+        "a list's problem, made for each draw",
+    ),
+];
+
 /// Each line of `source` that hands `Saying::plain` words made then and
-/// there, which would stay in the language they were made in.
+/// there, which would stay in the language they were made in, or passes it as
+/// a function.
 fn kept_words(source: &str) -> Vec<usize> {
-    const MADE: &[&str] = &["tr!(", ".whole()", ".within(", "language::"];
+    const MADE: &[&str] = &["tr!(", ".whole()", ".within(", "language::", "words::"];
     source
-        .match_indices("Saying::plain(")
-        .filter(|(at, opening)| {
-            let inside = &source[at + opening.len()..];
+        .match_indices("Saying::plain")
+        .filter(|(at, name)| {
+            // Passed as a function, it takes what no one can see here.
+            let Some(inside) = source[at + name.len()..].strip_prefix('(') else {
+                return true;
+            };
             let mut depth = 1;
             let end = inside.find(|c| {
                 depth += i32::from(c == '(') - i32::from(c == ')');
@@ -62,9 +84,11 @@ fn no_code_keeps_words_it_already_made() {
             "a(Saying::plain(name));\n\
              b(Saying::plain(\n    tr!(\"tray-quit\"),\n));\n\
              c(Saying::plain(error.whole()));\n\
-             d(Saying::plain(name.to_owned()), tr!(\"tray-quit\"));\n"
+             d(Saying::plain(name.to_owned()), tr!(\"tray-quit\"));\n\
+             e(reason.map(Saying::plain));\n\
+             f(Saying::plain(words::platform(platform)));\n"
         ),
-        [2, 5]
+        [2, 5, 7, 8]
     );
     let mut folders = vec![source().to_owned()];
     let mut problems = Vec::new();
@@ -77,14 +101,17 @@ fn no_code_keeps_words_it_already_made() {
                 && path != source().join("language/tests.rs")
             {
                 let text = std::fs::read_to_string(&path).unwrap();
-                let found = kept_words(&text).into_iter();
-                problems.extend(found.map(|line| format!("{}:{line}", path.display())));
+                let found = kept_words(&text);
+                let listed = DRAWN.iter().find(|(file, ..)| path == source().join(file));
+                if found.len() != listed.map_or(0, |(_, count, _)| *count) {
+                    problems.push(format!("{}: lines {found:?}", path.display()));
+                }
             }
         }
     }
     assert!(
         problems.is_empty(),
-        "make these with `said` or `framed`:\n{}",
+        "make these with `said` or `framed`, or list them in `DRAWN` with why:\n{}",
         problems.join("\n")
     );
 }

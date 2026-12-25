@@ -2,7 +2,8 @@
 //! accented, stretched, and in brackets, so a line with words outside
 //! brackets never went through a catalog, and a plain word inside them is
 //! English a message was handed. The rules follow the desktop app's pseudo
-//! sweep (`wineo-gui/src/language/sweep.rs`).
+//! sweep (`wineo-gui/src/language/sweep.rs`). A size, a URL, or a placeholder
+//! like `{rom}` outside brackets isn't caught, since each passes by its form.
 
 use std::fs;
 use std::path::Path;
