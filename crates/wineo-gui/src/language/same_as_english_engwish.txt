@@ -457,6 +457,8 @@ settings-epic-login-absent
 settings-theme-not-saved
 
 # words.ftl
+prefix-layout-wine
+prefix-layout-proton
 state-exited
 state-stopped
 state-inactive

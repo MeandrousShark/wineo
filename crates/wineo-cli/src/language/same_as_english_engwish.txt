@@ -37,6 +37,8 @@ set-nothing-to-change
 set-language-set-and-unset
 
 # copies.ftl
+prefix-layout-wine
+prefix-layout-proton
 review-save-to
 review-copy-to
 snapshot-none

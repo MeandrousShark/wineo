@@ -206,6 +206,12 @@ Catalogs ship inside wineo; there's no folder to drop one into.
      named variable gets past it;
    - core's messages are all in its catalogs, each with the arguments the code
      gives it, and every error type is known to `text/layers.rs`;
+   - the desktop app keeps no text it has already translated, which would stay
+     in the old language after a switch. What it holds is a `Saying` made with
+     `said` or `framed`, or one of core's messages; `Saying::plain` is only for
+     names, paths, and text typed by a person. The scan can't see words put in a
+     variable first. The tools page's output keeps the language it was printed
+     in;
    - core makes no error or shown value from an English string. The few that
      stay are listed with a reason in
      `crates/wineo-core/src/text/tests/plain_english.txt`. The scan covers how

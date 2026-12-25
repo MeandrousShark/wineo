@@ -10,6 +10,8 @@ review-source = { "  " }souwce: { $path }
 review-copy-to = { "  " }copy to: { $path }
 review-runner = { "  " }wunner: { $runner }
 review-layout = { "  " }wayout: { $layout }
+prefix-layout-wine = Wine
+prefix-layout-proton = Proton
 review-targets = { "  " }tawgets: { $targets }
 review-targets-none = { "  " }tawgets: (none)
 
