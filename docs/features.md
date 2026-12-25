@@ -29,7 +29,7 @@ in the app and a `started` hook (plan 0077) in 1.13.0, and macOS with
 CrossOver (plan 0078) with Shakespearean English in 1.14.0. The rest get a
 plan when they come up, and the rows below have the details.
 
-All five are for 1.15.0, in this order (maintainer, 2026-12-23):
+These are for 1.15.0, in this order (maintainer, 2026-12-23 and 2026-12-25):
 
 1. Fixed-name downloads (plan 0081, approved): install or update from a link
    that never changes.
@@ -41,11 +41,8 @@ All five are for 1.15.0, in this order (maintainer, 2026-12-23):
    building it.
 5. Engwish, with core structured errors (plan 0084, approved): cute uwu English
    everywhere, and core's messages ready for any language.
-
-Per-game emulator settings (plan 0085, approved) are for 1.16.0: one Dolphin or
-RetroArch game with its own resolution, renderer, or aspect ratio. If they're
-finished before 1.15.0 is accepted, they go in it instead (maintainer,
-2026-12-25).
+6. Per-game emulator settings (plan 0085, approved): one Dolphin or RetroArch
+   game with its own resolution, renderer, or aspect ratio.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
