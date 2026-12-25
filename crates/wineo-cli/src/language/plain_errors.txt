@@ -14,7 +14,7 @@ commands/import_gog/list.rs: `{error:#}` x2: the --json half
 commands/update.rs: `warning.to_string()`: the --json half
 commands/update/epic.rs: `warning.to_string()`: the --json half
 
-# Looked at, never shown.
+# Looked at, or only text already.
 commands/gog_support.rs: `message.to_string()` x2: one looks for the command, which no language changes; the other is in `usage_error`, which takes only text
 output.rs: `error.to_string()`: clap's, to tell a closed pipe
 output.rs: `io::Error::from_raw_os_error(rustix::io::Errno::PIPE.raw_os_error()).to_string()`: the system's words for a closed pipe
