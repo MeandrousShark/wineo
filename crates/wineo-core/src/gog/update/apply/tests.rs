@@ -2334,7 +2334,10 @@ fn a_dlc_is_labeled_by_gog_s_title_before_the_folder_s_name() {
         pending.products()[1].name.as_deref(),
         Some("RimWorld - Royalty Edition")
     );
-    assert_eq!(pending.dlc_label(ROYALTY), format!("Royalty ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("Royalty ({ROYALTY})")
+    );
 }
 
 #[test]
@@ -2346,12 +2349,18 @@ fn a_recovery_labels_a_dlc_by_the_folder_s_name_or_its_id() {
     let pending = fx.pending(false, Options::default());
     assert!(pending.is_recovery());
     assert_eq!(pending.products()[1].title, None);
-    assert_eq!(pending.dlc_label(ROYALTY), format!("DLC ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("DLC ({ROYALTY})")
+    );
 
     write_info(&fx, RIMWORLD, "RimWorld");
     write_info(&fx, ROYALTY, "RimWorld - Royalty");
     let pending = fx.pending(false, Options::default());
-    assert_eq!(pending.dlc_label(ROYALTY), format!("Royalty ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("Royalty ({ROYALTY})")
+    );
 }
 
 mod dlc;

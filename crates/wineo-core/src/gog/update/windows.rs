@@ -50,7 +50,7 @@ pub enum SetupError {
     #[error(
         "{label}'s Windows installer has {count} setup programs, so wineo can't tell which to run."
     )]
-    NoSetupProgram { label: String, count: usize },
+    NoSetupProgram { label: Text, count: usize },
     /// Windows installers don't list what they unpack to, so `needed` is an
     /// estimate.
     #[error(
@@ -68,20 +68,20 @@ pub enum SetupError {
     #[error("{label}'s installer stopped before installing anything (exit code {code}).")]
     NotStarted {
         product: u64,
-        label: String,
+        label: Text,
         code: i32,
         wizard: bool,
     },
     /// Exit code 2: canceled before anything changed.
     #[error("{label}'s installer was canceled before installing anything.")]
-    Canceled { product: u64, label: String },
+    Canceled { product: u64, label: Text },
     /// Any other end: it may have changed files.
     #[error("{label}'s installer stopped partway ({detail}). Finish it with wineo update {name}.")]
     Partway {
         product: u64,
-        label: String,
+        label: Text,
         name: String,
-        detail: String,
+        detail: Message,
     },
 }
 
@@ -210,9 +210,7 @@ pub(super) fn setup_args(
 
 /// Each product's setup program among its downloaded files: the one `.exe`,
 /// with every part beside it under its own name, which is how it finds them.
-pub(super) fn setup_programs(
-    located: &[Located],
-) -> BTreeMap<u64, Result<PathBuf, (String, usize)>> {
+pub(super) fn setup_programs(located: &[Located]) -> BTreeMap<u64, Result<PathBuf, (Text, usize)>> {
     let mut products: BTreeMap<u64, Vec<&Located>> = BTreeMap::new();
     for entry in located {
         products.entry(entry.0.product).or_default().push(entry);
@@ -288,7 +286,7 @@ pub(super) struct Job<'a> {
     /// The setup program of each product that runs, in the target's order.
     /// Other products are left as they are.
     pub(super) setups: &'a BTreeMap<u64, PathBuf>,
-    pub(super) label: &'a dyn Fn(u64) -> String,
+    pub(super) label: &'a dyn Fn(u64) -> Text,
     /// The environment's operation lock, holding `prefix` too, taken before
     /// the folder's and kept to the commit.
     pub(super) guard: Guard,
@@ -431,21 +429,26 @@ pub(super) fn install(
                 (outcome?, true)
             }
         };
-        let partway = |detail: String| SetupError::Partway {
+        let partway = |detail: Message| SetupError::Partway {
             product: id,
             label: label(id),
             name: name.to_owned(),
             detail,
         };
         if !resolved {
-            return Err(partway(format!(
-                "something it started may still be running; stop it with wineo stop {name}"
-            ))
+            return Err(partway(
+                Text::plain(format!(
+                    "something it started may still be running; stop it with wineo stop {name}"
+                ))
+                .into(),
+            )
             .into());
         }
         let exit = match outcome {
             Outcome::Canceled { .. } => return Err(UpdateError::Canceled { journal: true }.into()),
-            Outcome::Unresolved { error, .. } => return Err(partway(error.to_string()).into()),
+            Outcome::Unresolved { error, .. } => {
+                return Err(partway(Message::top_error(&error)).into());
+            }
             Outcome::Finished { exit_code } => SetupExit::of(exit_code),
         };
         match exit {
@@ -455,7 +458,7 @@ pub(super) fn install(
                     Some(code) => format!("exit code {code}"),
                     None => "no exit code".to_owned(),
                 };
-                return Err(partway(detail).into());
+                return Err(partway(Text::plain(detail).into()).into());
             }
             SetupExit::NotStarted(code) if base => {
                 give_up(&lock, committed.filter(|_| fresh))?;

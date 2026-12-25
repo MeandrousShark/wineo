@@ -102,7 +102,7 @@ pub enum GalaxyError {
     ProductGone {
         title: String,
         build: String,
-        label: String,
+        label: Text,
         /// The product is installed, not just begun by an install.
         installed: bool,
     },
@@ -111,8 +111,8 @@ pub enum GalaxyError {
     #[error("Setting up {title} stopped: {label} failed ({detail}). Install it again to finish.")]
     Setup {
         title: String,
-        label: String,
-        detail: String,
+        label: Text,
+        detail: Message,
     },
     /// A repair of a build GOG no longer lists. A repair never changes the
     /// build, so it can't carry on with another.
@@ -221,7 +221,7 @@ fn joined(items: &[String]) -> String {
     }
 }
 
-fn product_gone(title: &str, build: &str, label: &str, installed: bool) -> String {
+fn product_gone(title: &str, build: &str, label: &Text, installed: bool) -> String {
     if installed {
         format!("Build {build} of {title} doesn't have {label}, which is installed.")
     } else {
@@ -388,7 +388,7 @@ impl Plan {
 
     /// The setup steps that run, by name: "script interpreter", "setup
     /// program", or a redistributable's id.
-    pub fn setup_steps(&self, paths: &Paths) -> Vec<String> {
+    pub fn setup_steps(&self, paths: &Paths) -> Vec<Text> {
         setup::planned_steps(
             paths,
             &self.folder,
@@ -467,7 +467,7 @@ pub enum Progress {
     Setup {
         done: usize,
         total: usize,
-        step: Option<String>,
+        step: Option<Text>,
     },
     /// Files hashed against the manifest so far, support files included,
     /// before a repair or reinstall fetches what is wrong.
@@ -965,7 +965,7 @@ fn resumed(
                     .any(|depot| build::keeps(depot, product.id, &language, bits))
                 {
                     let label = if product.id == gog_id {
-                        title.clone()
+                        Text::plain(title.clone())
                     } else {
                         names::dlc_label(
                             &title,
@@ -1602,7 +1602,7 @@ fn run(
     // environment's operation lock and the store versions in `held`.
     let label = |id: u64| {
         if id == plan.gog_id {
-            return plan.title.clone();
+            return Text::plain(plan.title.clone());
         }
         let title = plan
             .products
@@ -1638,7 +1638,7 @@ fn run(
             (progress.borrow_mut())(Progress::Setup {
                 done,
                 total,
-                step: step.map(str::to_owned),
+                step: step.cloned(),
             })
         },
         events,

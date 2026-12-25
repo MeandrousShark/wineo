@@ -1516,6 +1516,11 @@ fn a_changed_migration_says_what_changed() {
     );
 }
 
+fn dlc_labels(migration: &Migration) -> Vec<String> {
+    let labels = migration.dlc_labels();
+    labels.iter().map(ToString::to_string).collect()
+}
+
 #[test]
 fn a_migration_labels_dlc_by_the_names_the_folder_records() {
     let mut fx = Fixture::new();
@@ -1533,7 +1538,7 @@ fn a_migration_labels_dlc_by_the_names_the_folder_records() {
         .unwrap();
     }
     assert_eq!(
-        fx.migration(RIMWORLD).dlc_labels(),
+        dlc_labels(&fx.migration(RIMWORLD)),
         [
             "Royalty (1233017772)",
             "Ideology (1827857764)",
@@ -1547,7 +1552,7 @@ fn a_migration_without_info_files_labels_dlc_by_id() {
     let mut fx = Fixture::new();
     fx.rimworld();
     assert_eq!(
-        fx.migration(RIMWORLD).dlc_labels(),
+        dlc_labels(&fx.migration(RIMWORLD)),
         ["DLC (1233017772)", "DLC (1827857764)", "DLC (1865538500)"]
     );
 }

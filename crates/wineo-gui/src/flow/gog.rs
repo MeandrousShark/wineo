@@ -1144,7 +1144,7 @@ fn review_rows(migration: &Migration, heroic: Option<&CoreText>) -> Vec<(String,
                 ReviewLabel::Prefix => tr!("store-row-prefix"),
                 ReviewLabel::FolderState => tr!("store-row-folder-state"),
             };
-            Some((label, value))
+            Some((label, language::text(&value)))
         })
         .collect()
 }

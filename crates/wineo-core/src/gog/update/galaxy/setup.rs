@@ -50,10 +50,10 @@ pub(super) struct Step {
     /// What the record keeps once it succeeds.
     pub(super) identity: SetupStep,
     /// How messages name it.
-    pub(super) label: String,
+    pub(super) label: Text,
     /// What a progress line and a review call it: plain words, or a
     /// redistributable's id.
-    pub(super) name: String,
+    pub(super) name: Text,
     /// The program, or the package msiexec installs.
     pub(super) program: PathBuf,
     /// As the program gets them, after its own path.
@@ -83,7 +83,7 @@ pub(super) struct Sources<'a> {
     pub(super) manifest: &'a Manifest,
     pub(super) target: &'a Target,
     /// How messages name a product.
-    pub(super) label: &'a dyn Fn(u64) -> String,
+    pub(super) label: &'a dyn Fn(u64) -> Text,
     /// Only the steps' names are wanted, for a review, before every file's
     /// MD5 is known.
     pub(super) review: bool,
@@ -159,8 +159,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                     script,
                     interpreter: redist.manifest.clone(),
                 },
-                label: format!("GOG's setup script for {}", label(id)),
-                name: "script interpreter".to_owned(),
+                label: Text::plain(format!("GOG's setup script for {}", label(id))),
+                name: Text::plain("script interpreter"),
                 program: in_folder(&store::version_dir(paths, &version), exe),
                 arguments,
                 dir,
@@ -215,8 +215,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                 arguments: arguments.clone(),
                 md5,
             },
-            label: format!("{}'s setup program", label(id)),
-            name: "setup program".to_owned(),
+            label: Text::plain(format!("{}'s setup program", label(id))),
+            name: Text::plain("setup program"),
             program: dir.join(&file.path),
             arguments,
             dir,
@@ -244,8 +244,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
                 dependency: redist.dependency.clone(),
                 manifest: redist.manifest.clone(),
             },
-            label: redist.dependency.clone(),
-            name: redist.dependency.clone(),
+            label: Text::plain(redist.dependency.clone()),
+            name: Text::plain(redist.dependency.clone()),
             program,
             arguments: redist.arguments.trim().to_owned(),
             dir,
@@ -265,7 +265,7 @@ pub(super) fn planned_steps(
     title: &str,
 ) -> Vec<Step> {
     let support = paths.gog_support_dir(&crate::gog::folder::key(folder));
-    let label = |_: u64| title.to_owned();
+    let label = |_: u64| Text::plain(title);
     steps(&Sources {
         paths,
         folder,
@@ -500,7 +500,7 @@ pub(super) fn run(
     record: &mut Record,
     steps: &[Step],
     rerun_all: bool,
-    progress: &mut dyn FnMut(usize, usize, Option<&str>),
+    progress: &mut dyn FnMut(usize, usize, Option<&Text>),
     events: &mut dyn FnMut(Event),
 ) -> Result<(Guard, Ran)> {
     let Setup {
@@ -558,7 +558,7 @@ pub(super) fn run(
             events(Event::Watched(watched))
         });
         guard = back;
-        let failed = |detail: String| GalaxyError::Setup {
+        let failed = |detail: Message| GalaxyError::Setup {
             title: title.to_owned(),
             label: step.label.clone(),
             detail,
@@ -566,7 +566,10 @@ pub(super) fn run(
         match outcome? {
             Outcome::Canceled { .. } => return Err(UpdateError::Canceled { journal: true }.into()),
             Outcome::Unresolved { error, .. } => {
-                return Err(failed(format!("{error}; stop it with wineo stop {name}")).into());
+                return Err(failed(
+                    Text::plain(format!("{error}; stop it with wineo stop {name}")).into(),
+                )
+                .into());
             }
             // Only the code file says how it ended.
             Outcome::Finished { .. } => {}
@@ -586,7 +589,7 @@ pub(super) fn run(
                     Some(code) => format!("exit code {code}"),
                     None => "no exit code".to_owned(),
                 };
-                return Err(failed(detail).into());
+                return Err(failed(Text::plain(detail).into()).into());
             }
         }
         failpoint("galaxy.setup.ran")?;
@@ -616,8 +619,8 @@ mod tests {
                 dependency: "MSVC2005".to_owned(),
                 manifest: "a".repeat(32),
             },
-            label: "MSVC2005".to_owned(),
-            name: "MSVC2005".to_owned(),
+            label: Text::plain("MSVC2005"),
+            name: Text::plain("MSVC2005"),
             program: PathBuf::from(program),
             arguments: arguments.to_owned(),
             dir: PathBuf::from(dir),

@@ -94,7 +94,10 @@ fn a_galaxy_update_reviews_its_build_files_and_notes() {
         ("Setup".to_owned(), "MSVC2017".to_owned())
     );
     assert_eq!(
-        plan.note_lines(),
+        plan.note_lines()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
         ["Setup's own writes in the prefix aren't counted in the space check."]
     );
 
@@ -928,7 +931,7 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
                 .map(|(_, change)| change),
         );
         sweep.core_composed(said.iter().cloned());
-        sweep.core_composed(plan.note_lines().into_iter().map(str::to_owned));
+        sweep.core_composed(plan.note_lines());
         // Core's error from the failed step, which stays English.
         let data: Vec<&str> = vec![
             root.as_str(),

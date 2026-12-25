@@ -33,7 +33,7 @@ use crate::launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runtime::Runtime;
-use crate::text::{Text, list, text};
+use crate::text::{Message, Text, list, text};
 
 /// Refusals a frontend may want to tell apart. Folder refusals (owned by
 /// another environment, overlapping another game, something running from
@@ -57,7 +57,7 @@ pub enum MigrateError {
     #[error("{info} names no game to launch.")]
     NoPlayTask { info: PathBuf },
     #[error("{info} has a play task wineo can't use: {detail}.")]
-    BadPlayTask { info: PathBuf, detail: String },
+    BadPlayTask { info: PathBuf, detail: Text },
     #[error("GOG game {gog_id} matches more than one environment: {}.", names.join(", "))]
     Ambiguous { gog_id: String, names: Vec<String> },
     #[error("{name} runs GOG game {other}, not {gog_id}.")]
@@ -71,7 +71,7 @@ pub enum MigrateError {
     Unloadable {
         name: String,
         gog_id: String,
-        detail: String,
+        detail: Message,
     },
     #[error("{folder} holds the state of GOG game {other}, not {gog_id}.")]
     StateOtherGame {
@@ -233,7 +233,7 @@ impl Migration {
 
     /// The DLC the folder records, each as `NAME (ID)`, in the order
     /// they were added.
-    pub fn dlc_labels(&self) -> Vec<String> {
+    pub fn dlc_labels(&self) -> Vec<Text> {
         self.committed
             .products
             .iter()
@@ -333,7 +333,7 @@ impl Migration {
         &self,
         heroic: Option<Text>,
         show_path: impl Fn(&Path) -> String,
-    ) -> Vec<(ReviewLabel, String)> {
+    ) -> Vec<(ReviewLabel, Text)> {
         let committed = &self.committed;
         let kind = match &self.target {
             Target::Existing { .. } => "existing",
@@ -351,16 +351,22 @@ impl Migration {
             })
             .unwrap_or_else(|| "unknown".to_owned());
         let mut rows = vec![
-            (ReviewLabel::Environment, format!("{environment} ({kind})")),
-            (ReviewLabel::Folder, show_path(&self.folder)),
+            (
+                ReviewLabel::Environment,
+                Text::plain(format!("{environment} ({kind})")),
+            ),
+            (ReviewLabel::Folder, Text::plain(show_path(&self.folder))),
         ];
         if let Some(heroic) = heroic {
-            rows.push((ReviewLabel::Heroic, heroic.to_string()));
+            rows.push((ReviewLabel::Heroic, heroic));
         }
         rows.extend([
-            (ReviewLabel::Track, committed.track.as_str().to_owned()),
-            (ReviewLabel::Version, version),
-            (ReviewLabel::Language, committed.language.clone()),
+            (ReviewLabel::Track, Text::plain(committed.track.as_str())),
+            (ReviewLabel::Version, Text::plain(version)),
+            (
+                ReviewLabel::Language,
+                Text::plain(committed.language.clone()),
+            ),
         ]);
         let mut dlc = self.dlc_labels().into_iter();
         if let Some(first) = dlc.next() {
@@ -371,24 +377,23 @@ impl Migration {
             plan: Some(plan), ..
         } = &self.target
         {
-            rows.push((ReviewLabel::Runner, plan.runner().name().to_owned()));
+            rows.push((ReviewLabel::Runner, Text::plain(plan.runner().name())));
             rows.push((
                 ReviewLabel::Prefix,
-                format!(
+                Text::plain(format!(
                     "{} (Heroic's, kept where it is)",
                     show_path(plan.destination())
-                ),
+                )),
             ));
         }
         if let StateChange::Reclaim { journal } = self.state {
             rows.push((
                 ReviewLabel::FolderState,
-                if journal {
+                Text::plain(if journal {
                     "kept from before, with an interrupted update"
                 } else {
                     "kept from before"
-                }
-                .to_owned(),
+                }),
             ));
         }
         rows
@@ -1028,7 +1033,7 @@ pub(super) fn windows_launch(folder: &Path, info: PathBuf, root: &Value) -> Resu
         .ok_or_else(|| MigrateError::NoPlayTask { info: info.clone() })?;
     let bad = |detail: String| MigrateError::BadPlayTask {
         info: info.clone(),
-        detail,
+        detail: Text::plain(detail),
     };
     let path = task
         .get("path")
@@ -1140,7 +1145,7 @@ fn match_environment(
                     == Some(game.id.as_str())
                 {
                     by_id.push(name.clone());
-                    unloadable.push((name, error.to_string()));
+                    unloadable.push((name, Message::top_error(&error)));
                 }
                 continue;
             }

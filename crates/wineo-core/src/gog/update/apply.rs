@@ -87,22 +87,22 @@ impl Options {
     pub fn check(&self) -> Result<(), UpdateError> {
         if self.repair && (self.reinstall || self.track.is_some()) {
             return Err(UpdateError::Options {
-                why: "A repair can't be combined with a reinstall or a track.",
+                why: Text::plain("A repair can't be combined with a reinstall or a track."),
             });
         }
         if self.repair && !self.choice.is_keep() {
             return Err(UpdateError::Options {
-                why: "A repair can't be combined with a branch or build.",
+                why: Text::plain("A repair can't be combined with a branch or build."),
             });
         }
         if self.track == Some(Track::Installer) && !self.choice.is_keep() {
             return Err(UpdateError::Options {
-                why: "A branch or build can't be combined with the installer track.",
+                why: Text::plain("A branch or build can't be combined with the installer track."),
             });
         }
         if self.track.is_some() && !self.reinstall {
             return Err(UpdateError::Options {
-                why: "A track is only for a reinstall.",
+                why: Text::plain("A track is only for a reinstall."),
             });
         }
         Ok(())
@@ -168,7 +168,7 @@ pub struct PlannedProduct {
 #[derive(Debug, Clone)]
 pub(super) struct PlannedFile {
     pub(super) product: u64,
-    pub(super) label: String,
+    pub(super) label: Text,
     pub(super) download_id: String,
     pub(super) file_id: String,
     /// GOG's listed size, rounded to whole MiB, until it's downloaded or
@@ -257,7 +257,7 @@ impl Pending {
     /// A DLC as `NAME (ID)`: GOG's title if its details gave one, else the
     /// name in the folder. The base game's own title or name is what a DLC's
     /// leading `Game - ` is dropped against.
-    pub fn dlc_label(&self, id: u64) -> String {
+    pub fn dlc_label(&self, id: u64) -> Text {
         let name = |product: &PlannedProduct| {
             product
                 .title
@@ -426,7 +426,7 @@ pub fn plan(
             JournalKind::Repair => {
                 return Err(UpdateError::LaterRelease {
                     name: name.to_owned(),
-                    kind: kind_word(journal.kind),
+                    kind: journal.kind,
                 }
                 .into());
             }
@@ -690,7 +690,7 @@ fn select_windows(
     }
 }
 
-fn kind_word(kind: JournalKind) -> &'static str {
+pub(super) fn kind_word(kind: JournalKind) -> &'static str {
     match kind {
         JournalKind::Install => "install",
         JournalKind::Update => "update",
@@ -765,7 +765,7 @@ pub(super) fn cached(
         }
         files.push(PlannedFile {
             product: package.product,
-            label: format!("GOG product {}", package.product),
+            label: Text::plain(format!("GOG product {}", package.product)),
             download_id: package.download_id.clone(),
             file_id: package.file_id.clone(),
             size: package.size,
@@ -910,9 +910,11 @@ pub(super) fn resolve(
             continue;
         }
         let label = if product.id == gog_id {
-            title
-                .clone()
-                .unwrap_or_else(|| format!("GOG game {}", product.id))
+            Text::plain(
+                title
+                    .clone()
+                    .unwrap_or_else(|| format!("GOG game {}", product.id)),
+            )
         } else {
             let name = names.get(&product.id).map(String::as_str);
             names::dlc_label(
@@ -1281,7 +1283,7 @@ fn run_windows(
     let base = target.gog_id;
     let label = |id: u64| {
         if id == base {
-            title.clone()
+            Text::plain(title.clone())
         } else {
             pending.dlc_label(id)
         }

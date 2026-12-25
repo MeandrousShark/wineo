@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
-use crate::text::{Text, all_of, count, text};
+use crate::text::{Message, Text, all_of, count, text};
 
 mod holders;
 mod in_use;
@@ -316,12 +316,12 @@ impl FolderState {
     }
 
     /// How messages name the game: its owner, or its GOG id.
-    pub fn label(&self) -> String {
-        match (&self.owner, self.gog_id()) {
+    pub fn label(&self) -> Text {
+        Text::plain(match (&self.owner, self.gog_id()) {
             (Some(owner), _) => owner.clone(),
             (None, Some(id)) => format!("GOG game {id}"),
             (None, None) => format!("the GOG game in {}", self.folder.display()),
-        }
+        })
     }
 
     pub fn parse(text: &str) -> Result<Self> {
@@ -475,7 +475,7 @@ pub enum FolderError {
     #[error("{folder} overlaps {other}'s game folder {other_folder}.")]
     Overlap {
         folder: PathBuf,
-        other: String,
+        other: Text,
         other_folder: PathBuf,
     },
     /// A fresh install into a folder that already has files and isn't this
@@ -488,7 +488,7 @@ pub enum FolderError {
     #[error("No GOG state for {0}.")]
     NoState(PathBuf),
     #[error("{name}'s GOG state can't be checked: {detail}.")]
-    Unreadable { name: String, detail: String },
+    Unreadable { name: String, detail: Message },
     #[error("Canceled.")]
     Canceled,
     #[error(
@@ -498,7 +498,7 @@ pub enum FolderError {
     /// A launch found the folder's in-use lock held by an update or
     /// migration.
     #[error("{name}'s game folder is being updated.")]
-    Updating { name: String },
+    Updating { name: Text },
     #[error("{name}'s game folder is mid-update. Finish it with wineo update {name}.")]
     MidUpdate { name: String },
     /// `MidUpdate` for a Galaxy first install, which only installing again
@@ -544,7 +544,7 @@ pub enum FolderError {
     SeveralFolders { name: String, folders: Vec<PathBuf> },
     /// A state file that would cover a launched path can't be read.
     #[error("The GOG state for {folder} can't be checked: {detail}.")]
-    UnreadableFolder { folder: PathBuf, detail: String },
+    UnreadableFolder { folder: PathBuf, detail: Message },
 }
 
 /// What a refused in-use lock was for.
@@ -961,7 +961,7 @@ pub fn owned_by(paths: &Paths, name: &str, strict: bool) -> Result<Vec<FolderSta
             Err(error) if strict => {
                 return Err(FolderError::Unreadable {
                     name: name.to_owned(),
-                    detail: format!("{error:#}"),
+                    detail: Message::of(&error),
                 }
                 .into());
             }

@@ -152,7 +152,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 "{}",
                 language::message(&error.message).within(|reason| tr!(
                     "update-failed",
-                    name = error.subject(),
+                    name = language::text(&error.subject()),
                     reason = reason
                 ))
             );

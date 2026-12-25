@@ -10,7 +10,7 @@ use crate::ui::{pick_list, text_input};
 use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text as CoreText};
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::widget::{column, row, text};
@@ -1029,7 +1029,7 @@ impl Install {
                         GalaxyLabel::Dlc if std::mem::replace(&mut dlc, true) => String::new(),
                         label => install_label(&label),
                     };
-                    card.shown(label, value);
+                    card.shown(label, crate::language::text(&value));
                 }
             }
             None => {}
@@ -1175,7 +1175,7 @@ fn installer_product_rows(plan: &install::Plan) -> Vec<(String, String)> {
         } else {
             dlc.push(tr!(
                 "gog-dlc-version",
-                label = plan.dlc_label(product.id),
+                label = crate::language::text(&plan.dlc_label(product.id)),
                 version = version
             ));
         }
@@ -1400,7 +1400,7 @@ pub(crate) fn install_with(
                 token,
                 |step| {
                     if let Some(line) = reporter.line(&step) {
-                        (say.borrow_mut())(line);
+                        (say.borrow_mut())(crate::language::text(&line));
                     }
                 },
                 |event| {
@@ -1422,7 +1422,7 @@ pub(crate) fn install_with(
                 token,
                 |step| {
                     if let Some(line) = reporter.line(&step) {
-                        (say.borrow_mut())(line);
+                        (say.borrow_mut())(crate::language::text(&line));
                     }
                 },
                 |event| {
@@ -1454,7 +1454,7 @@ pub(crate) fn install_with(
 }
 
 /// The status line for something an install's Windows side reports.
-fn event_line(event: WindowsEvent, labels: &HashMap<u64, String>) -> Option<String> {
+fn event_line(event: WindowsEvent, labels: &HashMap<u64, CoreText>) -> Option<String> {
     match event {
         WindowsEvent::Installing {
             product,
@@ -1462,7 +1462,7 @@ fn event_line(event: WindowsEvent, labels: &HashMap<u64, String>) -> Option<Stri
         } => {
             let label = labels
                 .get(&product)
-                .cloned()
+                .map(crate::language::text)
                 .unwrap_or_else(|| tr!("gog-product-label", id = product));
             Some(if interactive {
                 tr!("gog-installer-opening", label = label)
@@ -1496,7 +1496,7 @@ fn failure(
     paths: &Paths,
     error: &anyhow::Error,
     plan: &Plan,
-    labels: &HashMap<u64, String>,
+    labels: &HashMap<u64, CoreText>,
 ) -> Failure {
     let name = plan.environment();
     let hint = || finish_hint(paths, name);
@@ -1521,7 +1521,7 @@ fn failure(
         }) => {
             let label = labels
                 .get(product)
-                .cloned()
+                .map(crate::language::text)
                 .unwrap_or_else(|| tr!("gog-product-label", id = *product));
             Failure {
                 message: tr!(
@@ -1537,8 +1537,8 @@ fn failure(
         // Its own message names the CLI's way to finish it.
         Some(SetupError::Partway { label, detail, .. }) => Failure::new(tr!(
             "gog-installer-partway",
-            label = label.as_str(),
-            detail = detail.as_str(),
+            label = crate::language::text(label),
+            detail = crate::language::message(detail).whole(),
             hint = hint()
         )),
         _ => match error.downcast_ref::<GalaxyError>() {
@@ -1551,8 +1551,8 @@ fn failure(
             }) => Failure::new(tr!(
                 "gog-setup-step-failed-hint",
                 title = title.as_str(),
-                label = label.as_str(),
-                detail = detail.as_str(),
+                label = crate::language::text(label),
+                detail = crate::language::message(detail).whole(),
                 hint = hint()
             )),
             // Whatever else stopped a Galaxy install, a journal still in
@@ -1596,7 +1596,11 @@ fn finish(
             name = name.as_str()
         )
     });
-    done.lines.extend(restart_lines(&installed.needs_restart));
+    done.lines.extend(
+        restart_lines(&installed.needs_restart)
+            .iter()
+            .map(crate::language::text),
+    );
     if !installed.saved.is_empty() {
         done.lists.push((
             tr!("gog-install-saved-aside"),

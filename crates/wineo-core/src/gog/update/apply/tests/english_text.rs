@@ -9,7 +9,12 @@ fn rows(pending: &Pending) -> Vec<String> {
     pending
         .review_rows(|_| "/ROOT/RimWorld".into())
         .into_iter()
-        .map(|(label, value)| format!("{label:?}: {value}"))
+        .map(|(label, value)| match label {
+            crate::gog::update::ReviewLabel::Product(name) => {
+                format!("Product({:?}): {value}", name.to_string())
+            }
+            label => format!("{label:?}: {value}"),
+        })
         .collect()
 }
 

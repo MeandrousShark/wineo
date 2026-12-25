@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::Duration;
-use wineo_core::text::Message;
 use wineo_core::text::Worded;
+use wineo_core::text::{Message, Text};
 
 use serde_json::{Value, json};
 use wineo_core::gog;
@@ -211,7 +211,7 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
         .iter()
         .filter(|dlc| dlc.state != DlcState::UpToDate)
         .map(|dlc| {
-            let label = dlc.label(&status.title);
+            let label = language::text(&dlc.label(&status.title));
             let what = match dlc.state {
                 DlcState::Available => format!(
                     "{} -> {}",
@@ -270,13 +270,13 @@ pub struct Reporter(update::Reporter);
 
 impl Reporter {
     /// `labels` names each product, by id, the way the review does.
-    pub fn new(labels: HashMap<u64, String>) -> Self {
+    pub fn new(labels: HashMap<u64, Text>) -> Self {
         Self(update::Reporter::new(labels, Duration::from_secs(1)))
     }
 
     pub fn show(&mut self, step: &Progress) {
         if let Some(line) = self.0.line(step) {
-            eprintln!("{line}");
+            eprintln!("{}", language::text(&line));
         }
     }
 }
@@ -289,7 +289,7 @@ pub fn offers_wizard(error: &anyhow::Error) -> Option<String> {
             label,
             wizard: true,
             ..
-        }) => Some(label.clone()),
+        }) => Some(language::text(label)),
         _ => None,
     }
 }

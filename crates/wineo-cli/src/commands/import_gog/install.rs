@@ -491,7 +491,10 @@ fn installer_rows(plan: &wineo_core::gog::update::install::Plan, rows: &mut Vec<
         if product.id == plan.gog_id() {
             rows.push((tr!("update-review-version"), version));
         } else {
-            dlc.push(format!("{} {version}", plan.dlc_label(product.id)));
+            dlc.push(format!(
+                "{} {version}",
+                language::text(&plan.dlc_label(product.id))
+            ));
         }
     }
     // One DLC per line; the rest sit under the first one's value.
@@ -668,8 +671,8 @@ fn stopped(
                 message = tr!(
                     "gog-install-setup-stopped",
                     title = title.as_str(),
-                    label = label.as_str(),
-                    detail = detail.to_string()
+                    label = language::text(label),
+                    detail = language::message(detail).whole()
                 )
             ))
         );
@@ -721,10 +724,11 @@ fn stopped(
 /// How `plan` names the product `id`.
 fn product_label(plan: &Plan, id: u64) -> String {
     match plan {
-        Plan::Installer(plan) => plan.product_label(id),
+        Plan::Installer(plan) => language::text(&plan.product_label(id)),
         Plan::Galaxy(plan) => plan
             .product_labels()
-            .remove(&id)
+            .get(&id)
+            .map(language::text)
             .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
     }
 }

@@ -4,8 +4,8 @@
 //! packages; a Galaxy game is updated, repaired, or moved file by file.
 
 use std::process::ExitCode;
-use wineo_core::text::Message;
 use wineo_core::text::Worded;
+use wineo_core::text::{Message, Text};
 
 use wineo_core::gog::account::{AccountError, Session};
 use wineo_core::gog::api::Secret;
@@ -101,7 +101,7 @@ impl Ready {
         }
     }
 
-    fn finished(&self) -> String {
+    fn finished(&self) -> Text {
         match self {
             Self::Installer(pending) => pending.finished(),
             Self::Galaxy(plan) => plan.finished(),
@@ -438,7 +438,10 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .and_then(|name| update::journal_of(paths, name).map(|journal| (name, journal)))
         {
             Some((name, journal)) => journaled.push((name.to_owned(), journal)),
-            None => failures.push((error.subject(), language::message(&error.message))),
+            None => failures.push((
+                language::text(&error.subject()),
+                language::message(&error.message),
+            )),
         }
     }
     let mut names = Vec::new();
@@ -682,12 +685,12 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
         .map(|(label, value)| {
             let label = match label {
                 ReviewLabel::Folder => tr!("update-review-folder"),
-                ReviewLabel::Product(label) => label,
+                ReviewLabel::Product(label) => language::text(&label),
                 ReviewLabel::Owner => tr!("update-review-owner"),
                 ReviewLabel::Download => tr!("update-review-download"),
                 ReviewLabel::Unpacked => tr!("update-review-unpacked"),
             };
-            (label, value)
+            (label, language::text(&value))
         })
         .collect();
     // A game moving off Galaxy says so, right after the folder.
@@ -704,7 +707,7 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
             ),
         );
     }
-    let mut lines = vec![format!("{} {}", pending.action(), pending.environment())];
+    let mut lines = vec![language::text(&pending.heading())];
     lines.extend(table::aligned_rows(rows));
     lines
 }
@@ -789,7 +792,7 @@ fn apply_raw(
                 &cancellation.token,
                 |step| {
                     if let Some(line) = progress.line(&step) {
-                        eprintln!("{line}");
+                        eprintln!("{}", language::text(&line));
                     }
                     #[cfg(debug_assertions)]
                     galaxy::pause_for_test(plan.environment(), &step, &cancellation.token);
@@ -831,8 +834,8 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
         return anyhow::anyhow!(tr!(
             "update-setup-stopped",
             title = title.as_str(),
-            label = label.as_str(),
-            detail = detail.to_string(),
+            label = language::text(label),
+            detail = language::message(detail).whole(),
             name = name
         ));
     }
@@ -843,14 +846,14 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
             if recovery {
                 anyhow::anyhow!(tr!(
                     "update-installer-not-started-finish",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string(),
                     name = name
                 ))
             } else {
                 anyhow::anyhow!(tr!(
                     "update-installer-not-started",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string()
                 ))
             }
@@ -861,9 +864,9 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
 
 /// Says what an update changed, and the files of yours it touched.
 fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
-    println!("{}.", ready.finished());
+    println!("{}.", language::text(&ready.finished()));
     let rows = match ready {
-        Ready::Installer(pending) => pending.changes(updated),
+        Ready::Installer(pending) => galaxy::worded(pending.changes(updated)),
         Ready::Galaxy(plan) => galaxy::changes(paths, plan, updated),
         Ready::Follow(_) => Vec::new(),
     };
@@ -931,7 +934,7 @@ mod tests {
     fn not_started() -> anyhow::Error {
         SetupError::NotStarted {
             product: 1,
-            label: "Disco".to_owned(),
+            label: Text::plain("Disco"),
             code: 3,
             wizard: true,
         }
@@ -941,7 +944,7 @@ mod tests {
     fn canceled() -> anyhow::Error {
         SetupError::Canceled {
             product: 1,
-            label: "Disco".to_owned(),
+            label: Text::plain("Disco"),
         }
         .into()
     }

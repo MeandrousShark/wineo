@@ -10,6 +10,7 @@ use anyhow::{Result, bail};
 
 use super::{FolderError, FolderLock, FolderState, InUseGuard, InUseLock, find, key, read_file};
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// How many times a launch looks for its folders again when one appeared
 /// while it was locking, before giving up.
@@ -149,7 +150,7 @@ pub fn protect(
             let lock = FolderLock::shared(paths, folder, cancel)?;
             lock.read().map_err(|error| FolderError::UnreadableFolder {
                 folder: folder.clone(),
-                detail: format!("{error:#}"),
+                detail: Message::of(&error),
             })?
         };
         found.check(folder, state)?;
@@ -292,7 +293,7 @@ pub fn folder_holding(paths: &Paths, path: &Path) -> Result<Option<FolderState>>
     let resolved = resolve(path);
     for folder in resolved.ancestors() {
         let file = super::state_path(paths, folder);
-        let unreadable = |detail: String| FolderError::UnreadableFolder {
+        let unreadable = |detail: Message| FolderError::UnreadableFolder {
             folder: folder.to_owned(),
             detail,
         };
@@ -300,19 +301,23 @@ pub fn folder_holding(paths: &Paths, path: &Path) -> Result<Option<FolderState>>
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(
-                    unreadable(format!("failed to inspect {}: {error}", file.display())).into(),
-                );
+                return Err(unreadable(
+                    Text::plain(format!("failed to inspect {}: {error}", file.display())).into(),
+                )
+                .into());
             }
         }
-        match read_file(&file).map_err(|error| unreadable(format!("{error:#}")))? {
+        match read_file(&file).map_err(|error| unreadable(Message::of(&error)))? {
             None => continue,
             Some(state) if state.folder != folder => {
-                return Err(unreadable(format!(
-                    "{} names {}",
-                    file.display(),
-                    state.folder.display()
-                ))
+                return Err(unreadable(
+                    Text::plain(format!(
+                        "{} names {}",
+                        file.display(),
+                        state.folder.display()
+                    ))
+                    .into(),
+                )
                 .into());
             }
             Some(state) => return Ok(Some(state)),

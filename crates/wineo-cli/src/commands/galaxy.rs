@@ -4,14 +4,15 @@
 
 use wineo_core::gog::folder::Track;
 use wineo_core::gog::update::galaxy::FollowPlan;
-use wineo_core::gog::update::galaxy::present::{Label, Wording, saved_items};
-pub use wineo_core::gog::update::galaxy::present::{Reporter, restart_lines};
+pub use wineo_core::gog::update::galaxy::present::Reporter;
+use wineo_core::gog::update::galaxy::present::{self, Label, Wording, saved_items};
 use wineo_core::gog::update::galaxy::update::Plan;
 use wineo_core::gog::update::{SavedAside, Updated};
 use wineo_core::paths::Paths;
+use wineo_core::text::Text;
 
 use super::table;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 /// What `--track` takes.
 #[derive(Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -39,7 +40,7 @@ fn word(label: Label) -> String {
         Label::Branch => tr!("update-review-branch"),
         Label::Pin => tr!("update-review-pin"),
         Label::Owner => tr!("update-review-owner"),
-        Label::Product(label) => label,
+        Label::Product(label) => language::text(&label),
         Label::Version => tr!("update-review-version"),
         Label::Dlc => tr!("update-review-dlc"),
         Label::Support => tr!("update-review-support"),
@@ -52,24 +53,24 @@ fn word(label: Label) -> String {
 /// The lines of an update's review: its title, the rows, and the notes that
 /// follow.
 pub fn update_review(paths: &Paths, plan: &Plan) -> Vec<String> {
-    let mut lines = vec![format!("{} {}", plan.action(), plan.environment())];
+    let mut lines = vec![language::text(&plan.heading())];
     let rows = plan
         .review_rows(paths, |path| crate::style::path(paths, path), Wording::Cli)
         .into_iter()
-        .map(|(label, value)| (word(label), value))
+        .map(|(label, value)| (word(label), language::text(&value)))
         .collect();
     lines.extend(table::aligned_rows(rows));
-    lines.extend(plan.note_lines().into_iter().map(str::to_owned));
+    lines.extend(plan.note_lines().iter().map(language::text));
     lines
 }
 
 /// The lines of a branch or pin change's review.
 pub fn follow_review(paths: &Paths, plan: &FollowPlan) -> Vec<String> {
-    let mut lines = vec![format!("{} {}", plan.action(), plan.environment())];
+    let mut lines = vec![language::text(&plan.heading())];
     let rows = plan
         .review_rows(|path| crate::style::path(paths, path), Wording::Cli)
         .into_iter()
-        .map(|(label, value)| (word(label), value))
+        .map(|(label, value)| (word(label), language::text(&value)))
         .collect();
     lines.extend(table::aligned_rows(rows));
     lines
@@ -89,14 +90,21 @@ pub fn install_rows(
             Label::Dlc if std::mem::replace(&mut dlc, true) => String::new(),
             label => word(label),
         };
-        rows.push((label, value));
+        rows.push((label, language::text(&value)));
     }
 }
 
 /// The rows an update reports as changed: the products it installed, as the
 /// review showed them.
 pub fn changes(paths: &Paths, plan: &Plan, updated: &Updated) -> Vec<(String, String)> {
-    plan.changes(paths, updated)
+    worded(plan.changes(paths, updated))
+}
+
+/// Rows of core's, each label and value in the language in effect.
+pub fn worded(rows: Vec<(Text, Text)>) -> Vec<(String, String)> {
+    rows.iter()
+        .map(|(label, value)| (language::text(label), language::text(value)))
+        .collect()
 }
 
 /// What a finished run says about files it moved aside.
@@ -104,13 +112,21 @@ pub fn saved_lines(plan: &Plan, saved: &[SavedAside]) -> Vec<String> {
     if saved.is_empty() {
         return Vec::new();
     }
-    let mut lines = vec![plan.saved_heading().to_owned()];
+    let mut lines = vec![language::text(&plan.saved_heading())];
     lines.extend(
         saved_items(saved)
             .into_iter()
             .map(|item| format!("  {item}")),
     );
     lines
+}
+
+/// One line for each redistributable that asked for a restart.
+pub fn restart_lines(needs_restart: &[String]) -> Vec<String> {
+    present::restart_lines(needs_restart)
+        .iter()
+        .map(language::text)
+        .collect()
 }
 
 /// Lets a test stop a Galaxy update at a known point: with

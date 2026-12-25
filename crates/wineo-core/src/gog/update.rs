@@ -20,7 +20,8 @@ use serde_json::Value;
 
 use super::account::{CallError, Session};
 use super::folder::{
-    self, Committed, FolderError, FolderLock, FolderState, Platform, Product, ProductStatus, Track,
+    self, Committed, FolderError, FolderLock, FolderState, JournalKind, Platform, Product,
+    ProductStatus, Track,
 };
 use super::migrate::{host_only, id_text};
 use super::names;
@@ -192,7 +193,7 @@ pub struct Status {
 impl DlcStatus {
     /// `NAME (ID)` against the base game's title: GOG's title if it listed
     /// one, else the name in the folder.
-    pub fn label(&self, base_title: &str) -> String {
+    pub fn label(&self, base_title: &str) -> Text {
         names::dlc_label(base_title, self.id, self.any_name())
     }
 
@@ -234,13 +235,13 @@ pub enum UpdateError {
     /// A config that can't be read as TOML could be recording a game, so it
     /// isn't taken for one that doesn't.
     #[error("{name} can't be checked: its config can't be read ({detail}).")]
-    Unloadable { name: String, detail: String },
+    Unloadable { name: String, detail: Message },
     /// A Galaxy-tracked game handed to the installer-only `plan`.
     #[error("{name} is on the Galaxy track, which galaxy::plan_update updates.")]
     Galaxy { name: String },
     /// Options that can't go together.
     #[error("{why}")]
-    Options { why: &'static str },
+    Options { why: Text },
     /// A repair or a branch for a game on the installer track. Only a
     /// Windows game can move to Galaxy, so only its message says how.
     #[error(
@@ -249,8 +250,11 @@ pub enum UpdateError {
     )]
     NotGalaxy { name: String, windows: bool },
     /// A repair journal handed to the installer-only `plan`.
-    #[error("{name} has an unfinished GOG {kind}, which galaxy::plan_update finishes.")]
-    LaterRelease { name: String, kind: &'static str },
+    #[error(
+        "{name} has an unfinished GOG {}, which galaxy::plan_update finishes.",
+        apply::kind_word(*.kind)
+    )]
+    LaterRelease { name: String, kind: JournalKind },
     #[error("{name} can't be updated: {why}")]
     CantCompare { name: String, why: Message },
     /// An installed product has no package to rebuild it from.
@@ -518,24 +522,24 @@ pub fn recorded_games(paths: &Paths) -> BTreeMap<u64, String> {
 /// The `gog_id` an environment's config records, read as plain TOML. None
 /// when the config is gone or records none.
 pub fn recorded_gog_id(paths: &Paths, name: &str) -> Result<Option<String>, UpdateError> {
-    let unloadable = |detail: String| UpdateError::Unloadable {
+    let unloadable = |detail: Message| UpdateError::Unloadable {
         name: name.to_owned(),
         detail,
     };
     let Some(text) = files::read_to_string_optional(&paths.environment_config(name))
-        .map_err(|error| unloadable(error.to_string()))?
+        .map_err(|error| unloadable(Message::top_error(&error)))?
     else {
         return Ok(None);
     };
     let doc: toml_edit::DocumentMut = text
         .parse()
-        .map_err(|error: toml_edit::TomlError| unloadable(error.message().to_owned()))?;
+        .map_err(|error: toml_edit::TomlError| unloadable(Text::plain(error.message()).into()))?;
     match doc.get("gog_id") {
         None => Ok(None),
         Some(value) => value
             .as_str()
             .map(|id| Some(id.to_owned()))
-            .ok_or_else(|| unloadable("gog_id isn't text".to_owned())),
+            .ok_or_else(|| unloadable(Text::plain("gog_id isn't text").into())),
     }
 }
 
@@ -672,7 +676,7 @@ pub(super) fn status_with(
     let mut warnings: Vec<Message> = details.warning.into_iter().collect();
     let unfinished = state.journal.is_some();
     let galaxy_install = state.journal.as_ref().is_some_and(|journal| {
-        journal.kind == folder::JournalKind::Install && journal.target.track == Track::Galaxy
+        journal.kind == JournalKind::Install && journal.target.track == Track::Galaxy
     });
 
     if installed.platform == Platform::Windows
@@ -897,7 +901,7 @@ enum Verdict {
 /// any. Anything else, none or more than one, is why it can't be told.
 fn matching_installer<'a>(
     os: &str,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&'a wineo_gog::Product>,
 ) -> Result<&'a wineo_gog::Download, Text> {
@@ -940,7 +944,7 @@ fn matching_installer<'a>(
 /// The version GOG lists for an installer, or why there's none.
 fn installer_version(
     os: &str,
-    label: &str,
+    label: &Text,
     installer: &wineo_gog::Download,
 ) -> Result<String, Text> {
     let shown = if os == "linux" { "Linux" } else { "Windows" };
@@ -955,7 +959,7 @@ fn installer_version(
 /// recorded language. `entry` is GOG's details for it, if it lists any.
 fn compare_one(
     os: &str,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&wineo_gog::Product>,
     installed: Option<&str>,
@@ -1005,7 +1009,9 @@ fn by_installer(
 
     let (base_installed, base_available) = match base(installed) {
         Some(base) if base.status == ProductStatus::Installed => {
-            let label = title_or(&details.title, || format!("GOG game {}", installed.gog_id));
+            let label = Text::plain(title_or(&details.title, || {
+                format!("GOG game {}", installed.gog_id)
+            }));
             let (verdict, available) = compare_one(
                 os,
                 &label,
@@ -1171,7 +1177,7 @@ impl DlcOffer {
 /// GOG has nothing spelled the same way.
 fn dlc_offer(
     platform: Platform,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&wineo_gog::Product>,
 ) -> Result<DlcOffer, Text> {
