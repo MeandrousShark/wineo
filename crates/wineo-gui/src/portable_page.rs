@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::{Path, PathBuf};
-use wineo_core::text::{Message as CoreMessage, Text as CoreText};
+use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
@@ -532,15 +532,20 @@ impl Page {
             async move {
                 task::join(
                     move || {
-                        let to = explicit_destination(&folder)?;
-                        inspect_copy(&paths, &to, &source, &token, |progress| {
-                            send_progress(&sender, progress_generation, progress);
-                        })
+                        let to = explicit_destination(&folder)
+                            .map_err(|error| Saying::top_of(&error))?;
+                        reviewed(inspect_copy(
+                            &paths,
+                            &to,
+                            &source,
+                            &token,
+                            |runner, prefix, token| runner.wait_idle_for_copy(prefix, token),
+                            |progress| send_progress(&sender, progress_generation, progress),
+                        ))
                     },
-                    anyhow::Error::from,
+                    |error| Saying::top(&error),
                 )
                 .await
-                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::ReviewLoaded(generation, result.map(Box::new)),
         );
@@ -635,13 +640,22 @@ fn explicit_destination(folder: &str) -> anyhow::Result<Paths> {
     Ok(Paths::from_env(Some(Path::new(folder)))?)
 }
 
+/// What the page shows of a review, or of one canceled before it began.
+fn reviewed(result: anyhow::Result<Option<Review>>) -> Result<Review, Saying> {
+    result
+        .map_err(|error| Saying::top_of(&error))?
+        .ok_or_else(|| Saying::said(|| tr!("portable-canceled-waiting")))
+}
+
+/// None when it was canceled while waiting for the source to become idle.
 fn inspect_copy(
     paths: &Paths,
     to: &Paths,
     source: &str,
     token: &Token,
+    wait: impl FnOnce(&wineo_core::runner::Runner, &Path, &Token) -> wineo_core::error::Result<()>,
     progress: impl FnMut(ImportProgress),
-) -> anyhow::Result<Review> {
+) -> anyhow::Result<Option<Review>> {
     let environment = Environment::load(paths, source)?;
     if let Kind::Proxied(_) = environment.config.kind {
         return Err(environment.config.no_prefix(source).into());
@@ -651,17 +665,15 @@ fn inspect_copy(
         let (runner, _build_guard) =
             Runners::new(paths, &global)?.resolve_locked(paths, &wine.runner)?;
         let prefix = environment.prefix(paths)?;
-        runner.wait_idle_for_copy(&prefix, token)?;
+        wait(&runner, &prefix, token)?;
         if token.is_canceled() {
-            anyhow::bail!("portable copy canceled while waiting for the source to become idle");
+            return Ok(None);
         }
-        Ok(Review::Wine(Box::new(portable::inspect_with(
-            paths, to, &global, source, token, progress,
-        )?)))
+        let review = portable::inspect_with(paths, to, &global, source, token, progress)?;
+        Ok(Some(Review::Wine(Box::new(review))))
     } else {
-        Ok(Review::Native(Box::new(portable::inspect_native_with(
-            paths, to, source, token, progress,
-        )?)))
+        let review = portable::inspect_native_with(paths, to, source, token, progress)?;
+        Ok(Some(Review::Native(Box::new(review))))
     }
 }
 
@@ -953,7 +965,7 @@ fn list_or_none(values: &[String]) -> String {
     if values.is_empty() {
         tr!("pages-none")
     } else {
-        values.join(&tr!("pages-separator"))
+        language::text(&listed(values))
     }
 }
 
@@ -1230,6 +1242,43 @@ mod language_tests {
     }
 
     #[test]
+    fn a_review_canceled_while_waiting_is_worded_when_its_drawn() {
+        let home = crate::english_text::Home::new();
+        home.runner("fake-wine");
+        let prefix = home.path().join("prefix");
+        home.config(
+            "origin",
+            &format!(
+                "prefix = {:?}\nrunner = 'fake-wine'\narch = 'win64'\n",
+                prefix.display().to_string()
+            ),
+        );
+        let to = Paths::from_env(Some(&home.path().join("usb"))).unwrap();
+        let review = inspect_copy(
+            &home.paths,
+            &to,
+            "origin",
+            &Token::new(),
+            |_, _, token| {
+                token.cancel();
+                Ok(())
+            },
+            |_| {},
+        );
+        let error = reviewed(review).unwrap_err();
+        assert_eq!(
+            error,
+            "portable copy canceled while waiting for the source to become idle"
+        );
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(
+                error,
+                "portable copy belayed while waitin' fer the source to settle down"
+            );
+        });
+    }
+
+    #[test]
     fn progress_and_changes_are_worded_when_theyre_drawn() {
         const CATALOG: &str = "
 core-list-items = WARNED OF { $items }
@@ -1342,6 +1391,10 @@ core-clone-desktop-disabled = { $setting } IS OFF
         assert_eq!(list_or_none(&["a".into(), "b".into()]), "a, b");
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(list_or_none(&[]), "Nothin'");
+        });
+        const CATALOG: &str = "core-list-comma = { \" + \" }\ncore-list-items = { $items }";
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(list_or_none(&["a".into(), "b".into()]), "a + b");
         });
     }
 }

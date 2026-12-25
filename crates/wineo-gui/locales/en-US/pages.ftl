@@ -227,6 +227,8 @@ snapshots-report-restore =
     Layout: { $layout }
 snapshots-report-current-config = Current config:
 snapshots-report-saved-config = Saved config:
+snapshots-layout-wine = Wine
+snapshots-layout-proton = Proton compatdata
 
 
 ## The Tools pages (Run program and Winetricks). $name is an environment, $verb a winetricks verb, $code an exit code, $error what went wrong.
@@ -311,6 +313,7 @@ portable-another = Copy to another folder...
 portable-source-failed = The source environment could not be loaded.
 portable-choose-error = Choose a portable folder.
 portable-waiting = Waiting for the source to become idle...
+portable-canceled-waiting = portable copy canceled while waiting for the source to become idle
 portable-rechecking = Checking that the review is still current...
 
 ## Progress while a portable copy is reviewed and made.

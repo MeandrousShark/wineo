@@ -950,10 +950,10 @@ fn event_message(generation: u64, event: SnapshotEvent) -> Event {
     }
 }
 
-fn layout_label(layout: ImportLayout) -> &'static str {
+fn layout_label(layout: ImportLayout) -> String {
     match layout {
-        ImportLayout::Wine => "Wine",
-        ImportLayout::Proton => "Proton compatdata",
+        ImportLayout::Wine => tr!("snapshots-layout-wine"),
+        ImportLayout::Proton => tr!("snapshots-layout-proton"),
     }
 }
 
@@ -1309,6 +1309,16 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(line(1), "Havin' a look at 1 entry...");
             assert_eq!(line(5), "Havin' a look at 5 entries...");
+        });
+    }
+
+    #[test]
+    fn a_layout_is_named_by_the_catalog() {
+        assert_eq!(layout_label(ImportLayout::Wine), "Wine");
+        assert_eq!(layout_label(ImportLayout::Proton), "Proton compatdata");
+        wineo_l10n::with_language("en-x-pseudo", || {
+            assert_eq!(layout_label(ImportLayout::Wine), "[Ŵîñé]");
+            assert_ne!(layout_label(ImportLayout::Proton), "Proton compatdata");
         });
     }
 
