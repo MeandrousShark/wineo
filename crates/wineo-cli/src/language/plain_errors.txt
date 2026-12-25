@@ -47,6 +47,4 @@ commands/import_heroic/native.rs: `{issue.message}`: Heroic's issues are saved, 
 commands/import_heroic/summary.rs: `{issue.message}` x3: Heroic's issues are saved, in English
 commands/import_roms.rs: `{note}`: a file's name
 commands/validate.rs: `note.to_string()` x2: for --json, and the library's repair, a list of lines
-commands/import_gog/install.rs: `detail.to_string()`: Galaxy's reason, which core still writes as plain text
-commands/update/apply.rs: `detail.to_string()`: Galaxy's reason, which core still writes as plain text
 output.rs: `{error}`: the system's, in a panic
