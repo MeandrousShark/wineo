@@ -63,8 +63,8 @@ fn no_such_item_is_an_answer() {
 
 #[test]
 fn a_key_that_is_not_text_is_an_error_that_does_not_quote_it() {
-    assert_eq!(text(Some(b"abc".to_vec())), Ok("abc".to_owned()));
-    let err = text(Some(b"secret\xff".to_vec())).unwrap_err();
+    assert_eq!(key_text(Some(b"abc".to_vec())), Ok("abc".to_owned()));
+    let err = key_text(Some(b"secret\xff".to_vec())).unwrap_err();
     assert!(!format!("{err:?}").contains("secret"));
     assert_eq!(said(err), "the saved key is not text");
 }
@@ -72,7 +72,7 @@ fn a_key_that_is_not_text_is_an_error_that_does_not_quote_it() {
 #[test]
 fn an_item_found_without_a_value_is_an_error() {
     assert_eq!(
-        said(text(None).unwrap_err()),
+        said(key_text(None).unwrap_err()),
         "Keychain found the key but gave no value for it"
     );
 }

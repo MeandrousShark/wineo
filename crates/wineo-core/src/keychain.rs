@@ -60,7 +60,7 @@ fn unless_missing<T>(
 
 /// An item's bytes as a key. An item that was found without any is not the
 /// same as no item. The error never quotes them.
-fn text(data: Option<Vec<u8>>) -> Result<String, KeyringError> {
+fn key_text(data: Option<Vec<u8>>) -> Result<String, KeyringError> {
     let data = data.ok_or_else(|| KeyringError::Failed(text!("core-keys-keychain-no-value")))?;
     String::from_utf8(data).map_err(|_| KeyringError::Failed(text!("core-keys-not-text")))
 }
