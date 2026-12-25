@@ -261,16 +261,19 @@ fn read_proc_stat(pid: u32) -> io::Result<String> {
 /// How many times a stat that caught its process being reaped is read again.
 const REAPED_REREADS: usize = 3;
 
-/// `read`'s stat, read again while it shows a process reaped partway through
-/// the read: the state it had just before, often `Z` or `R`, with the group
-/// already gone. The kernel frees the number before the group, so the next
-/// read finds no process, or whichever one holds the number now. That one
-/// can be the same program, when a thread other than the first called exec,
-/// so the first read alone can't say the process is gone.
+/// `read`'s stat, read again while it shows a process being reaped: a dead
+/// state, or the group -1 beside the state it had just before, often `Z` or
+/// `R`. The kernel detaches a process from its number before it clears the
+/// signal handlers, and it prints -1 once those are cleared, so the read
+/// after a -1 finds no process, or whichever one holds the number now. That
+/// one can be the same program, when a thread other than the first called
+/// exec, so one read alone can't say the process is gone. A stat that never
+/// settles is returned as it is: a dead state still parses as gone, and any
+/// other with the group -1 as unknown.
 pub(crate) fn reread_reaped(read: impl Fn() -> io::Result<String>) -> io::Result<String> {
     let mut stat = read()?;
     for _ in 0..REAPED_REREADS {
-        if !lost_its_group(&stat) {
+        if !being_reaped(&stat) {
             break;
         }
         stat = read()?;
@@ -278,12 +281,14 @@ pub(crate) fn reread_reaped(read: impl Fn() -> io::Result<String>) -> io::Result
     Ok(stat)
 }
 
-/// Whether a stat has the group -1, which the kernel prints only for a
-/// process that was already reaped.
-fn lost_its_group(stat: &str) -> bool {
-    stat.rsplit_once(')')
-        .and_then(|(_, fields)| fields.split_whitespace().nth(2))
-        == Some("-1")
+/// Whether a stat shows a dead task (`X` or `x`), or the group -1, which the
+/// kernel prints only for a process already detached from its number.
+fn being_reaped(stat: &str) -> bool {
+    let Some((_, fields)) = stat.rsplit_once(')') else {
+        return false;
+    };
+    let mut fields = fields.split_whitespace();
+    matches!(fields.next(), Some("X" | "x")) || fields.nth(1) == Some("-1")
 }
 
 fn denied(err: &io::Error) -> bool {

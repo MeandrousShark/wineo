@@ -266,11 +266,21 @@ fn reread(stats: &[Result<&str, Errno>]) -> (ProcRead, usize) {
 #[cfg(target_os = "linux")]
 #[test]
 fn a_stat_that_caught_its_process_being_reaped_is_read_again() {
-    let reaped =
-        |state| format!("55 (a) b) {state} 0 -1 -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 42 0\n");
+    let reaped = |state, group| {
+        format!("55 (a) b) {state} 0 {group} -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 42 0\n")
+    };
     let found = "55 (a) b) S 1 55 55 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 43 0\n";
-    for state in ['Z', 'R', 'S', 'X'] {
-        let reaped = reaped(state);
+    // A dead state is read again even with its group still there.
+    for (state, group) in [
+        ('Z', -1),
+        ('R', -1),
+        ('S', -1),
+        ('X', -1),
+        ('x', -1),
+        ('X', 55),
+        ('x', 55),
+    ] {
+        let reaped = reaped(state, group);
         for errno in [Errno::NOENT, Errno::SRCH] {
             assert!(matches!(
                 reread(&[Ok(&reaped), Err(errno)]),
@@ -294,13 +304,56 @@ fn a_stat_that_caught_its_process_being_reaped_is_read_again() {
             (ProcRead::Unknown, 2)
         ));
     }
-    // One that never settles proves nothing, and the reads end.
-    assert!(matches!(
-        reread(&[Ok(&reaped('Z'))]),
-        (ProcRead::Unknown, 4)
-    ));
-    // Any other stat is read once, even with -1 in another field.
+    // The reads end for one that never settles. Without a dead state it
+    // proves nothing.
+    for state in ['Z', 'R'] {
+        assert!(matches!(
+            reread(&[Ok(&reaped(state, -1))]),
+            (ProcRead::Unknown, 4)
+        ));
+    }
+    // A lasting dead state is gone, with or without its group.
+    for state in ['X', 'x'] {
+        for group in [-1, 55] {
+            assert!(matches!(
+                reread(&[Ok(&reaped(state, group))]),
+                (ProcRead::Gone, 4)
+            ));
+        }
+    }
+    // Any other stat is read once, even with -1 in another field, and so is
+    // a zombie that still has its group.
     assert!(matches!(reread(&[Ok(found)]), (ProcRead::Found(_), 1)));
+    assert!(matches!(
+        reread(&[Ok(&reaped('Z', 55))]),
+        (ProcRead::Found(_), 1)
+    ));
+}
+
+/// A process outside the group, reaped as the scan reads it, once made the
+/// whole scan unknown, and a kill that got that answer was never sent.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_bystander_reaped_as_a_scan_reads_it_does_not_hide_the_group() {
+    let live = |pids: &[u32]| {
+        let bystander_reads = AtomicUsize::new(0);
+        let read = |pid| {
+            reread_reaped(|| match pid {
+                10 if bystander_reads.fetch_add(1, Ordering::SeqCst) == 0 => Ok(
+                    "10 (bystander) Z 0 -1 -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 42 0\n".to_owned(),
+                ),
+                11 => Ok("11 (member) S 1 55 55 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 43 0\n".to_owned()),
+                _ => Err(io::Error::from_raw_os_error(Errno::NOENT.raw_os_error())),
+            })
+        };
+        let probe = Probe {
+            read: &read,
+            group_of: &|_| Err(io::Error::from_raw_os_error(Errno::SRCH.raw_os_error())),
+        };
+        group_live_in(pids, &probe, 55)
+    };
+    assert_eq!(live(&[10, 11]), Some(true));
+    assert_eq!(live(&[10]), Some(false));
 }
 
 fn id(group: u32, boot: &str, leader_start: u64) -> Identity {
