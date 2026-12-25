@@ -1,5 +1,8 @@
 # English that stays plain in core, one site a line, with why. `plain_english`
 # in wineo-l10n's checks says how a line reads.
+#
+# `core-launch-started-outlived` isn't here, since it's a message, but it's
+# printed in English on purpose: nobody is left to word it (plan 0084, Q6).
 
 # Part of the TOML parser's own error, which quotes it among its words.
 config.rs: Error::custom "expected all, icon, none, or an array of art kinds, got {raw}": inside the parser's error
@@ -9,13 +12,23 @@ gamescope.rs: E::custom "gamescope takes a [gamescope] table or false, not true"
 operation.rs: Error::custom "unknown operation: {word}": inside the parser's error
 
 # Words that aren't wineo's, or that no language changes.
+epic/legendary.rs: ok_or_else "--version": a command as it's typed
+gog/migrate.rs: Err "gameinfo": a file's name
 gog/update/galaxy/present.rs: Text::plain "Galaxy" x2: a product's name
 heroic_import/plan.rs: Text::plain "dxvk=latest": a setting as it's typed
 heroic_import/plan.rs: Text::plain "vkd3d=latest": a setting as it's typed
 heroic_import/plan.rs: Text::plain "wayland=false": a setting as it's typed
 heroic_import/plan.rs: Text::plain "wayland=true": a setting as it's typed
+heroic.rs: plain "DXVK_HUD=fps": a setting as it's typed
+heroic.rs: plain "DXVK_FRAME_RATE={value}": a setting as it's typed
+heroic.rs: plain "WINE_FULLSCREEN_FSR=0": a setting as it's typed
 library.rs: Text::plain "NOT_UTF8": the standard library's words for it
 library.rs: Error::new "NOT_UTF8" x2: the standard library's words for it
+runner.rs: ok_or "wine": a program's name
+runner.rs: ok_or "wineserver": a program's name
+runner.rs: ok_or "UMU": a program's name
+settings.rs: Err "epic.legendary": a setting's key
+winetricks.rs: ok_or "winetricks" x2: a program's name
 secret_service.rs: Text::plain "Unpad Error": libdbus's words for it
 
 # Nobody is ever shown these.

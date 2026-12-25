@@ -298,7 +298,8 @@ fn endpoints(debug: bool, test_api: Option<&str>) -> Result<Endpoints> {
 }
 
 /// Redirects that stay on the test catalog's host and port, as many as the
-/// default policy allows.
+/// default policy allows. What it says is plain English, since only a debug
+/// build has a test catalog.
 fn redirects_within(origin: Origin) -> reqwest::redirect::Policy {
     reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
