@@ -379,7 +379,7 @@ impl Page {
                         if review.arch_missing && self.arch.is_none() {
                             self.review = Some(review);
                             self.step = Step::Review;
-                            self.error = Some(tr!("flow-prefix-no-arch").into());
+                            self.error = Some(Saying::said(|| tr!("flow-prefix-no-arch")));
                         } else {
                             self.review = Some(review);
                             self.step = Step::Review;
@@ -477,7 +477,7 @@ impl Page {
                 self.error = result.err().map(|error| error.saying().clone());
                 // Only art that was still to be fetched is skipped.
                 if self.fetch_art && !self.fetch_done {
-                    self.notes.push(tr!("flows-art-skipped").into());
+                    self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                 }
                 Task::none()
             }
@@ -515,7 +515,7 @@ impl Page {
                         }
                     }
                     (Err(_), _) if skipped => {
-                        self.notes.push(tr!("flows-art-skipped").into());
+                        self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                         self.error = None;
                         self.step = Step::Finished;
                     }
@@ -971,7 +971,7 @@ impl Page {
             .color(palette.foreground),
             text(tr!(
                 "flow-prefix-layout-line",
-                layout = format!("{:?}", review.inspection.layout),
+                layout = crate::words::prefix_layout(review.inspection.layout),
                 arch = review.inspection.arch.to_string()
             ))
             .color(palette.foreground),
@@ -1033,7 +1033,7 @@ impl Page {
         let name = self.name.clone();
         let runner = self.runner.clone();
         if source.trim().is_empty() || name.trim().is_empty() || runner.is_empty() {
-            self.error = Some(tr!("flow-prefix-fields-needed").into());
+            self.error = Some(Saying::said(|| tr!("flow-prefix-fields-needed")));
             return Task::none();
         }
         self.error = None;
@@ -1059,7 +1059,7 @@ impl Page {
             return Task::none();
         };
         if review.arch_missing && self.arch.is_none() {
-            self.error = Some(tr!("flow-prefix-arch-needed").into());
+            self.error = Some(Saying::said(|| tr!("flow-prefix-arch-needed")));
             return Task::none();
         }
         // The fetch runs after the import, by when the key may be gone.
@@ -1239,7 +1239,7 @@ impl Page {
             self.entries_unreadable = false;
             self.error = None;
             if self.fetch_art && !self.fetch_done {
-                self.notes.push(tr!("flows-art-skipped").into());
+                self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
             }
             self.step = Step::Finished;
             return Task::none();

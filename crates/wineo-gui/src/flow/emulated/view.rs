@@ -9,7 +9,7 @@ use wineo_core::rom_import::EntryState;
 
 use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, pinned, scroll_body};
 use crate::flow::import_grid::Tile;
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::theme::Palette;
 use crate::ui::{
     ListRow, PickListStyle, accent_base, list_group, list_row, list_row_text, secondary_button,
@@ -97,8 +97,8 @@ impl Page {
                 Tile {
                     title: &entry.title,
                     poster: None,
-                    reason: reason.map(Into::into),
-                    note: entry.note.clone().map(Into::into),
+                    reason: reason.map(Saying::plain),
+                    note: entry.note.clone().map(Saying::plain),
                     chosen: self.grid.chosen.contains(&super::rom_key(&entry.rom)),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: false,

@@ -451,7 +451,7 @@ fn join(items: &[&str], word: &str) -> String {
         [] => String::new(),
         [one] => (*one).to_owned(),
         [first, second] => format!("{first} {word} {second}"),
-        [rest @ .., last] => format!("{}, {word} {last}", language::list(rest)),
+        [rest @ .., last] => language::ending_in(rest, word, last),
     }
 }
 
@@ -464,5 +464,11 @@ mod tests {
         assert_eq!(join(&["a"], "and"), "a");
         assert_eq!(join(&["a", "b"], "or"), "a or b");
         assert_eq!(join(&["a", "b", "c"], "and"), "a, b, and c");
+    }
+
+    #[test]
+    fn the_comma_before_the_joining_word_is_the_languages() {
+        let shown = wineo_l10n::with_language("en-x-pseudo", || join(&["a", "b", "c"], "x"));
+        assert_eq!(shown.matches("[, ]").count(), 2, "{shown}");
     }
 }

@@ -626,10 +626,11 @@ fn planning_again_reads_in_pirate_english() {
     };
     let review = review(&epic, &game, &choices());
     let mut page = page_with(&epic, game, review);
+    let _ = page.update(Event::FolderDone);
+    assert_eq!(page.status, "Checking Dlc Game with Epic...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::FolderDone);
+        assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     });
-    assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     assert!(epic.sweep().is_empty());
 }
 
@@ -844,8 +845,7 @@ fn a_games_progress_is_worded_when_its_drawn() {
     let fetching = said(InstallEvent::Create(CreateEvent::Fetching {
         build: "GE-Proton11-3".to_owned(),
     }));
-    let english = fetching.whole();
-    redrawn(&fetching, &english, &["GE-Proton11-3"]);
+    redrawn(&fetching, "Downloading GE-Proton11-3", &["GE-Proton11-3"]);
     let percent = said(InstallEvent::Progress {
         index: 1,
         total: 2,

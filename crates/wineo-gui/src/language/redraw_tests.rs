@@ -37,6 +37,10 @@ fn the_apps_sentence_around_an_error_is_worded_with_it() {
         &[system],
     );
     redrawn(&Saying::top_of(&error), "failed to decode the image", &[]);
+    // `error`, for what's worded at once, reads it the same way.
+    with_language("en-x-pseudo", || {
+        assert_eq!(super::error(&error).whole(), Saying::of(&error).whole());
+    });
     // What the log prints stays English, and the cause is still there.
     let logged = with_language("en-x-pirate", || format!("{error:#}"));
     assert_eq!(logged, format!("failed to decode the image: {system}"));

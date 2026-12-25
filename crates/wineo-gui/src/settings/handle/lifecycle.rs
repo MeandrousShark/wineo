@@ -210,7 +210,7 @@ impl Page {
                 if let View::Global(editor) = &mut self.view {
                     editor.appearance.map_created(&report.created);
                 }
-                self.notes = report.lines.into_iter().map(Into::into).collect();
+                self.notes = report.lines;
                 match report.failed {
                     // The file may or may not have been written before
                     // the failure, so read it back as the new base and

@@ -17,6 +17,7 @@ library.rs: == "installing": core's Steam install state value
 library.rs: != "installed": core's Steam install state value
 pad/adapter/usb.rs: starts_with "input": a sysfs directory name
 settings/global.rs: starts_with "env.": a config key prefix
+settings/load.rs: strip_prefix "signal: ": what Rust writes before a signal, in every language
 
 # Literal patterns in match arms, if let, and matches!.
 flow/new.rs: match "GE-Proton-Latest": a runner alias, by its id

@@ -465,7 +465,7 @@ pub(crate) fn trash_blocked() -> String {
 /// What a card says when `name` can't load.
 fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: Saying) -> Saying {
     match pending.blocking_unreadable(paths, name) {
-        Some(_) => trash_blocked().into(),
+        Some(_) => Saying::said(trash_blocked),
         None => error,
     }
 }

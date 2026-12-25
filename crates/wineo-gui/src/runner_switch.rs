@@ -309,7 +309,7 @@ impl App {
             Ok(Done::Stale) => self.panel_note = Some(Saying::said(|| tr!("runner-switch-stale"))),
             Err(text) => match &mut self.panel_error {
                 Some(shown) if !answers => {
-                    let first = std::mem::replace(&mut shown.text, String::new().into());
+                    let first = std::mem::take(&mut shown.text);
                     shown.text = Saying::lines(vec![first, text]);
                 }
                 shown => {

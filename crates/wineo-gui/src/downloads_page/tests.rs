@@ -1062,9 +1062,13 @@ fn the_downloads_page_is_all_from_catalogs() {
             .collect();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
             let providers = providers.iter().map(String::as_str);
-            // The fixture's broken build, its template, and a build's alias.
-            let fixed = ["broken", "gaming", "latest"];
-            let data: Vec<&str> = data.iter().copied().chain(providers).chain(fixed).collect();
+            // The fixture's template and the alias it names.
+            let data: Vec<&str> = data
+                .iter()
+                .copied()
+                .chain(providers)
+                .chain(["gaming", "(latest)"])
+                .collect();
             sweep.look(place, app.view(), app.window_size, &data);
         };
         let (root, mut app) = fixture();
@@ -1075,7 +1079,7 @@ fn the_downloads_page_is_all_from_catalogs() {
         runner(&app.paths, "wine-tkg", false);
         component(&app.paths, Component::Dxvk, "2.5.3");
         component(&app.paths, Component::Vkd3d, "2.13");
-        fs::create_dir_all(app.paths.default_runner_root().join("broken")).unwrap();
+        fs::create_dir_all(app.paths.default_runner_root().join("qorvel")).unwrap();
         crate::runner_label::fake_steam_build(root.path(), "GE-Proton11-3");
         let global = app.paths.global_config();
         fs::create_dir_all(global.parent().unwrap()).unwrap();
@@ -1086,8 +1090,7 @@ fn the_downloads_page_is_all_from_catalogs() {
             "runner = 'GE-Proton-Latest'\ndxvk = 'latest'\n",
         );
         load(&mut app);
-        let skipped = app.downloads_page.snapshot().unwrap().skipped.clone();
-        let mut data = vec![
+        let data = [
             "GE-Proton9-20",
             "GE-Proton-Latest",
             "GE-Proton11-3",
@@ -1095,15 +1098,11 @@ fn the_downloads_page_is_all_from_catalogs() {
             "2.5.3",
             "2.13",
             "hades",
-            "gaming",
-            "latest",
-            "proton",
+            // The folder with no build in it.
+            "qorvel",
+            // The template's runner, too.
+            "(proton)",
         ];
-        // Core's reasons for skipping a folder stay English.
-        data.extend(skipped.iter().map(|line| {
-            line.split_once(": ")
-                .map_or(line.as_str(), |(_, reason)| reason)
-        }));
         look(&mut sweep, "builds", &app, &data);
         let unused = build(&app, Kind::Runner, "wine-tkg");
         review(&mut app, &unused);

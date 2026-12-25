@@ -15,7 +15,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::{Discovery, PendingGame};
 use wineo_core::steam_import::auto::{self, Report};
 
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::{App, Message, rescan, task};
 
 #[derive(Debug, Default)]
@@ -162,8 +162,8 @@ impl App {
         if let Some(error) = &report.stopped {
             if !self.steam_auto.stuck {
                 self.flag_notice(
-                    language::message(error)
-                        .within(|error| tr!("steam-import-failed", error = error)),
+                    Saying::from(error.clone())
+                        .framed(|error| tr!("steam-import-failed", error = error)),
                 );
             }
             self.steam_auto.stuck = true;

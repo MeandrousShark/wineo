@@ -12,9 +12,11 @@ use wineo_core::paths::Paths;
 use wineo_core::rom_import::{
     self, Applying, Batch, BatchReport, Emulating, Entry, Failure, Listing, Scan,
 };
+use wineo_core::source::Platform;
 
 use crate::flow::artwork::Fetcher;
 use crate::language::{self, Saying, tr};
+use crate::words;
 
 pub(super) fn portable_refusal() -> String {
     tr!("flow-emulated-portable-refusal")
@@ -80,11 +82,12 @@ impl Chosen {
     }
 
     /// The Source its games get.
-    pub(super) fn source(&self) -> &'static str {
-        match self {
-            Self::BuiltIn(emulator, _) => emulator.name(),
-            Self::Custom { .. } => Emulator::Other.name(),
-        }
+    pub(super) fn source(&self) -> String {
+        let emulator = match self {
+            Self::BuiltIn(emulator, _) => *emulator,
+            Self::Custom { .. } => Emulator::Other,
+        };
+        words::platform(Platform::Emulated(emulator))
     }
 
     pub(super) fn scan(&self, core: Option<&Core>) -> Scan {
@@ -182,7 +185,7 @@ pub(crate) struct Found {
 /// None.
 pub(crate) fn find(paths: &Paths, host: Option<Host>) -> Result<Found, Saying> {
     if paths.portable_root().is_some() {
-        return Err(portable_refusal().into());
+        return Err(Saying::said(portable_refusal));
     }
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let host = host.unwrap_or_else(|| Host::system(paths, &global));
@@ -210,7 +213,7 @@ pub(super) fn pick_file(
 ) -> Result<Chosen, Saying> {
     let file = file.trim();
     if file.is_empty() {
-        return Err(tr!("flow-emulated-file-needed").into());
+        return Err(Saying::said(|| tr!("flow-emulated-file-needed")));
     }
     emulator::pick_file(paths, emulator, &host.exports, file)
         .map(|install| Chosen::BuiltIn(emulator, install))
@@ -236,7 +239,7 @@ pub(super) fn custom(
         .filter(|extension| !extension.is_empty())
         .collect();
     if extensions.is_empty() {
-        return Err(tr!("flow-emulated-file-types-needed").into());
+        return Err(Saying::said(|| tr!("flow-emulated-file-types-needed")));
     }
     let system = rom_import::custom_system(system).map_err(|e| Saying::top_of(&e))?;
     Ok(Chosen::Custom {
@@ -251,13 +254,16 @@ pub(super) fn custom(
 pub(super) fn folder(paths: &Paths, typed: &str) -> Result<PathBuf, Saying> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Err(tr!("flow-emulated-folder-needed").into());
+        return Err(Saying::said(|| tr!("flow-emulated-folder-needed")));
     }
     let path = paths.absolute(typed).map_err(|error| Saying::top(&error))?;
     if path.exists() {
         Ok(path)
     } else {
-        Err(tr!("flow-emulated-missing", path = path.display().to_string()).into())
+        Err({
+            let path = path.display().to_string();
+            Saying::said(move || tr!("flow-emulated-missing", path = path.as_str()))
+        })
     }
 }
 
@@ -270,15 +276,14 @@ pub(super) fn matching_cores(
 ) -> Result<Vec<Core>, Saying> {
     let cores = host.cores(paths, install);
     if cores.is_empty() {
-        return Err(tr!("flow-emulated-no-cores").into());
+        return Err(Saying::said(|| tr!("flow-emulated-no-cores")));
     }
     let matching = rom_import::matching_cores(paths, &cores, folder).map_err(|e| Saying::of(&e))?;
     if matching.is_empty() {
-        return Err(tr!(
-            "flow-emulated-no-matching-core",
-            folder = folder.display().to_string()
-        )
-        .into());
+        return Err({
+            let folder = folder.display().to_string();
+            Saying::said(move || tr!("flow-emulated-no-matching-core", folder = folder.as_str()))
+        });
     }
     Ok(matching)
 }

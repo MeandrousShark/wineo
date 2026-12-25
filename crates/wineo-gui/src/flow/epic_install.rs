@@ -213,7 +213,7 @@ impl Install {
             return;
         }
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -291,7 +291,8 @@ impl Install {
         } else {
             Stage::Preparing
         };
-        self.status = tr!("epic-checking", title = self.game.title.as_str()).into();
+        let title = self.game.title.clone();
+        self.status = Saying::said(move || tr!("epic-checking", title = title.as_str()));
         self.error = None;
         let generation = self.next_generation();
         let token = self.job.start(generation);
@@ -316,12 +317,12 @@ impl Install {
         self.stage = Stage::Working;
         self.error = None;
         self.stalled = None;
+        let title = plan.title().to_owned();
         self.status = if plan.resumes() {
-            tr!("epic-install-finishing", title = plan.title())
+            Saying::said(move || tr!("epic-install-finishing", title = title.as_str()))
         } else {
-            tr!("epic-install-installing", title = plan.title())
-        }
-        .into();
+            Saying::said(move || tr!("epic-install-installing", title = title.as_str()))
+        };
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -813,12 +814,17 @@ fn prepare_found(
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let existing = install::existing(paths, &game.app).map_err(|error| Saying::of(&error))?;
     if let Existing::Installed { name, folder } = &existing {
-        return Err(tr!(
-            "epic-already-installed",
-            name = name.as_str(),
-            folder = paths.contract_text(&folder.display().to_string())
-        )
-        .into());
+        return Err({
+            let name = name.clone();
+            let folder = paths.contract_text(&folder.display().to_string());
+            Saying::said(move || {
+                tr!(
+                    "epic-already-installed",
+                    name = name.as_str(),
+                    folder = folder.as_str()
+                )
+            })
+        });
     }
     let owned = owned::load(legendary, false, token).map_err(|error| Saying::top(&error))?;
     let Some(listed) = owned

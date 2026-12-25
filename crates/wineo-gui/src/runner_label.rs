@@ -11,7 +11,7 @@ use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
-use crate::language::{Saying, tr};
+use crate::language::{self, Saying, tr};
 use crate::theme::Palette;
 use crate::ui;
 
@@ -41,19 +41,21 @@ pub(crate) fn labeled(name: &str, launcher: Option<Source>) -> String {
 /// wineo's, like `proton (GE-Proton11-3, Steam)`.
 pub(crate) fn noted(text: &str, note: &str, launcher: Option<Source>) -> String {
     match launcher {
-        Some(launcher) => format!("{text} ({note}, {launcher})"),
+        Some(launcher) => {
+            let notes = language::list(&[note, &launcher.to_string()]);
+            format!("{text} ({notes})")
+        }
         None => format!("{text} ({note})"),
     }
 }
 
 /// A review's runner: the name as configured, then the build it resolved
 /// to and its launcher. A build named as itself only needs the launcher.
-pub(crate) fn resolved(paths: &Paths, runner: &Runner) -> String {
+pub(crate) fn resolved(paths: &Paths, runner: &Runner) -> Saying {
+    let (selection, name) = (runner.selection().to_owned(), runner.name().to_owned());
     match launcher(paths, runner) {
-        Some(launcher) if runner.selection() == runner.name() => {
-            labeled(runner.name(), Some(launcher))
-        }
-        launcher => noted(runner.selection(), runner.name(), launcher),
+        Some(launcher) if selection == name => Saying::plain(labeled(&name, Some(launcher))),
+        launcher => Saying::said(move || noted(&selection, &name, launcher)),
     }
 }
 
@@ -188,6 +190,16 @@ mod tests {
             "proton (GE-Proton11-3, Steam)"
         );
         assert_eq!(noted("fake", "fake", None), "fake (fake)");
+        // The comma between the notes is a language's own.
+        crate::language::redraw_tests::redrawn(
+            &Saying::said(|| noted("pellix", "qorvel", Some(Source::Steam))),
+            "pellix (qorvel, Steam)",
+            &["pellix", "qorvel"],
+        );
+        wineo_l10n::with_language("en-x-pseudo", || {
+            let shown = noted("pellix", "qorvel", Some(Source::Steam));
+            assert!(shown.contains("[, ]"), "{shown}");
+        });
     }
 
     #[test]

@@ -366,7 +366,7 @@ impl Page {
                             body = body.push(text(format!("{} -> {}", game.title(), game.name())));
                             match game.as_ref() {
                                 Game::Windows(plan) => {
-                                    body = body.push(runner_line.as_deref().map(text));
+                                    body = body.push(runner_line.as_ref().map(text));
                                     body = body.push(text(tr!(
                                         "flow-heroic-review-executable",
                                         path = plan.resolved().exe.display().to_string()

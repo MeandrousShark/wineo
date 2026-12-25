@@ -5,6 +5,7 @@
 
 use wineo_core::emulator::Emulator;
 use wineo_core::hooks::Phase;
+use wineo_core::import::ImportLayout;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
@@ -120,6 +121,14 @@ pub(crate) fn platform(platform: Platform) -> String {
     }
 }
 
+/// How a prefix is laid out, named after what makes it that way.
+pub(crate) fn prefix_layout(layout: ImportLayout) -> String {
+    match layout {
+        ImportLayout::Wine => tr!("prefix-layout-wine"),
+        ImportLayout::Proton => tr!("prefix-layout-proton"),
+    }
+}
+
 /// What holds an environment's lock, as the panel says it.
 pub(crate) fn busy_with(operation: Operation) -> String {
     match operation {
@@ -151,7 +160,7 @@ pub(crate) fn target_path_error(problem: &ExeProblem) -> Saying {
     match problem {
         // The app checks for an empty path first, but core cleans the path
         // again, so a quoted blank like `" "` still gets here.
-        ExeProblem::Empty => tr!("target-path-empty").into(),
+        ExeProblem::Empty => Saying::said(|| tr!("target-path-empty")),
         _ => problem.message().into(),
     }
 }

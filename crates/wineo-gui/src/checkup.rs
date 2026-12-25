@@ -379,7 +379,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = Some(RunningChange::Checkup(Change {
                 scope,
                 token: token.clone(),
-                status: tr!("checkup-fixing").into(),
+                status: Saying::said(|| tr!("checkup-fixing")),
                 install: None,
                 problem_fixes,
                 affects_downloads: fixes.iter().any(|fix| {
@@ -474,10 +474,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 scope,
                 token,
                 status: match fix {
-                    Fix::DeleteTrashEntry { .. } => tr!("checkup-deleting-entry"),
-                    _ => tr!("checkup-rolling-back"),
-                }
-                .into(),
+                    Fix::DeleteTrashEntry { .. } => Saying::said(|| tr!("checkup-deleting-entry")),
+                    _ => Saying::said(|| tr!("checkup-rolling-back")),
+                },
                 install: None,
                 problem_fixes: vec![fix.clone()],
                 affects_downloads: false,

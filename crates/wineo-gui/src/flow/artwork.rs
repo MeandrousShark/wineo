@@ -272,8 +272,7 @@ impl Draft {
                         self.error = self
                             .matches
                             .is_empty()
-                            .then(|| tr!("flow-artwork-no-matches"))
-                            .map(Into::into);
+                            .then(|| Saying::said(|| tr!("flow-artwork-no-matches")));
                         return self.start_fetches();
                     }
                     Err(error) => self.error = Some(error),
@@ -375,7 +374,7 @@ impl Draft {
         kind: Kind,
         path: &Path,
         original: String,
-        note: impl Into<String>,
+        note: Saying,
         preview: image::Handle,
     ) {
         if self.touched.contains(&kind) || self.is_selected(kind) {
@@ -388,10 +387,7 @@ impl Draft {
         local.preview = Some(preview);
         local.error = None;
         local.checking = false;
-        local.prefilled = Some(Prefilled {
-            original,
-            note: note.into().into(),
-        });
+        local.prefilled = Some(Prefilled { original, note });
     }
 
     /// The source name a prefilled `kind` would be recorded under.
@@ -428,24 +424,26 @@ impl Draft {
     pub(crate) fn validate(&self) -> Result<(), Saying> {
         for (kind, local) in &self.local {
             if local.checking {
-                return Err(tr!("flow-artwork-checking", kind = kind_key(*kind)).into());
+                let kind = *kind;
+                return Err(Saying::said(move || {
+                    tr!("flow-artwork-checking", kind = kind_key(kind))
+                }));
             }
             if !local.path.is_empty()
                 && let Some(error) = &local.error
             {
-                return Err(error
-                    .within(|error| {
-                        tr!(
-                            "flow-artwork-kind-error",
-                            kind = kind_key(*kind),
-                            error = error
-                        )
-                    })
-                    .into());
+                let kind = *kind;
+                return Err(error.clone().framed(move |error| {
+                    tr!(
+                        "flow-artwork-kind-error",
+                        kind = kind_key(kind),
+                        error = error
+                    )
+                }));
             }
         }
         if self.fetch && self.selected.is_none() {
-            return Err(tr!("flow-artwork-choose-match").into());
+            return Err(Saying::said(|| tr!("flow-artwork-choose-match")));
         }
         if self.remote.iter().any(|(kind, remote)| {
             remote.loading
@@ -454,7 +452,7 @@ impl Draft {
                     .get(kind)
                     .is_none_or(|local| local.path.is_empty())
         }) {
-            return Err(tr!("flows-fetching-art").into());
+            return Err(Saying::said(|| tr!("flows-fetching-art")));
         }
         Ok(())
     }
@@ -921,7 +919,7 @@ fn resolve(paths: Option<&Paths>, value: &str) -> Result<PathBuf, Saying> {
     match paths {
         Some(paths) => paths.config_path(value).map_err(|e| Saying::top(&e)),
         None if Path::new(value).is_absolute() => Ok(PathBuf::from(value)),
-        None => Err(tr!("flow-artwork-absolute-path").into()),
+        None => Err(Saying::said(|| tr!("flow-artwork-absolute-path"))),
     }
 }
 
@@ -941,7 +939,7 @@ pub(crate) fn preview_with_format(
         .read_to_end(&mut bytes)
         .map_err(|e| Saying::top(&e))?;
     if bytes.len() as u64 > art::MAX_BYTES {
-        return Err(too_big().into());
+        return Err(Saying::said(too_big));
     }
     let handle = preview_bytes(&bytes, kind)?;
     let format = art::detect(&bytes).ok_or_else(|| unsupported(kind))?;
@@ -957,8 +955,8 @@ pub(super) fn too_big() -> String {
     )
 }
 
-pub(super) fn unsupported(kind: Kind) -> String {
-    tr!("flow-artwork-unsupported", kind = kind_key(kind))
+pub(super) fn unsupported(kind: Kind) -> Saying {
+    Saying::said(move || tr!("flow-artwork-unsupported", kind = kind_key(kind)))
 }
 
 fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, Saying> {
@@ -976,7 +974,7 @@ fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, Saying> {
         let width = (size.width() * scale).ceil().max(1.0) as u32;
         let height = (size.height() * scale).ceil().max(1.0) as u32;
         let mut pixels = resvg::tiny_skia::Pixmap::new(width, height)
-            .ok_or_else(|| tr!("flow-artwork-bad-size"))?;
+            .ok_or_else(|| Saying::said(|| tr!("flow-artwork-bad-size")))?;
         resvg::render(
             &tree,
             resvg::tiny_skia::Transform::from_scale(scale, scale),

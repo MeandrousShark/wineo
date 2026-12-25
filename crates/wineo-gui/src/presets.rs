@@ -105,15 +105,16 @@ pub(crate) enum Write {
 
 impl Write {
     /// The notice when this write fails with `error`.
-    fn failed(&self, error: &Saying) -> String {
-        error.within(|error| match self {
-            Self::Create(name, _) | Self::Save(name, _) => {
+    fn failed(&self, error: Saying) -> Saying {
+        let write = self.clone();
+        error.framed(move |error| match &write {
+            Write::Create(name, _) | Write::Save(name, _) => {
                 tr!("preset-save-failed", name = name.as_str(), error = error)
             }
-            Self::Rename(old, _) => {
+            Write::Rename(old, _) => {
                 tr!("preset-rename-failed", name = old.as_str(), error = error)
             }
-            Self::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
+            Write::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
         })
     }
 
@@ -126,7 +127,7 @@ impl Write {
 /// A write that didn't land, as the popup shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     /// `library.toml` refused it in a way Checkup can repair, so the popup
     /// offers Open Checkup.
     pub(crate) checkup: bool,
@@ -289,7 +290,7 @@ pub(crate) fn write(
     };
     let presets = watch.refresh_library_presets(paths);
     let result = result.map(|_| ()).map_err(|error| Failure {
-        text: write.failed(&crate::sort_control::error_text(paths, &error).one_line()),
+        text: write.failed(crate::sort_control::error_text(paths, &error).one_line()),
         checkup: repairable(&error),
         taken: matches!(error, Error::PresetNameTaken(_)),
         typed: write.typed(),
@@ -536,7 +537,7 @@ impl App {
             source: problem.message().into(),
         };
         self.presets.failure = Some(Failure {
-            text: write.failed(&Saying::top(&error).one_line()),
+            text: write.failed(Saying::top(&error).one_line()),
             checkup: repairable(&error),
             taken: false,
             typed: write.typed(),
@@ -564,7 +565,7 @@ impl App {
                     Ok((result, presets)) => (result, presets),
                     Err(error) => (
                         Err(Failure {
-                            text: write.failed(&error),
+                            text: write.failed(error),
                             checkup: false,
                             taken: false,
                             typed: write.typed(),
@@ -958,7 +959,7 @@ impl App {
             !(failure.taken
                 && matches!(edit, Some(Edit::Save(draft)) if self.save_taken(draft).is_some()))
         }) {
-            items.push(danger_line(failure.text.clone(), palette));
+            items.push(danger_line(failure.text.whole(), palette));
             if failure.checkup {
                 let open = preset_message(Event::OpenCheckup);
                 items.push(focus_button::control(

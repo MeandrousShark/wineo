@@ -120,7 +120,7 @@ pub(crate) enum Event {
     /// belongs to once one started.
     Offer(u64, legendary::Event),
     LoggedIn(u64, u64, Option<u64>, Result<String, Saying>),
-    LoggedOut(u64, u64, Option<u64>, Result<String, Saying>),
+    LoggedOut(u64, u64, Option<u64>, Result<Saying, Saying>),
 }
 
 impl Event {
@@ -156,7 +156,7 @@ pub(crate) struct Settings {
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
     pub(crate) error: Option<Saying>,
-    pub(crate) result: Option<String>,
+    pub(crate) result: Option<Saying>,
     /// The question, then the download, while Log in waits on Legendary.
     pub(crate) offer: Option<Offer>,
     /// Only the latest status lands.
@@ -545,7 +545,7 @@ pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<S
         Found::Usable(found) => {
             account::login(&found, &code, token).map_err(|error| Saying::top(&error))
         }
-        Found::Offer(_) => Err(tr!("settings-epic-not-installed").into()),
+        Found::Offer(_) => Err(Saying::said(|| tr!("settings-epic-not-installed"))),
         Found::Unusable(why) => Err(why),
     }
 }
@@ -553,11 +553,11 @@ pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<S
 /// Logs out and says what was removed, like `import epic --logout`. It
 /// never offers a download: without Legendary, wineo removes the saved
 /// login itself.
-pub(crate) fn logout_with(paths: &Paths, token: &Token) -> Result<String, Saying> {
+pub(crate) fn logout_with(paths: &Paths, token: &Token) -> Result<Saying, Saying> {
     logout_from(paths, legendary::find(paths, token)?, token)
 }
 
-pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<String, Saying> {
+pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<Saying, Saying> {
     let was = match found {
         Found::Usable(found) => {
             account::logout(&found, token).map_err(|error| Saying::top(&error))?
@@ -567,9 +567,9 @@ pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<
         }
     };
     Ok(if was {
-        tr!("settings-epic-logout")
+        Saying::said(|| tr!("settings-epic-logout"))
     } else {
-        tr!("settings-epic-login-absent")
+        Saying::said(|| tr!("settings-epic-login-absent"))
     })
 }
 

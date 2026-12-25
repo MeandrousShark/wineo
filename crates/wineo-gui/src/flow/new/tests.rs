@@ -37,7 +37,7 @@ fn switch(page: &mut Page, kind: Kind, source: Source) {
 fn ready_review() -> Review {
     Review {
         runner: None,
-        runner_row: Some("fake".to_owned()),
+        runner_row: Some("fake".into()),
         template: None,
         arch: Arch::Win64,
         prefix: Some(PathBuf::from("/prefixes/test-game")),
@@ -952,7 +952,7 @@ fn answering_the_offer_saves_it_hides_it_and_relists_runners() {
 #[cfg(target_os = "linux")]
 fn runner_row(page: &Page) -> Option<String> {
     let review = page.summary.as_ref()?.found.as_ref().ok()?;
-    review.runner_row.clone()
+    review.runner_row.as_ref().map(|row| row.whole())
 }
 
 // Core looks for other launchers' builds only on Linux.
@@ -4738,14 +4738,14 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
             );
         }
         assert_eq!(
-            page.validate(),
-            Err("The name be needin' letters or digits.".to_owned().into())
+            page.validate().unwrap_err().whole(),
+            "The name be needin' letters or digits."
         );
 
         let _ = page.update(Event::Name("Hades".to_owned()));
         assert_eq!(
-            page.validate(),
-            Err("Pick an executable or installer".to_owned().into())
+            page.validate().unwrap_err().whole(),
+            "Pick an executable or installer"
         );
         land(&mut page, ready_review());
         let summary = shown(&page);
@@ -4880,9 +4880,9 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
             "the disk is full",
             // A template, by the name its file has.
             "gaming",
-            // What it sets: its tag, a build's alias, and components.
-            "game",
-            "latest",
+            // What it sets: its tag, whole, and its builds.
+            "[game]",
+            "DXVK latest + vkd3d latest",
             "DXVK",
             "vkd3d",
             "GameMode",

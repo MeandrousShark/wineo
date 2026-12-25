@@ -31,7 +31,7 @@ fn status_labels_and_warnings_match_for_each_source() {
             ("Saved in the keyring".to_owned(), None),
             (
                 format!("Saved in a plain text file: {}", file.display()),
-                Some(plain_text_warning(file)),
+                Some(plain_text_warning(file).into()),
             ),
         ]
     };
@@ -59,7 +59,7 @@ fn status_labels_and_warnings_match_for_each_source() {
 fn rows_with(
     paths: &Paths,
     source: Option<KeySource>,
-    edit: impl Fn(&mut bool, &mut Option<String>, &mut Option<Saying>, &mut Option<Saying>),
+    edit: impl Fn(&mut bool, &mut Option<Saying>, &mut Option<Saying>, &mut Option<Saying>),
 ) -> (Vec<String>, Vec<String>) {
     let mut page = global_page(paths);
     let status = |source: Option<KeySource>| (source, source == Some(KeySource::Variable));
@@ -131,7 +131,7 @@ fn rows_show_the_same_pieces_in_the_same_order() {
         &paths,
         Some(KeySource::Keyring),
         |_, result, error, warning| {
-            *result = Some("Saved it".to_owned());
+            *result = Some("Saved it".into());
             *error = Some("It broke".to_owned().into());
             *warning = Some("careful".to_owned().into());
         },
@@ -270,20 +270,8 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
                 source,
                 override_note,
             });
-            page.steamgriddb.warning = page
-                .steamgriddb
-                .status
-                .as_ref()
-                .unwrap()
-                .warning(&paths)
-                .map(Into::into);
-            page.steam_key.warning = page
-                .steam_key
-                .status
-                .as_ref()
-                .unwrap()
-                .warning(&paths)
-                .map(Into::into);
+            page.steamgriddb.warning = page.steamgriddb.status.as_ref().unwrap().warning(&paths);
+            page.steam_key.warning = page.steam_key.status.as_ref().unwrap().warning(&paths);
             look(&mut sweep, &format!("{source:?}"), &page);
         }
         for (input_open, busy) in [

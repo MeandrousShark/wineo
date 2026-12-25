@@ -94,7 +94,18 @@ impl PanelError {
                     Some(holder) => Saying::said(move || match holder {
                         CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
                         CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
-                        _ => tr!("panel-busy-with", operation = holder.as_str()),
+                        CoreOperation::Create => tr!("panel-busy-with-create"),
+                        CoreOperation::Remove => tr!("panel-busy-with-remove"),
+                        CoreOperation::Winetricks => tr!("panel-busy-with-winetricks"),
+                        CoreOperation::Configure => tr!("panel-busy-with-configure"),
+                        CoreOperation::Launch => tr!("panel-busy-with-launch"),
+                        CoreOperation::Install => tr!("panel-busy-with-install"),
+                        CoreOperation::Cleanup => tr!("panel-busy-with-cleanup"),
+                        CoreOperation::Snapshot => tr!("panel-busy-with-snapshot"),
+                        CoreOperation::Copy => tr!("panel-busy-with-copy"),
+                        CoreOperation::Trash => tr!("panel-busy-with-trash"),
+                        CoreOperation::Migrate => tr!("panel-busy-with-migrate"),
+                        CoreOperation::Update => tr!("panel-busy-with-update"),
                     }),
                 },
                 cleanup: false,
@@ -402,11 +413,11 @@ impl App {
             .iter()
             .any(|card| card.name == name && (card.hidden || card.refused.is_some()))
         {
-            return self.tray_blocked(name, crate::tray::play_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::play_blocked));
         }
         match self.startable(&name) {
             Some(target) => self.begin_start(name, target),
-            None => self.tray_blocked(name, crate::tray::play_blocked()),
+            None => self.tray_blocked(name, Saying::said(crate::tray::play_blocked)),
         }
     }
     /// The target a start of `name` would use, when Play would start it
@@ -617,7 +628,7 @@ impl App {
                     && !self.tool_prefix_busy(&card.name)
             });
         if !plain {
-            return self.tray_blocked(name, crate::tray::stop_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::stop_blocked));
         }
         self.tray.stopping = Some(name.clone());
         self.begin_stop(name)

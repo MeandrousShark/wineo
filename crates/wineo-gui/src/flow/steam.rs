@@ -107,7 +107,11 @@ fn report_lines(report: &Report) -> Vec<String> {
                 &report
                     .failures
                     .iter()
-                    .map(|failure| failure.name.as_str())
+                    .map(|failure| match failure.name.as_str() {
+                        // The whole import failed, not one game of it.
+                        "" => tr!("flow-steam-import-name"),
+                        name => name.to_owned(),
+                    })
                     .collect::<Vec<_>>()
             )
         ));
@@ -227,7 +231,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -403,7 +407,7 @@ impl Page {
                     .unwrap_or_else(|error| Review {
                         failures: vec![Failure {
                             app_id: String::new(),
-                            name: tr!("flow-steam-import-name"),
+                            name: String::new(),
                             reason: CoreMessage::top_error(&error),
                         }],
                         ..Review::default()
@@ -633,7 +637,7 @@ impl Page {
                         .get(&(game.app_id.clone(), !game.installed))
                         .and_then(Option::as_ref),
                     reason: None,
-                    note: game.note.map(Note::words).map(Into::into),
+                    note: game.note.map(Note::words).map(Saying::plain),
                     chosen: self.grid.chosen.contains(&game.app_id),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: !game.installed,
@@ -901,7 +905,7 @@ fn load_listing(paths: &Paths) -> Result<Listing, Saying> {
 /// the owned list is loaded.
 fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(tr!("flow-steam-portable-refusal").into());
+        return Err(Saying::said(|| tr!("flow-steam-portable-refusal")));
     }
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let entries = steam_import::listing(paths, &global, owned.games())
@@ -921,13 +925,11 @@ fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying
             EntryState::Uninstalling => (false, Some(Note::Uninstalling)),
             EntryState::Unreadable(reason) => {
                 let (id, reason) = (entry.app_id.clone(), reason.clone());
-                listing.issues.push(Saying::made(move || {
-                    language::message(&reason)
-                        .within(|reason| {
-                            tr!("flow-steam-unreadable", id = id.as_str(), reason = reason)
-                        })
-                        .into()
-                }));
+                listing
+                    .issues
+                    .push(Saying::from(reason).framed(move |reason| {
+                        tr!("flow-steam-unreadable", id = id.as_str(), reason = reason)
+                    }));
                 continue;
             }
         };
@@ -1000,7 +1002,7 @@ fn plan_review(
         Err(error) => Review {
             failures: vec![Failure {
                 app_id: String::new(),
-                name: tr!("flow-steam-import-name"),
+                name: String::new(),
                 reason: CoreMessage::top(&error),
             }],
             ..Review::default()

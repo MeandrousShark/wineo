@@ -13,7 +13,7 @@ use wineo_core::steam::{self, key, owned};
 use super::Event;
 use super::key_settings::{self, KeyStatus, Secret, one_line, plain_text_warning};
 use crate::Message;
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::task;
 
 pub(crate) const KEY_PAGE: &str = "https://steamcommunity.com/dev/apikey";
@@ -56,7 +56,7 @@ impl KeyStatus for Status {
         }
     }
 
-    fn warning(&self, paths: &Paths) -> Option<String> {
+    fn warning(&self, paths: &Paths) -> Option<Saying> {
         (self.source == Some(KeySource::File)).then(|| plain_text_warning(&key::key_file(paths)))
     }
 }
@@ -100,7 +100,7 @@ fn save_with(
     Ok(key_settings::saved(
         saved,
         override_note,
-        &tr!("settings-steam-key-saved"),
+        Saying::said(|| tr!("settings-steam-key-saved")),
     ))
 }
 
@@ -114,21 +114,19 @@ fn remove_with(
     Ok(key_settings::removed(
         &removed,
         override_note,
-        &tr!("settings-steam-key-removed"),
-        &tr!("settings-steam-key-absent"),
+        Saying::said(|| tr!("settings-steam-key-removed")),
+        Saying::said(|| tr!("settings-steam-key-absent")),
     ))
 }
 
 /// The online check `import steam --key` makes, with its messages.
 fn check_online(paths: &Paths, key: &str) -> Result<(), Saying> {
     let global = GlobalConfig::load(paths).map_err(one_line)?;
-    let install =
-        steam::active_for(paths, &global).ok_or_else(|| tr!("settings-steam-not-found"))?;
+    let install = steam::active_for(paths, &global)
+        .ok_or_else(|| Saying::said(|| tr!("settings-steam-not-found")))?;
     let api = SteamApi::from_env().map_err(|error| Saying::top(&error))?;
     owned::check_key(&api, &install, key).map_err(|error| {
-        language::top(&error)
-            .within(|error| tr!("settings-steam-key-check-failed", error = error))
-            .into()
+        Saying::top(&error).framed(|error| tr!("settings-steam-key-check-failed", error = error))
     })
 }
 

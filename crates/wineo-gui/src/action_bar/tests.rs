@@ -214,7 +214,7 @@ fn the_bar_sits_at_the_bottom_under_the_notes() {
     assert!(alone.y > app.window_size.height - 80.0);
     // A notice stacks above it rather than moving it.
     let _ = key(&mut app, Named::Escape);
-    app.flag_notice("Something happened".to_owned());
+    app.flag_notice("Something happened".into());
     let _ = open(&mut app);
     assert_eq!(app.tag_popup.anchor, alone);
 }

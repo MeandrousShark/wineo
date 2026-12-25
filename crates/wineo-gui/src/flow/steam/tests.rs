@@ -1135,3 +1135,20 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+/// A plan that never started has no game to name, so its line names the
+/// import, in the language it's drawn in.
+#[test]
+fn a_plan_that_never_started_is_named_when_its_drawn() {
+    let report = Report {
+        failures: vec![Failure {
+            app_id: String::new(),
+            name: String::new(),
+            reason: crate::language::sweep::core_failure(),
+        }],
+        total: 1,
+        ..Report::default()
+    };
+    let failed = Saying::said(move || report_lines(&report).pop().unwrap());
+    crate::language::redraw_tests::redrawn(&failed, "1 failed: Steam import", &[]);
+}

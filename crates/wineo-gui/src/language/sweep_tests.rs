@@ -276,10 +276,9 @@ fn the_windows_dialogs_menus_banners_and_toasts_are_all_from_catalogs() {
         sweep.window("stopping a hook", &app, LIBRARY);
 
         let mut app = loaded();
-        app.flag_notice(crate::language::tr!(
-            "steam-dismiss-failed",
-            error = "disk full"
-        ));
+        app.flag_notice(crate::language::Saying::said(|| {
+            crate::language::tr!("steam-dismiss-failed", error = "disk full")
+        }));
         sweep.window("a notice", &app, &[LIBRARY, &["disk full"]].concat());
 
         let mut app = loaded();

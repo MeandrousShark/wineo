@@ -203,11 +203,9 @@ pub(super) fn refresh(
 
 /// The review's runner line, naming the launcher when the build isn't
 /// wineo's, like `Runner: GE-Proton-latest (Heroic)`.
-pub(super) fn runner_line(paths: &Paths, runner: &wineo_core::runner::Runner) -> String {
-    tr!(
-        "flow-heroic-review-runner",
-        runner = runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner))
-    )
+pub(super) fn runner_line(paths: &Paths, runner: &wineo_core::runner::Runner) -> Saying {
+    let runner = runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner));
+    Saying::said(move || tr!("flow-heroic-review-runner", runner = runner.as_str()))
 }
 
 pub(super) fn quote_args(arguments: &[String]) -> String {
@@ -234,7 +232,7 @@ pub(super) fn plan_review(
         });
         let runner = if has_windows {
             if draft.runner.trim().is_empty() {
-                return Err(tr!("flow-heroic-runner-needed-windows").into());
+                return Err(Saying::said(|| tr!("flow-heroic-runner-needed-windows")));
             }
             Some(draft.runner.as_str())
         } else {
@@ -257,16 +255,19 @@ pub(super) fn plan_review(
     }
     let candidate = selected
         .and_then(|index| listing.candidates.get(index))
-        .ok_or_else(|| tr!("flow-heroic-game-needed"))?;
+        .ok_or_else(|| Saying::said(|| tr!("flow-heroic-game-needed")))?;
     if draft.name.trim().is_empty() {
-        return Err(tr!("flow-heroic-name-needed").into());
+        return Err(Saying::said(|| tr!("flow-heroic-name-needed")));
     }
     if let Some(problem) = wineo_core::name::problem(&draft.name) {
         return Err(Saying::from(problem)
             .framed(|problem| tr!("flow-heroic-name-invalid", problem = problem)));
     }
     if paths.environment_config(&draft.name).exists() {
-        return Err(tr!("flow-heroic-name-taken", name = draft.name.as_str()).into());
+        return Err({
+            let name = draft.name.clone();
+            Saying::said(move || tr!("flow-heroic-name-taken", name = name.as_str()))
+        });
     }
     let source = &listing.source;
     let mut missing_build = None;
@@ -301,7 +302,7 @@ pub(super) fn plan_review(
         Game::Native(plan)
     } else {
         if draft.runner.trim().is_empty() {
-            return Err(tr!("flow-heroic-runner-needed").into());
+            return Err(Saying::said(|| tr!("flow-heroic-runner-needed")));
         }
         let mut plan = heroic_import::plan_game(
             paths,
@@ -749,11 +750,15 @@ pub(crate) enum Prerequisite {
 }
 
 impl Prerequisite {
-    pub(crate) fn label(&self) -> String {
+    pub(crate) fn label(&self) -> Saying {
         match self {
-            Self::CopyRunner(copy) => tr!("flow-heroic-copying-runner", name = copy.name.as_str()),
+            Self::CopyRunner(copy) => {
+                let name = copy.name.clone();
+                Saying::said(move || tr!("flow-heroic-copying-runner", name = name.as_str()))
+            }
             Self::Download(provider, _) => {
-                tr!("flow-heroic-downloading", provider = provider.to_string())
+                let provider = provider.to_string();
+                Saying::said(move || tr!("flow-heroic-downloading", provider = provider.as_str()))
             }
         }
     }

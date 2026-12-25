@@ -1824,6 +1824,20 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
                 );
             }
         }
+        // A custom emulator's games are filed under a word, not a name.
+        page.chosen = Some(Chosen::Custom {
+            exe: programs[0].clone(),
+            args: "-f -g {rom}".to_owned(),
+            extensions: vec!["sfc".to_owned()],
+            system: None,
+        });
+        page.step = Step::Review;
+        sweep.look(
+            "a custom emulator's Review",
+            page.view(crate::theme::Palette::DARK, 900.0, true),
+            size,
+            &data,
+        );
         sweep.done();
     });
 }

@@ -1,20 +1,28 @@
 //! What the front ends' pseudo sweeps share: telling wineo's own English
 //! from what a message may be handed.
+//!
+//! What they can't see: English that has the form of a path, an address, or a
+//! flag, like `/gone` or `--gone`; a word that's also in the test's data or a
+//! product's name; an error of wineo's inside a longer text a test names as
+//! its data; and a message that's only a couple of words between two values,
+//! like `{ $name } is busy { $doing }`, named the same way.
 
 use fluent_syntax::ast::{Entry, Expression, Pattern, PatternElement};
 
-use crate::Catalog;
 use crate::bundles::parse;
 use crate::languages::EN_US;
+use crate::{Catalog, SHARED};
 
-/// Whether `item` reads as one of the en-US messages of `catalogs`, whatever
-/// it was filled in with, so a sweep's test can't let wineo's own English
-/// through as its data. Only a message with two words in a row counts, since
-/// a single word may be anything's name.
+/// Whether `item` reads as one of the en-US messages of `catalogs` or the
+/// shared ones, whatever it was filled in with, so a sweep's test can't let
+/// wineo's own English through as its data. Line breaks and a last full stop
+/// make no difference.
 pub fn is_message(item: &str, catalogs: &[Catalog]) -> bool {
-    let item = item.trim();
+    let item = flat(item);
+    let item = item.trim().trim_end_matches('.');
     catalogs
         .iter()
+        .chain(SHARED)
         .filter(|catalog| catalog.tag == EN_US.tag)
         .any(|catalog| {
             parse(catalog.source).entries().any(|entry| {
@@ -24,11 +32,45 @@ pub fn is_message(item: &str, catalogs: &[Catalog]) -> bool {
                 message.value.as_ref().is_some_and(|value| {
                     forms(value)
                         .iter()
-                        .filter(|form| form.iter().any(|part| part.trim().contains(' ')))
-                        .any(|form| fits(item, form))
+                        .map(|form| form.iter().map(|part| flat(part)).collect::<Vec<_>>())
+                        .filter(|form| says_something(form))
+                        .any(|form| fits(item, &form))
                 })
             })
         })
+}
+
+/// `text` with each run of spaces and line breaks as one space.
+fn flat(text: &str) -> String {
+    let mut kept = String::new();
+    for c in text.chars() {
+        if !c.is_whitespace() {
+            kept.push(c);
+        } else if !kept.ends_with(' ') {
+            kept.push(' ');
+        }
+    }
+    kept
+}
+
+/// Whether a message of these parts has words of its own to know it by: all
+/// of it when it takes no value, a word before the first value or after the
+/// last, or a few between two. Less than that, like `, and `, only joins
+/// values, and is in anyone's text.
+fn says_something(parts: &[String]) -> bool {
+    const A_FEW: usize = 3;
+    let words = |part: &String| {
+        part.split(|c: char| !c.is_alphabetic())
+            .filter(|word| word.chars().count() > 1)
+            .count()
+    };
+    match parts {
+        [only] => words(only) > 0,
+        [first, middle @ .., last] => {
+            words(first) + words(last) > 0 || middle.iter().any(|part| words(part) >= A_FEW)
+        }
+        [] => false,
+    }
 }
 
 /// Every form `pattern` can take, each as the text between its placeables.
@@ -76,7 +118,9 @@ fn glued(before: &[String], after: &[String]) -> Vec<String> {
 /// Whether `item` is `parts` in order with anything between them.
 fn fits(item: &str, parts: &[String]) -> bool {
     let [first, middle @ .., last] = parts else {
-        return parts.first().is_some_and(|only| only.trim() == item);
+        return parts
+            .first()
+            .is_some_and(|only| only.trim().trim_end_matches('.') == item);
     };
     let Some(mut rest) = item.strip_prefix(first.trim_start()) else {
         return false;
@@ -87,17 +131,18 @@ fn fits(item: &str, parts: &[String]) -> bool {
         };
         rest = &rest[at + part.len()..];
     }
-    rest.ends_with(last.trim_end())
+    rest.ends_with(last.trim_end().trim_end_matches('.'))
 }
 
 /// `text` without what no language changes, told by its form: paths,
 /// addresses, a size's unit, and placeholders like `{rom}`. The brackets
-/// around one stay.
+/// around one stay. A path ends at any space or line break.
 pub fn without_kinds(text: &str) -> String {
     let around = |c: char| "[](){}\"'`,.:;~".contains(c);
     let mut after_number = false;
-    let mut kept = Vec::new();
-    for word in text.split(' ') {
+    let mut kept = String::new();
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end();
         let start = word.trim_start_matches(['[', '(', '"', '\'', '`']);
         let bare = start.trim_matches(around);
         let kind = ["/", "~/", "http://", "https://"]
@@ -106,14 +151,17 @@ pub fn without_kinds(text: &str) -> String {
             || (after_number && ["KiB", "MiB", "GiB", "TiB"].contains(&bare))
             || placeholder(start);
         after_number = bare.contains(|c: char| c.is_ascii_digit())
-            && bare.chars().all(|c| c.is_ascii_digit() || c == '.');
+            && bare
+                .chars()
+                .all(|c| c.is_ascii_digit() || c == '.' || c == ',');
         if kind {
-            kept.push(word.replace(|c| !"[]".contains(c), ""));
+            kept.push_str(&word.replace(|c| !"[]".contains(c), ""));
         } else {
-            kept.push(word.to_owned());
+            kept.push_str(word);
         }
+        kept.push_str(&piece[word.len()..]);
     }
-    kept.join(" ")
+    kept
 }
 
 /// Whether `word` is a placeholder a person types, like `{rom}`.
@@ -137,6 +185,14 @@ one = Can't read it
 two = { $name } is still busy
 three = { $a }: { $b }
 four = Quit
+six = { $rest }, and { $last }
+seven = { $name } is busy { $doing }
+eight = Remove { $name }?
+nine = { $name } settings
+ten = { $name } couldn't be moved to { $path }
+eleven =
+    This removes { $name }
+    from the library.
 five =
     { $count ->
         [one] It left { $count } old file behind
@@ -152,12 +208,25 @@ five =
             "hades is still busy",
             "It left 1 old file behind in /tmp.",
             "It left 3 old files behind in /tmp/a b.",
+            "Quit",
+            "Quit.",
+            "Remove hades?",
+            "hades settings",
+            "hades couldn't be moved to /tmp/a",
+            "This removes hades from the library",
+            "This removes hades\nfrom the library.",
+            // The shared ones too.
+            "yesterday",
+            "7 MiB",
         ] {
             assert!(is_message(item, &[CATALOG]), "{item}");
         }
         for item in [
-            "Quit",
+            "Quitter",
             "Half-Life: Episode Two",
+            "Rock, Paper, and Scissors",
+            "expected a, b, and c",
+            "the device is busy right now",
             "hades is busy",
             "It left 3 old files behind",
             "still busy",
@@ -178,6 +247,10 @@ five =
             ("[(~/Games)~]", "[]"),
             ("[ĝö ţö https://a.b/c.~]", "[ĝö ţö ]"),
             ("[7 MiB / 1.5 GiB]", "[7   1.5 ]"),
+            ("[1,024 MiB]", "[1,024 ]"),
+            ("/tmp/a\nFailed", "\nFailed"),
+            ("/tmp/a\tFailed", "\tFailed"),
+            ("[ķéþţ /tmp/a\nFailed~~]", "[ķéþţ \nFailed~~]"),
             ("[{rom}]", "[]"),
             ("MiB", "MiB"),
             ("and/or {rom}s {Rom}", "and/or {rom}s {Rom}"),

@@ -1802,10 +1802,11 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
+    let _ = page.update(Event::Pick(0));
+    assert_eq!(page.status, "Checking RimWorld...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::Pick(0));
+        assert_eq!(page.status, "Havin' a look at RimWorld...");
     });
-    assert_eq!(page.status, "Havin' a look at RimWorld...");
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only
@@ -1838,19 +1839,17 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "1.6.4871 rev588",
             "59781086834418085",
             "1233017772",
-            "installer",
-            "galaxy",
             // The system runner, by the name the Runner picker lists.
             "wine",
             "en",
             "en-US",
-            "DLC",
             "win64",
-            // The target.
-            "game",
             // Stands for why there was no art.
-            "no key",
+            "ystrad",
         ];
+        // The entry for its target, whose name is a word, whole.
+        let entry = tr!("settings-desktop-added-no-icon", target = "game");
+        let data = [&data[..], &[entry.as_str()]].concat();
         let mut sweep = Sweep::default();
         let playtime = wineo_core::gog::extras::Report {
             playtime: Some(wineo_core::gog::extras::Playtime {
@@ -1904,7 +1903,13 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             |_, _, _, _, _, _| Extras {
                 lines: playtime.iter().cloned().map(Into::into).collect(),
                 // The app's own note, around core's word on the key.
-                notes: vec![tr!("store-skipped-steamgriddb", error = "no key").into()],
+                notes: vec![
+                    tr!(
+                        "store-skipped-steamgriddb",
+                        error = language::message(&crate::language::sweep::core_failure()).whole()
+                    )
+                    .into(),
+                ],
                 icon: false,
             },
         )

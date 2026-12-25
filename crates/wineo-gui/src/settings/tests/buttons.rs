@@ -547,7 +547,7 @@ fn scan() -> Scan {
     Scan::Programs {
         programs: vec![program("One"), program("Two")],
         held_back: vec![program("Uninstall")],
-        unreadable: vec!["A shortcut couldn't be read".to_owned()],
+        unreadable: vec!["A shortcut couldn't be read".into()],
     }
 }
 
@@ -831,7 +831,7 @@ fn a_keys_status_arriving_never_gives_remove_key_the_focus_of_set_key() {
         window.focus(on);
         let page = window.app.settings.as_mut().unwrap();
         page.steamgriddb.status = Some(status(source));
-        page.steamgriddb.result = Some("A line above".to_owned());
+        page.steamgriddb.result = Some("A line above".into());
         assert_eq!(
             window.focused(),
             kept.then(|| Id::new(on)),

@@ -8,7 +8,7 @@ use wineo_core::paths::Paths;
 use wineo_core::text::{Message as CoreMessage, Text};
 use wineo_core::trash::{Entry, PendingEntry, Phase, PruneReview, Unreadable};
 
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::ui::{
     ScrollStyle, accent_button, page_title, secondary_button, section, section_heading,
 };
@@ -92,7 +92,7 @@ pub(crate) struct Page {
     pub(crate) row_errors: HashMap<String, CoreMessage>,
     pub(crate) recovery_errors: HashMap<String, CoreMessage>,
     pub(crate) results: Vec<Outcome>,
-    pub(crate) notice: Option<String>,
+    pub(crate) notice: Option<Saying>,
     /// What the last recovery kept in the trash instead of returning.
     pub(crate) notes: Vec<CoreMessage>,
     pub(crate) review: Option<PruneReview>,
@@ -145,7 +145,7 @@ impl Page {
             feedback.push((error.shown(), true));
         }
         if let Some(notice) = &self.notice {
-            feedback.push((notice.clone(), false));
+            feedback.push((notice.whole(), false));
         }
         feedback.extend(
             self.notes
@@ -345,11 +345,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(notes) => {
-                    app.trash_page.notice = Some(tr!(
-                        "trash-restored",
-                        name = name.as_str(),
-                        id = id.as_str()
-                    ));
+                    app.trash_page.notice = Some(Saying::said(move || {
+                        tr!("trash-restored", name = name.as_str(), id = id.as_str())
+                    }));
                     app.trash_page.notes = notes;
                 }
                 Err(error) => {
@@ -371,7 +369,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(notes) => {
-                    app.trash_page.notice = Some(tr!("trash-recovered", name = name.as_str()));
+                    app.trash_page.notice = Some(Saying::said(move || {
+                        tr!("trash-recovered", name = name.as_str())
+                    }));
                     app.trash_page.notes = notes;
                 }
                 Err(error) => {
@@ -412,7 +412,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.trash_page.reviewing = false;
             match result {
                 Ok(review) if review.entries.is_empty() && review.unreadable.is_empty() => {
-                    app.trash_page.notice = Some(tr!("trash-none-selected"));
+                    app.trash_page.notice = Some(Saying::said(|| tr!("trash-none-selected")));
                     app.trash_page.error = review_errors(&review);
                 }
                 Ok(review) => app.trash_page.review = Some(review),

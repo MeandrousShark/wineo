@@ -333,10 +333,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping").into();
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("status-canceling").into();
+                self.status = Saying::said(|| tr!("status-canceling"));
             }
         }
     }
@@ -458,7 +458,7 @@ impl Page {
                         text(tr!(
                             "flow-clone-runner",
                             runner = review.runner.to_string(),
-                            layout = format!("{:?}", review.layout)
+                            layout = crate::words::prefix_layout(review.layout)
                         ))
                         .color(palette.foreground),
                     )
@@ -523,12 +523,12 @@ impl Page {
             return Task::none();
         }
         if self.name.trim().is_empty() {
-            self.error = Some(tr!("flow-clone-name-needed").into());
+            self.error = Some(Saying::said(|| tr!("flow-clone-name-needed")));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
         self.step = Step::Working;
-        self.status = tr!("flow-clone-waiting").into();
+        self.status = Saying::said(|| tr!("flow-clone-waiting"));
         self.error = None;
         let generation = self.generation;
         let token = Token::new();
@@ -562,7 +562,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-clone-cloning").into();
+        self.status = Saying::said(|| tr!("flow-clone-cloning"));
         self.error = None;
         self.warning = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -1184,10 +1184,10 @@ mod tests {
         has(&shown(&page), "Toss this clone?");
         page.discard_prompt = false;
         page.name.clear();
+        let _ = page.submit();
         wineo_l10n::with_language("en-x-pirate", || {
-            let _ = page.submit();
+            assert_eq!(page.error.as_deref(), Some("Pick a name fer the clone."));
         });
-        assert_eq!(page.error.as_deref(), Some("Pick a name fer the clone."));
 
         let dependency = |name: &str| import::ExternalDependency {
             source: std::path::PathBuf::from(format!("/games/{name}")),
@@ -1220,27 +1220,26 @@ mod tests {
             let paths = paths(root.path());
             fake_runner(&paths);
             wine_source(&paths, root.path());
-            let wine = inspect_clone(&paths, "origin", "copy", "", &Token::new()).unwrap();
+            let wine = inspect_clone(&paths, "origin", "pellix", "", &Token::new()).unwrap();
             Environment::create_native(
                 &paths,
                 &GlobalConfig::default(),
-                "native",
+                "qorvel",
                 None,
                 false,
                 |_| {},
             )
             .unwrap();
-            let native = inspect_clone(&paths, "native", "copy", "", &Token::new()).unwrap();
+            let native = inspect_clone(&paths, "qorvel", "pellix", "", &Token::new()).unwrap();
             let shown_root = root.path().display().to_string();
             let data = [
                 shown_root.as_str(),
                 "origin",
-                "native",
-                "copy",
+                "qorvel",
+                "pellix",
                 "fake-wine",
                 "win64",
-                // The layout, and the config key that changed.
-                "Wine",
+                // The config key that changed.
                 "prefix",
                 "the disk is full",
             ];
@@ -1248,7 +1247,7 @@ mod tests {
             let size = iced::Size::new(900.0, 2000.0);
             let mut page = Page::new(paths, "origin".to_owned()).0;
             sweep.look("loading the source", page.view(Palette::DARK), size, &data);
-            page.name = "copy".to_owned();
+            page.name = "pellix".to_owned();
             let _ = page.update(Event::SourceLoaded(Ok(false)));
             sweep.look("details", page.view(Palette::DARK), size, &data);
             page.discard_prompt = true;
@@ -1269,7 +1268,7 @@ mod tests {
             ));
             sweep.look("a failed clone", page.view(Palette::DARK), size, &data);
             page.step = Step::Working;
-            let _ = page.update(Event::CloneFinished(generation, Ok("copy".into())));
+            let _ = page.update(Event::CloneFinished(generation, Ok("pellix".into())));
             page.step = Step::Finished;
             sweep.look("finished", page.view(Palette::DARK), size, &data);
             sweep.done();

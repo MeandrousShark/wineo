@@ -3,13 +3,13 @@
 //! finds, so `--help` speaks it and the supervisor and completion stay
 //! English, and again after parsing when clap read a different folder.
 
-use crate::commands::FinishHint;
-use std::sync::Once;
-use wineo_core::text::Text;
+use std::sync::{Arc, Once};
 
 use wineo_core::paths::Paths;
-use wineo_core::text::{Message, Worded};
+use wineo_core::text::{Message, Text, Worded};
 use wineo_l10n::{Catalog, catalog};
+
+use crate::commands::FinishHint;
 
 pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "frame.ftl"),
@@ -140,6 +140,14 @@ pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
     text(&wineo_core::text::listed(&items))
 }
 
+/// `rest` and then `last` behind the joining `word`, like `a, b, and c`.
+pub(crate) fn ending_in(rest: &[&str], word: &str, last: &str) -> String {
+    let last = format!("{word} {last}");
+    let mut items = rest.to_vec();
+    items.push(&last);
+    list(&items)
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
     if let Some(around) = error.downcast_ref::<Around>() {
@@ -159,20 +167,23 @@ pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
 
 /// The terminal's own sentence around an error of core's or the system's,
 /// worded when it's shown. It's always the outermost thing the error says.
+#[derive(Clone)]
 struct Around {
-    sentence: Box<dyn Fn() -> String + Send + Sync>,
-    below: Message,
+    sentence: Arc<dyn Fn() -> String + Send + Sync>,
+    /// Everything the error said before.
+    below: Arc<dyn Fn() -> Worded + Send + Sync>,
 }
 
 impl Around {
     fn worded(&self) -> Worded {
-        message(&self.below).inside(|below| format!("{}: {below}", (self.sentence)()))
+        (self.below)().inside(|below| format!("{}: {below}", (self.sentence)()))
     }
 }
 
 impl std::fmt::Debug for Around {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "Around({self}: {})", self.below)
+        let whole = wineo_l10n::with_language("en-US", || self.worded().whole());
+        write!(f, "Around({whole})")
     }
 }
 
@@ -195,13 +206,28 @@ impl<T, E: Into<anyhow::Error>> Told<T> for Result<T, E> {
     fn told(self, sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Result<T> {
         self.map_err(|error| {
             let error = error.into();
-            let below = Message::of(&error);
+            let below = below(&error);
             error.context(Around {
-                sentence: Box::new(sentence),
+                sentence: Arc::new(sentence),
                 below,
             })
         })
     }
+}
+
+/// What `error` says, to be worded later. One that already holds a sentence
+/// of the terminal's keeps it that way, which core's `Message` can't.
+fn below(error: &anyhow::Error) -> Arc<dyn Fn() -> Worded + Send + Sync> {
+    if let Some(around) = error.downcast_ref::<Around>() {
+        let around = around.clone();
+        return Arc::new(move || around.worded());
+    }
+    if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
+        let unfinished = unfinished.clone();
+        return Arc::new(move || unfinished.worded());
+    }
+    let said = Message::of(error);
+    Arc::new(move || message(&said))
 }
 
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then

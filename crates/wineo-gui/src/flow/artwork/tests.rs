@@ -855,7 +855,7 @@ fn a_prefilled_pick_is_stored_under_its_name_until_removed_or_replaced() {
             Kind::Grid,
             &poster,
             "heroic-a.png".to_owned(),
-            "From Heroic",
+            "From Heroic".into(),
             image::Handle::from_rgba(1, 1, vec![0; 4]),
         )
     };
@@ -1479,12 +1479,7 @@ fn the_art_editor_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
         let size = iced::Size::new(900.0, 1400.0);
-        let data = [
-            "Hades",
-            "Hades II",
-            "2020",
-            "SteamGridDB couldn't be reached",
-        ];
+        let data = ["Hades", "Hades II", "2020", "ystrad"];
         let mut sweep = Sweep::default();
         let mut draft = Draft::new();
         sweep.look("empty", draft.view(Palette::DARK, true), size, &data);
@@ -1526,7 +1521,7 @@ fn the_art_editor_is_all_from_catalogs() {
             size,
             &data,
         );
-        draft.error = Some("SteamGridDB couldn't be reached".into());
+        draft.error = Some(crate::language::sweep::core_failure().into());
         sweep.look("an error", draft.view(Palette::DARK, true), size, &data);
         for offer in [ArtOffer::Off, ArtOffer::NoKey, ArtOffer::Fetch(true)] {
             let after = tr!("new-create");
