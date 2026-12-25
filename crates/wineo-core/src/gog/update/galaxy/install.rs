@@ -243,15 +243,10 @@ impl GalaxyError {
                 version,
                 builds = all_of(builds)
             ),
-            // TODO 4b: the message `Reason::Galaxy` with a branch has.
-            Self::BranchEmpty { name, branch } => Text::plain(
-                crate::gog::update::Reason::Galaxy {
-                    name: name.clone(),
-                    branch: Some(branch.clone()),
-                }
-                .note()
-                .to_string(),
-            ),
+            // `Reason::Galaxy`'s own note.
+            Self::BranchEmpty { name, branch } => {
+                text!("core-gog-no-galaxy-build-branch", branch, name)
+            }
             Self::PinGone { title, build, name } => {
                 text!("core-gog-galaxy-pin-gone", title, build, name)
             }
@@ -694,10 +689,10 @@ pub fn plan(
         Err(error) => {
             if !game.dlc_ids.is_empty() {
                 warnings.push(
-                    // TODO 4b: a message shared with install.rs.
-                    Text::plain(format!(
-                        "Couldn't check which DLC you own, so none is installed: {error:#}"
-                    ))
+                    text!(
+                        "core-gog-dlc-owned-install",
+                        error = Message::of(&error)
+                    )
                     .into(),
                 );
             }
@@ -1913,8 +1908,7 @@ pub(super) fn fetch_support(
         let dir = fetch::open_dir(&fd, parent)?;
         rustix::fs::renameat(&dir, temp.as_str(), &dir, publish::leaf_of(&job.file.path)).say(
             || {
-                // TODO 4b: a message shared with publish.rs.
-                Text::plain(format!("failed to put {} in place", job.file.path))
+                text!("core-gog-publish-put", path = job.file.path)
             },
         )?;
         support[*index].md5 = Some(md5);
@@ -1992,8 +1986,7 @@ pub(super) fn place(
     #[cfg(test)]
     super::tests::before_place(path);
     let dir = publisher.open_parent(path)?.say(|| {
-        // TODO 4b: a message shared with publish.rs.
-        Text::plain(format!("{path}'s folder is missing while publishing"))
+        text!("core-gog-publish-no-folder", path)
     })?;
     let attempted = state
         .journal
@@ -2094,8 +2087,7 @@ pub(super) struct Placer<'a, 'b> {
 impl Placer<'_, '_> {
     fn parent(&self, path: &str) -> Result<OwnedFd> {
         self.publisher.open_parent(path)?.say(|| {
-            // TODO 4b: a message shared with publish.rs.
-            Text::plain(format!("{path}'s folder is missing while publishing"))
+            text!("core-gog-publish-no-folder", path)
         })
     }
 
@@ -2279,7 +2271,7 @@ pub(super) fn verify_all(
     let Some(mut file) = open_regular(dir, leaf, path)? else {
         return Ok(None);
     };
-    let length = file.metadata().say(|| unchecked(path))?.len();
+    let length = file.metadata().say(|| text!("core-gog-publish-check", path))?.len();
     let mut checks: Vec<Checking> = entries
         .iter()
         .map(|entry| Checking::new(entry, length))
@@ -2307,11 +2299,6 @@ pub(super) fn verify_all(
     Ok(Some((md5, same)))
 }
 
-fn unchecked(path: &str) -> Text {
-    // TODO 4b: a message shared with publish.rs.
-    Text::plain(format!("failed to check {path}"))
-}
-
 pub(super) fn open_regular(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Option<File>> {
     let fd = match rustix::fs::openat(
         dir,
@@ -2323,7 +2310,7 @@ pub(super) fn open_regular(dir: &OwnedFd, leaf: &str, path: &str) -> Result<Opti
         Err(rustix::io::Errno::NOENT | rustix::io::Errno::LOOP) => return Ok(None),
         Err(error) => return Err(error).say(|| text!("core-files-open", path)),
     };
-    let stat = rustix::fs::fstat(&fd).say(|| unchecked(path))?;
+    let stat = rustix::fs::fstat(&fd).say(|| text!("core-gog-publish-check", path))?;
     if crate::os::file_type(&stat) != FileType::RegularFile {
         return Ok(None);
     }

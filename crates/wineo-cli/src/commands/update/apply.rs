@@ -873,7 +873,7 @@ fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
     );
     let rows = match ready {
         Ready::Installer(pending) => galaxy::worded(pending.changes(updated)),
-        Ready::Galaxy(plan) => galaxy::changes(paths, plan, updated),
+        Ready::Galaxy(plan) => galaxy::changes(plan, updated),
         Ready::Follow(_) => Vec::new(),
     };
     for line in table::aligned_rows(rows) {

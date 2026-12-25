@@ -30,7 +30,7 @@ use crate::gog::account::Session;
 use crate::gog::folder::{create_dir_durable, lock_file};
 use crate::gog::package;
 use crate::paths::Paths;
-use crate::text::{Say, Text, fail, text};
+use crate::text::{Say, fail, text};
 
 /// Whether a dependency id can name a folder and a lock file: letters,
 /// digits, `_`, `-`, and `.`, not starting with a dot.
@@ -172,8 +172,7 @@ pub(super) fn publish(
         files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))?;
     }
     fs::rename(&temp, &held.dir).say(|| {
-        // TODO 4b: a message shared with publish.rs.
-        Text::plain(format!("failed to put {} in place", held.dir.display()))
+        text!("core-gog-publish-put", path = held.dir)
     })?;
     files::sync_dir(parent).say(|| text!("core-files-sync", path = parent))
 }

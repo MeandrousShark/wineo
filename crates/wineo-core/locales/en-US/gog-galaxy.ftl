@@ -108,14 +108,13 @@ core-gog-galaxy-setup-script-of = GOG's setup script for { $title }
 core-gog-galaxy-setup-program-of = { $title }'s setup program
 
 # $label is one of the last two above or a redistributable's ID, and $detail
-# one of the four below.
+# one of the two below, core-gog-setup-exit-code, or core-gog-setup-no-exit-code.
 core-gog-galaxy-setup-failed = Setting up { $title } stopped: { $label } failed ({ $detail }). Install it again to finish.
-core-gog-galaxy-setup-code = exit code { $code }
 core-gog-galaxy-setup-code-not-found = exit code 9009: its program wasn't found
-core-gog-galaxy-setup-no-code = no exit code
 core-gog-galaxy-setup-unresolved = { $error }; stop it with wineo stop { $name }
 
 core-gog-galaxy-setup-program-missing = { $title }'s setup program { $program } isn't among its files, so it doesn't run.
+# $step is a redistributable's ID, never a step's name.
 core-gog-galaxy-setup-restart = { $step } asked for a restart, which Wine doesn't need.
 core-gog-galaxy-setup-space = Setup's own writes in the prefix aren't counted in the space check.
 core-gog-galaxy-md5-unknown = { $path }'s MD5 isn't known
@@ -124,6 +123,9 @@ core-gog-galaxy-setup-language = GOG's language code { $code } isn't one setup c
 core-gog-galaxy-setup-build = GOG's build id { $build } isn't one setup can be given
 core-gog-galaxy-setup-version = GOG's version name { $version } isn't one setup can be given
 core-gog-galaxy-setup-path = { $path } has a character in it that setup can't be given
+# $label is a step's name as it stands, not a game's: GOG's setup script for
+# something, something's setup program, or a redistributable's ID. If it can't
+# take a possessive, say "the arguments of", or put it after a colon.
 core-gog-galaxy-setup-arguments = { $label }'s arguments can't go on one command line
 # cmd is the name of a Windows program.
 core-gog-galaxy-setup-folder = Setup can't run from { $path }: cmd can't be given a path with characters other than plain letters, digits, and punctuation like - _ . /.

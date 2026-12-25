@@ -109,8 +109,7 @@ pub fn restart_lines(needs_restart: &[String]) -> Vec<Text> {
 }
 
 fn claimed(name: &str) -> Text {
-    // TODO 4b: a message shared with gog/update/present.rs.
-    Text::plain(format!("none yet, {name} takes this folder"))
+    text!("core-gog-review-no-owner", name)
 }
 
 /// The branch and pin rows of a review. With `from`, the game follows
@@ -163,15 +162,6 @@ enum Change {
 }
 
 impl FollowPlan {
-    /// How a review names the change, before the environment's name.
-    pub fn action(&self) -> &'static str {
-        match self.change() {
-            Change::Pin => "Pin",
-            Change::Branch => "Switch the branch of",
-            Change::Unpin => "Unpin",
-        }
-    }
-
     fn change(&self) -> Change {
         if self.to().pinned.is_some() && self.to().pinned != self.from().pinned {
             Change::Pin
@@ -307,7 +297,6 @@ impl Plan {
 
     /// The base game's row: where it was and where it goes.
     fn base_change(&self, target: &str) -> Text {
-        // TODO 4b: the three plain changes are gog/update/present.rs's too.
         if self.kind() == JournalKind::Repair {
             return Text::plain(target);
         }
@@ -319,11 +308,11 @@ impl Plan {
                 .map(|build| version(self.installed_version(), build))
         };
         let Some(from) = from else {
-            return Text::plain(format!("unknown -> {target}"));
+            return text!("core-gog-version-change-unknown", to = target);
         };
         if !moving && self.installed_build() == Some(self.build()) {
             return if self.kind() == JournalKind::Reinstall {
-                Text::plain(format!("{target} (rebuilt)"))
+                text!("core-gog-version-rebuilt", version = target)
             } else {
                 Text::plain(target)
             };
@@ -338,7 +327,7 @@ impl Plan {
                 build = self.build()
             );
         }
-        Text::plain(format!("{from} -> {target}"))
+        text!("core-gog-version-change", from, to = target)
     }
 
     /// The notes a review gives after its rows.
@@ -357,7 +346,7 @@ impl Plan {
 
     /// The rows an update reports as changed: the products it installed, as
     /// the review showed them.
-    pub fn changes(&self, _paths: &Paths, updated: &Updated) -> Vec<(Text, Text)> {
+    pub fn changes(&self, updated: &Updated) -> Vec<(Text, Text)> {
         let rows = self.product_rows();
         updated
             .products

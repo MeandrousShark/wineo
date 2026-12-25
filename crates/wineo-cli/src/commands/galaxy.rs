@@ -96,8 +96,8 @@ pub fn install_rows(
 
 /// The rows an update reports as changed: the products it installed, as the
 /// review showed them.
-pub fn changes(paths: &Paths, plan: &Plan, updated: &Updated) -> Vec<(String, String)> {
-    worded(plan.changes(paths, updated))
+pub fn changes(plan: &Plan, updated: &Updated) -> Vec<(String, String)> {
+    worded(plan.changes(updated))
 }
 
 /// Rows of core's, each label and value in the language in effect.

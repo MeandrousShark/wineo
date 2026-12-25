@@ -1,20 +1,34 @@
 use super::*;
 
-/// The heading says the same operation `action` does, whatever it is.
 #[test]
 fn a_heading_names_every_operation() {
-    for kind in [
-        JournalKind::Install,
-        JournalKind::Update,
-        JournalKind::Reinstall,
-        JournalKind::Repair,
+    for (kind, recovery, said) in [
+        (JournalKind::Install, false, "Update game"),
+        (
+            JournalKind::Install,
+            true,
+            "Finish the interrupted install of game",
+        ),
+        (JournalKind::Update, false, "Update game"),
+        (
+            JournalKind::Update,
+            true,
+            "Finish the interrupted update of game",
+        ),
+        (JournalKind::Reinstall, false, "Reinstall game"),
+        (
+            JournalKind::Reinstall,
+            true,
+            "Finish the interrupted reinstall of game",
+        ),
+        (JournalKind::Repair, false, "Repair game"),
+        (
+            JournalKind::Repair,
+            true,
+            "Finish the interrupted repair of game",
+        ),
     ] {
-        for recovery in [false, true] {
-            assert_eq!(
-                heading_of(kind, recovery, "game").to_string(),
-                format!("{} game", action_of(kind, recovery))
-            );
-        }
+        assert_eq!(heading_of(kind, recovery, "game").to_string(), said);
     }
 }
 

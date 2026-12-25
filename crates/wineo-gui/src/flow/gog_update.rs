@@ -676,7 +676,7 @@ impl Page {
                 }
             }
             (Step::Finished, Some(ready), Some(updated)) => {
-                for line in ready_lines(&self.paths, ready, updated) {
+                for line in ready_lines(ready, updated) {
                     body = body.push(text(line));
                 }
                 for (heading, items) in ready_lists(ready, updated) {
@@ -1219,10 +1219,10 @@ pub(crate) fn galaxy_label(label: Label) -> String {
 }
 
 /// What a finished update says on either track.
-fn ready_lines(paths: &Paths, ready: &Ready, updated: &Updated) -> Vec<String> {
+fn ready_lines(ready: &Ready, updated: &Updated) -> Vec<String> {
     match ready {
         Ready::Installer(pending) => result_lines(pending, updated),
-        Ready::Galaxy(plan) => galaxy_result_lines(paths, plan, updated),
+        Ready::Galaxy(plan) => galaxy_result_lines(plan, updated),
         Ready::Follow(plan) => {
             let mut lines = vec![follow_done(plan)];
             if updated.claimed {
@@ -1235,7 +1235,6 @@ fn ready_lines(paths: &Paths, ready: &Ready, updated: &Updated) -> Vec<String> {
 
 /// What a finished Galaxy update says, before the lists of your files.
 pub(crate) fn galaxy_result_lines(
-    paths: &Paths,
     plan: &core_galaxy::update::Plan,
     updated: &Updated,
 ) -> Vec<String> {
@@ -1245,7 +1244,7 @@ pub(crate) fn galaxy_result_lines(
         plan.environment(),
     )];
     lines.extend(
-        plan.changes(paths, updated)
+        plan.changes(updated)
             .into_iter()
             .map(|(label, change)| {
                 tr!(

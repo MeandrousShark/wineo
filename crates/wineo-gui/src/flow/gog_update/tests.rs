@@ -58,7 +58,7 @@ fn the_review_shows_versions_sizes_and_the_estimate() {
             format!("about {} (an estimate)", format_bytes(7340032))
         )
     );
-    assert_eq!(pending.action(), "Update");
+    assert_eq!(pending.heading().to_string(), "Update rimworld");
 }
 
 const ROYALTY: u64 = 1233017772;
@@ -663,7 +663,7 @@ fn an_interrupted_install_shows_finish_install_and_finishes_here() {
     .unwrap() else {
         panic!("expected the install to finish");
     };
-    assert_eq!(pending.action(), "Finish the interrupted install of");
+    assert_eq!(pending.heading().to_string(), format!("Finish the interrupted install of {name}"));
     let (mut page, _) = Page::new(world.paths.clone(), name.to_owned());
     let generation = page.generation;
     let _ = page.update(Event::Planned(

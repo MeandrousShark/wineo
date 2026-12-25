@@ -97,20 +97,6 @@ pub enum ReviewLabel {
     Unpacked,
 }
 
-/// An operation's English name, before the environment's name. Nothing shows
-/// it: a review and its result say whole sentences.
-fn action_of(kind: JournalKind, recovery: bool) -> &'static str {
-    match (kind, recovery) {
-        (JournalKind::Reinstall, false) => "Reinstall",
-        (JournalKind::Reinstall, true) => "Finish the interrupted reinstall of",
-        (JournalKind::Repair, false) => "Repair",
-        (JournalKind::Repair, true) => "Finish the interrupted repair of",
-        (JournalKind::Install, true) => "Finish the interrupted install of",
-        (_, true) => "Finish the interrupted update of",
-        (_, false) => "Update",
-    }
-}
-
 /// What `core-gog-update-heading` and `core-gog-update-finished` pick their
 /// words by.
 fn work(kind: JournalKind, recovery: bool) -> &'static str {
@@ -172,12 +158,6 @@ impl galaxy::update::Plan {
         galaxy_labels(self.title(), self.gog_id(), self.products())
     }
 
-    /// What is being done, in English, before the environment's name. To show
-    /// it, use `heading` or `finished`.
-    pub fn action(&self) -> &'static str {
-        action_of(self.kind(), self.is_recovery())
-    }
-
     /// A review's first line: what is being done, and to which environment.
     pub fn heading(&self) -> Text {
         heading_of(self.kind(), self.is_recovery(), self.environment())
@@ -190,12 +170,6 @@ impl galaxy::update::Plan {
 }
 
 impl Pending {
-    /// What is being done, in English, before the environment's name. To show
-    /// it, use `heading` or `finished`.
-    pub fn action(&self) -> &'static str {
-        action_of(self.kind(), self.is_recovery())
-    }
-
     /// A review's first line: what is being done, and to which environment.
     pub fn heading(&self) -> Text {
         heading_of(self.kind(), self.is_recovery(), self.environment())

@@ -14,7 +14,7 @@ use crate::gog::migrate::host_only;
 use crate::gog::update::UpdateError;
 use crate::gog::{names, product};
 use crate::paths::Paths;
-use crate::text::{Message, Say, Text};
+use crate::text::{Message, Say, text};
 
 /// One generation 2 build GOG lists, and how it stands against the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,8 +109,7 @@ pub fn list(
     Environment::ensure_exists(paths, name)?;
     let mut state = crate::gog::update::game_of(paths, name)?;
     let committed = state.committed.clone().say(|| {
-        // TODO 4b: a message shared with update.rs and apply.rs.
-        Text::plain(format!("{name}'s GOG install hasn't started."))
+        text!("core-gog-install-not-started", name)
     })?;
     if committed.track != Track::Galaxy {
         return Err(UpdateError::NotGalaxy {
@@ -205,10 +204,11 @@ pub fn list(
             }));
             if !read_only && let Err(error) = fetched.forget_refused(session, gog_id, &branch) {
                 warnings.push(
-                    // TODO 4b: a message shared with update.rs.
-                    Text::plain(format!(
-                        "Couldn't remove the saved password for branch {branch}: {error}"
-                    ))
+                    text!(
+                        "core-gog-branch-password-remove",
+                        branch,
+                        error = Message::top_error(&error)
+                    )
                     .into(),
                 );
             }

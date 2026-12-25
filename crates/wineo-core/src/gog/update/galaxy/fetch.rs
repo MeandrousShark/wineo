@@ -38,7 +38,7 @@ use super::record::FileEntry;
 use crate::cancel::Token;
 use crate::gog::account::Session;
 use crate::gog::update::UpdateError;
-use crate::text::{Say, Text, fail, text};
+use crate::text::{Say, fail, text};
 
 /// How many chunks download at once.
 pub(super) const WORKERS: usize = 4;
@@ -316,8 +316,7 @@ impl Output {
         .say(|| text!("core-gog-galaxy-file-create", path))?;
         // The umask may have narrowed it; Wine ignores executable bits anyway.
         rustix::fs::fchmod(&fd, Mode::from_raw_mode(0o644)).say(|| {
-            // TODO 4b: a message shared with stage.rs and publish.rs.
-            Text::plain(format!("failed to set {path}'s mode"))
+            text!("core-gog-package-mode", path)
         })?;
         let file = Arc::new(File::from(fd));
         *slot = Some(Arc::clone(&file));

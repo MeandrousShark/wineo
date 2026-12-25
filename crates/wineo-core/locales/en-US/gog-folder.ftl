@@ -44,6 +44,7 @@ core-gog-folder-not-empty = { $folder } already exists and isn't empty.
 # $title is a game's, in quotes already.
 core-gog-folder-title-unusable = { $title } can't be made into a folder name.
 core-gog-folder-tracked = { $folder } is already a GOG game folder. Forget it with wineo import gog --forget { $folder } first.
+# $name is an environment's name, or one of the two core-gog-game messages.
 core-gog-folder-updating = { $name }'s game folder is being updated.
 # $folders is a list of folders.
 core-gog-folder-several = More than one game folder could be { $name }'s: { $folders }.

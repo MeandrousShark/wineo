@@ -590,8 +590,8 @@ pub(super) fn run(
             Ended::Failed(code) => {
                 let detail = match code {
                     Some(9009) => text!("core-gog-galaxy-setup-code-not-found"),
-                    Some(code) => text!("core-gog-galaxy-setup-code", code = code.to_string()),
-                    None => text!("core-gog-galaxy-setup-no-code"),
+                    Some(code) => text!("core-gog-setup-exit-code", code = code.to_string()),
+                    None => text!("core-gog-setup-no-exit-code"),
                 };
                 return Err(failed(detail.into()).into());
             }

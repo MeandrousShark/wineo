@@ -51,7 +51,7 @@ core-gog-galaxy-no-branch = NO { $branch } IN { $title }
 core-gog-galaxy-no-branch-see = NO { $branch } IN { $title }, ASK { $name }
 core-gog-galaxy-setup-failed = { $title } STOPPED AT { $label }: { $detail }
 core-gog-galaxy-setup-script-of = THE SCRIPT OF { $title }
-core-gog-galaxy-setup-no-code = NO CODE
+core-gog-setup-no-exit-code = NO CODE
 core-list-comma = { "; " }
 core-list-and = { " & " }
 core-list-last-and = { "; & " }
@@ -82,7 +82,7 @@ core-list-last-and = { "; & " }
             GalaxyError::Setup {
                 title: "T".to_owned(),
                 label: crate::text::text!("core-gog-galaxy-setup-script-of", title = "D"),
-                detail: crate::text::text!("core-gog-galaxy-setup-no-code").into(),
+                detail: crate::text::text!("core-gog-setup-no-exit-code").into(),
             }
             .into(),
             "T STOPPED AT THE SCRIPT OF D: NO CODE",
@@ -199,7 +199,7 @@ fn a_game_titled_like_its_dlc_reports_its_own_change() {
     let plan = fx.update_plan();
     let updated = fx.apply_update(&plan).unwrap();
     let changes: Vec<(String, String)> = plan
-        .changes(&fx.paths, &updated)
+        .changes(&updated)
         .into_iter()
         .map(|(label, change)| (label.to_string(), change.to_string()))
         .collect();

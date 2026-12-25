@@ -438,19 +438,17 @@ pub fn plan(
     if let Some(adopted) = adopted {
         if adopted.recorded {
             warnings.push(
-                // TODO 4b: a message shared with update.rs.
-                Text::plain(format!(
-                    "Recorded the build {}, which another tool installed.",
-                    crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
-                ))
+                text!(
+                    "core-gog-build-recorded",
+                    build = crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
+                )
                 .into(),
             );
         }
         state.committed = Some(adopted.committed);
     }
     let committed = state.committed.clone().say(|| {
-        // TODO 4b: a message shared with update.rs and apply.rs.
-        Text::plain(format!("{name}'s GOG install hasn't started."))
+        text!("core-gog-install-not-started", name)
     })?;
     if committed.platform != Platform::Windows {
         return Err(GalaxyError::NotWindows.into());

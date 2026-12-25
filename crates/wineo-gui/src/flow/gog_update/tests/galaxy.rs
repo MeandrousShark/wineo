@@ -77,7 +77,7 @@ fn fits(page: &Page) {
 #[test]
 fn a_galaxy_update_reviews_its_build_files_and_notes() {
     let (world, plan) = planned();
-    assert_eq!(plan.action(), "Update");
+    assert_eq!(plan.heading().to_string(), format!("Update {NAME}"));
     let rows = galaxy_review_rows(&world.paths, &plan);
     assert_eq!(rows[0].0, "Folder");
     assert!(rows[0].1.ends_with("Games/Papers"), "{}", rows[0].1);
@@ -129,7 +129,7 @@ fn a_galaxy_update_reports_progress_changes_and_files_moved_aside() {
         "MZ 1.4.11"
     );
 
-    let lines = galaxy_result_lines(&world.paths, &plan, &updated);
+    let lines = galaxy_result_lines(&plan, &updated);
     assert_eq!(
         lines,
         [
@@ -187,10 +187,10 @@ fn canceling_a_galaxy_download_leaves_an_update_to_finish() {
     ) else {
         panic!("expected the update to finish");
     };
-    assert_eq!(again.action(), "Finish the interrupted update of");
+    assert_eq!(again.heading().to_string(), format!("Finish the interrupted update of {NAME}"));
     let updated = apply(&world, &again, &Token::new(), |_| {}).unwrap();
     assert_eq!(
-        galaxy_result_lines(&world.paths, &again, &updated)[0],
+        galaxy_result_lines(&again, &updated)[0],
         format!("Finished the interrupted update of {NAME}.")
     );
     assert!(update::journal_of(&world.paths, NAME).is_none());
@@ -253,7 +253,7 @@ fn a_repair_the_cli_left_is_finished_here_like_any_update() {
     ) else {
         panic!("expected a repair");
     };
-    assert_eq!(repair.action(), "Repair");
+    assert_eq!(repair.heading().to_string(), format!("Repair {NAME}"));
     let token = Token::new();
     let error = galaxy_update::apply(&world.paths, &mut session, &repair, &token, |step| {
         if matches!(step, core_galaxy::Progress::Download { .. }) {
@@ -274,14 +274,14 @@ fn a_repair_the_cli_left_is_finished_here_like_any_update() {
         panic!("expected the repair to finish");
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
-    assert_eq!(plan.action(), "Finish the interrupted repair of");
+    assert_eq!(plan.heading().to_string(), format!("Finish the interrupted repair of {NAME}"));
     let updated = apply(&world, &plan, &Token::new(), |_| {}).unwrap();
     assert_eq!(
         fs::read_to_string(world.file("Papers.exe")).unwrap(),
         "MZ 1.2.76"
     );
     assert_eq!(
-        galaxy_result_lines(&world.paths, &plan, &updated)[0],
+        galaxy_result_lines(&plan, &updated)[0],
         format!("Finished the interrupted repair of {NAME}.")
     );
     assert!(update::journal_of(&world.paths, NAME).is_none());
@@ -430,7 +430,7 @@ fn a_retargeted_update_shows_the_warning_and_updates_when_asked() {
         "MZ 1.5.0"
     );
     assert_eq!(
-        galaxy_result_lines(&world.paths, &plan, &updated)[0],
+        galaxy_result_lines(&plan, &updated)[0],
         format!("Finished the interrupted update of {NAME}.")
     );
 }
@@ -670,7 +670,7 @@ fn a_change_that_moves_no_files_reviews_and_switches() {
     )
     .unwrap();
     assert_eq!(
-        ready_lines(&world.paths, &ready, &updated),
+        ready_lines(&ready, &updated),
         [format!("Pinned {NAME} to build 100.")]
     );
     assert_eq!(
@@ -926,7 +926,7 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
                 .map(|(_, value)| value),
         );
         sweep.core_composed(
-            plan.changes(&world.paths, &updated)
+            plan.changes(&updated)
                 .into_iter()
                 .map(|(_, change)| change),
         );

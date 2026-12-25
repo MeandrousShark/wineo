@@ -70,7 +70,7 @@ fn an_update_a_repair_and_a_reinstall_each_have_their_own_rows() {
     let fx = Fixture::new();
     fx.installed_then(game_200());
     let next = plan(&fx, Options::default());
-    assert_eq!(next.action().to_string(), "Update");
+    assert_eq!(next.heading().to_string(), "Update game");
     assert_eq!(next.finished().to_string(), "Updated game");
     assert_eq!(
         next.saved_heading().to_string(),
@@ -87,7 +87,7 @@ fn an_update_a_repair_and_a_reinstall_each_have_their_own_rows() {
     );
     let updated = fx.apply_update(&next).unwrap();
     let changes: Vec<String> = next
-        .changes(&fx.paths, &updated)
+        .changes(&updated)
         .into_iter()
         .map(|(label, change)| format!("{label}: {change}"))
         .collect();
@@ -100,7 +100,7 @@ fn an_update_a_repair_and_a_reinstall_each_have_their_own_rows() {
             ..Options::default()
         },
     );
-    assert_eq!(repair.action().to_string(), "Repair");
+    assert_eq!(repair.heading().to_string(), "Repair game");
     assert_eq!(repair.finished().to_string(), "Repaired game");
     assert_eq!(
         repair.saved_heading().to_string(),
@@ -124,7 +124,7 @@ fn an_update_a_repair_and_a_reinstall_each_have_their_own_rows() {
             ..Options::default()
         },
     );
-    assert_eq!(again.action().to_string(), "Reinstall");
+    assert_eq!(again.heading().to_string(), "Reinstall game");
     assert_eq!(again.finished().to_string(), "Reinstalled game");
     assert_eq!(
         review(&fx, &again, Wording::App),
@@ -144,7 +144,7 @@ fn a_branch_or_pin_change_says_what_it_does() {
     fx.content.add_build(Fixture::game("100"));
     fx.install();
     let pin = choice(&fx, Choice::Build("100".to_owned()));
-    assert_eq!(pin.action().to_string(), "Pin");
+    assert_eq!(pin.heading().to_string(), "Pin game");
     assert_eq!(pin.finished().to_string(), "Pinned game to build 100");
     assert_eq!(
         rows(pin.review_rows(|_| "/ROOT/Game".into(), Wording::Cli)),
@@ -156,7 +156,7 @@ fn a_branch_or_pin_change_says_what_it_does() {
     );
     switch::apply(&fx.paths, &pin, &Token::new()).unwrap();
     let unpin = choice(&fx, Choice::Latest);
-    assert_eq!(unpin.action().to_string(), "Unpin");
+    assert_eq!(unpin.heading().to_string(), "Unpin game");
     assert_eq!(
         unpin.finished().to_string(),
         "game follows its branch again"
@@ -209,13 +209,13 @@ fn files_moved_aside_are_shown_with_where_they_went() {
 
 #[test]
 fn a_stopped_repair_and_reinstall_name_the_work_they_finish() {
-    for (options, action, finished) in [
+    for (options, heading, finished) in [
         (
             Options {
                 repair: true,
                 ..Options::default()
             },
-            "Finish the interrupted repair of",
+            "Finish the interrupted repair of game",
             "Finished the interrupted repair of game",
         ),
         (
@@ -223,7 +223,7 @@ fn a_stopped_repair_and_reinstall_name_the_work_they_finish() {
                 reinstall: true,
                 ..Options::default()
             },
-            "Finish the interrupted reinstall of",
+            "Finish the interrupted reinstall of game",
             "Finished the interrupted reinstall of game",
         ),
     ] {
@@ -237,7 +237,7 @@ fn a_stopped_repair_and_reinstall_name_the_work_they_finish() {
         set_failpoint(None);
         stopped.unwrap_err();
         let plan = plan(&fx, Options::default());
-        assert_eq!(plan.action().to_string(), action);
+        assert_eq!(plan.heading().to_string(), heading);
         assert_eq!(plan.finished().to_string(), finished);
     }
 }
@@ -277,7 +277,7 @@ fn a_branch_switch_names_the_branch_it_goes_to() {
     fx.install();
     fx.content.add_build(Fixture::game("100").branch("beta"));
     let to_beta = choice(&fx, Choice::Branch("beta".to_owned()));
-    assert_eq!(to_beta.action().to_string(), "Switch the branch of");
+    assert_eq!(to_beta.heading().to_string(), "Switch the branch of game");
     assert_eq!(
         to_beta.finished().to_string(),
         "game now follows branch beta"
@@ -292,7 +292,7 @@ fn a_branch_switch_names_the_branch_it_goes_to() {
     );
     switch::apply(&fx.paths, &to_beta, &Token::new()).unwrap();
     let back = choice(&fx, Choice::DefaultBranch);
-    assert_eq!(back.action().to_string(), "Switch the branch of");
+    assert_eq!(back.heading().to_string(), "Switch the branch of game");
     assert_eq!(
         back.finished().to_string(),
         "game now follows the default branch"
@@ -344,7 +344,7 @@ fn a_move_onto_galaxy_shows_the_installers_version_and_deletes_nothing() {
     fx.install();
     as_installer_game(&fx);
     let next = plan(&fx, to_galaxy());
-    assert_eq!(next.action().to_string(), "Reinstall");
+    assert_eq!(next.heading().to_string(), "Reinstall game");
     assert_eq!(
         review(&fx, &next, Wording::Cli),
         [

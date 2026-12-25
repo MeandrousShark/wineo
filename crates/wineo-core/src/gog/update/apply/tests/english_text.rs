@@ -38,7 +38,7 @@ fn an_update_shows_each_products_change() {
     let fx = installed_v1();
     ready_for_v2(&fx);
     let pending = fx.pending(true, Options::default());
-    assert_eq!(pending.action().to_string(), "Update");
+    assert_eq!(pending.heading().to_string(), "Update rimworld");
     assert_eq!(pending.finished().to_string(), "Updated rimworld");
     assert_eq!(
         rows(&pending),
@@ -69,7 +69,7 @@ fn a_reinstall_says_rebuilt_unknown_or_whose_folder_it_takes() {
     state.owner = None;
     fx.save(&state);
     let pending = fx.pending(true, reinstall());
-    assert_eq!(pending.action().to_string(), "Reinstall");
+    assert_eq!(pending.heading().to_string(), "Reinstall rimworld");
     assert_eq!(pending.finished().to_string(), "Reinstalled rimworld");
     assert_eq!(
         rows(&pending),
@@ -92,8 +92,8 @@ fn a_recovery_names_the_environment_and_the_work_it_finishes() {
     fx.update_err();
     let pending = fx.pending(false, Options::default());
     assert_eq!(
-        pending.action().to_string(),
-        "Finish the interrupted update of"
+        pending.heading().to_string(),
+        "Finish the interrupted update of rimworld"
     );
     assert_eq!(
         pending.finished().to_string(),
@@ -117,8 +117,8 @@ fn a_recovery_names_the_environment_and_the_work_it_finishes() {
     assert!(format!("{error:#}").contains("injected"), "{error:#}");
     let pending = fx.pending(false, Options::default());
     assert_eq!(
-        pending.action().to_string(),
-        "Finish the interrupted reinstall of"
+        pending.heading().to_string(),
+        "Finish the interrupted reinstall of rimworld"
     );
     assert_eq!(
         pending.finished().to_string(),
@@ -133,8 +133,8 @@ fn a_stopped_install_is_finished_by_name() {
     fx.install_err();
     let pending = fx.pending(false, Options::default());
     assert_eq!(
-        pending.action().to_string(),
-        "Finish the interrupted install of"
+        pending.heading().to_string(),
+        "Finish the interrupted install of rimworld"
     );
     assert_eq!(
         pending.finished().to_string(),
@@ -188,7 +188,7 @@ fn a_move_off_galaxy_shows_the_installers_version_alone() {
     let fx = installed_windows();
     as_galaxy_game(&fx);
     let pending = move_plan(&fx, move_options());
-    assert_eq!(pending.action().to_string(), "Reinstall");
+    assert_eq!(pending.heading().to_string(), "Reinstall rimworld");
     assert_eq!(
         rows(&pending),
         [
