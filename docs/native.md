@@ -211,8 +211,8 @@ $ wineo set prime emulation.system=gamecube
 
 Setting `emulation.system` alone before the table exists is refused with
 `emulation.system needs emulation.emulator and emulation.rom in the same
-set.` `unset` takes `emulation`, which removes the table, and
-`emulation.system`. `emulation.emulator` and `emulation.rom` can't be unset
+set.` `unset` takes `emulation`, which removes the table,
+`emulation.system`, and each of the game's own settings. `emulation.emulator` and `emulation.rom` can't be unset
 on their own, since the table needs them.
 
 The game's own settings, explained in

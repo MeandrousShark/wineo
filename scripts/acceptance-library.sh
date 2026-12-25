@@ -551,10 +551,11 @@ add() {
                 echo
                 echo '[targets.game]'
                 echo "exe = \"games/$name.sh\""
+                # Relative to the exe's folder, so no file names this one.
                 if ((${#settings[@]} + ${#options[@]})); then
                     case $emulator in
-                        dolphin) echo "args = [\"-b\", \"-e\", \"$final/roms/$rom\"]" ;;
-                        retroarch) echo "args = [\"-L\", \"$final/cores/fake_libretro.so\", \"$final/roms/$rom\"]" ;;
+                        dolphin) echo "args = [\"-b\", \"-e\", \"../roms/$rom\"]" ;;
+                        retroarch) echo "args = [\"-L\", \"../cores/fake_libretro.so\", \"../roms/$rom\"]" ;;
                     esac
                 fi
                 echo 'default = true'

@@ -311,7 +311,8 @@ pub struct EnvironmentConfig {
     pub winetricks: Vec<String>,
     pub env: BTreeMap<String, String>,
     pub targets: BTreeMap<String, Target>,
-    /// Only a native environment has it. Nothing that launches reads it.
+    /// Only a native environment has it. A launch reads only the game's own
+    /// settings from it; the target is what runs.
     pub emulation: Option<Emulation>,
     /// The deprecated keys the file used, moved to their new names.
     pub deprecated: Vec<Moved>,
