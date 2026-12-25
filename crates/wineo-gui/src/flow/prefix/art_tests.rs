@@ -1259,9 +1259,20 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
 #[test]
 fn every_step_of_import_prefix_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
+    use crate::language::{Saying, tr};
     wineo_l10n::with_language("en-x-pseudo", || {
         let root = tempfile::tempdir().unwrap();
         let (mut page, _calls) = reviewed(root.path());
+        page.fetcher = Arc::new(|_, _, _, identity, _| Fetched {
+            art: Ok(vec![Saying::said(|| {
+                tr!(
+                    "flow-artwork-none-found-for",
+                    kind = "logo",
+                    game = "imported"
+                )
+            })]),
+            ..Fetched::answer(Ok(Vec::new()), identity)
+        });
         let shown_root = root.path().display().to_string();
         let data = [
             shown_root.as_str(),
