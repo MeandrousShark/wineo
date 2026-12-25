@@ -722,6 +722,7 @@ fn the_written_config_reads_back_with_its_emulation_tags_title_and_target() {
             emulator: "dolphin".to_owned(),
             system: Some("gamecube".to_owned()),
             rom: "~/roms/gamecube/Metroid Prime (USA).gcm".to_owned(),
+            ..Default::default()
         })
     );
     assert_eq!(config.targets.len(), 1);

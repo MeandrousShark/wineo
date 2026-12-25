@@ -210,6 +210,7 @@ fn what_an_environment_or_target_sets_is_refused_before_any_hook() {
         "mangohud = true\n",
         "[gamescope]\nwidth = 1280\n",
         "[emulation]\nemulator = \"custom\"\nrom = \"/roms/a.sfc\"\n",
+        "[emulation]\nemulator = \"dolphin\"\nrom = \"/roms/a.rvz\"\nvsync = true\n[emulation.options]\n\"Graphics.Settings.MSAA\" = \"4\"\n",
     ] {
         let f = Fixture::new();
         let game = script(&f, "game.sh", MARKS);
@@ -549,6 +550,15 @@ fn set_refuses_only_what_it_turns_on() {
         NOT_ON_MACOS,
         "emulation",
     );
+    for setting in [
+        "emulation.resolution=4",
+        "emulation.renderer=vulkan",
+        "emulation.aspect_ratio=4:3",
+        "emulation.vsync=true",
+        "emulation.options.video_smooth=true",
+    ] {
+        refused(&set(&["game", setting]), NOT_ON_MACOS, setting);
+    }
     assert_eq!(fs::read_to_string(&path).unwrap(), text);
     assert_success(&set(&["game", "--unset", "dxvk"]));
     let after = fs::read_to_string(&path).unwrap();

@@ -319,7 +319,7 @@ pub struct EnvironmentConfig {
 
 /// `[emulation]`: the game an emulated environment's target runs, recorded
 /// for its Source, its checks, and knowing a ROM is already imported.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Emulation {
     /// A built-in's id, `custom`, or an id from a newer wineo, kept as is.
@@ -327,6 +327,16 @@ pub struct Emulation {
     pub system: Option<String>,
     /// As written, with `~` or relative to a portable root.
     pub rom: String,
+    /// The game's own settings in its emulator, kept as written even when
+    /// this emulator has no such setting or value: `emulator::Settings` says
+    /// which ones apply.
+    pub resolution: Option<i64>,
+    pub renderer: Option<String>,
+    pub aspect_ratio: Option<String>,
+    pub vsync: Option<bool>,
+    /// Any other settings, by the emulator's own names.
+    #[serde(default)]
+    pub options: BTreeMap<String, String>,
 }
 
 impl Emulation {

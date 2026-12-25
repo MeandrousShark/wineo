@@ -987,6 +987,9 @@ fn update_with_target(
             let environment = EnvironmentConfig::parse(&path, &updated)?;
             if let (ConfigFile::Environment(name), Some(text)) = (file, &text) {
                 let before = EnvironmentConfig::parse(&path, text)?;
+                if let Some(emulation) = &environment.emulation {
+                    edit::check_emulation(before.emulation.as_ref(), emulation, set)?;
+                }
                 let after = environment
                     .targets
                     .get(crate::epic::install::TARGET)

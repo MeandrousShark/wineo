@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use wineo_core::config::GlobalConfig;
+use wineo_core::emulator::{Key, one_line};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, EnvironmentReport, KindReport, OverviewFilter};
@@ -211,6 +212,16 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
                 label,
                 &language::text(&report::component_value(component)),
             ));
+        }
+    }
+    if let Some(emulation) = &report.emulation {
+        for key in Key::ALL {
+            if let Some(value) = key.value(emulation) {
+                lines.push(label_line(key.name(), &one_line(&value)));
+            }
+        }
+        for (name, value) in &emulation.options {
+            lines.push(label_line("options", &one_line(&format!("{name}={value}"))));
         }
     }
     if !report.desktop.is_empty() {

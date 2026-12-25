@@ -99,3 +99,18 @@ core-runners-emulator-args-comment = Quote a # that stawts an awgument, wike '#2
 core-runners-emulator-args-no-rom = The awguments need { $placeholder } for the game.
 core-runners-emulator-windows = `{ $path }` is a Windows pwogwam, not a native one.
 core-runners-emulator-quit-file = Can't wite RetroArch's quit fiwe: { $error }.
+
+# Why one of a game's own settings is ignored, or a target can't take them.
+# Each comes after a colon and ends without a full stop. $emulator is a
+# program's own name, $keys are config keys, and $value is what was given.
+core-runners-emulator-setting-lacks = { $emulator } games take onwy { $keys }
+core-runners-emulator-setting-none = onwy { $emulators } games take settings
+core-runners-emulator-setting-range = { $emulator } takes { $first } to { $last }, not `{ $value }`
+core-runners-emulator-setting-value = { $emulator } takes { $values }, not `{ $value }`
+core-runners-emulator-option-name-dolphin = a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, wike `Graphics.Settings.wideScreenHack`
+core-runners-emulator-option-name-retroarch = a RetroArch option has onwy wowewcase wetters, digits, and `_`
+core-runners-emulator-option-empty = its vawue is empty
+core-runners-emulator-option-value-dolphin = its vawue can't have `=` or contwol chawacters
+core-runners-emulator-option-value-retroarch = its vawue can't have `"` or contwol chawacters
+core-runners-emulator-option-managed = wineo sets it itsewf
+core-runners-emulator-option-covered = `emulation.{ $key }` is set, and is the same setting

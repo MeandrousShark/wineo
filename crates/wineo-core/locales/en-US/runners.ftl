@@ -99,3 +99,18 @@ core-runners-emulator-args-comment = Quote a # that starts an argument, like '#2
 core-runners-emulator-args-no-rom = The arguments need { $placeholder } for the game.
 core-runners-emulator-windows = `{ $path }` is a Windows program, not a native one.
 core-runners-emulator-quit-file = Can't write RetroArch's quit file: { $error }.
+
+# Why one of a game's own settings is ignored, or a target can't take them.
+# Each comes after a colon and ends without a full stop. $emulator is a
+# program's own name, $keys are config keys, and $value is what was given.
+core-runners-emulator-setting-lacks = { $emulator } games take only { $keys }
+core-runners-emulator-setting-none = only { $emulators } games take settings
+core-runners-emulator-setting-range = { $emulator } takes { $first } to { $last }, not `{ $value }`
+core-runners-emulator-setting-value = { $emulator } takes { $values }, not `{ $value }`
+core-runners-emulator-option-name-dolphin = a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, like `Graphics.Settings.wideScreenHack`
+core-runners-emulator-option-name-retroarch = a RetroArch option has only lowercase letters, digits, and `_`
+core-runners-emulator-option-empty = its value is empty
+core-runners-emulator-option-value-dolphin = its value can't have `=` or control characters
+core-runners-emulator-option-value-retroarch = its value can't have `"` or control characters
+core-runners-emulator-option-managed = wineo sets it itself
+core-runners-emulator-option-covered = `emulation.{ $key }` is set, and is the same setting

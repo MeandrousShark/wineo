@@ -62,6 +62,12 @@ core-config-emulation-wine = { $name } isn't a native enviwonment, so it can't s
 core-config-emulation-needs = { $key } needs { $missing } in the same set.
 core-config-emulation-needs-two = { $key } needs { $missing } and { $other } in the same set.
 core-config-emulation-unset = { $key } can't be unset on its own, since [emulation] needs it. Unset emulation to wemove the tabwe.
+# One of a game's own emulator settings. $reason is one of the
+# core-runners-emulator-setting or -option messages.
+core-config-emulation-ignored = { $key } would be ignowed: { $reason }.
+# After switching to $emulator, an id. $unset is the options to add, typed as
+# they are.
+core-config-emulation-leftover = { $emulator } would ignowe some of this game's settings. Add { $unset }, pwease.
 
 # $reason is core-config-value-language, which says what to use instead.
 core-config-language-invalid = Invawid gog.language: { $reason }.

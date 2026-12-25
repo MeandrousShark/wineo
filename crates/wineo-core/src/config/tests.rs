@@ -775,7 +775,8 @@ fn is_example_setting(line: &str) -> bool {
     let Some(rest) = line.strip_prefix("# ") else {
         return false;
     };
-    if rest.starts_with('[') {
+    // A table, or a key with dots, which needs its quotes.
+    if rest.starts_with('[') || (rest.starts_with('"') && rest.contains("\" = ")) {
         return true;
     }
     let key_end = rest
@@ -901,6 +902,15 @@ fn native_example_config_parses_with_every_setting_uncommented() {
     assert_eq!(emulation.emulator, "dolphin");
     assert!(emulation.system.is_some());
     assert!(!emulation.rom.is_empty());
+    assert_eq!(emulation.resolution, Some(4));
+    assert_eq!(emulation.renderer.as_deref(), Some("vulkan"));
+    assert_eq!(emulation.aspect_ratio.as_deref(), Some("16:9"));
+    assert_eq!(emulation.vsync, Some(true));
+    assert_eq!(
+        emulation.options["Graphics.Settings.wideScreenHack"],
+        "True"
+    );
+    assert_eq!(crate::emulator::Settings::of(emulation).ignored, []);
 
     let game = &config.targets["game"];
     assert!(!game.exe.is_empty());
@@ -1501,6 +1511,7 @@ fn a_native_config_can_record_its_emulation() {
             emulator: "dolphin".to_owned(),
             system: Some("gamecube".to_owned()),
             rom: "~/roms/Metroid Prime (USA).rvz".to_owned(),
+            ..Default::default()
         })
     );
     // The system is optional, and an id this wineo doesn't know is kept.
@@ -1561,6 +1572,42 @@ fn emulator_and_rom_are_required_and_nothing_may_be_empty() {
     }
     let err = environment(&format!("{EMULATED}core = \"snes9x\"\n")).unwrap_err();
     assert!(matches!(err, Error::ConfigUnknownKey { .. }), "{err}");
+}
+
+#[test]
+fn a_games_emulator_settings_keep_what_this_wineo_does_not_know() {
+    let load = |settings: &str| {
+        environment(&format!("{EMULATED}{settings}")).map(|config| config.emulation.unwrap())
+    };
+    let emulation = load(
+        "resolution = 40\nrenderer = 'metal'\naspect_ratio = ''\nvsync = false\n\
+         [emulation.options]\n\"SYSCONF.A.B\" = 'x=y'\n",
+    )
+    .unwrap();
+    assert_eq!(emulation.resolution, Some(40));
+    assert_eq!(emulation.renderer.as_deref(), Some("metal"));
+    assert_eq!(emulation.aspect_ratio.as_deref(), Some(""));
+    assert_eq!(emulation.vsync, Some(false));
+    assert_eq!(emulation.options["SYSCONF.A.B"], "x=y");
+    assert_eq!(load("resolution = -1\n").unwrap().resolution, Some(-1));
+
+    for wrong in [
+        "resolution = '4'",
+        "resolution = 1.5",
+        "renderer = 1",
+        "aspect_ratio = true",
+        "vsync = 'true'",
+        "options = 'x'",
+        "[emulation.options]\n\"Graphics.Settings.MSAA\" = 4",
+        // Without its quotes, a name with dots is a table in a table.
+        "[emulation.options]\nGraphics.Settings.MSAA = '4'",
+    ] {
+        let err = load(&format!("{wrong}\n")).unwrap_err();
+        assert!(
+            crate::error::chain(&err).contains("invalid type"),
+            "{wrong}: {err}"
+        );
+    }
 }
 
 #[test]

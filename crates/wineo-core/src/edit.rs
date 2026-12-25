@@ -5,6 +5,8 @@
 
 use toml_edit::{DocumentMut, Entry, Item, Table, Value};
 
+use crate::config::Emulation;
+use crate::emulator::{Ignored, Settings};
 use crate::text::{Text, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,15 +185,7 @@ fn set_environment(root: &mut Table, key: &str, raw: &str) -> Result<(), EditErr
                 store_hooks_field(table, field, value);
                 Ok(())
             } else if let Some(field) = key.strip_prefix("emulation.") {
-                if !EMULATION_FIELDS.contains(&field) {
-                    return Err(EditError::UnknownKey(key.to_owned()));
-                }
-                // Not checked against the built-ins, so an id from a newer
-                // wineo can still be set here.
-                let value = parse_string_value(key, raw)?;
-                let table = ensure_table(root, "emulation", "emulation", false)?;
-                store_value(table, field, value);
-                Ok(())
+                set_emulation(root, key, field, raw)
             } else {
                 Err(EditError::UnknownKey(key.to_string()))
             }
@@ -199,7 +193,103 @@ fn set_environment(root: &mut Table, key: &str, raw: &str) -> Result<(), EditErr
     }
 }
 
-const EMULATION_FIELDS: [&str; 3] = ["emulator", "system", "rom"];
+/// Only the type is checked here. Whether the emulator takes a setting
+/// depends on the rest of the table, so `check_emulation` looks once every
+/// edit is in.
+fn set_emulation(root: &mut Table, key: &str, field: &str, raw: &str) -> Result<(), EditError> {
+    let (field, option) = match field.strip_prefix("options.") {
+        // The whole rest is the emulator's own name, dots included.
+        Some(option) => ("options", Some(option)),
+        None => (field, None),
+    };
+    let value = match (field, option) {
+        // Not checked against the built-ins, so an id from a newer wineo can
+        // still be set here.
+        ("emulator" | "system" | "rom" | "renderer" | "aspect_ratio", _) | (_, Some(_)) => {
+            parse_string_value(key, raw)?
+        }
+        ("resolution", _) => {
+            Value::from(raw.parse::<i64>().map_err(|_| EditError::InvalidValue {
+                key: key.to_owned(),
+                reason: text!("core-config-value-count", text = raw),
+            })?)
+        }
+        ("vsync", _) => Value::from(parse_bool(key, raw)?),
+        _ => return Err(EditError::UnknownKey(key.to_owned())),
+    };
+    let table = ensure_table(root, "emulation", "emulation", false)?;
+    match option {
+        Some(option) => {
+            let options = ensure_table(table, field, "emulation.options", false)?;
+            store_value(options, option, value);
+        }
+        None => store_value(table, field, value),
+    }
+    Ok(())
+}
+
+fn unset_emulation(root: &mut Table, key: &str, field: &str) -> Result<bool, EditError> {
+    let known = matches!(
+        field,
+        "system" | "resolution" | "renderer" | "aspect_ratio" | "vsync" | "options"
+    );
+    let option = field.strip_prefix("options.");
+    if !known && option.is_none() {
+        return Err(EditError::UnknownKey(key.to_owned()));
+    }
+    let Some(table) = existing_table(root, "emulation", "emulation")? else {
+        return Ok(false);
+    };
+    match option {
+        Some(option) => unset_field(table, "options", "emulation.options", option),
+        None => Ok(table.remove(field).is_some()),
+    }
+}
+
+/// Refuses an edit that leaves one of a game's emulator settings doing
+/// nothing. Only what `set` names is looked at, so one bad line in the file
+/// never blocks another change, but a new emulator has to suit them all.
+pub(crate) fn check_emulation(
+    before: Option<&Emulation>,
+    after: &Emulation,
+    set: &[(&str, &str)],
+) -> Result<(), EditError> {
+    let ignored = Settings::of(after).ignored;
+    let given = |ignored: &&Ignored| {
+        let key = ignored.setting.config_key();
+        set.iter().any(|(set, _)| *set == key)
+    };
+    if let Some(ignored) = ignored.iter().find(given) {
+        return Err(EditError::Refused(text!(
+            "core-config-emulation-ignored",
+            key = ignored.setting.shown(),
+            reason = ignored.reason.text()
+        )));
+    }
+    if ignored.is_empty() || before.is_some_and(|before| before.emulator == after.emulator) {
+        return Ok(());
+    }
+    let keys: Vec<String> = ignored
+        .iter()
+        .map(|ignored| ignored.setting.config_key())
+        .collect();
+    // An option whose name can't be typed goes with the whole table.
+    let whole = keys.iter().any(|key| key.contains(char::is_control));
+    let mut unset: Vec<String> = keys
+        .iter()
+        .filter(|key| !(whole && key.starts_with("emulation.options.")))
+        .filter_map(|key| shlex::try_quote(key).ok())
+        .map(|key| format!("--unset {key}"))
+        .collect();
+    if whole {
+        unset.push("--unset emulation.options".to_owned());
+    }
+    Err(EditError::Refused(text!(
+        "core-config-emulation-leftover",
+        emulator = after.emulator,
+        unset = unset.join(" ")
+    )))
+}
 
 fn set_global(root: &mut Table, key: &str, raw: &str) -> Result<(), EditError> {
     match key {
@@ -601,7 +691,6 @@ fn unset_environment(root: &mut Table, key: &str) -> Result<bool, EditError> {
         "prefix" | "runner" | "gamemode" | "wayland" | "mangohud" | "gamescope" | "hooks"
         | "gameid" | "tags" | "winetricks" | "store" | "dxvk" | "vkd3d" | "title" | "desktop"
         | "gog_id" | "emulation" => Ok(root.remove(key).is_some()),
-        "emulation.system" => unset_field(root, "emulation", "emulation", "system"),
         "emulation.emulator" | "emulation.rom" => Err(EditError::Refused(text!(
             "core-config-emulation-unset",
             key
@@ -618,6 +707,8 @@ fn unset_environment(root: &mut Table, key: &str) -> Result<bool, EditError> {
                 unset_gamescope_field(root, key, field)
             } else if let Some(field) = key.strip_prefix("hooks.") {
                 unset_hooks_field(root, key, field)
+            } else if let Some(field) = key.strip_prefix("emulation.") {
+                unset_emulation(root, key, field)
             } else {
                 Err(EditError::UnknownKey(key.to_string()))
             }

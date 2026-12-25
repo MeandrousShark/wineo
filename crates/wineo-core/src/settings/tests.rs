@@ -1843,3 +1843,149 @@ fn refused_keys_hold_their_sentence() {
         "runner",
     );
 }
+
+const PRIME: &str = "kind = 'native'\n[emulation]\nemulator = 'dolphin'\nrom = '/r.rvz'\n";
+
+/// Runs one `set` on `text`, and gives the file after it, or the refusal once
+/// the file is seen to be unchanged.
+fn set_prime(
+    text: &str,
+    set: &[(&str, &str)],
+    unset: &[&str],
+) -> std::result::Result<String, String> {
+    let (_root, paths) = setup();
+    let path = paths.environment_config("prime");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, text).unwrap();
+    let result = update(&paths, ConfigFile::Environment("prime"), set, unset);
+    let after = fs::read_to_string(&path).unwrap();
+    result.map(|_| after.clone()).map_err(|err| {
+        assert_eq!(after, text);
+        err.to_string()
+    })
+}
+
+#[test]
+fn a_setting_that_would_be_ignored_is_refused() {
+    for (key, raw, expected) in [
+        (
+            "emulation.resolution",
+            "40",
+            "emulation.resolution would be ignored: Dolphin takes 1 to 12, not `40`.",
+        ),
+        (
+            "emulation.renderer",
+            "metal",
+            "emulation.renderer would be ignored: Dolphin takes vulkan or opengl, not `metal`.",
+        ),
+        (
+            "emulation.options.video_smooth",
+            "true",
+            "emulation.options.video_smooth would be ignored: a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, like `Graphics.Settings.wideScreenHack`.",
+        ),
+        (
+            "emulation.options.Graphics.Settings.MSAA",
+            "",
+            "emulation.options.Graphics.Settings.MSAA would be ignored: its value is empty.",
+        ),
+        (
+            "emulation.options.Graphics.Settings.MSAA",
+            "a=b",
+            "emulation.options.Graphics.Settings.MSAA would be ignored: its value can't have `=` or control characters.",
+        ),
+        (
+            "emulation.options.a\nb",
+            "1",
+            "emulation.options.a\\nb would be ignored: a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, like `Graphics.Settings.wideScreenHack`.",
+        ),
+    ] {
+        assert_eq!(
+            set_prime(PRIME, &[(key, raw)], &[]),
+            Err(expected.to_owned())
+        );
+    }
+    // The two together, whichever comes first.
+    let both = [
+        ("emulation.vsync", "true"),
+        ("emulation.options.Graphics.Hardware.VSync", "False"),
+    ];
+    for set in [both, [both[1], both[0]]] {
+        assert_eq!(
+            set_prime(PRIME, &set, &[]),
+            Err("emulation.options.Graphics.Hardware.VSync would be ignored: `emulation.vsync` is set, and is the same setting.".to_owned())
+        );
+    }
+    // Unset in the same command, there's nothing left to refuse.
+    set_prime(PRIME, &both, &["emulation.vsync"]).unwrap();
+}
+
+#[test]
+fn a_set_checks_the_file_it_ends_up_with() {
+    let resolution = ("emulation.resolution", "4");
+    let retroarch = ("emulation.emulator", "retroarch");
+    let refused = Err("emulation.resolution would be ignored: RetroArch games take only renderer, aspect_ratio, vsync, and options.".to_owned());
+    for set in [[resolution, retroarch], [retroarch, resolution]] {
+        assert_eq!(set_prime(PRIME, &set, &[]), refused);
+        set_prime(PRIME, &set, &["emulation.resolution"]).unwrap();
+    }
+    let snes = PRIME.replace("dolphin", "retroarch");
+    let dolphin = ("emulation.emulator", "dolphin");
+    for set in [[resolution, dolphin], [dolphin, resolution]] {
+        let text = set_prime(&snes, &set, &[]).unwrap();
+        assert!(text.contains("resolution = 4"), "{text}");
+    }
+}
+
+#[test]
+fn a_new_emulator_names_every_leftover_setting_to_unset() {
+    let text = format!(
+        "{PRIME}resolution = 4\nvsync = true\n[emulation.options]\n\"Graphics.Settings.MSAA\" = '4'\n\"it's\" = 'x'\n"
+    );
+    let retroarch = [("emulation.emulator", "retroarch")];
+    assert_eq!(
+        set_prime(&text, &retroarch, &[]),
+        Err("retroarch would ignore some of this game's settings. Add --unset emulation.resolution --unset emulation.options.Graphics.Settings.MSAA --unset \"emulation.options.it's\".".to_owned())
+    );
+    // A name that can't be typed goes with the whole table.
+    assert_eq!(
+        set_prime(&format!("{text}\"a\\nb\" = 'x'\n"), &retroarch, &[]),
+        Err("retroarch would ignore some of this game's settings. Add --unset emulation.resolution --unset emulation.options.".to_owned())
+    );
+    let after = set_prime(
+        &text,
+        &retroarch,
+        &["emulation.resolution", "emulation.options"],
+    )
+    .unwrap();
+    assert_eq!(
+        after,
+        "kind = 'native'\nschema_version = 1\n[emulation]\nemulator = \"retroarch\"\nrom = '/r.rvz'\nvsync = true\n"
+    );
+    // Naming the emulator it has already changes nothing, so it's let be.
+    set_prime(
+        &text,
+        &[("emulation.emulator", "dolphin"), ("title", "Prime")],
+        &[],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_bad_setting_already_there_never_blocks_another_change() {
+    let text = format!("{PRIME}resolution = 40\n[emulation.options]\n\"bad name\" = 'x'\n");
+    for set in [("title", "Prime"), ("emulation.vsync", "true")] {
+        let after = set_prime(&text, &[set], &[]).unwrap();
+        assert!(after.contains("resolution = 40"), "{after}");
+        assert!(after.contains("\"bad name\" = 'x'"), "{after}");
+    }
+    let after = set_prime(
+        &text,
+        &[],
+        &["emulation.resolution", "emulation.options.bad name"],
+    )
+    .unwrap();
+    assert_eq!(
+        after,
+        PRIME.replace("[emulation]", "schema_version = 1\n[emulation]")
+    );
+}

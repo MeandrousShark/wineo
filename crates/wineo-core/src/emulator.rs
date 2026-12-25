@@ -3,6 +3,7 @@
 mod build;
 mod install;
 mod retroarch;
+mod settings;
 mod table;
 
 use std::path::{Path, PathBuf};
@@ -17,6 +18,7 @@ pub use retroarch::{
     quit_file_contents, refresh_quit_file, system_for_database, system_for_extension,
     system_for_id, target_core, write_quit_file,
 };
+pub use settings::{Applied, Ignored, Key, Reason, Setting, Settings, one_line};
 pub use table::{ExtSystem, FolderGame};
 
 /// The `[emulation] emulator` a custom emulator writes. It names no built-in,

@@ -240,6 +240,9 @@ core-runners-wineserver-signal
 core-runners-crossover-busy-unknown
 core-runners-emulator-rom-parent
 core-runners-emulator-no-flatpak
+core-runners-emulator-setting-range
+core-runners-emulator-setting-value
+core-runners-emulator-option-covered
 
 # snapshot.ftl
 core-snapshot-gog-other

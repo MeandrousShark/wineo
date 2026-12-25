@@ -425,11 +425,21 @@ fn status_and_list_json_carry_emulation_as_the_config_holds_it() {
         "emulator": "dolphin",
         "system": null,
         "rom": "~/roms/Metroid Prime.rvz",
+        "resolution": null,
+        "renderer": null,
+        "aspect_ratio": null,
+        "vsync": null,
+        "options": {},
     });
     let sunshine = serde_json::json!({
         "emulator": "eden",
         "system": "switch",
         "rom": "/mnt/roms/a.nsp",
+        "resolution": null,
+        "renderer": null,
+        "aspect_ratio": null,
+        "vsync": null,
+        "options": {},
     });
     let status = |name: &str| -> serde_json::Value {
         let output = f.run(&["status", name, "--json"]);

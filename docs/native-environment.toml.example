@@ -41,6 +41,17 @@ kind = "native"
 # emulator = "dolphin"  # A built-in emulator's id, or "custom".
 # system = "gamecube"  # Optional.
 # rom = "~/Games/roms/gamecube/Metroid Prime (USA).rvz"
+# Settings for this game only, in Dolphin or RetroArch. Without one, the
+# emulator's own setting is used.
+# resolution = 4  # 1 to 12, times the console's own. Not in RetroArch.
+# renderer = "vulkan"  # Or "opengl".
+# aspect_ratio = "16:9"  # auto, 4:3, 16:9, or stretch.
+# vsync = true
+
+# Any other setting for this game, by the emulator's own name, in quotes
+# since it has dots.
+# [emulation.options]
+# "Graphics.Settings.wideScreenHack" = "True"
 
 # Run every target under gamescope. Every field is optional, and an empty
 # table runs plain `gamescope --`. A target's own [targets.<name>.gamescope]
