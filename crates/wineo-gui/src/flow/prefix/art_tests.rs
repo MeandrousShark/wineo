@@ -338,7 +338,7 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     );
     assert_eq!(page.warning.as_deref(), Some("a file could not be copied"));
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 250 files...".to_owned()),
+        Event::Progress(generation, "Copied 250 files...".into()),
         true,
     );
     assert_eq!(page.status, "Fetching artwork...");
@@ -346,7 +346,7 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     // Working without a fetch still takes progress.
     page.fetching = false;
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 500 files...".to_owned()),
+        Event::Progress(generation, "Copied 500 files...".into()),
         true,
     );
     assert_eq!(page.status, "Copied 500 files...");

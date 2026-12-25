@@ -4786,7 +4786,7 @@ fn creation_progress_counts_its_changes_in_pirate_english() {
     };
     let mut report = Report::new();
     let mut lines = Vec::new();
-    let mut progress = |line: String| lines.push(line);
+    let mut progress = |line: Saying| lines.push(line.whole());
     let mut log_output = |_: String| {};
     let log = root.path().join("install.log");
     let mut hooks = Hooks {

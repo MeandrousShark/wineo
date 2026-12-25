@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use anyhow::Context;
 use iced::Task;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use wineo_core::cancel::Token;
@@ -22,7 +21,7 @@ use wineo_core::steam_install::{self, Action};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::Message;
-use crate::language::{Saying, tr};
+use crate::language::{Saying, Told, tr};
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
@@ -61,8 +60,8 @@ pub(crate) fn start(
             task::join(
                 move || {
                     let work = || -> anyhow::Result<_> {
-                        let exe =
-                            std::env::current_exe().context("failed to find wineo-gui binary")?;
+                        let exe = std::env::current_exe()
+                            .told(|| Saying::said(|| tr!("panel-program-not-found")))?;
                         let log = Runtime::new(&paths, &name).install_log_path();
                         if let Some(parent) = log.parent() {
                             std::fs::create_dir_all(parent)?;
@@ -70,9 +69,7 @@ pub(crate) fn start(
                         let capture = hook_capture(&paths, &name, &target)?;
                         let hook_output = match &capture {
                             Some(capture) => wineo_core::hooks::Output::File(
-                                capture
-                                    .try_clone()
-                                    .context("failed to capture hook output")?,
+                                capture.try_clone().told(hook_output_lost)?,
                             ),
                             None => wineo_core::hooks::Output::Inherit,
                         };
@@ -475,6 +472,10 @@ impl Drop for HookCapture {
     }
 }
 
+fn hook_output_lost() -> Saying {
+    Saying::said(|| tr!("panel-hook-output-lost"))
+}
+
 fn hook_capture(paths: &Paths, name: &str, target: &str) -> anyhow::Result<Option<HookCapture>> {
     let Ok(environment) = wineo_core::environment::Environment::load(paths, name) else {
         return Ok(None);
@@ -482,7 +483,7 @@ fn hook_capture(paths: &Paths, name: &str, target: &str) -> anyhow::Result<Optio
     let hooks = launch::hooks(&environment, environment.config.targets.get(target))
         .filter(|hooks| hooks.before.is_some() || hooks.after.is_some());
     hooks
-        .map(|_| HookCapture::new().context("failed to capture hook output"))
+        .map(|_| HookCapture::new().told(hook_output_lost))
         .transpose()
 }
 
@@ -592,8 +593,10 @@ pub(crate) fn log(
                         LogSource::Output => runtime.log_path(),
                         LogSource::Install(_) => runtime.install_log_path(),
                     };
-                    let file = File::open(&path)
-                        .with_context(|| format!("failed to open {}", path.display()))?;
+                    let file = File::open(&path).told(|| {
+                        let path = path.display().to_string();
+                        Saying::said(move || tr!("panel-log-unopened", path = path.as_str()))
+                    })?;
                     // Only output.log is capped and cleared by a supervisor, so
                     // only it has a reset counter to honor.
                     let session =

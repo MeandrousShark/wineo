@@ -7,7 +7,7 @@ use super::*;
 
 fn info(name: &str, vendor: u16, product: u16) -> PadInfo {
     PadInfo {
-        name: name.to_owned(),
+        name: name.into(),
         vendor: Some(vendor),
         product: Some(product),
     }
@@ -112,7 +112,7 @@ fn vendors_pick_the_label_style() {
         Style::PlayStation
     );
     let unknown = PadInfo {
-        name: "Generic".to_owned(),
+        name: "Generic".into(),
         vendor: None,
         product: None,
     };

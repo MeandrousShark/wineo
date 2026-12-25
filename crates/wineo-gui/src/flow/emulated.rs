@@ -119,7 +119,7 @@ pub(crate) enum Event {
     Import,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finished(u64, Result<work::Report, Saying>),
     BackToLibrary,
 }
@@ -148,7 +148,7 @@ pub(crate) struct Page {
     review: Option<Batch>,
     report: Option<work::Report>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     /// What the page is waiting on, which `status` words.
     asked: Option<Asked>,
     error: Option<Saying>,
@@ -194,7 +194,7 @@ impl Page {
             review: None,
             report: None,
             token: None,
-            status: tr!("flow-emulated-looking-emulators"),
+            status: Saying::said(|| tr!("flow-emulated-looking-emulators")),
             asked: Some(Asked::Emulators),
             error: None,
             action: None,
@@ -216,7 +216,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
             self.asked = None;
         }
     }
@@ -412,7 +412,7 @@ impl Page {
         let paths = self.paths.clone();
         match chosen.retroarch() {
             Some(install) => {
-                self.status = tr!("flow-emulated-looking-cores");
+                self.status = Saying::said(|| tr!("flow-emulated-looking-cores"));
                 self.asked = Some(Asked::Cores);
                 let install = install.clone();
                 task::blocking(
@@ -429,7 +429,7 @@ impl Page {
             return Task::none();
         };
         let scan = chosen.scan(self.core.as_ref());
-        self.status = tr!("flow-emulated-looking-games");
+        self.status = Saying::said(|| tr!("flow-emulated-looking-games"));
         self.asked = Some(Asked::Games);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -529,7 +529,7 @@ impl Page {
             self.fetch_art = false;
         }
         self.error = None;
-        self.status = tr!("flow-emulated-checking");
+        self.status = Saying::said(|| tr!("flow-emulated-checking"));
         self.asked = Some(Asked::Plan);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -554,7 +554,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-emulated-importing");
+        self.status = Saying::said(|| tr!("flow-emulated-importing"));
         self.asked = None;
         self.error = None;
         self.generation = self.generation.wrapping_add(1);

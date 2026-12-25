@@ -286,7 +286,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     let generation = page.generation;
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 37%".to_owned(),
+        "Downloading 2 of 3: 37%".into(),
     ));
     let _ = page.update(Event::Stalled(generation, 5));
     let shown = texts(&page);
@@ -299,7 +299,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     // Progress clears the stall.
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 38%".to_owned(),
+        "Downloading 2 of 3: 38%".into(),
     ));
     assert!(!texts(&page).contains(&stalled_line(5)));
     // Back waits while it works.
@@ -311,7 +311,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     assert!(shown.contains(&"Force stop".to_owned()));
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 39%".to_owned(),
+        "Downloading 2 of 3: 39%".into(),
     ));
     assert_eq!(
         page.status, "Canceling...",
@@ -420,7 +420,12 @@ fn an_installed_game_and_a_logged_out_one_explain_themselves() {
 #[test]
 fn lines_say_each_run_and_its_whole_percentage_once() {
     let mut lines = Lines::default();
-    let said = |said: Option<Said>| said.map(|said| format!("{said:?}"));
+    let said = |said: Option<Said>| {
+        said.map(|said| match said {
+            Said::Line(line) => format!("Line({:?})", line.whole()),
+            stalled => format!("{stalled:?}"),
+        })
+    };
     assert_eq!(
         said(lines.line(&InstallEvent::Started {
             index: 2,
@@ -656,7 +661,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             no_extras,
         )
         .unwrap();
-        let lines: Vec<String> = said
+        let lines: Vec<Saying> = said
             .into_iter()
             .filter_map(|said| match said {
                 Said::Line(line) => Some(line),

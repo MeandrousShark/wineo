@@ -1666,7 +1666,7 @@ fn pirate_walk(files: &[&str]) -> Vec<(&'static str, Vec<String>)> {
         let mut progress = Vec::new();
         for event in drive(None, task) {
             if let Event::Progress(_, message) = &event {
-                progress.push(message.clone());
+                progress.push(message.whole());
             }
             let _ = page.update(event, true);
         }

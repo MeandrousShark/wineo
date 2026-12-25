@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use wineo_core::library::PadButton;
 
 use crate::keys::Direction;
+use crate::language::Saying;
 
 pub(crate) mod adapter;
 pub(crate) mod badge;
@@ -69,7 +70,7 @@ pub(crate) enum Axis {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PadInfo {
-    pub(crate) name: String,
+    pub(crate) name: Saying,
     pub(crate) vendor: Option<u16>,
     pub(crate) product: Option<u16>,
 }
@@ -217,7 +218,7 @@ pub(crate) struct Pads {
 impl Pads {
     /// The connected pads' names, in the order they came, Steam's virtual
     /// pad left out while a real one is there.
-    pub(crate) fn names(&self) -> Vec<String> {
+    pub(crate) fn names(&self) -> Vec<Saying> {
         self.connected
             .iter()
             .filter(|(id, _)| self.read(**id))

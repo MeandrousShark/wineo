@@ -1171,7 +1171,7 @@ fn controller_rows<'a>(
         pads = pads.push(text(no_controller()).size(13).color(palette.muted));
     }
     for name in &page.pads {
-        pads = pads.push(text(name.clone()).size(14).color(palette.foreground));
+        pads = pads.push(text(name).size(14).color(palette.foreground));
     }
     if let Some(line) = adapter {
         pads = pads.push(text(line).size(13).color(palette.muted));

@@ -791,7 +791,8 @@ impl App {
                     })]
                     .spacing(2);
                     if !details.is_empty() {
-                        line = line.push(text(details.join(", ")).size(12).color(palette.muted));
+                        line =
+                            line.push(text(language::list(&details)).size(12).color(palette.muted));
                     }
                     ListRow::new(
                         build_id(&build.build),

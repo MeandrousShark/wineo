@@ -80,6 +80,12 @@ pub(crate) fn text(text: &Text) -> String {
     message(&text.clone().into()).whole()
 }
 
+/// `items`, names or the app's own words, as `a, b, c`.
+pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
+    let items: Vec<String> = items.iter().map(|item| item.as_ref().to_owned()).collect();
+    text(&wineo_core::text::listed(&items))
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
     message(&Message::of(error))
@@ -137,7 +143,10 @@ impl Default for Saying {
 impl Saying {
     /// Everything `error` says, like `{error:#}`.
     pub(crate) fn of(error: &anyhow::Error) -> Self {
-        Self::Core(Message::of(error))
+        match error.downcast_ref::<Around>() {
+            Some(around) => around.saying(),
+            None => Self::Core(Message::of(error)),
+        }
     }
 
     /// Everything `error` says, for one that isn't anyhow's.
@@ -152,7 +161,19 @@ impl Saying {
 
     /// `top` for one of anyhow's.
     pub(crate) fn top_of(error: &anyhow::Error) -> Self {
-        Self::Core(Message::top(error))
+        match error.downcast_ref::<Around>() {
+            Some(around) => around.sentence.clone(),
+            None => Self::Core(Message::top(error)),
+        }
+    }
+
+    /// As an error of its own, which `of` and `top_of` give back.
+    pub(crate) fn into_error(self) -> anyhow::Error {
+        Around {
+            sentence: self,
+            below: None,
+        }
+        .into()
     }
 
     /// The app's own sentence around something of core's, which `sentence`
@@ -281,6 +302,54 @@ impl Saying {
     /// Inside a sentence of the app's own, with what must survive after it.
     pub(crate) fn within(&self, sentence: impl FnOnce(String) -> String) -> String {
         self.worded().within(sentence)
+    }
+}
+
+/// The app's own sentence in an error, worded each time it's drawn. It's always
+/// the outermost thing the error says, since only the app puts one there, after
+/// core is done with it.
+#[derive(Debug)]
+struct Around {
+    sentence: Saying,
+    /// Everything the error said before.
+    below: Option<Saying>,
+}
+
+impl Around {
+    fn saying(&self) -> Saying {
+        let Some(below) = self.below.clone() else {
+            return self.sentence.clone();
+        };
+        let sentence = self.sentence.clone();
+        below.framed(move |below| format!("{}: {below}", sentence.whole()))
+    }
+}
+
+/// In English, for a log.
+impl std::fmt::Display for Around {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.sentence.english())
+    }
+}
+
+impl std::error::Error for Around {}
+
+/// anyhow's `context` for the app's own sentences, which it would keep in the
+/// language showing when the error was made.
+pub(crate) trait Told<T> {
+    fn told(self, sentence: impl FnOnce() -> Saying) -> anyhow::Result<T>;
+}
+
+impl<T, E: Into<anyhow::Error>> Told<T> for Result<T, E> {
+    fn told(self, sentence: impl FnOnce() -> Saying) -> anyhow::Result<T> {
+        self.map_err(|error| {
+            let error = error.into();
+            let below = Some(Saying::of(&error));
+            error.context(Around {
+                sentence: sentence(),
+                below,
+            })
+        })
     }
 }
 

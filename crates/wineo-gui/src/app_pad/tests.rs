@@ -18,7 +18,7 @@ mod panel_hints;
 
 pub(crate) fn xbox() -> PadInfo {
     PadInfo {
-        name: "Xbox Wireless Controller".to_owned(),
+        name: "Xbox Wireless Controller".into(),
         vendor: Some(0x045e),
         product: Some(0x0b13),
     }
@@ -26,7 +26,7 @@ pub(crate) fn xbox() -> PadInfo {
 
 fn switch_pro() -> PadInfo {
     PadInfo {
-        name: "Nintendo Switch Pro Controller".to_owned(),
+        name: "Nintendo Switch Pro Controller".into(),
         vendor: Some(0x057e),
         product: Some(0x2009),
     }

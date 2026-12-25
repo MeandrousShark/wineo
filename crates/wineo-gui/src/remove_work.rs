@@ -134,13 +134,12 @@ pub(crate) async fn restore_worker(
 
 fn measure_size(root: &Path, token: &Token) -> Result<u64, Saying> {
     if token.is_canceled() {
-        return Err("measurement canceled".to_owned().into());
+        return Err(Saying::said(|| tr!("remove-measuring-canceled")));
     }
 
-    let resolved_root = fs::canonicalize(root)
-        .map_err(|error| format!("failed to read {}: {error}", root.display()))?;
-    let root_metadata = fs::symlink_metadata(&resolved_root)
-        .map_err(|error| format!("failed to read {}: {error}", resolved_root.display()))?;
+    let resolved_root = fs::canonicalize(root).map_err(|error| unreadable(root, error))?;
+    let root_metadata =
+        fs::symlink_metadata(&resolved_root).map_err(|error| unreadable(&resolved_root, error))?;
 
     let root_device = root_metadata.dev();
     let mut size = 0_u64;
@@ -154,20 +153,18 @@ fn measure_size(root: &Path, token: &Token) -> Result<u64, Saying> {
 
     while let Some(path) = pending.pop() {
         if token.is_canceled() {
-            return Err("measurement canceled".to_owned().into());
+            return Err(Saying::said(|| tr!("remove-measuring-canceled")));
         }
 
-        let entries = fs::read_dir(&path)
-            .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
+        let entries = fs::read_dir(&path).map_err(|error| unreadable(&path, error))?;
         for entry in entries {
             if token.is_canceled() {
-                return Err("measurement canceled".to_owned().into());
+                return Err(Saying::said(|| tr!("remove-measuring-canceled")));
             }
-            let entry =
-                entry.map_err(|error| format!("failed to read {}: {error}", path.display()))?;
+            let entry = entry.map_err(|error| unreadable(&path, error))?;
             let entry_path = entry.path();
             let metadata = fs::symlink_metadata(&entry_path)
-                .map_err(|error| format!("failed to read {}: {error}", entry_path.display()))?;
+                .map_err(|error| unreadable(&entry_path, error))?;
             if metadata.file_type().is_symlink() || metadata.dev() != root_device {
                 continue;
             }
@@ -180,6 +177,13 @@ fn measure_size(root: &Path, token: &Token) -> Result<u64, Saying> {
     }
 
     Ok(size)
+}
+
+/// The system's words stay as they are.
+fn unreadable(path: &Path, error: std::io::Error) -> Saying {
+    let path = path.display().to_string();
+    Saying::top(&error)
+        .framed(move |error| tr!("remove-unreadable", path = path.as_str(), error = error))
 }
 
 fn has_new_pending_entry(

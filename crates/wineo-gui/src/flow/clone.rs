@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::PathBuf;
-use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
+use wineo_core::text::{Message as CoreMessage, Text as CoreText};
 
 use iced::widget::{column, container, row, text};
 use iced::{Element, Fill, Task, border};
@@ -694,7 +694,7 @@ fn display_targets(targets: &[String]) -> String {
     if targets.is_empty() {
         tr!("flow-clone-no-targets")
     } else {
-        language::text(&listed(targets))
+        language::list(targets)
     }
 }
 

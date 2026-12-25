@@ -88,16 +88,15 @@ impl PanelError {
                 holder_label,
                 ..
             }) => Self {
-                text: holder
-                    .map_or_else(
-                        || tr!("panel-busy-holder", holder = language::text(holder_label)),
-                        |holder| match holder {
-                            CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
-                            CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
-                            _ => tr!("panel-busy-with", operation = holder.as_str()),
-                        },
-                    )
-                    .into(),
+                text: match *holder {
+                    None => Saying::from(holder_label.clone())
+                        .framed(|holder| tr!("panel-busy-holder", holder = holder)),
+                    Some(holder) => Saying::said(move || match holder {
+                        CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
+                        CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
+                        _ => tr!("panel-busy-with", operation = holder.as_str()),
+                    }),
+                },
                 cleanup: false,
                 output: None,
             },
@@ -197,33 +196,40 @@ impl LogBuffer {
     }
 }
 
-/// The panel's status line for a launch's progress. Made on the launch's
-/// own thread, in the language showing then.
-pub(crate) fn event_status(event: &LaunchEvent) -> Option<String> {
+/// The panel's status line for a launch's progress.
+pub(crate) fn event_status(event: &LaunchEvent) -> Option<Saying> {
     match event {
         LaunchEvent::Winetricks(event) => winetricks_status(event),
-        LaunchEvent::BuildingPrefix { .. } => Some(tr!("status-building-prefix")),
-        LaunchEvent::AskingEpic => Some(tr!("status-asking-epic")),
-        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("status-starting")),
-        LaunchEvent::AfterHook(_) => Some(tr!("status-after-hook")),
+        LaunchEvent::BuildingPrefix { .. } => Some(Saying::said(|| tr!("status-building-prefix"))),
+        LaunchEvent::AskingEpic => Some(Saying::said(|| tr!("status-asking-epic"))),
+        LaunchEvent::Starting | LaunchEvent::Started => {
+            Some(Saying::said(|| tr!("status-starting")))
+        }
+        LaunchEvent::AfterHook(_) => Some(Saying::said(|| tr!("status-after-hook"))),
         _ => None,
     }
 }
 
 /// `verb` is winetricks' own name for what it installs, never translated.
-pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<String> {
+pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<Saying> {
     match event {
-        WinetricksEvent::Progress(step) => Some(match step.total {
-            1 => tr!("status-installing-verb", verb = step.verb.as_str()),
-            total => tr!(
-                "status-installing-step",
-                verb = step.verb.as_str(),
-                position = step.position,
-                total = total
-            ),
-        }),
+        WinetricksEvent::Progress(step) => {
+            let step = step.clone();
+            Some(Saying::said(move || match step.total {
+                1 => tr!("status-installing-verb", verb = step.verb.as_str()),
+                total => tr!(
+                    "status-installing-step",
+                    verb = step.verb.as_str(),
+                    position = step.position,
+                    total = total
+                ),
+            }))
+        }
         WinetricksEvent::Installing(verbs) => {
-            Some(tr!("status-installing-verb", verb = verbs.join(", ")))
+            let verbs = verbs.clone();
+            Some(Saying::said(move || {
+                tr!("status-installing-verb", verb = language::list(&verbs))
+            }))
         }
         _ => None,
     }
@@ -431,7 +437,7 @@ impl App {
             kind: OperationKind::Start,
             token: Some(token.clone()),
             cancelled: false,
-            status: tr!("status-starting"),
+            status: Saying::said(|| tr!("status-starting")),
             install_done: Some(install_done.clone()),
             installing: false,
             after_hook: false,
@@ -549,7 +555,7 @@ impl App {
             let name = card.name.clone();
             if let Some(operation) = &mut self.operation {
                 operation.cancelled = true;
-                operation.status = tr!("status-force-stopping");
+                operation.status = Saying::said(|| tr!("status-force-stopping"));
             }
             self.force_stop_at = None;
             return worker::stop(self.paths.clone(), name, true);
@@ -622,7 +628,7 @@ impl App {
             kind: OperationKind::Stop,
             token: None,
             cancelled: false,
-            status: tr!("status-stopping"),
+            status: Saying::said(|| tr!("status-stopping")),
             install_done: None,
             installing: false,
             after_hook: false,
@@ -679,7 +685,7 @@ impl App {
                 kind: OperationKind::Stop,
                 token: None,
                 cancelled: false,
-                status: tr!("status-stopping"),
+                status: Saying::said(|| tr!("status-stopping")),
                 install_done: None,
                 installing: false,
                 after_hook: false,
@@ -1206,7 +1212,7 @@ impl App {
             if !card.tags.is_empty() {
                 inner = inner.push(detail_row(
                     &tr!("panel-tags"),
-                    &card.tags.join(", "),
+                    &language::list(&card.tags),
                     palette,
                 ));
             }
@@ -1728,15 +1734,16 @@ mod tests {
         let mapped = PanelError::from_error(&busy);
         assert_eq!(mapped.text, "Environment is busy with create");
         assert!(!mapped.cleanup);
-        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&busy));
-        assert_eq!(pirate.text, "The environment be busy with create");
+        let pirate = wineo_l10n::with_language("en-x-pirate", || mapped.text.whole());
+        assert_eq!(pirate, "The environment be busy with create");
         let hook = anyhow::Error::new(Error::Busy {
             subject: wineo_core::error::Subject::Environment("game".into()),
             holder: Some(Operation::Hook(Phase::After)),
             holder_label: wineo_core::text::Text::plain("running its after hook"),
         });
-        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&hook));
-        assert_eq!(pirate.text, "The environment be busy firin' its after hook");
+        let mapped = PanelError::from_error(&hook);
+        let pirate = wineo_l10n::with_language("en-x-pirate", || mapped.text.whole());
+        assert_eq!(pirate, "The environment be busy firin' its after hook");
     }
 
     #[test]

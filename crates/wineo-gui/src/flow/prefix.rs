@@ -45,7 +45,7 @@ pub(crate) enum Event {
     RunnersLoaded(Result<Box<RunnerListing>, Saying>),
     FetchArt(bool),
     ReviewLoaded(u64, Result<Box<Review>, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Warning(u64, CoreMessage),
     Next,
     Import,
@@ -159,7 +159,7 @@ pub(crate) struct Page {
     step: Step,
     error: Option<Saying>,
     warning: Option<Saying>,
-    status: String,
+    status: Saying,
     show_dependencies: bool,
     dirty: bool,
     discard_prompt: bool,
@@ -222,7 +222,7 @@ impl Page {
             step: Step::Details,
             error: None,
             warning: None,
-            status: String::new(),
+            status: Saying::default(),
             show_dependencies: false,
             dirty: false,
             discard_prompt: false,
@@ -602,7 +602,7 @@ impl Page {
             Step::Details => self.details(palette, key_available),
             Step::Review => self.review_view(palette),
             Step::Working => column![
-                text(self.status.as_str()).color(palette.muted),
+                text(&self.status).color(palette.muted),
                 if self.fetching {
                     let skipping = self.fetch_token.as_ref().is_some_and(Token::is_canceled);
                     Some(
@@ -756,10 +756,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping");
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("status-canceling");
+                self.status = Saying::said(|| tr!("status-canceling"));
             }
         }
     }
@@ -1038,7 +1038,7 @@ impl Page {
         }
         self.error = None;
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-inspecting");
+        self.status = Saying::said(|| tr!("flow-prefix-inspecting"));
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -1070,7 +1070,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-importing");
+        self.status = Saying::said(|| tr!("flow-prefix-importing"));
         self.error = None;
         self.warning = None;
         self.generation = self.generation.wrapping_add(1);
@@ -1113,7 +1113,9 @@ impl Page {
                                         if copied.is_multiple_of(250) {
                                             let _ = sender.unbounded_send(Event::Progress(
                                                 progress_generation,
-                                                tr!("flows-copied", count = copied),
+                                                Saying::said(move || {
+                                                    tr!("flows-copied", count = copied)
+                                                }),
                                             ));
                                         }
                                     }
@@ -1153,7 +1155,7 @@ impl Page {
             return self.start_fetch();
         }
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-refreshing");
+        self.status = Saying::said(|| tr!("flow-prefix-refreshing"));
         self.error = None;
         self.entries_unreadable = false;
         self.token = Some(Token::new());
@@ -1188,7 +1190,7 @@ impl Page {
         self.fetch_failed = false;
         self.fetch_changed = false;
         self.step = Step::Working;
-        self.status = tr!("flows-fetching-art");
+        self.status = Saying::said(|| tr!("flows-fetching-art"));
         self.error = None;
         let paths = self.paths.clone();
         // The Name as typed, since Import prefix has no separate title.
@@ -1219,7 +1221,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flows-skipping-art");
+            self.status = Saying::said(|| tr!("flows-skipping-art"));
         }
     }
 
@@ -1243,7 +1245,7 @@ impl Page {
             return Task::none();
         }
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-refreshing");
+        self.status = Saying::said(|| tr!("flow-prefix-refreshing"));
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;

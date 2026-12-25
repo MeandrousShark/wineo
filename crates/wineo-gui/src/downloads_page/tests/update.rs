@@ -272,7 +272,7 @@ fn keys_and_the_controller_go_to_the_update_dialog() {
     let _ = app.update(Message::Pad(PadEvent::Connected(
         PadId::Gilrs(0),
         PadInfo {
-            name: "Xbox Wireless Controller".to_owned(),
+            name: "Xbox Wireless Controller".into(),
             vendor: Some(0x045e),
             product: Some(0x0b13),
         },

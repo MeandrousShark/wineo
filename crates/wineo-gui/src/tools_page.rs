@@ -66,7 +66,7 @@ pub(crate) enum Event {
     Force,
     Refresh,
     Loaded(u64, Result<Vec<(String, bool)>, Saying>),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Output(u64, String),
     LogStarted(u64),
     Finished(u64, Result<Option<i32>, Failure>),
@@ -125,7 +125,7 @@ pub(crate) struct Page {
     extras: Vec<String>,
     extra: String,
     declared: Result<Vec<(String, bool)>, Saying>,
-    status: Option<String>,
+    status: Option<Saying>,
     result: Option<String>,
     error: Option<Saying>,
     output: String,
@@ -203,10 +203,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = Some(tr!("tools-stopping-now"));
+                self.status = Some(Saying::said(|| tr!("tools-stopping-now")));
             } else {
                 token.cancel();
-                self.status = Some(tr!("tools-stopping"));
+                self.status = Some(Saying::said(|| tr!("tools-stopping")));
             }
         }
     }
@@ -427,7 +427,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.started = true;
-        self.status = Some(tr!("tools-preparing"));
+        self.status = Some(Saying::said(|| tr!("tools-preparing")));
         self.result = None;
         self.output.clear();
         let _ = self.log.resync("");
@@ -791,14 +791,23 @@ fn send_exec(
         ExecEvent::Launch(event) => {
             launch_status(&event).map(|status| Event::Progress(generation, status))
         }
-        ExecEvent::Started => Some(Event::Progress(generation, tr!("tools-running"))),
+        ExecEvent::Started => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-running")),
+        )),
         ExecEvent::OutputLine(line) => Some(Event::Output(generation, line)),
         ExecEvent::Notice(notice) => Some(Event::Output(
             generation,
             language::message(&notice).whole(),
         )),
-        ExecEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
-        ExecEvent::Killing => Some(Event::Progress(generation, tr!("tools-stopping-now"))),
+        ExecEvent::Stopping => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-stopping")),
+        )),
+        ExecEvent::Killing => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-stopping-now")),
+        )),
         ExecEvent::Exited { .. } => None,
     };
     if let Some(message) = message {
@@ -818,23 +827,29 @@ fn send_ensure(
         EnsureEvent::Winetricks(event) => match event {
             WinetricksEvent::Installing(verbs) => Some(Event::Progress(
                 generation,
-                tr!("tools-installing", verbs = verbs.join(", ")),
+                Saying::said(move || tr!("tools-installing", verbs = language::list(&verbs))),
             )),
             WinetricksEvent::OutputLine(line) => Some(Event::Output(generation, line)),
             WinetricksEvent::Progress(step) => Some(Event::Progress(
                 generation,
-                tr!(
-                    "tools-installing-step",
-                    verb = step.verb.as_str(),
-                    position = step.position,
-                    total = step.total
-                ),
+                Saying::said(move || {
+                    tr!(
+                        "tools-installing-step",
+                        verb = step.verb.as_str(),
+                        position = step.position,
+                        total = step.total
+                    )
+                }),
             )),
             WinetricksEvent::LogStarted => Some(Event::LogStarted(generation)),
-            WinetricksEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
-            WinetricksEvent::Killing => {
-                Some(Event::Progress(generation, tr!("tools-stopping-now")))
-            }
+            WinetricksEvent::Stopping => Some(Event::Progress(
+                generation,
+                Saying::said(|| tr!("tools-stopping")),
+            )),
+            WinetricksEvent::Killing => Some(Event::Progress(
+                generation,
+                Saying::said(|| tr!("tools-stopping-now")),
+            )),
             WinetricksEvent::Warning(note) => Some(Event::Output(
                 generation,
                 tr!("tools-warning", note = language::message(&note).whole()),
@@ -847,14 +862,16 @@ fn send_ensure(
     }
 }
 
-fn launch_status(event: &LaunchEvent) -> Option<String> {
+fn launch_status(event: &LaunchEvent) -> Option<Saying> {
     match event {
-        LaunchEvent::BuildingPrefix { .. } => Some(tr!("tools-building-prefix")),
-        LaunchEvent::Components(_) => Some(tr!("tools-preparing-components")),
-        LaunchEvent::Desktop(_) => Some(tr!("tools-updating-desktop")),
-        LaunchEvent::Winetricks(_) => Some(tr!("tools-preparing-winetricks")),
-        LaunchEvent::AskingEpic => Some(tr!("tools-asking-epic")),
-        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("tools-starting")),
+        LaunchEvent::BuildingPrefix { .. } => Some(Saying::said(|| tr!("tools-building-prefix"))),
+        LaunchEvent::Components(_) => Some(Saying::said(|| tr!("tools-preparing-components"))),
+        LaunchEvent::Desktop(_) => Some(Saying::said(|| tr!("tools-updating-desktop"))),
+        LaunchEvent::Winetricks(_) => Some(Saying::said(|| tr!("tools-preparing-winetricks"))),
+        LaunchEvent::AskingEpic => Some(Saying::said(|| tr!("tools-asking-epic"))),
+        LaunchEvent::Starting | LaunchEvent::Started => {
+            Some(Saying::said(|| tr!("tools-starting")))
+        }
         LaunchEvent::NoWaylandSession
         | LaunchEvent::AfterHook(_)
         | LaunchEvent::Warning(_)

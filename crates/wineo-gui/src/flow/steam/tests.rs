@@ -1132,7 +1132,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             page.step = step;
             page.token = (step == Step::Working).then(Token::new);
             if step == Step::Working {
-                page.status = tr!("flow-steam-importing");
+                page.status = tr!("flow-steam-importing").into();
             }
             sweep.look(
                 &format!("{step:?}"),

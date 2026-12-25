@@ -555,7 +555,7 @@ pub(crate) struct Operation {
     kind: OperationKind,
     token: Option<Token>,
     cancelled: bool,
-    status: String,
+    status: Saying,
     /// Canceled once the winetricks install phase is over. Only a start has one.
     install_done: Option<Token>,
     /// True while winetricks is installing, which is when install.log can be read.
@@ -586,7 +586,7 @@ pub(crate) enum Message {
     Stop,
     CleanUp,
     CancelStart,
-    LaunchProgress(String, String),
+    LaunchProgress(String, Saying),
     LaunchNote(String, Saying),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),

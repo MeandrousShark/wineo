@@ -186,7 +186,7 @@ impl Source for Gilrs {
 
 fn info(pad: &gilrs::Gamepad<'_>) -> PadInfo {
     PadInfo {
-        name: pad.name().to_owned(),
+        name: pad.name().into(),
         vendor: pad.vendor_id(),
         product: pad.product_id(),
     }

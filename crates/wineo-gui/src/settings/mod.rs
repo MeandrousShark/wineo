@@ -527,7 +527,7 @@ pub(crate) struct Page {
     /// The row to show once the page loads.
     pub(crate) reveal: Option<Reveal>,
     /// The controllers connected, by name, which the app keeps current.
-    pub(crate) pads: Vec<String>,
+    pub(crate) pads: Vec<Saying>,
     /// Whose labels the remap rows show: the last pad pressed, else the
     /// first connected.
     pub(crate) pad_style: crate::pad::Style,

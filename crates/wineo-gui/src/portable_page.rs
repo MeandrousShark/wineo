@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::{Path, PathBuf};
-use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
+use wineo_core::text::{Message as CoreMessage, Text as CoreText};
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
@@ -968,7 +968,7 @@ fn list_or_none(values: &[String]) -> String {
     if values.is_empty() {
         tr!("pages-none")
     } else {
-        language::text(&listed(values))
+        language::list(values)
     }
 }
 

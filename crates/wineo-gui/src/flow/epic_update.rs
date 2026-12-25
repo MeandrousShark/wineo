@@ -63,7 +63,7 @@ pub(crate) enum Event {
     Update,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Stalled(u64, u64),
     Finished(u64, Result<Done, Saying>),
     Back,
@@ -78,7 +78,7 @@ pub(crate) struct Page {
     plan: Option<Plan>,
     offer: Option<Offer>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     stalled: Option<u64>,
     error: Option<Saying>,
     done: Option<Done>,
@@ -98,7 +98,7 @@ impl Page {
             plan: None,
             offer: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             stalled: None,
             error: None,
             done: None,
@@ -136,7 +136,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -166,7 +166,7 @@ impl Page {
 
     fn plan(&mut self) -> Task<Event> {
         self.stage = Stage::Planning;
-        self.status = tr!("epic-checking", title = self.name.as_str());
+        self.status = tr!("epic-checking", title = self.name.as_str()).into();
         self.error = None;
         let generation = self.next_generation();
         // Planning is work too, as GOG's is: Back waits for it, Cancel stops
@@ -193,7 +193,7 @@ impl Page {
         self.stage = Stage::Working;
         self.error = None;
         self.stalled = None;
-        self.status = working(&plan);
+        self.status = working(&plan).into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -217,7 +217,7 @@ impl Page {
                 self.status.clear();
                 let canceled = self.token.take().is_some_and(|token| token.is_canceled());
                 let result = match result {
-                    Err(_) if canceled => Err(self::canceled().into()),
+                    Err(_) if canceled => Err(Saying::said(self::canceled)),
                     result => result,
                 };
                 match result {
@@ -254,7 +254,7 @@ impl Page {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(canceled().into());
+                        self.error = Some(Saying::said(canceled));
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -500,7 +500,7 @@ pub(crate) fn update_with(
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            canceled().into()
+            Saying::said(canceled)
         } else {
             error
         }
@@ -508,7 +508,7 @@ pub(crate) fn update_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err(tr!("epic-legendary-gone-update").into());
+            return Err(Saying::said(|| tr!("epic-legendary-gone-update")));
         }
         Found::Unusable(why) => return Err(why),
     };

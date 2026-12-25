@@ -32,7 +32,7 @@ impl App {
             && operation.kind == OperationKind::Start
         {
             operation.token = Some(token);
-            operation.status = tr!("status-after-hook");
+            operation.status = Saying::said(|| tr!("status-after-hook"));
             operation.after_hook = true;
         }
         Task::none()
@@ -45,10 +45,10 @@ impl App {
             if let Some(token) = &operation.token {
                 if operation.cancelled {
                     token.force();
-                    operation.status = tr!("status-force-stopping");
+                    operation.status = Saying::said(|| tr!("status-force-stopping"));
                 } else {
                     token.cancel();
-                    operation.status = tr!("status-canceling");
+                    operation.status = Saying::said(|| tr!("status-canceling"));
                 }
             }
             operation.cancelled = true;
@@ -56,7 +56,7 @@ impl App {
         Task::none()
     }
 
-    pub(crate) fn launch_progress(&mut self, name: String, status: String) -> Task<Message> {
+    pub(crate) fn launch_progress(&mut self, name: String, status: Saying) -> Task<Message> {
         if let Some(operation) = &mut self.operation
             && operation.name == name
             && operation.kind == OperationKind::Start

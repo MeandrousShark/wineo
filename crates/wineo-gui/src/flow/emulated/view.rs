@@ -44,7 +44,7 @@ fn either(systems: &[&str]) -> String {
         [first, second] => tr!("flow-emulated-either", first = *first, second = *second),
         [rest @ .., last] => tr!(
             "flow-emulated-either-many",
-            rest = rest.join(&tr!("pages-separator")),
+            rest = language::list(rest),
             last = *last
         ),
     }
@@ -387,10 +387,8 @@ impl Page {
                         summary = summary.push(text(tr!("flow-import-source", source = source)));
                         let tags = super::tags(&review.ready);
                         if !tags.is_empty() {
-                            summary = summary.push(text(tr!(
-                                "flow-import-tags",
-                                tags = tags.join(&tr!("pages-separator"))
-                            )));
+                            summary = summary
+                                .push(text(tr!("flow-import-tags", tags = language::list(&tags))));
                         }
                         summary = summary.push(text(tr!(
                             "flow-emulated-emulator",
