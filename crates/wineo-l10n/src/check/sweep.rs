@@ -147,8 +147,10 @@ fn fits(item: &str, parts: &[String]) -> bool {
 
 /// `text` without what no language changes, told by its form: paths,
 /// addresses, a size's unit, and placeholders like `{rom}`. The brackets
-/// around one stay. A path ends at any space or line break.
+/// around one stay. A path ends at any space or line break, but for the one in
+/// a Mac's `Library/Application Support`.
 pub fn without_kinds(text: &str) -> String {
+    let text = text.replace("/Library/Application Support/", "/Library/");
     let around = |c: char| "[](){}\"'`,.:;~".contains(c);
     let mut after_number = false;
     let mut kept = String::new();
@@ -271,6 +273,9 @@ five =
             ("/tmp/a\nFailed", "\nFailed"),
             ("/tmp/a\tFailed", "\tFailed"),
             ("[ķéþţ /tmp/a\nFailed~~]", "[ķéþţ \nFailed~~]"),
+            ("[ķéþţ ~/Library/Application Support/wineo/a~~]", "[ķéþţ ]"),
+            ("/Library/Application Support/a Failed", " Failed"),
+            ("Application Support", "Application Support"),
             ("[{rom}]", "[]"),
             ("MiB", "MiB"),
             ("and/or {rom}s {Rom}", "and/or {rom}s {Rom}"),
