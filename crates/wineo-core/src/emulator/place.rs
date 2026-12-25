@@ -102,7 +102,10 @@ impl Place {
                 .filter(|at| starts(words[*at]))
                 .find_map(from)
         };
-        last(&|word| is_program(emulator, word))
+        // Nothing is in front of the target's own program, and a folder named
+        // like it can be one of its options' values.
+        let own = is_program(emulator, exe).then(|| from(0)).flatten();
+        own.or_else(|| last(&|word| is_program(emulator, word)))
             .or_else(|| last(&|word| word == "--"))
             .or_else(|| from(0))
     }

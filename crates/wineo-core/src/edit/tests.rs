@@ -1094,6 +1094,11 @@ fn a_games_emulator_settings_take_only_their_own_type() {
             "invalid value for `emulation.vsync`: expected `true` or `false`, got `on`",
         ),
         (
+            "emulation.vsync",
+            "on\n",
+            "invalid value for `emulation.vsync`: expected `true` or `false`, got `on\\n`",
+        ),
+        (
             "emulation.options.video_x",
             "a\0",
             "invalid value for `emulation.options.video_x`: value contains a NUL byte",
@@ -1107,4 +1112,11 @@ fn a_games_emulator_settings_take_only_their_own_type() {
         Err(EditError::UnknownKey(_))
     ));
     assert_eq!(doc.to_string(), original);
+    let set = [("emulation.options.a\nb", "1"), ("emulation.rom", "/r")];
+    assert_eq!(
+        check_new_emulation(&DocumentMut::new(), &set)
+            .unwrap_err()
+            .to_string(),
+        "emulation.options.a\\nb needs emulation.emulator in the same set."
+    );
 }

@@ -328,6 +328,40 @@ fn what_is_in_front_of_dolphin_keeps_its_own_options() {
 }
 
 #[test]
+fn a_value_named_like_the_emulator_is_not_the_emulator() {
+    assert_eq!(
+        dolphin_in(
+            "dolphin-emu",
+            "-v Vulkan -C A.B.C=1 -u /x/dolphin-emu -b -e ROM"
+        ),
+        Some(format!(
+            "-v Vulkan {ONE} -C A.B.C=1 -u /x/dolphin-emu -b -e ROM"
+        ))
+    );
+    let args = words("--appendconfig /quit.cfg -s /saves/retroarch -L /c.so ROM");
+    assert_eq!(
+        Place::find(Emulator::RetroArch, "retroarch", &args, |arg| arg == "ROM"),
+        Some(Place::RetroArch {
+            core: 4,
+            append: Some(0),
+            share: None
+        })
+    );
+    // A game can end like a program too.
+    let rom = "/roms/x.AppImage";
+    for (exe, line, at, renderer) in [
+        ("env", format!("-v dolphin-emu -b -e {rom}"), 3, false),
+        ("dolphin-emu", format!("-v OGL -b -e {rom}"), 3, true),
+    ] {
+        assert_eq!(
+            Place::find(Emulator::Dolphin, exe, &words(&line), |arg| arg == rom),
+            Some(Place::Dolphin { at, renderer }),
+            "{exe} {line}"
+        );
+    }
+}
+
+#[test]
 fn what_is_in_front_of_retroarch_keeps_its_own_options() {
     let app = "org.libretro.RetroArch";
     for (exe, front) in [

@@ -82,6 +82,7 @@ pub fn check_new_emulation(doc: &DocumentMut, set: &[(&str, &str)]) -> Result<()
         .into_iter()
         .filter(|key| !set.iter().any(|(given, _)| given == key))
         .collect();
+    let first = one_line(first);
     Err(EditError::Refused(match missing.as_slice() {
         [] => return Ok(()),
         [missing] => text!("core-config-emulation-needs", key = first, missing),
@@ -959,7 +960,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, EditError> {
         "false" => Ok(false),
         _ => Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: text!("core-config-value-bool", text = raw),
+            reason: text!("core-config-value-bool", text = one_line(raw)),
         }),
     }
 }
