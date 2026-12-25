@@ -66,6 +66,8 @@ dlc-version-unknown = version unknown to all
 dlc-failed = ran aground
 dlc-unavailable = not to be had
 dlc-not-installed = not aboard
+# A DLC's version and the one GOG has, or "?" for one that isn't known.
+dlc-version-change = { $installed } -> { $available }
 # $state is one of the dlc words, or two versions. An unnamed DLC's $label says
 # DLC already.
 dlc-note = DLC { $label }: { $state }
@@ -114,6 +116,13 @@ update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
 update-builds-default-branch = standard
+# What a build is, after its row. They're joined with the last of these.
+update-builds-mark-installed = installed
+update-builds-mark-latest = newest
+update-builds-mark-pinned = nailed down
+update-builds-mark-followed = tracked
+update-builds-mark-private = under wraps
+update-builds-mark-separator = { ", " }
 update-builds-private = GOG has secret branches too. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.

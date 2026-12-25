@@ -199,6 +199,11 @@ fn an_installs_progress_is_in_the_language_in_effect() {
     let err = stderr(&out);
     // The numbers show the line was said at all.
     assert!(err.contains(" B / "), "{err}");
+    assert!(
+        err.lines()
+            .any(|line| line.contains(" 1 ") && line.contains(" 1: MSVC2017")),
+        "{err}"
+    );
     for english in ["Downloading: ", "Running setup "] {
         assert!(!err.contains(english), "{english:?} in {err}");
     }

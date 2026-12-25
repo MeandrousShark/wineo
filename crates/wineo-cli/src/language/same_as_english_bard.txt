@@ -137,6 +137,8 @@ stats-running-suffix
 
 # update.ftl
 update-would-fail
+update-builds-mark-followed
+update-builds-mark-private
 dlc-failed
 dlc-not-installed
 

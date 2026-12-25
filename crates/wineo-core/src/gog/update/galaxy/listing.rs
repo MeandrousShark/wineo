@@ -53,7 +53,8 @@ impl Listed {
         .then_some(date)
     }
 
-    /// The marks that apply, in the order a listing shows them.
+    /// The marks that apply. The front ends word their own.
+    #[cfg(test)]
     pub fn marks(&self) -> Vec<&'static str> {
         [
             (self.installed, "installed"),

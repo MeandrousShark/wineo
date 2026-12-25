@@ -107,6 +107,7 @@ update-builds-column-branch
 update-builds-column-build
 update-builds-column-version
 update-builds-column-published
+update-builds-mark-installed
 
 # import.ftl: column labels.
 import-steam-column-app-id
