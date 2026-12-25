@@ -232,7 +232,7 @@ struct Answer {
 
 impl Transport for Answer {
     fn get(&self, url: &str) -> anyhow::Result<Box<dyn Read>> {
-        bail!("unexpected unauthenticated request to {url}")
+        anyhow::bail!("unexpected unauthenticated request to {url}")
     }
 
     fn request(&self, url: &str, bearer: Option<&str>) -> anyhow::Result<Response> {
@@ -1059,3 +1059,19 @@ fn icons_and_grids_still_prefer_the_biggest_regardless_of_size() {
 }
 
 mod english_text;
+
+#[test]
+fn an_image_download_failure_is_worded_and_says_why_once() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-art-download-status = STATUS { $status }
+core-art-download-read = { $url } BROKE: { $error }";
+    let status = anyhow::Error::from(DownloadStatus(404));
+    assert_eq!(said_in(OWN, Message::of(&status)), "STATUS 404");
+    let read = anyhow::Error::from(DownloadRead {
+        url: "https://x".into(),
+        error: io::Error::other("cut off"),
+    });
+    assert_eq!(format!("{read:#}"), "failed to download https://x: cut off");
+    assert_eq!(said_in(OWN, Message::of(&read)), "https://x BROKE: cut off");
+}

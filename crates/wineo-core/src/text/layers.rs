@@ -189,7 +189,9 @@ known! {
     crate::build_update::NotInstalled => |error: &crate::build_update::NotInstalled| {
         Says::Text(error.text())
     },
-    crate::download::RateLimited,
+    crate::download::RateLimited => |error: &crate::download::RateLimited| {
+        Says::Text(error.text())
+    },
     crate::edit::EditError => |error: &crate::edit::EditError| Says::Text(error.text()),
     crate::epic::art::ArtError,
     crate::epic::game::GameError,
@@ -230,8 +232,12 @@ known! {
     crate::steam::api::ApiError,
     crate::steam::owned::LoadError,
     crate::steam::vdf::ParseError,
-    crate::steamgriddb::DownloadRead,
-    crate::steamgriddb::DownloadStatus,
+    crate::steamgriddb::DownloadRead => |error: &crate::steamgriddb::DownloadRead| {
+        Says::Text(error.text())
+    },
+    crate::steamgriddb::DownloadStatus => |error: &crate::steamgriddb::DownloadStatus| {
+        Says::Text(error.text())
+    },
     crate::targets::Refused => |error: &crate::targets::Refused| Says::Text(error.text()),
     crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
     wineo_gog::Error => |error: &wineo_gog::Error| Says::Text(client_text::error(error)),

@@ -5,7 +5,6 @@ use std::ffi::OsString;
 use std::io::{self, Read};
 use std::path::PathBuf;
 
-use anyhow::{anyhow, bail};
 use serde_json::Value;
 
 use crate::art::{Format, Kind, MAX_BYTES};
@@ -14,6 +13,7 @@ use crate::download::Transport;
 use crate::error::{Error, Result, Work};
 use crate::key_store::{self, KeySpec};
 use crate::paths::Paths;
+use crate::text::{Message, Say, Text, fail, list, text};
 
 pub use crate::key_store::{Key, KeySource, Keyring, KeyringError, NoKeyring, Removed, Saved};
 
@@ -88,7 +88,7 @@ pub fn check_key(transport: &dyn Transport, key: &str) -> anyhow::Result<bool> {
     match response.status {
         200 => Ok(true),
         401 | 403 => Ok(false),
-        status => bail!("SteamGridDB answered with status {status}"),
+        status => fail!("core-art-steamgriddb-status", status),
     }
 }
 
@@ -153,7 +153,8 @@ impl<'a> Api<'a> {
     pub fn search(&self, term: &str) -> anyhow::Result<Vec<Game>> {
         let mut url = reqwest::Url::parse(API)?;
         url.path_segments_mut()
-            .map_err(|()| anyhow!("bad API URL"))?
+            .ok()
+            .say(|| text!("core-art-steamgriddb-url"))?
             .extend(["search", "autocomplete", term]);
         Ok(self.data(url.as_str())?.iter().filter_map(game).collect())
     }
@@ -167,8 +168,8 @@ impl<'a> Api<'a> {
                 .get("data")
                 .and_then(game)),
             404 => Ok(None),
-            401 | 403 => bail!("SteamGridDB rejected the key"),
-            status => bail!("SteamGridDB answered with status {status}"),
+            401 | 403 => fail!("core-art-steamgriddb-key"),
+            status => fail!("core-art-steamgriddb-status", status),
         }
     }
 
@@ -181,8 +182,8 @@ impl<'a> Api<'a> {
                 .get("data")
                 .and_then(game)),
             404 => Ok(None),
-            401 | 403 => bail!("SteamGridDB rejected the key"),
-            status => bail!("SteamGridDB answered with status {status}"),
+            401 | 403 => fail!("core-art-steamgriddb-key"),
+            status => fail!("core-art-steamgriddb-status", status),
         }
     }
 
@@ -260,8 +261,8 @@ impl<'a> Api<'a> {
         let response = self.transport.request(url, Some(self.key))?;
         match response.status {
             200 => {}
-            401 | 403 => bail!("SteamGridDB rejected the key"),
-            status => bail!("SteamGridDB answered with status {status}"),
+            401 | 403 => fail!("core-art-steamgriddb-key"),
+            status => fail!("core-art-steamgriddb-status", status),
         }
         let answer = Self::parse_answer(response.body)?;
         Ok(match answer.get("data") {
@@ -272,14 +273,17 @@ impl<'a> Api<'a> {
 
     fn parse_answer(body: impl Read) -> anyhow::Result<Value> {
         let answer: Value = serde_json::from_reader(body)
-            .map_err(|err| anyhow!("SteamGridDB sent an unreadable answer: {err}"))?;
+            .map_err(|err| text!("core-art-steamgriddb-unreadable", error = err.to_string()))?;
         if answer.get("success").and_then(Value::as_bool) == Some(false) {
             let errors: Vec<&str> = answer
                 .get("errors")
                 .and_then(Value::as_array)
                 .map(|errors| errors.iter().filter_map(Value::as_str).collect())
                 .unwrap_or_default();
-            bail!("SteamGridDB refused the request: {}", errors.join(", "));
+            fail!(
+                "core-art-steamgriddb-refused",
+                errors = list(&errors, text!("core-list-comma"))
+            );
         }
         Ok(answer)
     }
@@ -287,19 +291,49 @@ impl<'a> Api<'a> {
 
 /// An image download the server answered with something but 200, kept typed
 /// so callers can tell a failing server from a missing file.
-#[derive(Debug, thiserror::Error)]
-#[error("the download answered with status {0}")]
+#[derive(Debug)]
 pub(crate) struct DownloadStatus(pub u16);
 
+impl DownloadStatus {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-art-download-status", status = self.0)
+    }
+}
+
+impl std::fmt::Display for DownloadStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for DownloadStatus {}
+
 /// An image download whose body broke off partway.
-#[derive(Debug, thiserror::Error)]
-#[error("failed to download {url}: {error}")]
+#[derive(Debug)]
 pub(crate) struct DownloadRead {
     url: String,
-    // Not named `source`: thiserror would chain it, and `{:#}` would print
-    // the reason twice.
     error: io::Error,
 }
+
+impl DownloadRead {
+    pub(crate) fn text(&self) -> Text {
+        text!(
+            "core-art-download-read",
+            url = self.url,
+            error = Message::top_error(&self.error)
+        )
+    }
+}
+
+impl std::fmt::Display for DownloadRead {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+// Its message has the reason already, so naming it as the source too would
+// print it twice.
+impl std::error::Error for DownloadRead {}
 
 /// Downloads an image through `transport`, abandoning it past the art size
 /// cap. No key is sent, since images come from a CDN rather than an API.
@@ -315,7 +349,7 @@ pub(crate) fn download_image(
         return Err(DownloadStatus(response.status).into());
     }
     if total.is_some_and(|length| length > MAX_BYTES) {
-        bail!("{url} is larger than 32 MiB");
+        fail!("core-art-too-large", url);
     }
     let mut body = response.body;
     let mut bytes = Vec::new();
@@ -346,7 +380,7 @@ pub(crate) fn download_image(
         }
         bytes.extend_from_slice(&buffer[..count]);
         if bytes.len() as u64 > MAX_BYTES {
-            bail!("{url} is larger than 32 MiB");
+            fail!("core-art-too-large", url);
         }
         progress(bytes.len() as u64, total);
     }

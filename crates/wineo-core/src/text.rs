@@ -28,8 +28,10 @@ use message::Parts;
 /// Core's catalogs, for a front end to register beside its own.
 pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "app.ftl"),
+    catalog!("en-US", "art.ftl"),
     catalog!("en-US", "build.ftl"),
     catalog!("en-US", "config.ftl"),
+    catalog!("en-US", "download.ftl"),
     catalog!("en-US", "error.ftl"),
     catalog!("en-US", "files.ftl"),
     catalog!("en-US", "gog.ftl"),

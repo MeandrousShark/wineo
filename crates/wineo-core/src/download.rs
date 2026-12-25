@@ -9,7 +9,7 @@ use std::path::{Component, Path, PathBuf};
 use std::str::FromStr;
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 
@@ -17,7 +17,7 @@ use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::error::Error;
 use crate::paths::{Paths, resolve};
-use crate::text::Text;
+use crate::text::{Say, Text, count, fail, text};
 
 pub const RECEIPT: &str = ".wineo-install.json";
 
@@ -89,7 +89,7 @@ impl FromStr for Provider {
         Self::ALL
             .into_iter()
             .find(|p| p.id() == s)
-            .ok_or_else(|| Text::plain(format!("unknown download provider `{s}`")))
+            .ok_or_else(|| text!("core-download-unknown-provider", provider = s))
     }
 }
 
@@ -127,16 +127,18 @@ impl Release {
             .root(paths, global)?
             .join(&self.installed_name))
     }
-    pub fn verification(&self) -> String {
-        let mut methods: Vec<String> = self.checksums.iter().map(|a| a.name.clone()).collect();
-        if self.asset.digest.is_some() {
-            methods.push("GitHub asset SHA-256".into());
-        }
-        if methods.is_empty() {
-            "unavailable (installation will be refused)".into()
-        } else {
-            methods.join(" + ")
-        }
+    pub fn verification(&self) -> Text {
+        let digest = self
+            .asset
+            .digest
+            .as_ref()
+            .map(|_| text!("core-download-verified-by-github"));
+        self.checksums
+            .iter()
+            .map(|asset| Text::plain(&asset.name))
+            .chain(digest)
+            .reduce(|first, next| text!("core-download-verified-by-both", first, next))
+            .unwrap_or_else(|| text!("core-download-unverified"))
     }
     /// Whether `install` has a checksum to verify the archive against, read
     /// from the release metadata without fetching anything.
@@ -172,7 +174,7 @@ pub trait Transport {
     /// when given, for APIs. Transports that never make one keep this refusal.
     fn request(&self, url: &str, bearer: Option<&str>) -> Result<Response> {
         let _ = bearer;
-        bail!("this transport can't make an API request to {url}")
+        fail!("core-download-no-api-requests", url)
     }
 
     /// Keeps header metadata available without changing the response shape.
@@ -205,18 +207,23 @@ impl Https {
 /// `Error::Network`, so it reads and classifies like any network error, and
 /// a batch can still tell it apart and stop asking.
 #[derive(Debug, Clone)]
-pub struct RateLimited(String);
+pub struct RateLimited(Text);
 impl fmt::Display for RateLimited {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0)
+        self.0.fmt(f)
     }
 }
 impl std::error::Error for RateLimited {}
 impl RateLimited {
     pub(crate) fn status(status: reqwest::StatusCode) -> Self {
-        Self(format!(
-            "GitHub denied or rate-limited the request ({status}); try again later"
+        Self(text!(
+            "core-download-rate-limited",
+            status = status.to_string()
         ))
+    }
+
+    pub(crate) fn text(&self) -> Text {
+        self.0.clone()
     }
 
     /// The same answer again, for a request that was never sent.
@@ -267,19 +274,18 @@ fn endpoints(debug: bool, test_api: Option<&str>) -> Result<Endpoints> {
             plain_http: None,
         });
     };
-    let url = reqwest::Url::parse(base).context("WINEO_TEST_RELEASES_API is not a URL")?;
-    ensure!(
-        url.scheme() == "http",
-        "WINEO_TEST_RELEASES_API must be a plain http:// address"
-    );
+    let url = reqwest::Url::parse(base).say(|| text!("core-download-test-api-not-url"))?;
+    if url.scheme() != "http" {
+        fail!("core-download-test-api-not-http");
+    }
     let origin = Origin {
         host: url
             .host_str()
-            .context("WINEO_TEST_RELEASES_API has no host")?
+            .say(|| text!("core-download-test-api-no-host"))?
             .to_owned(),
         port: url
             .port_or_known_default()
-            .context("WINEO_TEST_RELEASES_API has no port")?,
+            .say(|| text!("core-download-test-api-no-port"))?,
     };
     Ok(Endpoints {
         api: base.trim_end_matches('/').into(),
@@ -345,7 +351,9 @@ impl Transport for Https {
         url: &str,
         bearer: Option<&str>,
     ) -> Result<(Response, Option<u64>)> {
-        ensure!(self.allows(url)?, "API URL must use HTTPS");
+        if !self.allows(url)? {
+            fail!("core-download-api-not-https");
+        }
         let mut request = self.0.get(url);
         if let Some(token) = bearer {
             request = request.bearer_auth(token);
@@ -353,7 +361,7 @@ impl Transport for Https {
         let response = request
             .send()
             .map_err(|err| Error::Network(err.without_url().into()))
-            .with_context(|| format!("request failed: {url}"))?;
+            .say(|| text!("core-download-request", url))?;
         let content_length = response.content_length();
         Ok((
             Response {
@@ -401,16 +409,14 @@ impl Https {
 
     fn get_once(&self, url: &str) -> std::result::Result<Box<dyn Read>, Attempt> {
         if !self.allows(url).map_err(Attempt::Failed)? {
-            return Err(Attempt::Failed(anyhow::anyhow!(
-                "download URL must use HTTPS"
-            )));
+            return Err(Attempt::Failed(text!("core-download-not-https").into()));
         }
         let response = self
             .0
             .get(url)
             .send()
             .map_err(|err| Error::Network(err.without_url().into()))
-            .with_context(|| format!("request failed: {url}"))
+            .say(|| text!("core-download-request", url))
             .map_err(Attempt::Failed)?;
         let status = response.status();
         if status.as_u16() == 403 || status.as_u16() == 429 {
@@ -418,15 +424,14 @@ impl Https {
         }
         if status.is_client_error() || status.is_server_error() {
             // reqwest's own status error repeats the URL the context names.
-            let error = anyhow::Error::from(Error::Network(
-                std::io::Error::other(format!("server answered {status}")).into(),
-            ))
-            .context(format!("request failed: {url}"));
-            return Err(if status.is_server_error() {
-                Attempt::Transient(error)
-            } else {
-                Attempt::Failed(error)
-            });
+            let answer = text!("core-download-answered", status = status.to_string());
+            return Err(Error::Network(std::io::Error::other(answer).into()))
+                .say(|| text!("core-download-request", url))
+                .map_err(if status.is_server_error() {
+                    Attempt::Transient
+                } else {
+                    Attempt::Failed
+                });
         }
         Ok(Box::new(response))
     }
@@ -437,10 +442,9 @@ pub struct Client<T = Https> {
 }
 impl Client<Https> {
     pub fn new() -> Result<Self> {
-        ensure!(
-            cfg!(all(target_os = "linux", target_arch = "x86_64")),
-            "downloads currently support Linux x86_64 hosts only"
-        );
+        if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
+            fail!("core-download-unsupported-host");
+        }
         #[cfg(debug_assertions)]
         let test_api = std::env::var("WINEO_TEST_RELEASES_API").ok();
         #[cfg(not(debug_assertions))]
@@ -495,14 +499,15 @@ impl<T: Transport> Client<T> {
             .take(8 * 1024 * 1024 + 1)
             .read_to_end(&mut data)
             .map_err(|err| Error::Network(err.into()))?;
-        ensure!(
-            data.len() <= 8 * 1024 * 1024,
-            "release metadata exceeds size limit"
-        );
-        serde_json::from_slice(&data).context("invalid GitHub release metadata")
+        if data.len() > 8 * 1024 * 1024 {
+            fail!("core-download-metadata-too-large");
+        }
+        serde_json::from_slice(&data).say(|| text!("core-download-metadata-invalid"))
     }
     pub fn list(&self, provider: Provider, page: u32) -> Result<Catalog> {
-        ensure!(page > 0, "release page starts at 1");
+        if page == 0 {
+            fail!("core-download-page-zero");
+        }
         let releases: Vec<UpstreamRelease> = self.metadata(&format!(
             "{}/repos/{}/releases?per_page=30&page={page}",
             self.api,
@@ -531,17 +536,18 @@ impl<T: Transport> Client<T> {
                 provider.repo()
             ))?;
             url.path_segments_mut()
-                .map_err(|_| anyhow::anyhow!("invalid release URL"))?
+                .ok()
+                .say(|| text!("core-download-release-url"))?
                 .pop_if_empty()
                 .push(tag);
             let upstream: UpstreamRelease = self.metadata(url.as_str())?;
-            ensure!(
-                upstream.tag_name == tag,
-                "upstream returned a different release tag"
-            );
-            ensure!(!upstream.draft, "draft releases are not supported");
-            return select_asset(provider, upstream)?
-                .context("release has no supported Linux x86_64 archive");
+            if upstream.tag_name != tag {
+                fail!("core-download-other-tag");
+            }
+            if upstream.draft {
+                fail!("core-download-draft");
+            }
+            return select_asset(provider, upstream)?.say(|| text!("core-download-no-archive"));
         }
         for page in 1..=1000 {
             let catalog = self.list(provider, page)?;
@@ -552,18 +558,20 @@ impl<T: Transport> Client<T> {
                 break;
             }
         }
-        bail!("no supported stable {provider} release found")
+        fail!("core-download-no-stable", provider = provider.id())
     }
 
     pub fn select_pinned(&self, provider: Provider, installed_name: &str) -> Result<Release> {
         let tag = pinned_tag(provider, installed_name)?;
         let release = self.select(provider, Some(&tag))?;
-        ensure!(
-            release.installed_name == installed_name,
-            "release {} installs `{}`, not requested build `{installed_name}`",
-            release.tag,
-            release.installed_name
-        );
+        if release.installed_name != installed_name {
+            fail!(
+                "core-download-other-build",
+                tag = release.tag,
+                build = release.installed_name,
+                wanted = installed_name
+            );
+        }
         Ok(release)
     }
     pub fn install(
@@ -596,7 +604,7 @@ impl<T: Transport> Client<T> {
         let name = destination
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| anyhow::anyhow!("invalid build destination"))?;
+            .say(|| text!("core-download-destination-invalid"))?;
         let _build_guard = crate::build_lock::shared(paths, kind, name)?;
         remove_abandoned_stages(&destination)?;
         let expected = self.expected_digests(release)?;
@@ -612,31 +620,30 @@ impl<T: Transport> Client<T> {
             verified_digests: Vec::new(),
         };
         if destination.symlink_metadata().is_ok() {
-            ensure!(
-                !destination.symlink_metadata()?.file_type().is_symlink(),
-                "destination is a symlink: {}",
-                destination.display()
-            );
+            if destination.symlink_metadata()?.file_type().is_symlink() {
+                fail!("core-download-destination-link", path = destination);
+            }
             let receipt: Receipt = serde_json::from_slice(
                 &fs::read(destination.join(RECEIPT))
-                    .context("existing destination is not a tracked download")?,
+                    .say(|| text!("core-download-destination-untracked"))?,
             )?;
             let mut matching = receipt.clone();
             matching.digest.clear();
             matching.verified_digests.clear();
-            ensure!(
-                matching == receipt_base
-                    && expected
-                        .iter()
-                        .all(|d| receipt.verified_digests.contains(d)),
-                "existing destination has different download provenance: {}",
-                destination.display()
-            );
+            if matching != receipt_base
+                || !expected
+                    .iter()
+                    .all(|d| receipt.verified_digests.contains(d))
+            {
+                fail!("core-download-destination-differs", path = destination);
+            }
             validate_layout(release.provider, &destination)?;
             progress(Progress::AlreadyInstalled(destination.clone()));
             return Ok(destination);
         }
-        let parent = destination.parent().context("destination has no parent")?;
+        let parent = destination
+            .parent()
+            .say(|| text!("core-download-no-parent"))?;
         let stage = tempfile::Builder::new()
             .prefix(&stage_prefix(&destination))
             .tempdir_in(parent)?;
@@ -652,12 +659,14 @@ impl<T: Transport> Client<T> {
             let count = response
                 .read(&mut buffer)
                 .map_err(|err| Error::Network(err.into()))
-                .context("interrupted archive download")?;
+                .say(|| text!("core-download-interrupted"))?;
             if count == 0 {
                 break;
             }
             received += count as u64;
-            ensure!(received <= release.size, "archive exceeds advertised size");
+            if received > release.size {
+                fail!("core-download-archive-too-large");
+            }
             output.write_all(&buffer[..count])?;
             sha256.update(&buffer[..count]);
             sha512.update(&buffer[..count]);
@@ -666,11 +675,14 @@ impl<T: Transport> Client<T> {
                 total: release.size,
             });
         }
-        ensure!(
-            received == release.size,
-            "incomplete archive: expected {} bytes, received {received}",
-            release.size
-        );
+        if received != release.size {
+            fail!(
+                "core-download-archive-short",
+                expected = release.size,
+                count = count(release.size),
+                received
+            );
+        }
         output.sync_all()?;
         drop(output);
         progress(Progress::Verifying);
@@ -679,20 +691,18 @@ impl<T: Transport> Client<T> {
             format!("sha512:{:x}", sha512.finalize()),
         ];
         for digest in &expected {
-            ensure!(
-                digests.contains(digest),
-                "archive checksum mismatch ({digest})"
-            );
+            if !digests.contains(digest) {
+                fail!("core-download-checksum-mismatch", digest);
+            }
         }
         progress(Progress::Extracting);
         let unpacked = stage.path().join("unpacked");
         fs::create_dir(&unpacked)?;
         extract(&archive_path, &release.asset_name, &unpacked, cancelled)?;
         let build = locate_build(release.provider, &unpacked)?;
-        ensure!(
-            !build.join(RECEIPT).try_exists()?,
-            "archive contains a reserved install receipt"
-        );
+        if build.join(RECEIPT).try_exists()? {
+            fail!("core-download-receipt-in-build");
+        }
         let receipt = Receipt {
             digest: digests[0].clone(),
             verified_digests: expected,
@@ -719,17 +729,14 @@ impl<T: Transport> Client<T> {
                 .take(1024 * 1024 + 1)
                 .read_to_string(&mut data)
                 .map_err(|err| Error::Network(err.into()))?;
-            ensure!(
-                data.len() <= 1024 * 1024,
-                "checksum document exceeds size limit"
-            );
+            if data.len() > 1024 * 1024 {
+                fail!("core-download-checksum-too-large");
+            }
             digests.push(parse_checksum(&data, &release.asset_name, &asset.name)?);
         }
-        ensure!(
-            !digests.is_empty(),
-            "{} has no supported upstream checksum or GitHub SHA-256 digest; refusing unchecked installation",
-            release.asset_name
-        );
+        if digests.is_empty() {
+            fail!("core-download-no-checksum", asset = release.asset_name);
+        }
         Ok(digests)
     }
 }
@@ -747,7 +754,9 @@ fn stage_prefix(destination: &Path) -> String {
 }
 
 fn remove_abandoned_stages(destination: &Path) -> Result<()> {
-    let parent = destination.parent().context("destination has no parent")?;
+    let parent = destination
+        .parent()
+        .say(|| text!("core-download-no-parent"))?;
     let prefix = stage_prefix(destination);
     // The destination lock excludes another install from actively using this prefix.
     for entry in fs::read_dir(parent)? {
@@ -829,29 +838,28 @@ pub fn select_asset(provider: Provider, upstream: UpstreamRelease) -> Result<Opt
             matches = gzip;
         }
     }
-    ensure!(
-        matches.len() <= 1,
-        "ambiguous supported archives in {} release {}",
-        provider,
-        upstream.tag_name
-    );
+    if matches.len() > 1 {
+        fail!(
+            "core-download-archives-ambiguous",
+            provider = provider.id(),
+            tag = upstream.tag_name
+        );
+    }
     let Some(asset) = matches.first() else {
         return Ok(None);
     };
-    ensure!(
-        crate::name::is_valid_runner(&upstream.tag_name),
-        "release tag cannot be represented safely as an installed name"
-    );
+    if !crate::name::is_valid_runner(&upstream.tag_name) {
+        fail!("core-download-tag-unusable");
+    }
     let installed_name = match provider {
         Provider::GeProton => upstream.tag_name.clone(),
         Provider::ProtonCachyos => archive_stem(&asset.name).unwrap().to_owned(),
         Provider::Dxvk => format!("dxvk-{}", upstream.tag_name.trim_start_matches('v')),
         Provider::Vkd3d => format!("vkd3d-proton-{}", upstream.tag_name.trim_start_matches('v')),
     };
-    ensure!(
-        crate::name::is_valid_runner(&installed_name),
-        "invalid installed build name"
-    );
+    if !crate::name::is_valid_runner(&installed_name) {
+        fail!("core-download-build-name-invalid");
+    }
     let stem = archive_stem(&asset.name).unwrap();
     let checksums = upstream
         .assets
@@ -887,13 +895,15 @@ pub fn select_asset(provider: Provider, upstream: UpstreamRelease) -> Result<Opt
     }))
 }
 fn validate_digest(digest: &str, algorithm: &str) -> Result<()> {
-    let (kind, hex) = digest.split_once(':').context("malformed checksum")?;
-    ensure!(
-        kind == algorithm
-            && hex.len() == if kind == "sha256" { 64 } else { 128 }
-            && hex.bytes().all(|b| b.is_ascii_hexdigit()),
-        "malformed or unsupported {algorithm} checksum"
-    );
+    let (kind, hex) = digest
+        .split_once(':')
+        .say(|| text!("core-download-checksum-malformed"))?;
+    if kind != algorithm
+        || hex.len() != if kind == "sha256" { 64 } else { 128 }
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        fail!("core-download-checksum-unusable", algorithm);
+    }
     Ok(())
 }
 fn parse_checksum(text: &str, asset: &str, document: &str) -> Result<String> {
@@ -914,23 +924,21 @@ fn parse_checksum(text: &str, asset: &str, document: &str) -> Result<String> {
         {
             continue;
         }
-        ensure!(
-            parts.next().is_none(),
-            "malformed checksum entry for {asset}"
-        );
+        if parts.next().is_some() {
+            fail!("core-download-checksum-entry", asset);
+        }
         let algorithm = match hash.len() {
             64 => "sha256",
             128 => "sha512",
-            _ => bail!("unsupported checksum in {document}"),
+            _ => fail!("core-download-checksum-unknown", document),
         };
         let digest = format!("{algorithm}:{}", hash.to_ascii_lowercase());
         validate_digest(&digest, algorithm)?;
         matches.push(digest);
     }
-    ensure!(
-        matches.len() == 1,
-        "{document} must contain exactly one checksum for {asset}"
-    );
+    if matches.len() != 1 {
+        fail!("core-download-checksum-count", document, asset);
+    }
     Ok(matches.remove(0))
 }
 fn check_cancel(cancelled: &Token) -> Result<()> {
@@ -944,23 +952,28 @@ pub fn pinned_tag(provider: Provider, installed_name: &str) -> Result<String> {
     let prefix = match provider {
         Provider::Dxvk => "dxvk-",
         Provider::Vkd3d => "vkd3d-proton-",
-        _ => bail!("only components can use a pinned build download"),
+        _ => fail!("core-download-not-component"),
     };
     let version = installed_name
         .strip_prefix(prefix)
         .filter(|v| !v.is_empty());
-    ensure!(
-        version.is_some(),
-        "`{installed_name}` is not an upstream {provider} build name"
-    );
-    Ok(format!("v{}", version.unwrap()))
+    let version = version.say(|| {
+        text!(
+            "core-download-not-upstream-build",
+            build = installed_name,
+            provider = provider.id()
+        )
+    })?;
+    Ok(format!("v{version}"))
 }
 
 fn destination_identity(destination: &Path) -> Result<PathBuf> {
-    let parent = destination.parent().context("destination has no parent")?;
+    let parent = destination
+        .parent()
+        .say(|| text!("core-download-no-parent"))?;
     let leaf = destination
         .file_name()
-        .context("destination has no filename")?;
+        .say(|| text!("core-download-no-file-name"))?;
     Ok(resolve(parent).join(leaf))
 }
 
@@ -975,9 +988,12 @@ impl InstallLock {
             Ok(()) => {}
             Err(rustix::io::Errno::WOULDBLOCK) => {
                 let name = destination.file_name().unwrap_or_default();
-                bail!("Another download of {} is running.", name.to_string_lossy());
+                fail!(
+                    "core-download-running",
+                    name = name.to_string_lossy().as_ref()
+                );
             }
-            Err(error) => return Err(error).context("couldn't lock the destination"),
+            Err(error) => return Err(error).say(|| text!("core-download-lock")),
         }
         Ok(Self { file })
     }
@@ -995,8 +1011,8 @@ impl InstallLock {
                     cancelled.wait_timeout(Duration::from_millis(50));
                 }
                 Err(error) => {
-                    return Err(anyhow::Error::from(std::io::Error::from(error))
-                        .context("failed to lock the download destination"));
+                    return Err(std::io::Error::from(error))
+                        .say(|| text!("core-download-lock-waiting"));
                 }
             }
         }
@@ -1004,7 +1020,9 @@ impl InstallLock {
 
     fn open(destination: &Path) -> Result<File> {
         let destination = destination_identity(destination)?;
-        let parent = destination.parent().context("destination has no parent")?;
+        let parent = destination
+            .parent()
+            .say(|| text!("core-download-no-parent"))?;
         fs::create_dir_all(parent)?;
         let key = format!(
             "{:x}",
@@ -1036,7 +1054,7 @@ pub fn publish(staging: &Path, destination: &Path) -> Result<()> {
         destination,
         rustix::fs::RenameFlags::NOREPLACE,
     )
-    .with_context(|| format!("cannot publish without replacing {}", destination.display()))?;
+    .say(|| text!("core-download-publish", path = destination))?;
     Ok(())
 }
 
@@ -1046,10 +1064,12 @@ fn safe_path(path: &Path) -> Result<PathBuf> {
         match part {
             Component::Normal(s) => result.push(s),
             Component::CurDir => {}
-            _ => bail!("unsafe archive path: {}", path.display()),
+            _ => fail!("core-download-path-unsafe", path),
         }
     }
-    ensure!(!result.as_os_str().is_empty(), "empty archive path");
+    if result.as_os_str().is_empty() {
+        fail!("core-download-path-empty");
+    }
     Ok(result)
 }
 fn parents_are_directories(root: &Path, path: &Path) -> Result<()> {
@@ -1057,11 +1077,11 @@ fn parents_are_directories(root: &Path, path: &Path) -> Result<()> {
     for component in path.parent().unwrap_or(Path::new("")).components() {
         parent.push(component);
         match fs::symlink_metadata(&parent) {
-            Ok(meta) => ensure!(
-                meta.is_dir() && !meta.file_type().is_symlink(),
-                "archive parent is not a directory: {}",
-                parent.display()
-            ),
+            Ok(meta) => {
+                if !meta.is_dir() || meta.file_type().is_symlink() {
+                    fail!("core-download-parent-not-directory", path = parent);
+                }
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => fs::create_dir(&parent)?,
             Err(e) => return Err(e.into()),
         }
@@ -1080,14 +1100,20 @@ fn validate_link(path: &Path, links: &BTreeMap<PathBuf, PathBuf>) -> Result<()> 
             continue;
         }
         if part == ".." {
-            ensure!(resolved.pop(), "archive link escapes staging");
+            if !resolved.pop() {
+                fail!("core-download-link-escapes");
+            }
             continue;
         }
         resolved.push(part);
         if let Some(target) = links.get(&resolved) {
             followed += 1;
-            ensure!(followed <= 40, "archive link cycle or excessive chain");
-            ensure!(!target.is_absolute(), "absolute archive link");
+            if followed > 40 {
+                fail!("core-download-link-cycle");
+            }
+            if target.is_absolute() {
+                fail!("core-download-link-absolute");
+            }
             resolved.pop();
             let components: Vec<_> = target
                 .components()
@@ -1109,7 +1135,7 @@ fn extract(archive: &Path, name: &str, root: &Path, cancelled: &Token) -> Result
     } else if name.ends_with(".tar.zst") {
         Box::new(zstd::stream::read::Decoder::new(file)?)
     } else {
-        bail!("unsupported archive compression")
+        fail!("core-download-compression")
     };
     let mut archive = tar::Archive::new(reader);
     let mut symlinks = BTreeMap::new();
@@ -1119,17 +1145,14 @@ fn extract(archive: &Path, name: &str, root: &Path, cancelled: &Token) -> Result
         check_cancel(cancelled)?;
         let mut entry = entry?;
         let path = safe_path(&entry.path()?)?;
-        ensure!(
-            path.file_name().is_none_or(|s| s != RECEIPT),
-            "archive contains reserved receipt"
-        );
+        if path.file_name().is_some_and(|s| s == RECEIPT) {
+            fail!("core-download-receipt-in-archive");
+        }
         let kind = entry.header().entry_type();
-        if let Some(previous) = seen.insert(path.clone(), kind) {
-            ensure!(
-                kind.is_dir() && previous.is_dir(),
-                "duplicate archive path {}",
-                path.display()
-            );
+        if let Some(previous) = seen.insert(path.clone(), kind)
+            && !(kind.is_dir() && previous.is_dir())
+        {
+            fail!("core-download-path-twice", path);
         }
         parents_are_directories(root, &path)?;
         let target = root.join(&path);
@@ -1157,16 +1180,18 @@ fn extract(archive: &Path, name: &str, root: &Path, cancelled: &Token) -> Result
         } else if kind.is_symlink() || kind.is_hard_link() {
             let link = entry
                 .link_name()?
-                .context("archive link has no target")?
+                .say(|| text!("core-download-link-no-target"))?
                 .into_owned();
             if kind.is_symlink() {
-                ensure!(!link.is_absolute(), "absolute archive symlink");
+                if link.is_absolute() {
+                    fail!("core-download-symlink-absolute");
+                }
                 symlinks.insert(path, link);
             } else {
                 hardlinks.push((path, safe_path(&link)?));
             }
         } else {
-            bail!("unsupported special archive entry: {}", path.display());
+            fail!("core-download-special-entry", path);
         }
     }
     for path in symlinks.keys() {
@@ -1179,24 +1204,24 @@ fn extract(archive: &Path, name: &str, root: &Path, cancelled: &Token) -> Result
         for (path, target) in hardlinks {
             match fs::symlink_metadata(root.join(&target)) {
                 Ok(meta) => {
-                    ensure!(meta.is_file(), "hardlink target is not a regular file");
+                    if !meta.is_file() {
+                        fail!("core-download-hardlink-not-file");
+                    }
                     fs::hard_link(root.join(target), root.join(path))?;
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => pending.push((path, target)),
                 Err(e) => return Err(e.into()),
             }
         }
-        ensure!(
-            pending.len() < before,
-            "missing or cyclic archive hardlink target"
-        );
+        if pending.len() >= before {
+            fail!("core-download-hardlink-missing");
+        }
         hardlinks = pending;
     }
     for (path, target) in symlinks {
-        ensure!(
-            !root.join(&path).try_exists()?,
-            "symlink conflicts with archive directory"
-        );
+        if root.join(&path).try_exists()? {
+            fail!("core-download-symlink-conflict");
+        }
         symlink(target, root.join(path))?;
     }
     Ok(())
@@ -1204,21 +1229,19 @@ fn extract(archive: &Path, name: &str, root: &Path, cancelled: &Token) -> Result
 fn validate_layout(provider: Provider, root: &Path) -> Result<()> {
     match provider {
         Provider::GeProton | Provider::ProtonCachyos => {
-            let metadata = fs::metadata(root.join("proton"))
-                .context("runner archive has no proton executable")?;
-            ensure!(
-                metadata.is_file() && metadata.permissions().mode() & 0o111 != 0,
-                "proton is not executable"
-            );
-            ensure!(
-                ["files", "dist"]
-                    .into_iter()
-                    .any(|d| ["wine", "wineserver"].iter().all(|name| {
-                        fs::metadata(root.join(d).join("bin").join(name))
-                            .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-                    })),
-                "runner archive has no complete Wine payload"
-            );
+            let metadata =
+                fs::metadata(root.join("proton")).say(|| text!("core-download-no-proton"))?;
+            if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
+                fail!("core-download-proton-not-executable");
+            }
+            if !["files", "dist"].into_iter().any(|d| {
+                ["wine", "wineserver"].iter().all(|name| {
+                    fs::metadata(root.join(d).join("bin").join(name))
+                        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+                })
+            }) {
+                fail!("core-download-no-wine");
+            }
         }
         Provider::Dxvk | Provider::Vkd3d => {
             let (narrow, marker) = if provider == Provider::Dxvk {
@@ -1226,10 +1249,10 @@ fn validate_layout(provider: Provider, root: &Path) -> Result<()> {
             } else {
                 ("x86", "d3d12.dll")
             };
-            ensure!(
-                root.join("x64").join(marker).is_file() && root.join(narrow).join(marker).is_file(),
-                "component archive is missing expected DLLs"
-            );
+            if !root.join("x64").join(marker).is_file() || !root.join(narrow).join(marker).is_file()
+            {
+                fail!("core-download-no-dlls");
+            }
         }
     }
     Ok(())
@@ -1239,10 +1262,9 @@ fn locate_build(provider: Provider, root: &Path) -> Result<PathBuf> {
         return Ok(root.to_owned());
     }
     let entries: Vec<_> = fs::read_dir(root)?.collect::<std::io::Result<_>>()?;
-    ensure!(
-        entries.len() == 1 && entries[0].file_type()?.is_dir(),
-        "archive must contain one build directory"
-    );
+    if entries.len() != 1 || !entries[0].file_type()?.is_dir() {
+        fail!("core-download-several-builds");
+    }
     let build = entries[0].path();
     validate_layout(provider, &build)?;
     Ok(build)

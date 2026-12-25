@@ -220,7 +220,7 @@ impl Results {
 pub(crate) struct Change {
     pub(crate) scope: Scope,
     token: Token,
-    status: String,
+    status: Saying,
     install: Option<(String, Token)>,
     problem_fixes: Vec<Fix>,
     affects_downloads: bool,
@@ -241,7 +241,7 @@ pub(crate) enum Event {
     DismissRecovery(Scope),
     Back(Scope),
     Cancel,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Winetricks(u64, Arc<WinetricksEvent>),
     InstallStarted(u64, String, Token),
     InstallEnded(u64),
@@ -380,7 +380,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = Some(RunningChange::Checkup(Change {
                 scope,
                 token: token.clone(),
-                status: tr!("checkup-fixing"),
+                status: tr!("checkup-fixing").into(),
                 install: None,
                 problem_fixes,
                 affects_downloads: fixes.iter().any(|fix| {
@@ -477,7 +477,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 status: match fix {
                     Fix::DeleteTrashEntry { .. } => tr!("checkup-deleting-entry"),
                     _ => tr!("checkup-rolling-back"),
-                },
+                }
+                .into(),
                 install: None,
                 problem_fixes: vec![fix.clone()],
                 affects_downloads: false,
@@ -577,7 +578,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         event => crate::panel::winetricks_status(event),
                     };
                     if let Some(status) = status {
-                        change.status = status;
+                        change.status = status.into();
                     }
                 }
                 Event::InstallStarted(_, name, done) => change.install = Some((name, done)),
