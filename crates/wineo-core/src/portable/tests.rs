@@ -1098,4 +1098,92 @@ fn a_librarys_reason_loses_its_space_and_then_its_stops() {
     }
 }
 
+/// Where a copy publishes a file on its own, and what the source has there.
+fn lone_files(f: &Fixture) -> [(PathBuf, PathBuf); 2] {
+    let log = f.from.stats_log("game");
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(&log, "played\n").unwrap();
+    [
+        (log, f.to.stats_log("game")),
+        (f.from.global_config(), f.to.global_config()),
+    ]
+}
+
+/// Copies `f`'s environment, running `at_publishing` as publishing begins,
+/// and returns what the copy failed with.
+fn failed_copy(f: &Fixture, native: bool, mut at_publishing: impl FnMut()) -> String {
+    let mut events = |event| {
+        if event == CopyEvent::Publishing {
+            at_publishing();
+        }
+    };
+    let error = if native {
+        let review = inspect_native(&f.from, &f.to, "game").unwrap();
+        execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut events)
+    } else {
+        let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+        execute_reviewed_with(
+            &f.from,
+            &f.to,
+            &f.global,
+            &review,
+            &Token::new(),
+            &mut events,
+        )
+    }
+    .unwrap_err();
+    Message::top(&error).to_string()
+}
+
+/// A folder that can be written in but not read takes the file, and then
+/// can't be synced.
+#[test]
+fn a_file_whose_last_sync_failed_is_listed_as_left() {
+    use std::os::unix::fs::PermissionsExt;
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    for native in [false, true] {
+        for which in 0..2 {
+            let f = Fixture::new(native);
+            let (_, file) = &lone_files(&f)[which];
+            let folder = file.parent().unwrap();
+            let mode = |mode| fs::set_permissions(folder, fs::Permissions::from_mode(mode));
+            let error = failed_copy(&f, native, || {
+                fs::create_dir_all(folder).unwrap();
+                mode(0o300).unwrap();
+            });
+            mode(0o700).unwrap();
+            assert!(file.exists());
+            assert!(!f.to.environment_config("game").exists());
+            assert_eq!(
+                error.matches(&*file.display().to_string()).count(),
+                1 + usize::from(which == 0),
+                "{error}"
+            );
+        }
+    }
+}
+
+/// Even one that says just what the copy would have.
+#[test]
+fn a_file_that_was_there_first_isnt_listed_as_left() {
+    for native in [false, true] {
+        for which in 0..2 {
+            let f = Fixture::new(native);
+            let (source, file) = &lone_files(&f)[which];
+            let error = failed_copy(&f, native, || {
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::copy(source, file).unwrap();
+            });
+            assert!(!f.to.environment_config("game").exists());
+            assert_eq!(
+                error.matches(&*file.display().to_string()).count(),
+                1,
+                "{error}"
+            );
+        }
+    }
+}
+
 mod english_text;

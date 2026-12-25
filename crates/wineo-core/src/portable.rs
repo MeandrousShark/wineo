@@ -13,6 +13,7 @@ use crate::clone::{self, ConfigReview};
 use crate::config::{self, EnvironmentConfig, GlobalConfig, Kind};
 use crate::download::{InstallLock, publish};
 use crate::environment::{self, Environment};
+use crate::error::IoContext;
 use crate::files;
 use crate::import::{self, ExternalDependency, ImportLayout, ImportProgress, SourceFingerprint};
 use crate::library;
@@ -484,15 +485,16 @@ pub fn execute_reviewed_with(
             published.push(to.templates_dir());
         }
         published.extend(art.publish()?);
-        published.extend(stats::copy_log(from, to, name)?);
+        publish_log(from, to, name, &mut published)?;
         for path in &published {
             import::sync_filesystem(path)?;
         }
         if let Some(text) = &reviewed.global_text {
             let path = to.global_config();
             let _guard = locks.config(&path)?;
-            write_global_once(to, text)?;
-            published.push(path);
+            publish_file(&path, text.as_bytes(), &mut published, || {
+                write_global_once(to, text)
+            })?;
         }
         let config_path = to.environment_config(name);
         let _guard = locks.config(&config_path)?;
@@ -780,15 +782,16 @@ pub fn execute_native_with(
             published.push(to.templates_dir());
         }
         published.extend(art.publish()?);
-        published.extend(stats::copy_log(from, to, name)?);
+        publish_log(from, to, name, &mut published)?;
         for path in &published {
             import::sync_filesystem(path)?;
         }
         if let Some(text) = &reviewed.global_text {
             let path = to.global_config();
             let _guard = locks.config(&path)?;
-            write_global_once(to, text)?;
-            published.push(path);
+            publish_file(&path, text.as_bytes(), &mut published, || {
+                write_global_once(to, text)
+            })?;
         }
         let config_path = to.environment_config(name);
         let _guard = locks.config(&config_path)?;
@@ -803,6 +806,38 @@ pub fn execute_native_with(
         entries: copied.get(),
     }));
     Ok(Environment::load(to, name)?)
+}
+
+/// Runs `write`, which puts a new file starting with `contents` at `path`, and
+/// adds it to `published`. A `write` that fails can have put it there and only
+/// not synced its folder, which counts, unlike a file someone else put there.
+fn publish_file(
+    path: &Path,
+    contents: &[u8],
+    published: &mut Vec<PathBuf>,
+    write: impl FnOnce() -> Result<()>,
+) -> Result<()> {
+    let taken = fs::symlink_metadata(path).is_ok();
+    let result = write();
+    if !taken && fs::read(path).is_ok_and(|written| written.starts_with(contents)) {
+        published.push(path.to_owned());
+    }
+    result
+}
+
+/// Copies the play log, if there is one. A session can end meanwhile, which
+/// only adds to it.
+fn publish_log(from: &Paths, to: &Paths, name: &str, published: &mut Vec<PathBuf>) -> Result<()> {
+    let source = from.stats_log(name);
+    let Some(log) =
+        files::read_optional(&source).context(|| text!("core-files-read", path = source))?
+    else {
+        return Ok(());
+    };
+    publish_file(&to.stats_log(name), &log, published, || {
+        stats::copy_log(from, to, name)?;
+        Ok(())
+    })
 }
 
 /// `err`, with what a copy that got as far as publishing left behind.
