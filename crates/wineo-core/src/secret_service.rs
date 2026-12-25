@@ -8,7 +8,7 @@ use secret_service::{EncryptionType, Error, Item, SecretService};
 use zbus::DBusError;
 
 use crate::key_store::{KeySpec, Keyring, KeyringError};
-use crate::text::text;
+use crate::text::{Text, text};
 
 /// One item in the Secret Service, found by its `service` and `account`
 /// attributes, the same pair tools like `secret-tool` search by.
@@ -88,8 +88,11 @@ fn block_on<T>(
 /// Keeps the messages the libdbus client gave, which users may have seen.
 fn failed(err: Error) -> KeyringError {
     let message = match err {
-        // The only decryption failure secret-service reports: bad padding.
-        Error::Crypto("message decryption failed") => text!("core-keys-crypto-padding"),
+        // The only decryption failure secret-service reports: bad padding,
+        // in libdbus's words.
+        Error::Crypto("message decryption failed") => {
+            text!("core-keys-crypto", reason = Text::plain("Unpad Error"))
+        }
         Error::Crypto(err) => text!("core-keys-crypto", reason = err),
         Error::Zbus(err) => text!("core-keys-dbus", reason = zbus_message(&err)),
         Error::ZbusFdo(err) => text!("core-keys-dbus", reason = fdo_message(&err)),

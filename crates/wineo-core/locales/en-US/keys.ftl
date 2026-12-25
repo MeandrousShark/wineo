@@ -17,7 +17,6 @@ core-keys-keychain-not-key = Keychain gave something other than the saved key
 ## The Secret Service, on Linux. $reason is another program's own words.
 
 core-keys-crypto = Crypto error: { $reason }
-core-keys-crypto-padding = Crypto error: Unpad Error
 core-keys-dbus = DBus error: { $reason }
 core-keys-service-locked = Secret Service: object locked
 core-keys-service-no-result = Secret Service: no result found
