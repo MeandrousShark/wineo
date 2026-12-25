@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::error::{Error, IoContext, Result};
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// What wineo recognizes a file or directory by, without following a final
 /// symlink.
@@ -107,11 +107,9 @@ pub(crate) mod fsid_bits {
 pub(crate) fn write_atomic(path: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     // Created here, not left to write_unique, so a blocked parent keeps its own error.
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
     }
-    write_unique(path, contents.as_ref())
-        .context(|| Text::plain(format!("failed to write {}", path.display())))
+    write_unique(path, contents.as_ref()).context(|| text!("core-files-write", path))
 }
 
 /// `write_atomic` that survives a power loss: the temp file reaches the disk
@@ -125,7 +123,7 @@ pub(crate) fn write_atomic_synced(path: &Path, contents: impl AsRef<[u8]>) -> Re
     let dir = path.parent().unwrap_or(Path::new("."));
     write_with(path, contents.as_ref(), &COUNTER, options)
         .and_then(|()| sync_dir(dir))
-        .context(|| Text::plain(format!("failed to write {}", path.display())))
+        .context(|| text!("core-files-write", path))
 }
 
 /// `write_atomic` for a config the user may keep elsewhere: a symlink at `path`
@@ -136,8 +134,7 @@ pub(crate) fn write_atomic_synced(path: &Path, contents: impl AsRef<[u8]>) -> Re
 pub(crate) fn write_config(path: &Path, target: &Path, contents: impl AsRef<[u8]>) -> Result<()> {
     let destination = Destination::find(path, target)?;
     if let Some(dir) = destination.file.parent() {
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
     }
     write_with(
         destination.file,
@@ -297,7 +294,7 @@ pub(crate) fn persist_config_synced(path: &Path, target: &Path, contents: &[u8])
 /// failed write.
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
-pub(crate) struct Refused(String);
+pub(crate) struct Refused(pub(crate) Text);
 
 /// A config's path and the target its lock was keyed on.
 #[derive(Clone, Copy)]
@@ -312,19 +309,19 @@ impl Pin<'_> {
     fn check(self) -> io::Result<()> {
         let now = crate::paths::resolve(self.path);
         if now != self.target {
-            return Err(io::Error::other(Refused(format!(
-                "it now leads to {} instead of the locked {}, so nothing was written; try again",
-                now.display(),
-                self.target.display()
+            return Err(io::Error::other(Refused(text!(
+                "core-files-config-moved",
+                now,
+                locked = self.target
             ))));
         }
         // A dangling link resolves to its own path, so a matching answer
         // doesn't rule out a link that appeared during the write.
         if is_symlink(self.path) && !self.linked {
             let leads_to = fs::read_link(self.path).unwrap_or_default();
-            return Err(io::Error::other(Refused(format!(
-                "it became a symlink to {} during the write, so nothing was written; try again",
-                leads_to.display()
+            return Err(io::Error::other(Refused(text!(
+                "core-files-config-became-link",
+                path = leads_to
             ))));
         }
         Ok(())
@@ -389,9 +386,9 @@ impl<'a> Destination<'a> {
         match fs::metadata(path) {
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let leads_to = fs::read_link(path).unwrap_or_default();
-                return Err(refused(io::Error::other(Refused(format!(
-                    "it's a symlink to {}, which doesn't exist",
-                    leads_to.display()
+                return Err(refused(io::Error::other(Refused(text!(
+                    "core-files-config-dangling",
+                    path = leads_to
                 )))));
             }
             Err(error) => return Err(refused(error)),
@@ -424,12 +421,12 @@ impl<'a> Destination<'a> {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<Refused>())
         {
-            Some(Refused(message)) => Error::ConfigInvalid {
+            Some(Refused(text)) => Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: Text::plain(message.clone()).into(),
+                message: text.clone().into(),
             },
             None => Error::Io {
-                context: Text::plain(format!("failed to write {}", path.display())),
+                context: text!("core-files-write", path),
                 source,
             },
         }
@@ -527,7 +524,7 @@ fn write_with(
     fs::create_dir_all(dir)?;
     let base = path
         .file_name()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "the path has no file name"))?;
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, text!("core-files-no-name")))?;
     for _ in 0..TRIES {
         let mut name = base.to_owned();
         name.push(format!(
@@ -569,7 +566,7 @@ fn write_with(
     }
     Err(io::Error::new(
         io::ErrorKind::AlreadyExists,
-        "no free temp file name",
+        text!("core-files-no-temp-name"),
     ))
 }
 

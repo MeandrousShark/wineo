@@ -95,8 +95,11 @@ fn read_plain(error: &(dyn StdError + 'static), top: bool) -> Vec<Layer> {
 
 /// Adds what `error` itself says. True when its source is in there too.
 fn push(error: &(dyn StdError + 'static), layers: &mut Vec<Layer>) -> bool {
-    // One wineo doesn't know is somebody else's, and stays as it is.
-    match known(error).unwrap_or_else(|| plain(error)) {
+    match known(error)
+        .or_else(|| held(error))
+        // One wineo doesn't know is somebody else's, and stays as it is.
+        .unwrap_or_else(|| plain(error))
+    {
         Says::Text(text) => layers.push(Layer::Text(*text.0)),
         Says::Once(text) => {
             layers.push(Layer::Text(*text.0));
@@ -108,6 +111,13 @@ fn push(error: &(dyn StdError + 'static), layers: &mut Vec<Layer>) -> bool {
         Says::Whole(error) => layers.extend(of(error)),
     }
     false
+}
+
+/// What a system error was made to hold, which may be wineo's own sentence.
+/// The chain never shows it, since the system error prints it as its own.
+fn held<'a>(error: &'a (dyn StdError + 'static)) -> Option<Says<'a>> {
+    let held = error.downcast_ref::<std::io::Error>()?.get_ref()?;
+    Some(Says::Inner(held))
 }
 
 fn plain<'a>(error: &(dyn StdError + 'static)) -> Says<'a> {
@@ -184,7 +194,7 @@ known! {
     crate::epic::install::Unavailable,
     crate::epic::launch::LaunchError,
     crate::epic::update::UpdateError,
-    crate::files::Refused,
+    crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
     crate::gog::extras::ExtrasError,
     crate::gog::folder::FolderError,
     crate::gog::migrate::MigrateError,
