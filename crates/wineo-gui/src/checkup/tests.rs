@@ -877,6 +877,41 @@ fn a_library_repair_shows_its_report_under_the_fixed_line() {
     assert_eq!(std::fs::read_to_string(backup).unwrap(), broken);
 }
 
+#[test]
+fn a_library_repairs_report_follows_the_language() {
+    const OWN: &str = r#"
+core-library-repair = { $sentences }|{ $backup }
+core-library-repair-one = ONE
+core-library-repair-incomplete = NOT ALL
+core-list-sentences = { "/" }
+"#;
+    let (_root, app) = fixture();
+    std::fs::write(
+        app.paths.library_file(),
+        "[environments.game]\nfavorite = true\nfavorite true\n",
+    )
+    .unwrap();
+    let outcome =
+        crate::checkup_work::run_fixes(&[Fix::RepairLibrary], &Token::new(), |fix, token| {
+            wineo_core::validate::apply(
+                &app.paths,
+                fix,
+                token,
+                wineo_core::winetricks::EnsureOutput::Stderr,
+                |_| {},
+                |_, _| unreachable!("a repair downloads nothing"),
+            )
+        });
+    let [note] = outcome.notes.as_slice() else {
+        panic!("{:?}", outcome.notes);
+    };
+    let said = wineo_l10n::with_catalog("en-x-pseudo", OWN, || note.whole());
+    assert!(
+        said.starts_with("ONE/NOT ALL|library.toml.broken-"),
+        "{said}"
+    );
+}
+
 fn grouped(app: &App) -> Vec<(String, Vec<Code>)> {
     let report = crate::checkup_work::check_report(&app.paths, &Scope::Global).unwrap();
     groups(&report, &Scope::Global)
@@ -1021,7 +1056,7 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
         Fix::RemoveStrayLibraryEntries,
     ];
     for fix in &fixes {
-        assert_eq!(fix_label(fix), fix.label());
+        assert_eq!(fix_label(fix), fix.label().to_string());
     }
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(
@@ -1034,7 +1069,9 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
         );
         // The core label the JSON carries doesn't change with the language.
         assert_eq!(
-            Fix::DeleteTrashEntry { id: "id".into() }.label(),
+            Fix::DeleteTrashEntry { id: "id".into() }
+                .label()
+                .to_string(),
             "Delete unreadable trash entry id"
         );
     });

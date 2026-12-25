@@ -28,7 +28,3 @@ flow/emulated.rs: `{work::install_detail(*emulator, install)}`: a path or an id
 settings/load.rs: `{err}`: stands for a file's text, to tell it changed
 settings/choice.rs: `ToString::to_string`: a choice's label
 remove_work.rs: `{error}` x5: the system's words, inside the app's own
-
-# A repair's report, which core still writes as plain text.
-checkup_work.rs: `note.to_string()`: only the library's repair, a list of lines
-trash_work.rs: `note.to_string()`: only the library's repair, a list of lines

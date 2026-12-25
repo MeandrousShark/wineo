@@ -56,6 +56,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "supervisor.ftl"),
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
+    catalog!("en-US", "validate.ftl"),
 ];
 
 static ENGLISH: LazyLock<Messages> = LazyLock::new(|| Messages::new(wineo_l10n::EN_US, CATALOGS));

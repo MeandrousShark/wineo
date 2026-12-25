@@ -5,7 +5,7 @@ use serde::Serialize;
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::paths::Paths;
-use wineo_core::text::Message;
+use wineo_core::text::{Message, Text};
 use wineo_core::validate::{self, Area, Fix, Level, Note, Problem, Report};
 
 use super::{components, json};
@@ -33,11 +33,11 @@ pub struct Args {
 #[derive(Serialize)]
 struct JsonOutput<'a> {
     problems: &'a [Problem],
-    fixed: Vec<String>,
+    fixed: Vec<Text>,
     errors: &'a [Failed],
     /// What the fixes said while running, like a library repair's report.
     /// Warnings are here and on stderr too.
-    notes: Vec<String>,
+    notes: Vec<Message>,
 }
 
 pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode> {
@@ -121,7 +121,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                 "error-line",
                 message = tr!(
                     "validate-fix-failed",
-                    fix = failed.fix.as_str(),
+                    fix = language::text(&failed.fix),
                     error = error
                 )
             )
@@ -129,7 +129,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         eprintln!("{}", style::error_stderr(line));
     }
     for report in &reports {
-        writeln!(out, "{report}")?;
+        writeln!(out, "{}", language::message(report).whole())?;
     }
     let fixed = report
         .problems
@@ -158,7 +158,7 @@ fn exit(report: &Report, failed: bool) -> ExitCode {
 /// A fix that failed, for `--json`.
 #[derive(Serialize)]
 struct Failed {
-    fix: String,
+    fix: Text,
     message: Message,
 }
 
@@ -168,9 +168,9 @@ struct Applied {
     applied: Vec<Fix>,
     failed: Vec<Failed>,
     /// What a fix reported doing, like a library repair, for the text report.
-    reports: Vec<String>,
+    reports: Vec<Message>,
     /// Every note, warnings included, for `--json`.
-    notes: Vec<String>,
+    notes: Vec<Message>,
 }
 
 /// Applies each fix on its own, so one failing leaves the rest to go on.
@@ -217,14 +217,13 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
         match result {
             Ok(fix_notes) => {
                 for note in fix_notes {
-                    notes.push(paths.contract_text(&note.to_string()));
+                    let said = note.message().contracted(paths);
+                    notes.push(said.clone());
                     match note {
                         Note::Warning(warning) => {
                             eprintln!("{}", language::warning_line(&warning));
                         }
-                        note @ Note::LibraryRepaired(_) => {
-                            reports.push(paths.contract_text(&note.to_string()));
-                        }
+                        Note::LibraryRepaired(_) => reports.push(said),
                     }
                 }
                 applied.push(fix.clone());
@@ -255,7 +254,7 @@ fn review<I: Input, W: Write>(
             fixes
                 .iter()
                 .enumerate()
-                .map(|(index, fix)| (fix.label(), index)),
+                .map(|(index, fix)| (language::text(&fix.label()), index)),
         );
         let (note, enter) = (tr!("validate-review-note"), tr!("validate-review-enter"));
         match prompt.review_many(heading, Some(&note), &enter, &choices, false)? {
@@ -649,5 +648,58 @@ mod tests {
         let mut prompt = Prompt::new(Script::new(&["q"]), Vec::new());
         let err = review(&mut prompt, "h", vec![art_fix()]).unwrap_err();
         assert!(cancel::prompted(&err));
+    }
+
+    #[test]
+    fn a_fix_and_its_report_follow_the_language_and_json_stays_english() {
+        const OWN: &str = r#"
+core-validate-fix-art-record = ART { $kind } { $environment }
+core-validate-fix-repair-library = REPAIR
+core-library-repair = { $sentences }|{ $backup }
+core-library-repair-one = ONE
+core-library-repair-incomplete = NOT ALL
+core-list-sentences = { "/" }
+"#;
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths(root.path());
+        std::fs::create_dir_all(paths.library_file().parent().unwrap()).unwrap();
+        std::fs::write(
+            paths.library_file(),
+            "[environments.game]\nfavorite = true\nfavorite true\n",
+        )
+        .unwrap();
+        wineo_l10n::with_catalog("en-x-pseudo", OWN, || {
+            let mut prompt = Prompt::new(Script::new(&[""]), Vec::new());
+            review(&mut prompt, "h", vec![art_fix(), Fix::RepairLibrary]).unwrap();
+            let printed = String::from_utf8(prompt.output().clone()).unwrap();
+            assert!(printed.contains("  1) ART icon zomboid\n"), "{printed}");
+            assert!(printed.contains("  2) REPAIR\n"), "{printed}");
+
+            let done = apply_all(&paths, &[Fix::RepairLibrary]);
+            let [report] = done.reports.as_slice() else {
+                panic!("{}", done.reports.len());
+            };
+            let said = language::message(report).whole();
+            assert!(
+                said.starts_with("ONE/NOT ALL|library.toml.broken-"),
+                "{said}"
+            );
+            let json = serde_json::to_value(JsonOutput {
+                problems: &[],
+                fixed: done.applied.iter().map(Fix::label).collect(),
+                errors: &[],
+                notes: done.notes,
+            })
+            .unwrap();
+            assert_eq!(
+                json["fixed"],
+                serde_json::json!(["Repair library.toml, keeping a copy of the original"])
+            );
+            let note = json["notes"][0].as_str().unwrap();
+            assert!(
+                note.starts_with("Recovered the one recognized entry. Some data could not be recovered.\nOriginal saved as library.toml.broken-"),
+                "{note}"
+            );
+        });
     }
 }
