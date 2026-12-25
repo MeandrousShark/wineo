@@ -5,8 +5,6 @@
 use std::io;
 use std::time::Duration;
 
-use anyhow::Context;
-
 use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::environment::Environment;
@@ -15,7 +13,7 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::runtime::{Runtime, State};
 use crate::steam::{self, AppState, Install};
-use crate::text::Text;
+use crate::text::{Say, Text, fail, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -31,10 +29,11 @@ impl Action {
         }
     }
 
-    fn done(self) -> &'static str {
+    /// Why this is refused for anything but a Steam game.
+    fn steam_only(self) -> Text {
         match self {
-            Action::Install => "installed",
-            Action::Uninstall => "uninstalled",
+            Action::Install => text!("core-steam-install-only"),
+            Action::Uninstall => text!("core-steam-uninstall-only"),
         }
     }
 }
@@ -56,11 +55,9 @@ impl Outcome {
     pub fn note(&self) -> Option<Text> {
         match self {
             Outcome::Opened => None,
-            Outcome::AlreadyInstalled => Some(Text::plain("Already installed.")),
-            Outcome::AlreadyInstalling(name) => {
-                Some(Text::plain(format!("Steam is already installing {name}.")))
-            }
-            Outcome::NotInstalled => Some(Text::plain("Not installed.")),
+            Outcome::AlreadyInstalled => Some(text!("core-steam-install-done")),
+            Outcome::AlreadyInstalling(name) => Some(text!("core-steam-install-running", name)),
+            Outcome::NotInstalled => Some(text!("core-steam-uninstall-done")),
         }
     }
 }
@@ -95,7 +92,7 @@ pub(crate) fn request_with(
 ) -> anyhow::Result<Outcome> {
     let environment = Environment::load(paths, name)?;
     let Some(proxied) = environment.config.proxied() else {
-        anyhow::bail!("Only Steam games can be {}.", action.done());
+        return Err(action.steam_only().into());
     };
     let app_id = proxied.app_id.clone();
     // Held through the handoff, so the check and the request are one step
@@ -105,9 +102,9 @@ pub(crate) fn request_with(
     let state = steam::app_state(install.as_ref(), &app_id);
     match (&state, action) {
         (AppState::Unavailable(path), _) => {
-            anyhow::bail!("Steam's library at {} isn't available.", path.display())
+            fail!("core-launch-steam-library", path)
         }
-        (AppState::Unknown(reason), _) => anyhow::bail!("{reason}."),
+        (AppState::Unknown(reason), _) => fail!("core-steam-state-unknown", reason),
         (AppState::Installed | AppState::Updating, Action::Install) => {
             return Ok(Outcome::AlreadyInstalled);
         }
@@ -115,7 +112,7 @@ pub(crate) fn request_with(
             return Ok(Outcome::AlreadyInstalling(name.to_owned()));
         }
         (AppState::Uninstalling, Action::Install) => {
-            anyhow::bail!("Steam is uninstalling {name}.")
+            fail!("core-launch-steam-uninstalling", name)
         }
         (AppState::NotInstalled, Action::Uninstall) => return Ok(Outcome::NotInstalled),
         // A queued install still opens the dialog, and so does a partial one
@@ -134,10 +131,9 @@ pub(crate) fn request_with(
     if action == Action::Uninstall {
         let status = Runtime::new(paths, name).status()?;
         let running = matches!(status.state, State::Starting | State::Running)
-            || running_in_steam(&install, &app_id)
-                .with_context(|| format!("failed to scan Steam processes for {name}"))?;
+            || running_in_steam(&install, &app_id).say(|| text!("core-launch-steam-scan", name))?;
         if running {
-            anyhow::bail!("Stop {name} before uninstalling it.");
+            fail!("core-steam-uninstall-stop", name);
         }
     }
     handoff(&Launch::steam_request(
@@ -220,7 +216,7 @@ impl Follow {
     ) -> anyhow::Result<Self> {
         let environment = Environment::load(paths, name)?;
         let Some(proxied) = environment.config.proxied() else {
-            anyhow::bail!("Only Steam games can be {}.", action.done());
+            return Err(action.steam_only().into());
         };
         Ok(Self {
             action,
@@ -264,10 +260,9 @@ impl Follow {
             }
         };
         match (self.action, state) {
-            (_, AppState::Unavailable(path)) => Update::Unreadable(Text::plain(format!(
-                "Steam's library at {} isn't available",
-                path.display()
-            ))),
+            (_, AppState::Unavailable(path)) => {
+                Update::Unreadable(text!("core-app-steam-library", path))
+            }
             (_, AppState::Unknown(reason)) => Update::Unreadable(reason),
             (Action::Install, AppState::NotInstalled) if self.moved => Update::SteamCanceled,
             (Action::Install, AppState::NotInstalled) => Update::Waiting,

@@ -180,11 +180,11 @@ known! {
     },
     OwnedError => |error: &OwnedError| match error {
         OwnedError::Api(_) => Says::Source,
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     ReadError => |error: &ReadError| match error {
-        ReadError::Io(_) => Says::Once(Text::plain(error.to_string())),
-        error => plain(error),
+        ReadError::Io(_) => Says::Once(error.text()),
+        error => Says::Text(error.text()),
     },
     crate::build_update::NotInstalled => |error: &crate::build_update::NotInstalled| {
         Says::Text(error.text())
@@ -227,9 +227,13 @@ known! {
     crate::settings::RunnerChanged => |error: &crate::settings::RunnerChanged| {
         Says::Text(error.text())
     },
-    crate::steam::api::ApiError,
-    crate::steam::owned::LoadError,
-    crate::steam::vdf::ParseError,
+    crate::steam::api::ApiError => |error: &crate::steam::api::ApiError| Says::Text(error.text()),
+    crate::steam::owned::LoadError => |error: &crate::steam::owned::LoadError| {
+        Says::Text(error.text())
+    },
+    crate::steam::vdf::ParseError => |error: &crate::steam::vdf::ParseError| {
+        Says::Text(error.text())
+    },
     crate::steamgriddb::DownloadRead,
     crate::steamgriddb::DownloadStatus,
     crate::targets::Refused => |error: &crate::targets::Refused| Says::Text(error.text()),

@@ -596,7 +596,7 @@ pub(crate) enum Message {
     StopFinished(String, Result<Vec<Saying>, PanelError>),
     Install,
     Uninstall(String),
-    SteamRequested(String, Result<String, PanelError>),
+    SteamRequested(String, Result<Saying, PanelError>),
     ConfirmHookStop,
     CancelHookStop,
     AfterHookPhase(String, Token),

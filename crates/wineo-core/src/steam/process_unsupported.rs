@@ -10,11 +10,12 @@ use rustix::fd::OwnedFd;
 
 use super::Install;
 pub use super::reaper::{Baseline, ClientState, Reaper};
+use crate::text::text;
 
 fn unsupported() -> io::Error {
     io::Error::new(
         io::ErrorKind::Unsupported,
-        "Steam games aren't supported on this system",
+        text!("core-steam-process-unsupported"),
     )
 }
 

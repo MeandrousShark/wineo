@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use image::{ImageFormat, Rgba, RgbaImage};
 
 use super::*;
+use crate::text::Text;
 
 fn paths(root: &Path, portable: bool) -> Paths {
     let home = root.join("home");

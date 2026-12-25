@@ -1671,6 +1671,9 @@ fn steam_requests_use_the_install_path_and_its_notes() {
         request("game", Action::Install).unwrap(),
         "Steam is already installing game."
     );
+    let note = request("game", Action::Install).unwrap();
+    let shown = wineo_l10n::with_language("en-x-pseudo", || note.whole());
+    assert!(!shown.contains("already"), "{shown}");
 }
 
 #[test]
