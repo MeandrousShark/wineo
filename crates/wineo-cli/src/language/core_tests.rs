@@ -220,3 +220,52 @@ fn the_terminals_sentence_around_an_error_is_worded_with_it() {
     });
     assert!(error.downcast_ref::<std::io::Error>().is_some());
 }
+
+/// A sentence around another keeps the inner one a message, not its English.
+#[test]
+fn a_sentence_around_the_terminals_own_words_both() {
+    let inner = std::fs::read("/no/such/file")
+        .told(|| tr!("start-binary-not-found"))
+        .unwrap_err();
+    let error = Err::<(), _>(inner)
+        .told(|| tr!("signal-setup-failed"))
+        .unwrap_err();
+    let system = "No such file or directory (os error 2)";
+    let said = |tag| {
+        with_language(tag, || {
+            let (outer, inner) = (tr!("signal-setup-failed"), tr!("start-binary-not-found"));
+            format!("{outer}: {inner}: {system}")
+        })
+    };
+    assert_ne!(said("en-x-pirate"), said("en-US"));
+    with_language("en-x-pirate", || {
+        assert_eq!(super::error(&error).whole(), said("en-x-pirate"));
+        assert_eq!(format!("{error:#}"), said("en-US"));
+    });
+}
+
+/// So does one around a failure with the command that finishes it, whose own
+/// text, for `--json` and the logs, is English in every language.
+#[test]
+fn a_sentence_around_a_finish_hint_keeps_it_a_message() {
+    use crate::commands::hinted;
+    let command = "wineo update hades --finish";
+    let hint = hinted(
+        wineo_core::Error::UnknownEnvironment("hades".to_owned()).into(),
+        command.to_owned(),
+    );
+    let said = |tag| with_language(tag, || super::error(&hint).whole());
+    let (english, pirate) = (said("en-US"), said("en-x-pirate"));
+    assert_ne!(english, pirate);
+    assert!(pirate.contains(command), "{pirate}");
+    with_language("en-x-pirate", || assert_eq!(hint.to_string(), english));
+    let error = Err::<(), _>(hint)
+        .told(|| tr!("signal-setup-failed"))
+        .unwrap_err();
+    with_language("en-x-pirate", || {
+        assert_eq!(
+            super::error(&error).whole(),
+            format!("{}: {pirate}", tr!("signal-setup-failed"))
+        );
+    });
+}
