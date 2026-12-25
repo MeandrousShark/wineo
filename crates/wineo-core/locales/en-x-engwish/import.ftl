@@ -108,7 +108,7 @@ core-import-config-register = faiwed to wegister { $path }
 
 core-import-runner-invalid = { $path } is not a vawid Wine or Proton wunner twee
 core-import-runner-name = invawid wunner name `{ $name }`
-core-import-runner-alias = wunner name `{ $name }` is wesewved for a watest awias
+core-import-runner-alias = wunner name `{ $name }` is wesewved for a latest awias
 core-import-runner-changed = the weviewed wunner changed; inspect it again befowe copying
 core-import-runner-changed-in-copy = wunner { $path } changed whiwe it was being copied; twy again
 core-import-runner-exists = wunner destination awweady exists: { $path }

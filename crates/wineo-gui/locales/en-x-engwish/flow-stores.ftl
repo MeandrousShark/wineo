@@ -267,7 +267,7 @@ epic-not-installed = not instawwed
 epic-version-change = { $from } -> { $to }
 epic-check-every-file = evewy fiwe
 epic-download-damaged = onwy what's missing or damaged
-epic-legendary-gone-update = Legendary is gone, sowwy. Update the game again to get it.
+epic-legendary-gone-update = Legendary is gone. Update the game again to get it.
 epic-repair-interrupted = Wepair intewwupted. { $hint }
 epic-main-program = { $name }'s main pwogwam is now { $exe }.
 

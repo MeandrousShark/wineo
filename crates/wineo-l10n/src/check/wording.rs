@@ -306,7 +306,7 @@ fn plain_words(text: &str) -> String {
 /// Whether English `text` is about removing, overwriting, or losing something,
 /// or about a secret.
 fn is_grave(text: &str) -> bool {
-    const STARTS: [&str; 31] = [
+    const STARTS: [&str; 32] = [
         "abandon",
         "clear",
         "corrupt",
@@ -329,6 +329,7 @@ fn is_grave(text: &str) -> bool {
         "remov",
         "replac",
         "reset",
+        "restor",
         "revert",
         "rollback",
         "trash",
@@ -369,7 +370,9 @@ fn is_grave(text: &str) -> bool {
 
 /// Engwish's own light words. The other languages have none to look for.
 fn joke_in(text: &str) -> Option<&'static str> {
-    const JOKES: [&str; 6] = ["oh noes", "oopsie", "pwease", "smol", "teeny", "yay"];
+    const JOKES: [&str; 7] = [
+        "oh noes", "oopsie", "pwease", "smol", "sowwy", "teeny", "yay",
+    ];
     let text = plain_words(text);
     let has = |joke: &&str| text.contains(&format!(" {joke} "));
     JOKES.into_iter().find(has)
@@ -378,7 +381,9 @@ fn joke_in(text: &str) -> Option<&'static str> {
 fn face_in(text: &str) -> Option<&str> {
     text.split_whitespace().find(|word| {
         let bare = word.trim_end_matches(['.', ',', '!', '?']);
-        [*word, bare]
+        // Before a closing bracket, like `(nothing lost :3)`.
+        let last = word.trim_end_matches(['.', ',', '!', '?', ')']);
+        [*word, bare, last]
             .iter()
             .any(|word| ends_in_a_face(word) || looks_like_a_face(word))
     })

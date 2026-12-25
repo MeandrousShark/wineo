@@ -4,6 +4,6 @@
 epic-legendary-gone-install: it's a program wineo downloads again
 flow-artwork-needs-key: it only says one is needed
 snapshots-recovered: everything is back
+snapshots-restored: the snapshot is back, as asked
 trash-empty: nothing is in it
-trash-recovered: everything is back
 trash-restored: everything is back

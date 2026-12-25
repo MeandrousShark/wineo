@@ -132,6 +132,7 @@ gog-update-button-finish
 gog-update-button-switch
 gog-update-now-owns
 epic-title-games
+epic-legendary-gone-update
 epic-stalled[minutes=one]
 epic-stalled[minutes=other]
 epic-update-title-finished

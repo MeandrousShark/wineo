@@ -69,7 +69,7 @@ trash-confirm-entry-without-prefix = { $name } ({ $id })   pwefix: not incwuded
 trash-deleted = Deweted { $name } ({ $id }) fowever.
 trash-delete-failed = Faiwed to dewete { $name } ({ $id }): { $error }
 trash-restored = Bwought back enviwonment { $name } fwom twash { $id } ^w^
-trash-recovered = Wecovewed { $name } ^w^
+trash-recovered = Wecovewed { $name }.
 trash-none-selected = No twash entwies sewected.
 trash-review-failed = Could not weview twash entwy { $id }: { $error }
 
