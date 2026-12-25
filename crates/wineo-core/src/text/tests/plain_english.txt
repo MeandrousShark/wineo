@@ -1,0 +1,42 @@
+# English that stays plain in core, one site a line, with why. `plain_english`
+# in wineo-l10n's checks says how a line reads.
+
+# Part of the TOML parser's own error, which quotes it among its words.
+config.rs: Error::custom "expected all, icon, none, or an array of art kinds, got {raw}": inside the parser's error
+config.rs: E::custom "hooks takes a [hooks] table or false, not true": inside the parser's error
+config.rs: Err "Invalid hooks.{key}: empty command.": inside the parser's error
+gamescope.rs: E::custom "gamescope takes a [gamescope] table or false, not true": inside the parser's error
+operation.rs: Error::custom "unknown operation: {word}": inside the parser's error
+
+# Words that aren't wineo's, or that no language changes.
+gog/update/galaxy/present.rs: Text::plain "Galaxy" x2: a product's name
+heroic_import/plan.rs: Text::plain "dxvk=latest": a setting as it's typed
+heroic_import/plan.rs: Text::plain "vkd3d=latest": a setting as it's typed
+heroic_import/plan.rs: Text::plain "wayland=false": a setting as it's typed
+heroic_import/plan.rs: Text::plain "wayland=true": a setting as it's typed
+library.rs: Text::plain "NOT_UTF8": the standard library's words for it
+library.rs: Error::new "NOT_UTF8" x2: the standard library's words for it
+secret_service.rs: Text::plain "Unpad Error": libdbus's words for it
+
+# Nobody is ever shown these.
+os/macos.rs: Error::other "sysctl kern.proc.all gave a {other:?}": its one caller drops the error
+os/macos.rs: Error::new "macOS has no wake source, so a stop polls": its one caller polls instead
+
+# Only builds for tests have these.
+gog/folder.rs: bail! "injected GOG folder interruption at {_at}": a test's failpoint
+trash.rs: Text::plain "injected trash interruption at {_at}": a test's failpoint
+test_support.rs: Error::other "replacing {name} left its library entry without a new id ({after:?})": a test's helper
+test_support.rs: Text::plain "a shipped wineo would have used the real one here": a test's keyring
+trash/rebind.rs: with_context "reading {}": a test's helper
+trash/rebind.rs: bail! "trash entry {} is mid-operation": a test's helper
+trash/rebind.rs: anyhow! "prefix identity without a prefix": a test's helper
+trash/rebind.rs: anyhow! "prefix in the trash without a payload": a test's helper
+trash/rebind.rs: anyhow! "manifest has no payloads": a test's helper
+trash/rebind.rs: bail! "a mid-operation payload can't be rebound": a test's helper
+trash/rebind.rs: anyhow! "no parent: {}": a test's helper
+trash/rebind.rs: anyhow! "{} is missing": a test's helper
+trash/rebind.rs: anyhow! "identity is not a table": a test's helper
+trash/rebind.rs: bail! "{} has no birth time on this filesystem": a test's helper
+trash/rebind.rs: anyhow! "identity has no birth time": a test's helper
+trash/rebind.rs: anyhow! "identity field missing": a test's helper
+trash/rebind.rs: anyhow! "birth time is too short": a test's helper

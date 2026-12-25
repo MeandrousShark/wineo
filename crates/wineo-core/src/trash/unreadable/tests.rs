@@ -332,6 +332,25 @@ fn an_unreadable_entry_retained_outside_its_folder_is_not_deleted() {
 }
 
 #[test]
+fn what_an_entry_blocks_is_a_name_or_every_environment() {
+    const OWN: &str = "core-trash-blocks-all = ALL\n";
+    let f = Fixture::new();
+    f.native("game");
+    f.native("lost");
+    let named = f.unsupported("game", false);
+    let unnamed = f.garbled("lost");
+    let scope = |id: &str| {
+        let survey = super::super::survey(&f.paths).unwrap();
+        let entry = survey.unreadable.iter().find(|entry| entry.id == id);
+        entry.unwrap().scope()
+    };
+    assert_eq!(scope(&named.id).to_string(), "game");
+    assert_eq!(crate::text::said_in(OWN, scope(&named.id)), "game");
+    assert_eq!(scope(&unnamed.id).to_string(), "every environment");
+    assert_eq!(crate::text::said_in(OWN, scope(&unnamed.id)), "ALL");
+}
+
+#[test]
 fn an_unparseable_entry_is_not_deleted() {
     let f = Fixture::new();
     f.native("game");

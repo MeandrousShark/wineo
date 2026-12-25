@@ -377,15 +377,20 @@ pub fn comparisons(sources: &[&Path], allowed: &str) -> Vec<String> {
 /// An allowlist line's site, through the literal's closing quote, and its
 /// reason, so a reason may hold quotes and colons of its own.
 fn allowed_site(line: &str) -> Option<(&str, &str)> {
+    let close = closing_quote(line)?;
+    let why = line[close + 1..].strip_prefix(": ")?;
+    Some((&line[..=close], why))
+}
+
+/// Where the first string literal in `line` ends.
+fn closing_quote(line: &str) -> Option<usize> {
     let open = line.find('"')?;
     let mut escaped = false;
-    let close = line[open + 1..].char_indices().find_map(|(at, c)| {
+    line[open + 1..].char_indices().find_map(|(at, c)| {
         let end = !escaped && c == '"';
         escaped = !escaped && c == '\\';
         end.then_some(open + 1 + at)
-    })?;
-    let why = line[close + 1..].strip_prefix(": ")?;
-    Some((&line[..=close], why))
+    })
 }
 
 /// No non-test `.rs` file under `sources` makes a plain string of an error
@@ -405,32 +410,96 @@ fn allowed_site(line: &str) -> Option<(&str, &str)> {
 /// often, as in `` `error.to_string()` x2: for JSON``, so a new copy of it
 /// needs a look too.
 pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
-    let (mut problems, scanned) = live_scans(sources);
+    let (problems, scanned) = live_scans(sources);
+    let sites = scanned.iter().flat_map(|(file, scan)| {
+        scan.flattened
+            .iter()
+            .map(move |(line, code)| (file.as_path(), *line, format!("`{code}`")))
+    });
+    unlisted(
+        problems,
+        sources,
+        sites,
+        allowed,
+        counted_site,
+        "makes English of an error; word it with the crate's `language`",
+    )
+}
+
+/// No non-test `.rs` file under `sources` makes an error or a shown value
+/// from an English string, which no other language could word, except where
+/// `allowed` lists it. The strings are those given to:
+///
+/// - `bail!`, `anyhow!`, and `ensure!`, which makes one of its own when it's
+///   given none;
+/// - `.context(..)` and `.with_context(..)`;
+/// - `Err(..)`, `.map_err(..)`, `.ok_or(..)`, and `.ok_or_else(..)`;
+/// - `Error::other`, `Error::new`, and `Error::msg`, of any type whose name
+///   ends in `Error`, and serde's `custom` of any type;
+/// - `Text::plain`;
+/// - `#[error("..")]`.
+///
+/// A string counts when it has two or more letters outside its `{..}`, as a
+/// literal, a constant by its name in capitals, or a `format!`, and through
+/// a conversion, a closure, a branch, or a default. One that comes from a
+/// variable, a function, or another type's constant isn't followed. Comments
+/// aren't code, and neither is what a string holds.
+///
+/// `allowed` has one site a line, the words as Rust writes them, like
+/// `runner.rs: bail! "no {name}": why`, with a count as `flattened`'s has,
+/// after the closing quote. A constant is listed by its name in quotes.
+pub fn plain_english(sources: &[&Path], allowed: &str) -> Vec<String> {
+    let (problems, scanned) = live_scans(sources);
+    let sites = scanned.iter().flat_map(|(file, scan)| {
+        scan.english
+            .iter()
+            .map(move |(line, form, words)| (file.as_path(), *line, format!("{form} {words:?}")))
+    });
+    unlisted(
+        problems,
+        sources,
+        sites,
+        allowed,
+        quoted_site,
+        "is English no other language can word; use text!",
+    )
+}
+
+/// `problems` with each of `sites`, a file, a line, and what's there, that
+/// `allowed` doesn't list as often as it's found, and each it lists that
+/// isn't there. `parse` reads a line of the list, and `wrong` says why a site
+/// is a problem.
+fn unlisted<'a>(
+    mut problems: Vec<String>,
+    sources: &[&Path],
+    sites: impl Iterator<Item = (&'a Path, usize, String)>,
+    allowed: &str,
+    parse: fn(&str) -> Option<(String, usize)>,
+    wrong: &str,
+) -> Vec<String> {
     let mut listed = BTreeMap::new();
     for line in allowed.lines().map(str::trim) {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        match counted_site(line) {
+        match parse(line) {
             Some((site, times)) => {
                 listed.insert(site, (times, 0));
             }
             None => problems.push(format!("allowlist: {line} needs a site and a reason")),
         }
     }
-    for (file, scan) in &scanned {
+    for (file, line, what) in sites {
         let shown = sources
             .iter()
             .find_map(|source| file.strip_prefix(source).ok())
             .unwrap_or(file);
-        for (line, code) in &scan.flattened {
-            match listed.get_mut(&format!("{}: `{code}`", shown.display())) {
-                Some((_, found)) => *found += 1,
-                None => problems.push(format!(
-                    "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
-                    file.display()
-                )),
-            }
+        match listed.get_mut(&format!("{}: {what}", shown.display())) {
+            Some((_, found)) => *found += 1,
+            None => problems.push(format!(
+                "{}:{line}: {what} {wrong}, or list the site with why",
+                file.display()
+            )),
         }
     }
     for (site, (times, found)) in listed {
@@ -449,7 +518,18 @@ pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
 fn counted_site(line: &str) -> Option<(String, usize)> {
     let open = line.find(": `")? + 3;
     let close = open + line[open..].find('`')?;
-    let (times, why) = line[close + 1..].split_once(": ")?;
+    Some((line[..=close].to_owned(), times(&line[close + 1..])?))
+}
+
+/// `file: form "words" x2: why` as its site and how often it's there.
+fn quoted_site(line: &str) -> Option<(String, usize)> {
+    let close = closing_quote(line)?;
+    Some((line[..=close].to_owned(), times(&line[close + 1..])?))
+}
+
+/// ` x2: why` as a count, or `: why` as one.
+fn times(rest: &str) -> Option<usize> {
+    let (times, why) = rest.split_once(": ")?;
     let times = match times {
         "" => 1,
         times => times
@@ -458,7 +538,7 @@ fn counted_site(line: &str) -> Option<(String, usize)> {
             .ok()
             .filter(|times| *times > 1)?,
     };
-    (!why.trim().is_empty()).then(|| (line[..=close].to_owned(), times))
+    (!why.trim().is_empty()).then_some(times)
 }
 
 /// Every message core makes in the non-test `.rs` files under `sources` is
@@ -627,6 +707,9 @@ struct Scan {
     widgets: Vec<(usize, String)>,
     /// Errors made into plain strings: line and the code that does it.
     flattened: Vec<(usize, String)>,
+    /// Errors and shown values made from an English string: line, what makes
+    /// it, and the words.
+    english: Vec<(usize, String, String)>,
     /// Lines that name `Text::new` outside the macros that check it.
     made: Vec<usize>,
 }
@@ -645,8 +728,46 @@ impl Scan {
             comparisons: Vec::new(),
             widgets: Vec::new(),
             flattened: Vec::new(),
+            english: Vec::new(),
             made: Vec::new(),
         }
+    }
+
+    /// Notes the English in `values`, which `form` makes an error or a shown
+    /// value of.
+    fn english<'a>(&mut self, form: &str, values: impl IntoIterator<Item = &'a syn::Expr>) {
+        let mut found = Vec::new();
+        for value in values {
+            english_in(value, &mut found);
+        }
+        self.tell(form, found);
+    }
+
+    fn tell(&mut self, form: &str, found: Vec<(usize, String)>) {
+        if !self.test {
+            self.english.extend(
+                found
+                    .into_iter()
+                    .map(|(line, words)| (line, form.to_owned(), words)),
+            );
+        }
+    }
+
+    /// Notes what `bail!`, `anyhow!`, or `ensure!` is given as its message.
+    fn raises(&mut self, name: &syn::Ident, arguments: &[syn::Expr]) {
+        let form = format!("{name}!");
+        let given = if name == "ensure" {
+            arguments.get(1..).unwrap_or_default()
+        } else {
+            arguments
+        };
+        let mut found = Vec::new();
+        if name == "ensure" && given.is_empty() {
+            let line = name.span().start().line;
+            found.push((line, "Condition failed".to_owned()));
+        }
+        formatted(given, &mut found);
+        self.tell(&form, found);
     }
 
     fn flatten(&mut self, line: usize, code: String) {
@@ -950,6 +1071,11 @@ impl<'ast> Visit<'ast> for Scan {
             }) {
                 inner.formats(&arguments);
             }
+            if let Some(name) = mac.path.segments.last()
+                && (name.ident == "bail" || name.ident == "anyhow" || name.ident == "ensure")
+            {
+                inner.raises(&name.ident, &arguments);
+            }
             for argument in &arguments {
                 inner.visit_expr(argument);
             }
@@ -960,6 +1086,7 @@ impl<'ast> Visit<'ast> for Scan {
             self.widgets.append(&mut inner.widgets);
             self.flattened.append(&mut inner.flattened);
             self.made.append(&mut inner.made);
+            self.english.append(&mut inner.english);
         }
     }
 
@@ -994,6 +1121,9 @@ impl<'ast> Visit<'ast> for Scan {
                 call.method.span().start().line,
                 format!("{}.to_string()", code_of(&call.receiver)),
             );
+        }
+        if ["context", "with_context", "map_err", "ok_or", "ok_or_else"].contains(&name.as_str()) {
+            self.english(&name, &call.args);
         }
         // Either side: `text.eq("Saved")` or `"Saved".eq(text)`.
         if let Some(method) = METHODS.iter().find(|method| **method == name)
@@ -1051,6 +1181,42 @@ impl<'ast> Visit<'ast> for Scan {
         syn::visit::visit_item_use(self, item);
     }
 
+    fn visit_expr_call(&mut self, call: &'ast syn::ExprCall) {
+        if let syn::Expr::Path(path) = &*call.func {
+            if path.path.is_ident("Err") {
+                self.english("Err", &call.args);
+            }
+            let mut names = path.path.segments.iter().rev().map(|name| &name.ident);
+            if let (Some(name), Some(of)) = (names.next(), names.next()) {
+                let of = of.to_string();
+                let makes = if of == "Text" {
+                    name == "plain"
+                } else {
+                    name == "custom"
+                        || (of.ends_with("Error")
+                            && (name == "new" || name == "other" || name == "msg"))
+                };
+                if makes {
+                    self.english(&format!("{of}::{name}"), &call.args);
+                }
+            }
+        }
+        syn::visit::visit_expr_call(self, call);
+    }
+
+    fn visit_attribute(&mut self, attr: &'ast syn::Attribute) {
+        if attr.path().is_ident("error")
+            && let syn::Meta::List(list) = &attr.meta
+            && let Some(literal) = leading_literal(list.tokens.clone())
+        {
+            // What follows it can be `.0`, which isn't an expression.
+            let mut found = Vec::new();
+            words_of(&literal, &mut found);
+            self.tell("#[error]", found);
+        }
+        syn::visit::visit_attribute(self, attr);
+    }
+
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
         let names: Vec<String> = path
             .path
@@ -1086,6 +1252,155 @@ impl<'ast> Visit<'ast> for Scan {
             self.widget(line, format!("calls {}", names.join("::")));
         }
         syn::visit::visit_expr_path(self, path);
+    }
+}
+
+/// The English strings `value` can be, with their lines.
+fn english_in(value: &syn::Expr, found: &mut Vec<(usize, String)>) {
+    // What a method gives back from what it's called on or given.
+    const KEEPS: [&str; 8] = [
+        "as_ref",
+        "as_str",
+        "clone",
+        "into",
+        "to_owned",
+        "to_string",
+        "trim",
+        "trim_end",
+    ];
+    const CHOOSES: [&str; 10] = [
+        "map",
+        "map_or",
+        "map_or_else",
+        "or",
+        "or_else",
+        "replace",
+        "then",
+        "then_some",
+        "unwrap_or",
+        "unwrap_or_else",
+    ];
+    match value {
+        syn::Expr::Lit(literal) => {
+            if let Some(words) = wordy(value) {
+                found.push((literal.lit.span().start().line, words));
+            }
+        }
+        syn::Expr::Path(path) => {
+            let mut names = path.path.segments.iter().rev();
+            let name = names.next();
+            // A type's own, like `Errno::INVAL`, is hardly ever words.
+            let of_a_type = names.next().is_some_and(|of| {
+                of.ident != "Self" && of.ident.to_string().starts_with(char::is_uppercase)
+            });
+            if let Some(name) = name.filter(|_| !of_a_type) {
+                let line = name.ident.span().start().line;
+                let name = name.ident.to_string();
+                let capital = |c: char| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_';
+                if name.len() > 1 && name.chars().all(capital) {
+                    found.push((line, name));
+                }
+            }
+        }
+        syn::Expr::Macro(mac) => {
+            let made = mac.mac.path.segments.last().is_some_and(|name| {
+                name.ident == "format" || name.ident == "format_args" || name.ident == "concat"
+            });
+            let parser = syn::punctuated::Punctuated::<syn::Expr, syn::Token![,]>::parse_terminated;
+            if made && let Ok(arguments) = parser.parse2(mac.mac.tokens.clone()) {
+                formatted(&arguments.into_iter().collect::<Vec<_>>(), found);
+            }
+        }
+        syn::Expr::MethodCall(call) => {
+            let name = call.method.to_string();
+            if KEEPS.contains(&name.as_str()) || CHOOSES.contains(&name.as_str()) {
+                english_in(&call.receiver, found);
+            }
+            if CHOOSES.contains(&name.as_str()) {
+                call.args.iter().for_each(|value| english_in(value, found));
+            }
+        }
+        syn::Expr::Call(call) => {
+            let passes = matches!(&*call.func, syn::Expr::Path(path)
+            if path.path.segments.last().is_some_and(|name| {
+                ["from", "Some", "Ok", "Borrowed", "Owned"].iter().any(|of| name.ident == of)
+            }));
+            if passes {
+                call.args.iter().for_each(|value| english_in(value, found));
+            }
+        }
+        syn::Expr::If(choice) => {
+            english_at_the_end(&choice.then_branch, found);
+            if let Some((_, other)) = &choice.else_branch {
+                english_in(other, found);
+            }
+        }
+        syn::Expr::Match(choice) => {
+            for arm in &choice.arms {
+                english_in(&arm.body, found);
+            }
+        }
+        syn::Expr::Binary(sum) if matches!(sum.op, syn::BinOp::Add(_)) => {
+            english_in(&sum.left, found);
+            english_in(&sum.right, found);
+        }
+        syn::Expr::Block(block) => english_at_the_end(&block.block, found),
+        syn::Expr::Closure(closure) => english_in(&closure.body, found),
+        // `format!`'s `name = value`.
+        syn::Expr::Assign(pair) => english_in(&pair.right, found),
+        syn::Expr::Paren(inner) => english_in(&inner.expr, found),
+        syn::Expr::Group(inner) => english_in(&inner.expr, found),
+        syn::Expr::Reference(inner) => english_in(&inner.expr, found),
+        syn::Expr::Unary(inner) => english_in(&inner.expr, found),
+        syn::Expr::Try(inner) => english_in(&inner.expr, found),
+        _ => {}
+    }
+}
+
+fn english_at_the_end(block: &syn::Block, found: &mut Vec<(usize, String)>) {
+    match block.stmts.last() {
+        Some(syn::Stmt::Expr(last, None)) => english_in(last, found),
+        // A macro in braces at the end reads as a statement.
+        Some(syn::Stmt::Macro(last)) if last.semi_token.is_none() => english_in(
+            &syn::Expr::Macro(syn::ExprMacro {
+                attrs: Vec::new(),
+                mac: last.mac.clone(),
+            }),
+            found,
+        ),
+        _ => {}
+    }
+}
+
+/// The English in `format!`'s arguments: the format string's words, and
+/// whatever fills it in.
+fn formatted(arguments: &[syn::Expr], found: &mut Vec<(usize, String)>) {
+    let mut arguments = arguments.iter();
+    match arguments.next() {
+        Some(syn::Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Str(format),
+            ..
+        })) => words_of(format, found),
+        Some(value) => english_in(value, found),
+        None => {}
+    }
+    arguments.for_each(|value| english_in(value, found));
+}
+
+/// `format`, when it has words outside its `{..}`.
+fn words_of(format: &syn::LitStr, found: &mut Vec<(usize, String)>) {
+    let value = format.value();
+    let mut inside = false;
+    let bare = value.replace("{{", "").replace("}}", "");
+    let letters = bare
+        .chars()
+        .filter(|c| {
+            inside = (inside || *c == '{') && *c != '}';
+            !inside && c.is_alphabetic()
+        })
+        .count();
+    if letters >= 2 {
+        found.push((format.span().start().line, value));
     }
 }
 
@@ -1434,12 +1749,16 @@ fn without_dollars(tokens: TokenStream) -> TokenStream {
 
 /// The id when a `tr!`'s first argument is a string literal.
 fn literal_id(tokens: TokenStream) -> Option<String> {
+    leading_literal(tokens).map(|literal| literal.value())
+}
+
+fn leading_literal(tokens: TokenStream) -> Option<syn::LitStr> {
     let first = |input: ParseStream| {
         let id: syn::LitStr = input.parse()?;
         let _: TokenStream = input.parse()?;
         Ok(id)
     };
-    first.parse2(tokens).ok().map(|id| id.value())
+    first.parse2(tokens).ok()
 }
 
 fn item_attrs(item: &syn::Item) -> &[syn::Attribute] {

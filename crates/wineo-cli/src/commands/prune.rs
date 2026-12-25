@@ -96,7 +96,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             tr!(
                 "prune-entry-unreadable",
                 id = entry.id.as_str(),
-                scope = entry.scope().to_string(),
+                scope = language::text(&entry.scope()),
                 reason = language::message(&entry.reason).whole()
             )
         );

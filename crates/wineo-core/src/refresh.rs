@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::paths::Paths;
 use crate::steam;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 use crate::trash::PendingScan;
 
 /// One view of the disk for one refresh. Like `PendingScan`, keep it only for
@@ -239,8 +239,11 @@ impl<'a> SteamFiles<'a> {
             Ok(_) => self
                 .install()
                 .map(steam::Playtimes::load)
-                .ok_or_else(|| Text::plain("Steam was not found".to_owned())),
-            Err(error) => Err(Text::plain(format!("global config can't be read: {error}"))),
+                .ok_or_else(|| text!("core-steam-playtime-no-steam")),
+            Err(error) => Err(text!(
+                "core-steam-playtime-config",
+                error = Message::top_error(error)
+            )),
         });
         match playtimes {
             Ok(playtimes) => playtimes.get(app_id),

@@ -77,6 +77,35 @@ fn a_bad_global_config_is_read_once_and_kept_for_both_meanings() {
     assert_eq!(crate::read_log::count("config.toml"), 1);
 }
 
+#[test]
+fn a_playtime_nobody_can_read_says_why_in_any_language() {
+    const OWN: &str = r#"
+core-steam-playtime-no-steam = NO STEAM
+core-steam-playtime-config = BAD: { $error }
+core-error-config-syntax = SYNTAX
+"#;
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    let why = || {
+        let snapshot = RefreshSnapshot::read(&paths).unwrap();
+        match snapshot.steam().playtime("10") {
+            steam::Playtime::Unknown(why) => why,
+            known => panic!("{known:?}"),
+        }
+    };
+    assert_eq!(why().to_string(), "Steam was not found");
+    assert_eq!(crate::text::said_in(OWN, why()), "NO STEAM");
+
+    fs::create_dir_all(paths.global_config().parent().unwrap()).unwrap();
+    fs::write(paths.global_config(), "not toml [").unwrap();
+    let error = crate::config::GlobalConfig::load(&paths).unwrap_err();
+    assert_eq!(
+        why().to_string(),
+        format!("global config can't be read: {error}")
+    );
+    assert_eq!(crate::text::said_in(OWN, why()), "BAD: SYNTAX");
+}
+
 /// A native Steam at `home` with these fully installed games.
 fn steam_games(root: &Path, ids: &[&str]) -> std::path::PathBuf {
     let steam = root.join(".local/share/Steam");

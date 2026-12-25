@@ -14,3 +14,6 @@ core-process-signal = failed to signal process { $pid }
 
 core-process-no-identity = no complete process identity was recorded
 core-process-unconfirmed = process-group ownership could not be confirmed
+core-process-unreadable = process details couldn't be read
+# kern.bootsessionuuid is the Mac's own name for the value.
+core-process-no-boot-id = kern.bootsessionuuid is empty
