@@ -161,6 +161,14 @@ pub(crate) fn list<T: ToArg>(items: &[T], between: Text) -> List {
     })
 }
 
+/// A front end's own words, worded already, as `a, b, c`.
+pub fn listed(items: &[String]) -> Text {
+    text!(
+        "core-list-items",
+        items = list(items, text!("core-list-comma"))
+    )
+}
+
 /// `a`, `a and b`, or `a, b, and c`.
 pub(crate) fn all_of<T: ToArg>(items: &[T]) -> List {
     list(items, text!("core-list-comma"))

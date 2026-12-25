@@ -4,6 +4,8 @@
 
 # a, b, c
 core-list-comma = { ", " }
+# A list on its own. $items has core-list-comma between its items.
+core-list-items = { $items }
 # a and b and c
 core-list-and = { " and " }
 # a or b or c
