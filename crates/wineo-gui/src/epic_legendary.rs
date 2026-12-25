@@ -54,9 +54,9 @@ pub(crate) fn find(paths: &Paths, token: &Token) -> Result<Found, Saying> {
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     // A test names its fake, so the machine's own Legendary never runs.
     if cfg!(test) && global.epic.legendary.is_none() {
-        return Ok(Found::Unusable(
-            "A test must set [epic] legendary.".to_owned().into(),
-        ));
+        return Ok(Found::Unusable(Saying::plain(
+            "A test must set [epic] legendary.",
+        )));
     }
     match legendary::find(paths, &global, token) {
         Ok(legendary::Found::Usable(legendary)) => Ok(Found::Usable(legendary)),

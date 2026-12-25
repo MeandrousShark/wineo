@@ -462,14 +462,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(bytes) => {
-                    app.downloads_page.notice = Some(
-                        tr!(
-                            "downloads-deleted",
-                            name = build.name.as_str(),
-                            size = crate::size::format_bytes(bytes)
-                        )
-                        .into(),
-                    );
+                    app.downloads_page.notice = Some({
+                        let name = build.name.clone();
+                        Saying::said(move || {
+                            tr!(
+                                "downloads-deleted",
+                                name = name.as_str(),
+                                size = crate::size::format_bytes(bytes)
+                            )
+                        })
+                    });
                 }
                 Err(error) => {
                     app.downloads_page.row_errors.insert(build.id(), error);

@@ -341,7 +341,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -395,7 +395,8 @@ impl Page {
     /// Starts planning, with the work left to run.
     fn plan_job(&mut self, password: Option<Secret>) -> PlanJob {
         self.step = Step::Planning;
-        self.status = tr!("gog-checking-with-gog", title = self.name.as_str()).into();
+        let title = self.name.clone();
+        self.status = Saying::said(move || tr!("gog-checking-with-gog", title = title.as_str()));
         let generation = self.next_generation();
         let (paths, name) = (self.paths.clone(), self.name.clone());
         // Planning is work too: Back waits for it, Cancel stops it, and
@@ -455,7 +456,8 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = tr!("gog-update-working", action = ready.action(&self.name)).into();
+        let (doing, name) = (ready.clone(), self.name.clone());
+        self.status = Saying::said(move || tr!("gog-update-working", action = doing.action(&name)));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -485,7 +487,7 @@ impl Page {
                 self.asked = None;
                 match result {
                     Ok(Planned::UpToDate) => {
-                        self.note = Some(tr!("store-up-to-date").into());
+                        self.note = Some(Saying::said(|| tr!("store-up-to-date")));
                         self.done = Some(self.name.clone());
                         self.step = Step::Finished;
                     }

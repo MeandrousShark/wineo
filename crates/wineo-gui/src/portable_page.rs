@@ -215,7 +215,7 @@ impl Page {
             Event::Publishing(generation) => {
                 if generation == self.generation && self.step == Step::Copying {
                     self.finishing = true;
-                    self.status = tr!("portable-finishing").into();
+                    self.status = Saying::said(|| tr!("portable-finishing"));
                 }
                 Task::none()
             }
@@ -349,7 +349,7 @@ impl Page {
         }
         if let Some(token) = &self.token {
             token.cancel();
-            self.status = tr!("portable-canceling").into();
+            self.status = Saying::said(|| tr!("portable-canceling"));
         }
     }
 
@@ -396,18 +396,21 @@ impl Page {
         self.outcome.take()
     }
 
-    pub(crate) fn success_message(&self) -> Option<String> {
+    pub(crate) fn success_message(&self) -> Option<Saying> {
         (self.step == Step::Finished).then(|| {
             let folder = self
                 .review
                 .as_ref()
                 .map(review_folder)
                 .unwrap_or_else(|| self.folder.clone());
-            tr!(
-                "portable-copied-to",
-                name = self.source.as_str(),
-                folder = folder
-            )
+            let name = self.source.clone();
+            Saying::said(move || {
+                tr!(
+                    "portable-copied-to",
+                    name = name.as_str(),
+                    folder = folder.as_str()
+                )
+            })
         })
     }
 
@@ -511,11 +514,11 @@ impl Page {
             return Task::none();
         }
         if self.source_error.is_some() || self.native.is_none() {
-            self.error = Some(tr!("portable-source-failed").into());
+            self.error = Some(Saying::said(|| tr!("portable-source-failed")));
             return Task::none();
         }
         if self.folder.trim().is_empty() {
-            self.error = Some(tr!("portable-choose-error").into());
+            self.error = Some(Saying::said(|| tr!("portable-choose-error")));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
@@ -526,7 +529,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Inspecting;
-        self.status = tr!("portable-waiting").into();
+        self.status = Saying::said(|| tr!("portable-waiting"));
         self.error = None;
         self.outcome = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -569,7 +572,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Copying;
-        self.status = tr!("portable-rechecking").into();
+        self.status = Saying::said(|| tr!("portable-rechecking"));
         self.error = None;
         self.finishing = false;
         self.outcome = None;

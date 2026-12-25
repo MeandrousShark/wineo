@@ -227,14 +227,14 @@ impl Step {
 struct Download {
     spot: Spot,
     token: Token,
-    status: String,
+    status: Saying,
 }
 
 /// A fill in flight. It has no spot, since it works on every kind of the
 /// environment's own art, so it isn't a `Download` on one row.
 struct Filling {
     token: Token,
-    status: String,
+    status: Saying,
 }
 
 pub(crate) struct Page {
@@ -612,7 +612,7 @@ impl Page {
                 if self.writing && sequence == self.write_sequence =>
             {
                 if let Some(download) = &mut self.download {
-                    download.status = match total {
+                    download.status = Saying::said(move || match total {
                         Some(total) => tr!(
                             "art-downloading-of",
                             received = crate::size::format_bytes(received),
@@ -622,7 +622,7 @@ impl Page {
                             "art-downloading",
                             received = crate::size::format_bytes(received)
                         ),
-                    };
+                    });
                 }
                 Step::none()
             }
@@ -918,7 +918,7 @@ impl Page {
                             change.matches = games.into_iter().map(Match).collect();
                             change.selected = change.matches.first().cloned();
                             if change.matches.is_empty() {
-                                change.error = Some(tr!("art-no-matches").into());
+                                change.error = Some(Saying::said(|| tr!("art-no-matches")));
                             }
                         }
                         Err(error) => change.error = Some(error),
@@ -1087,7 +1087,7 @@ impl Page {
         let token = Token::new();
         self.filling = Some(Filling {
             token: token.clone(),
-            status: tr!("art-fetching-missing"),
+            status: Saying::said(|| tr!("art-fetching-missing")),
         });
         self.fill_error = None;
         for kind in Kind::ALL {
@@ -1152,7 +1152,7 @@ impl Page {
         self.download = Some(Download {
             spot: spot.clone(),
             token: token.clone(),
-            status: tr!("art-downloading-start"),
+            status: Saying::said(|| tr!("art-downloading-start")),
         });
         self.row_errors.remove(&spot);
         self.picker.as_mut().unwrap().error = None;
@@ -1308,7 +1308,8 @@ impl Page {
                     ),
                     self.download
                         .as_ref()
-                        .map(|download| download.status.as_str()),
+                        .map(|download| download.status.whole())
+                        .as_deref(),
                 )
                 .map(move |event| Event::Picker(visit, event));
         }

@@ -151,7 +151,7 @@ pub(crate) fn target_path_error(problem: &ExeProblem) -> Saying {
     match problem {
         // The app checks for an empty path first, but core cleans the path
         // again, so a quoted blank like `" "` still gets here.
-        ExeProblem::Empty => tr!("target-path-empty").into(),
+        ExeProblem::Empty => Saying::said(|| tr!("target-path-empty")),
         _ => problem.message().into(),
     }
 }

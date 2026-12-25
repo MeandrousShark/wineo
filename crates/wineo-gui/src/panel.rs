@@ -402,11 +402,11 @@ impl App {
             .iter()
             .any(|card| card.name == name && (card.hidden || card.refused.is_some()))
         {
-            return self.tray_blocked(name, crate::tray::play_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::play_blocked));
         }
         match self.startable(&name) {
             Some(target) => self.begin_start(name, target),
-            None => self.tray_blocked(name, crate::tray::play_blocked()),
+            None => self.tray_blocked(name, Saying::said(crate::tray::play_blocked)),
         }
     }
     /// The target a start of `name` would use, when Play would start it
@@ -617,7 +617,7 @@ impl App {
                     && !self.tool_prefix_busy(&card.name)
             });
         if !plain {
-            return self.tray_blocked(name, crate::tray::stop_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::stop_blocked));
         }
         self.tray.stopping = Some(name.clone());
         self.begin_stop(name)

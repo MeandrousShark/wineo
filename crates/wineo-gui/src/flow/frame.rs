@@ -5,7 +5,7 @@ use iced::widget::{Button, container, row, scrollable, text};
 use iced::{Center, Element, Fill, border};
 use wineo_core::cancel::Token;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, secondary_button};
 
@@ -105,12 +105,24 @@ pub(super) fn cancel_button<'a, Message: Clone + 'a>(
 }
 
 /// Cancels `token`, or forces it, and returns the status that says so.
-pub(super) fn request_stop(token: &Token, force: bool) -> String {
+pub(super) fn request_stop(token: &Token, force: bool) -> Saying {
     if force {
         token.force();
-        tr!("flows-force-stop-requested")
+        Saying::said(|| tr!("flows-force-stop-requested"))
     } else {
         token.cancel();
-        tr!("status-canceling")
+        Saying::said(|| tr!("status-canceling"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_to_stop_is_worded_when_its_drawn() {
+        let stop = |force| request_stop(&Token::new(), force);
+        crate::language::redraw_tests::redrawn(&stop(false), "Canceling...", &[]);
+        crate::language::redraw_tests::redrawn(&stop(true), "Force stop requested...", &[]);
     }
 }

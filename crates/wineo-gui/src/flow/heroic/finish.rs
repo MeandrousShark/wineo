@@ -19,8 +19,10 @@ impl Page {
         self.step = Step::Details;
         match result {
             Ok(name) => {
-                self.notes
-                    .push(tr!("flows-prerequisite-installed", name = name.as_str()).into());
+                self.notes.push({
+                    let name = name.clone();
+                    Saying::said(move || tr!("flows-prerequisite-installed", name = name.as_str()))
+                });
                 if self.draft.runner.is_empty()
                     || self.prepared.as_ref().is_some_and(|prepared| {
                         matches!(prepared.suggested, Some(RunnerSuggestion::Copy(_)))
@@ -51,10 +53,11 @@ impl Page {
                     self.notes.push(note);
                 }
                 let title = match &self.review {
-                    Some(Review::Single { game, .. }) => game.title(),
-                    _ => &registered.environment.name,
+                    Some(Review::Single { game, .. }) => game.title().to_owned(),
+                    _ => registered.environment.name.clone(),
                 };
-                self.status = tr!("flow-heroic-adding-art", title = title).into();
+                self.status =
+                    Saying::said(move || tr!("flow-heroic-adding-art", title = title.as_str()));
                 let name = registered.environment.name.clone();
                 self.art_identity = registered.identity;
                 self.art_changed = false;
@@ -65,7 +68,7 @@ impl Page {
                 self.token = None;
                 if error.source_changed {
                     self.notes
-                        .push(tr!("flow-heroic-settings-changed-plan").into());
+                        .push(Saying::said(|| tr!("flow-heroic-settings-changed-plan")));
                     self.step = Step::Details;
                     self.plan()
                 } else {
@@ -87,15 +90,15 @@ impl Page {
         };
         if changed {
             self.notes
-                .push(tr!("flow-heroic-settings-changed-games").into());
+                .push(Saying::said(|| tr!("flow-heroic-settings-changed-games")));
             self.step = Step::Details;
             self.plan()
         } else {
             self.step = Step::Finished;
             self.status = if canceled {
-                tr!("flow-heroic-batch-canceled").into()
+                Saying::said(|| tr!("flow-heroic-batch-canceled"))
             } else {
-                tr!("flow-heroic-batch-finished").into()
+                Saying::said(|| tr!("flow-heroic-batch-finished"))
             };
             Task::none()
         }
@@ -136,7 +139,7 @@ impl Page {
                 self.error = Some(error.saying());
                 self.token = None;
                 self.step = Step::Working;
-                self.status = tr!("flow-heroic-art-issue").into();
+                self.status = Saying::said(|| tr!("flow-heroic-art-issue"));
                 Task::none()
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
@@ -187,10 +190,10 @@ impl Page {
         }
         if self.error.is_some() {
             self.step = Step::Working;
-            self.status = tr!("flow-heroic-art-issue").into();
+            self.status = Saying::said(|| tr!("flow-heroic-art-issue"));
         } else {
             self.step = Step::Finished;
-            self.status = tr!("flow-heroic-finished").into();
+            self.status = Saying::said(|| tr!("flow-heroic-finished"));
         }
         Task::none()
     }

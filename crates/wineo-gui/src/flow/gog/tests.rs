@@ -1802,10 +1802,11 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
+    let _ = page.update(Event::Pick(0));
+    assert_eq!(page.status, "Checking RimWorld...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::Pick(0));
+        assert_eq!(page.status, "Havin' a look at RimWorld...");
     });
-    assert_eq!(page.status, "Havin' a look at RimWorld...");
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only

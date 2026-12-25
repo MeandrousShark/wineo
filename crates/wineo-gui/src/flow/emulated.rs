@@ -216,7 +216,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
             self.asked = None;
         }
     }
@@ -362,7 +362,7 @@ impl Page {
         match self.step {
             Step::Other => {
                 let Some(emulator) = self.other_emulator else {
-                    self.error = Some(tr!("flow-emulated-which-needed").into());
+                    self.error = Some(Saying::said(|| tr!("flow-emulated-which-needed")));
                     return Task::none();
                 };
                 match work::pick_file(&self.paths, &host, emulator, &self.other_file) {

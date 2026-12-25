@@ -56,7 +56,7 @@ impl Status {
         }
     }
 
-    pub(crate) fn warning(&self) -> Option<String> {
+    pub(crate) fn warning(&self) -> Option<Saying> {
         match self {
             Self::LoggedIn {
                 plain_text: Some(path),
@@ -80,11 +80,9 @@ fn logged_in(user_id: u64, username: Option<&str>) -> String {
 }
 
 /// `import gog --login`'s warning.
-fn plain_text_warning(path: &Path) -> String {
-    tr!(
-        "settings-login-plain-text-warning",
-        path = path.display().to_string()
-    )
+fn plain_text_warning(path: &Path) -> Saying {
+    let path = path.display().to_string();
+    Saying::said(move || tr!("settings-login-plain-text-warning", path = path.as_str()))
 }
 
 /// A login that worked. The Account row already says who is logged in, so
@@ -97,7 +95,7 @@ pub(crate) struct LoggedIn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoggedOut {
     pub(crate) status: Status,
-    pub(crate) result: String,
+    pub(crate) result: Saying,
 }
 
 #[derive(Debug, Clone)]
@@ -151,7 +149,7 @@ pub(crate) struct Settings {
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
     pub(crate) error: Option<Saying>,
-    pub(crate) result: Option<String>,
+    pub(crate) result: Option<Saying>,
     pub(crate) warning: Option<Saying>,
     /// Only the latest status lands.
     pub(crate) sequence: u64,
@@ -297,7 +295,7 @@ impl Settings {
                 }
                 match result {
                     Ok(status) => {
-                        self.warning = status.warning().map(Into::into);
+                        self.warning = status.warning();
                         self.status = Some(status);
                         self.status_error = None;
                     }
@@ -314,7 +312,7 @@ impl Settings {
                 let same_form = session.is_some() && session == self.input_session;
                 match result {
                     Ok(done) => {
-                        self.warning = done.status.warning().map(Into::into);
+                        self.warning = done.status.warning();
                         self.status = Some(done.status);
                         if same_form {
                             self.close_form();
@@ -405,11 +403,14 @@ pub(crate) fn login_with(
 pub(crate) fn logout_with(paths: &Paths, keyring: &dyn Keyring) -> Result<LoggedOut, Saying> {
     let out = account::logout(paths, keyring).map_err(one_line)?;
     let result = if !(out.removed.keyring || out.removed.file) {
-        tr!("settings-gog-login-absent")
+        Saying::said(|| tr!("settings-gog-login-absent"))
     } else {
         match out.user_id.filter(|_| out.cache_removed) {
-            Some(user_id) => tr!("settings-gog-logout-list", id = user_id.to_string()),
-            None => tr!("settings-gog-logout"),
+            Some(user_id) => {
+                let id = user_id.to_string();
+                Saying::said(move || tr!("settings-gog-logout-list", id = id.as_str()))
+            }
+            None => Saying::said(|| tr!("settings-gog-logout")),
         }
     };
     Ok(LoggedOut {

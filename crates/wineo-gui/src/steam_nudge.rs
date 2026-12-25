@@ -196,11 +196,7 @@ impl App {
                 self.outdate_reads()
             }
             Err(error) => {
-                self.flag_notice(
-                    error
-                        .worded()
-                        .within(|error| tr!("steam-dismiss-failed", error = error)),
-                );
+                self.flag_notice(error.framed(|error| tr!("steam-dismiss-failed", error = error)));
                 Task::none()
             }
         }

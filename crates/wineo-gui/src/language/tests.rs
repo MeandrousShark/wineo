@@ -32,6 +32,63 @@ fn no_code_flattens_an_error() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Each line of `source` that hands `Saying::plain` words made then and
+/// there, which would stay in the language they were made in.
+fn kept_words(source: &str) -> Vec<usize> {
+    const MADE: &[&str] = &["tr!(", ".whole()", ".within(", "language::"];
+    source
+        .match_indices("Saying::plain(")
+        .filter(|(at, opening)| {
+            let inside = &source[at + opening.len()..];
+            let mut depth = 1;
+            let end = inside.find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            });
+            let inside = &inside[..end.unwrap_or(inside.len())];
+            MADE.iter().any(|made| inside.contains(made))
+        })
+        .map(|(at, _)| source[..at].lines().count())
+        .collect()
+}
+
+/// A `Saying` has no `From<String>` outside tests, so `plain` is the only way
+/// to keep text as it is. This reads what's written inside its call: words
+/// put in a variable first, or in a plain `String` a page keeps, aren't seen.
+#[test]
+fn no_code_keeps_words_it_already_made() {
+    assert_eq!(
+        kept_words(
+            "a(Saying::plain(name));\n\
+             b(Saying::plain(\n    tr!(\"tray-quit\"),\n));\n\
+             c(Saying::plain(error.whole()));\n\
+             d(Saying::plain(name.to_owned()), tr!(\"tray-quit\"));\n"
+        ),
+        [2, 5]
+    );
+    let mut folders = vec![source().to_owned()];
+    let mut problems = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "rs")
+                && path != source().join("language/tests.rs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let found = kept_words(&text).into_iter();
+                problems.extend(found.map(|line| format!("{}:{line}", path.display())));
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "make these with `said` or `framed`:\n{}",
+        problems.join("\n")
+    );
+}
+
 #[test]
 fn a_hint_is_added_to_a_failure_once() {
     let hint = || "Finish it from the library.".to_owned();

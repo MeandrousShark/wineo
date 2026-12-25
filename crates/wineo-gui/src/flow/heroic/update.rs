@@ -374,7 +374,7 @@ impl Page {
             Event::SkipArt => {
                 self.error = None;
                 self.step = Step::Finished;
-                self.status = tr!("flow-heroic-finished").into();
+                self.status = Saying::said(|| tr!("flow-heroic-finished"));
                 Task::none()
             }
             Event::FinishedRegistered(generation, result) if generation == self.generation => {
@@ -392,7 +392,7 @@ impl Page {
 
     fn open_source_path(&mut self) -> Task<Event> {
         if self.source_path.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-config-needed").into());
+            self.error = Some(Saying::said(|| tr!("flow-heroic-config-needed")));
             return Task::none();
         }
         match self.paths.absolute(&self.source_path) {

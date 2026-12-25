@@ -89,14 +89,29 @@ impl Flag {
     }
 
     /// The notice when setting the flag to `value` fails with `error`.
-    fn failure(self, value: bool, title: &str, error: &Saying) -> String {
-        error.within(|error| match (self, value) {
-            (Self::Favorite, true) => tr!("notice-favorite-failed", title = title, error = error),
+    fn failure(self, value: bool, title: &str, error: Saying) -> Saying {
+        let title = title.to_owned();
+        error.framed(move |error| match (self, value) {
+            (Self::Favorite, true) => tr!(
+                "notice-favorite-failed",
+                title = title.as_str(),
+                error = error
+            ),
             (Self::Favorite, false) => {
-                tr!("notice-unfavorite-failed", title = title, error = error)
+                tr!(
+                    "notice-unfavorite-failed",
+                    title = title.as_str(),
+                    error = error
+                )
             }
-            (Self::Hidden, true) => tr!("notice-hide-failed", title = title, error = error),
-            (Self::Hidden, false) => tr!("notice-unhide-failed", title = title, error = error),
+            (Self::Hidden, true) => {
+                tr!("notice-hide-failed", title = title.as_str(), error = error)
+            }
+            (Self::Hidden, false) => tr!(
+                "notice-unhide-failed",
+                title = title.as_str(),
+                error = error
+            ),
         })
     }
 }
@@ -196,7 +211,7 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = flag.failure(value, &card.display_title, &Saying::top(&refused));
+            let notice = flag.failure(value, &card.display_title, Saying::top(&refused));
             self.flag_notice(notice);
             return Task::none();
         }
@@ -290,7 +305,7 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = saved.flag.failure(saved.value, title, &error);
+                let notice = saved.flag.failure(saved.value, title, error);
                 self.flag_notice(notice);
                 match saved.on_disk {
                     Some(on_disk) => self.set_flag(&saved.name, saved.flag, on_disk),
@@ -314,7 +329,7 @@ impl App {
         }
     }
 
-    pub(crate) fn flag_notice(&mut self, notice: String) {
+    pub(crate) fn flag_notice(&mut self, notice: Saying) {
         self.feature_notice = Some((notice, Instant::now() + NOTICE_TIME));
     }
 

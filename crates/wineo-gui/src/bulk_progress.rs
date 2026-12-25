@@ -103,8 +103,9 @@ pub(crate) fn save(
 
 /// The notice for a batch where `failed` of `total` games couldn't be
 /// written, naming them and the first reason.
-fn failure_notice(failed: &[(String, Saying)], total: usize) -> String {
-    failed[0].1.within(|reason| {
+fn failure_notice(failed: &[(String, Saying)], total: usize) -> Saying {
+    let failed = failed.to_vec();
+    failed[0].1.clone().framed(move |reason| {
         if total == 1 {
             return tr!(
                 "notice-progress-failed",
@@ -116,7 +117,7 @@ fn failure_notice(failed: &[(String, Saying)], total: usize) -> String {
             "bulk-progress-failed-some",
             count = failed.len(),
             total = total,
-            titles = crate::bulk_tags::failed_titles(failed),
+            titles = crate::bulk_tags::failed_titles(&failed),
             reason = reason
         )
     })

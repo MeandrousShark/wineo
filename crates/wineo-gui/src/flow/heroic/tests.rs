@@ -3057,13 +3057,14 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
     let root = tempdir().unwrap();
     let mut page = grid_page(root.path());
     let _ = page.update(Event::Toggle(DUSK));
-    wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::ImportSelected);
-    });
+    let _ = page.update(Event::ImportSelected);
     let title = page.listing.as_ref().unwrap().candidates[DUSK]
         .title
         .clone();
-    assert_eq!(page.status, format!("Pokin' around {title}..."));
+    assert_eq!(page.status, format!("Inspecting {title}..."));
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(page.status, format!("Pokin' around {title}..."));
+    });
 }
 
 /// Under the pseudo-locale every step of Haul in from Heroic shows only

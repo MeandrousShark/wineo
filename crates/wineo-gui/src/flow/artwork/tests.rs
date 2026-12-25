@@ -855,7 +855,7 @@ fn a_prefilled_pick_is_stored_under_its_name_until_removed_or_replaced() {
             Kind::Grid,
             &poster,
             "heroic-a.png".to_owned(),
-            "From Heroic",
+            "From Heroic".into(),
             image::Handle::from_rgba(1, 1, vec![0; 4]),
         )
     };

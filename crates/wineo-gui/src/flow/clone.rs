@@ -333,10 +333,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping").into();
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("status-canceling").into();
+                self.status = Saying::said(|| tr!("status-canceling"));
             }
         }
     }
@@ -523,12 +523,12 @@ impl Page {
             return Task::none();
         }
         if self.name.trim().is_empty() {
-            self.error = Some(tr!("flow-clone-name-needed").into());
+            self.error = Some(Saying::said(|| tr!("flow-clone-name-needed")));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
         self.step = Step::Working;
-        self.status = tr!("flow-clone-waiting").into();
+        self.status = Saying::said(|| tr!("flow-clone-waiting"));
         self.error = None;
         let generation = self.generation;
         let token = Token::new();
@@ -562,7 +562,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-clone-cloning").into();
+        self.status = Saying::said(|| tr!("flow-clone-cloning"));
         self.error = None;
         self.warning = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -1184,10 +1184,10 @@ mod tests {
         has(&shown(&page), "Toss this clone?");
         page.discard_prompt = false;
         page.name.clear();
+        let _ = page.submit();
         wineo_l10n::with_language("en-x-pirate", || {
-            let _ = page.submit();
+            assert_eq!(page.error.as_deref(), Some("Pick a name fer the clone."));
         });
-        assert_eq!(page.error.as_deref(), Some("Pick a name fer the clone."));
 
         let dependency = |name: &str| import::ExternalDependency {
             source: std::path::PathBuf::from(format!("/games/{name}")),

@@ -1037,9 +1037,9 @@ impl Page {
     pub(crate) fn can_reload(&self) -> bool {
         !self.saving && !self.loading() && self.changed_on_disk
     }
-    pub(crate) fn global_warning(&self) -> Option<&str> {
+    pub(crate) fn global_warning(&self) -> Option<&Saying> {
         self.editor()
-            .and_then(|editor| editor.info.global_warning.as_deref())
+            .and_then(|editor| editor.info.global_warning.as_ref())
     }
     fn reload(&mut self, paths: &Paths, mode: Mode) -> Task<Message> {
         self.reload_after(paths, mode, false)

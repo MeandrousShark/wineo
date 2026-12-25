@@ -1,5 +1,6 @@
 //! Edits to the environment's runner, builds, lists, title, and proxied entry.
 
+use crate::language::Saying;
 use wineo_core::components::Component;
 
 use super::refused;
@@ -13,7 +14,7 @@ impl Page {
         self.edited();
         if let Some(editor) = self.editor_mut() {
             if refused(editor.info.current.as_ref(), &choice) {
-                editor.refusal = Some(load::kind_mismatch());
+                editor.refusal = Some(Saying::said(load::kind_mismatch));
             } else {
                 editor.refusal = None;
                 editor.form.draft.runner = Some(choice.name);

@@ -67,7 +67,9 @@ pub(crate) enum Event {
     Refresh,
     Loaded(u64, Result<Vec<(String, bool)>, Saying>),
     Progress(u64, Saying),
-    Output(u64, String),
+    /// A line for the output, which is a transcript: once it's printed it
+    /// stays as it was worded, whatever the language does later.
+    Output(u64, Saying),
     LogStarted(u64),
     Finished(u64, Result<Option<i32>, Failure>),
     LogAction(iced::widget::text_editor::Action),
@@ -126,7 +128,7 @@ pub(crate) struct Page {
     extra: String,
     declared: Result<Vec<(String, bool)>, Saying>,
     status: Option<Saying>,
-    result: Option<String>,
+    result: Option<Saying>,
     error: Option<Saying>,
     output: String,
     log: LogView,
@@ -311,7 +313,7 @@ impl Page {
                 self.status = Some(status);
             }
             Event::Output(generation, line) if generation == self.generation => {
-                self.append_output(&line);
+                self.append_output(&line.whole());
             }
             Event::LogStarted(generation) if generation == self.generation => {
                 self.output.clear();
@@ -321,18 +323,19 @@ impl Page {
                 self.token = None;
                 self.status = None;
                 self.outcome = true;
+                let exec = self.kind == Kind::Exec;
                 self.result = Some(match result {
-                    Ok(Some(0)) if self.kind == Kind::Exec => tr!("tools-exec-exited-zero"),
-                    Ok(Some(0)) => tr!("tools-winetricks-finished"),
-                    Ok(Some(code)) if self.kind == Kind::Exec => {
-                        tr!("tools-exec-exited", code = code)
-                    }
-                    Ok(Some(code)) => tr!("tools-winetricks-exited", code = code),
-                    Ok(None) => tr!("tools-installed-missing"),
-                    Err(error) if error.canceled => tr!("tools-canceled"),
+                    Ok(code) => Saying::said(move || match code {
+                        Some(0) if exec => tr!("tools-exec-exited-zero"),
+                        Some(0) => tr!("tools-winetricks-finished"),
+                        Some(code) if exec => tr!("tools-exec-exited", code = code),
+                        Some(code) => tr!("tools-winetricks-exited", code = code),
+                        None => tr!("tools-installed-missing"),
+                    }),
+                    Err(error) if error.canceled => Saying::said(|| tr!("tools-canceled")),
                     Err(error) => error
                         .message
-                        .within(|error| tr!("tools-failed", error = error)),
+                        .framed(|error| tr!("tools-failed", error = error)),
                 });
                 return if self.kind == Kind::Winetricks {
                     self.refresh(paths)
@@ -402,7 +405,7 @@ impl Page {
         self.error = None;
         if matches!(work, Work::Exec) {
             if self.program.trim().is_empty() {
-                self.error = Some(tr!("tools-choose-program-error").into());
+                self.error = Some(Saying::said(|| tr!("tools-choose-program-error")));
                 return Task::none();
             }
             if let Err(error) = check_exec(paths, &self.name, &self.program, &self.variables) {
@@ -411,7 +414,7 @@ impl Page {
             }
         }
         if matches!(work, Work::Run) && self.verbs.is_empty() && self.extras.is_empty() {
-            self.error = Some(tr!("tools-add-verb-error").into());
+            self.error = Some(Saying::said(|| tr!("tools-add-verb-error")));
             return Task::none();
         }
         if matches!(work, Work::Run) && self.kind == Kind::Winetricks {
@@ -795,11 +798,8 @@ fn send_exec(
             generation,
             Saying::said(|| tr!("tools-running")),
         )),
-        ExecEvent::OutputLine(line) => Some(Event::Output(generation, line)),
-        ExecEvent::Notice(notice) => Some(Event::Output(
-            generation,
-            language::message(&notice).whole(),
-        )),
+        ExecEvent::OutputLine(line) => Some(Event::Output(generation, Saying::plain(line))),
+        ExecEvent::Notice(notice) => Some(Event::Output(generation, Saying::from(notice))),
         ExecEvent::Stopping => Some(Event::Progress(
             generation,
             Saying::said(|| tr!("tools-stopping")),
@@ -829,7 +829,9 @@ fn send_ensure(
                 generation,
                 Saying::said(move || tr!("tools-installing", verbs = language::list(&verbs))),
             )),
-            WinetricksEvent::OutputLine(line) => Some(Event::Output(generation, line)),
+            WinetricksEvent::OutputLine(line) => {
+                Some(Event::Output(generation, Saying::plain(line)))
+            }
             WinetricksEvent::Progress(step) => Some(Event::Progress(
                 generation,
                 Saying::said(move || {
@@ -852,7 +854,7 @@ fn send_ensure(
             )),
             WinetricksEvent::Warning(note) => Some(Event::Output(
                 generation,
-                tr!("tools-warning", note = language::message(&note).whole()),
+                Saying::from(note).framed(|note| tr!("tools-warning", note = note)),
             )),
             WinetricksEvent::Done(_) => None,
         },

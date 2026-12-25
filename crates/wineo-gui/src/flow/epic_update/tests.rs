@@ -92,7 +92,7 @@ fn an_update_is_reviewed_applied_and_reported_like_the_terminal() {
     .unwrap();
     assert_eq!(done.lines[0], "Updated offline-game.");
     assert!(
-        done.lines.contains(&"Offline Game: 1.0 -> 0.24".to_owned()),
+        done.lines.contains(&"Offline Game: 1.0 -> 0.24".into()),
         "{done:?}"
     );
     assert!(

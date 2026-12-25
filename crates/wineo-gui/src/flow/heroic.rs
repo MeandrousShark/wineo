@@ -76,7 +76,7 @@ pub(crate) enum Review {
         missing_build: Option<(Component, Option<String>)>,
         /// Worked out on the worker, since naming the launcher reads the
         /// disk.
-        runner_line: Option<String>,
+        runner_line: Option<Saying>,
     },
     Batch(LibraryPlan),
 }
@@ -208,10 +208,12 @@ impl ScopeDraft {
                 None
             } else {
                 Some(raw.parse::<u32>().map_err(|_| {
-                    tr!(
-                        "flow-heroic-gamescope-invalid",
-                        field = scope_number_label(index)
-                    )
+                    Saying::said(move || {
+                        tr!(
+                            "flow-heroic-gamescope-invalid",
+                            field = scope_number_label(index)
+                        )
+                    })
                 })?)
             };
         }
@@ -418,7 +420,7 @@ impl Page {
             art_identity: None,
             art_changed: false,
             token: None,
-            status: tr!("flow-heroic-finding").into(),
+            status: Saying::said(|| tr!("flow-heroic-finding")),
             results: Vec::new(),
             error: None,
             notes: Vec::new(),
@@ -472,7 +474,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -701,7 +703,7 @@ impl Page {
         // Choosing a source answers an open discard prompt with keep editing.
         self.leave_prompt = false;
         self.step = Step::Games;
-        self.status = tr!("flow-heroic-reading").into();
+        self.status = Saying::said(|| tr!("flow-heroic-reading"));
         self.error = None;
         self.listing = None;
         self.already.clear();
@@ -758,7 +760,8 @@ impl Page {
         }
         self.selected = Some(index);
         self.details_session = self.details_session.wrapping_add(1);
-        self.status = tr!("flow-heroic-inspecting", title = candidate.title.as_str()).into();
+        let title = candidate.title.clone();
+        self.status = Saying::said(move || tr!("flow-heroic-inspecting", title = title.as_str()));
         self.error = None;
         let paths = self.paths.clone();
         let source = listing.source.clone();
@@ -780,7 +783,7 @@ impl Page {
         self.prepared = None;
         self.details_session = self.details_session.wrapping_add(1);
         self.step = Step::Details;
-        self.status = tr!("flow-heroic-checking-runners").into();
+        self.status = Saying::said(|| tr!("flow-heroic-checking-runners"));
         let paths = self.paths.clone();
         let generation = self.next_generation();
         task::blocking(
@@ -829,7 +832,7 @@ impl Page {
                 Kind::Grid,
                 path,
                 heroic_import::poster_name(&candidate.id, *format),
-                tr!("flow-heroic-from-heroic"),
+                Saying::said(|| tr!("flow-heroic-from-heroic")),
                 handle.clone(),
             );
         }
@@ -863,7 +866,10 @@ impl Page {
     fn ineligible(&self, index: usize) -> Option<Saying> {
         let candidate = self.listing.as_ref()?.candidates.get(index)?;
         if let Some(name) = self.already.get(&candidate.id) {
-            return Some(tr!("flow-import-already-imported-tile", name = name.as_str()).into());
+            return Some({
+                let name = name.clone();
+                Saying::said(move || tr!("flow-import-already-imported-tile", name = name.as_str()))
+            });
         }
         heroic_import::blocker(candidate).map(|issue| issue.message.clone().into())
     }
@@ -963,19 +969,19 @@ impl Page {
 
     fn plan(&mut self) -> Task<Event> {
         if !self.draft.batch && !self.draft.argument_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-argument").into());
+            self.error = Some(Saying::said(|| tr!("flow-heroic-typed-argument")));
             return Task::none();
         }
         if !self.draft.batch && !self.draft.environment_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-environment").into());
+            self.error = Some(Saying::said(|| tr!("flow-heroic-typed-environment")));
             return Task::none();
         }
         if !self.draft.batch && !self.draft.gamescope.args_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-gamescope").into());
+            self.error = Some(Saying::said(|| tr!("flow-heroic-typed-gamescope")));
             return Task::none();
         }
         if !self.draft.batch && self.draft.unparsed_arguments.is_some() {
-            self.error = Some(tr!("flow-heroic-arguments-unparsed-error").into());
+            self.error = Some(Saying::said(|| tr!("flow-heroic-arguments-unparsed-error")));
             return Task::none();
         }
         if !self.draft.batch
@@ -989,7 +995,7 @@ impl Page {
         };
         let draft = self.draft.clone();
         self.error = None;
-        self.status = tr!("flow-heroic-checking-choices").into();
+        self.status = Saying::said(|| tr!("flow-heroic-checking-choices"));
         let paths = self.paths.clone();
         let selected = self.selected;
         let generation = self.next_generation();
@@ -1002,7 +1008,7 @@ impl Page {
     fn prerequisite(&mut self, operation: Prerequisite) -> Task<Event> {
         let token = Token::new();
         self.token = Some(token.clone());
-        self.status = operation.label().into();
+        self.status = operation.label();
         self.error = None;
         self.step = Step::Working;
         let generation = self.next_generation();
@@ -1038,7 +1044,7 @@ impl Page {
         self.results.clear();
         self.status = match &review {
             Review::Single { game, .. } => import_line(game.title(), None, None),
-            Review::Batch(_) => tr!("flow-heroic-importing").into(),
+            Review::Batch(_) => Saying::said(|| tr!("flow-heroic-importing")),
         };
         let generation = self.next_generation();
         let paths = self.paths.clone();
@@ -1180,7 +1186,7 @@ impl Page {
         };
         let paths = self.paths.clone();
         let generation = self.next_generation();
-        self.status = tr!("flow-heroic-finalizing").into();
+        self.status = Saying::said(|| tr!("flow-heroic-finalizing"));
         let identity = self.art_identity;
         task::blocking(
             move || {
@@ -1190,7 +1196,7 @@ impl Page {
                     Ok(changes) => Ok(changes
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|change| crate::settings::desktop_line(&change).into())
+                        .map(|change| crate::settings::desktop_line(&change))
                         .collect()),
                     // A note, since the import itself is done.
                     Err(artwork::EntriesError::LibraryUnreadable(sentence)) => Ok(vec![sentence]),

@@ -58,7 +58,7 @@ impl KeyStatus for Status {
         }
     }
 
-    fn warning(&self, paths: &Paths) -> Option<String> {
+    fn warning(&self, paths: &Paths) -> Option<Saying> {
         (self.source == Some(KeySource::File))
             .then(|| plain_text_warning(&steamgriddb::key_file(paths)))
     }
@@ -90,14 +90,14 @@ fn save_with(
     key: &str,
 ) -> Result<Saved, Saying> {
     if !steamgriddb::check_key(transport, key).map_err(one_line)? {
-        return Err(tr!("settings-steamgriddb-key-rejected").into());
+        return Err(Saying::said(|| tr!("settings-steamgriddb-key-rejected")));
     }
     let override_note = steamgriddb::overridden(lookup);
     let saved = steamgriddb::save_key(paths, keyring, key).map_err(one_line)?;
     Ok(key_settings::saved(
         saved,
         override_note,
-        &tr!("settings-steamgriddb-key-saved"),
+        Saying::said(|| tr!("settings-steamgriddb-key-saved")),
     ))
 }
 
@@ -111,8 +111,8 @@ fn remove_with(
     Ok(key_settings::removed(
         &removed,
         override_note,
-        &tr!("settings-steamgriddb-key-removed"),
-        &tr!("settings-steamgriddb-key-absent"),
+        Saying::said(|| tr!("settings-steamgriddb-key-removed")),
+        Saying::said(|| tr!("settings-steamgriddb-key-absent")),
     ))
 }
 

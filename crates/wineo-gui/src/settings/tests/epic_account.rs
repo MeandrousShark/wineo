@@ -44,7 +44,7 @@ fn an_epic_logout_lands_after_leaving_and_returning() {
         generation,
         sequence,
         None,
-        Ok("Removed the Epic login.".to_owned()),
+        Ok("Removed the Epic login.".into()),
     ))));
     assert!(!app.epic_work.pending());
     reopen_global(&mut app, &paths);

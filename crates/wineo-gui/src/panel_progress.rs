@@ -320,10 +320,11 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = Saying::top(&refused).within(|error| {
+            let title = card.display_title.clone();
+            let notice = Saying::top(&refused).framed(move |error| {
                 tr!(
                     "notice-progress-failed",
-                    title = card.display_title.as_str(),
+                    title = title.as_str(),
                     error = error
                 )
             });
@@ -401,9 +402,14 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = error
-                    .worded()
-                    .within(|error| tr!("notice-progress-failed", title = title, error = error));
+                let title = title.to_owned();
+                let notice = error.framed(move |error| {
+                    tr!(
+                        "notice-progress-failed",
+                        title = title.as_str(),
+                        error = error
+                    )
+                });
                 self.flag_notice(notice);
                 // A pick queued behind the failed write goes too.
                 self.show_progress(&saved.name, pending.before)

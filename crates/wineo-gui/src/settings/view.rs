@@ -1387,7 +1387,7 @@ pub(super) struct KeyRow<'a> {
     override_note: Option<String>,
     warning: Option<Saying>,
     status_error: Option<&'a Saying>,
-    result: Option<&'a str>,
+    result: Option<&'a Saying>,
     error: Option<&'a Saying>,
     hint: Option<String>,
     /// Whether a key is saved, so only the button that applies shows. None
@@ -1460,10 +1460,9 @@ fn provider_row<'a, S: KeyStatus>(
                 .status
                 .as_ref()
                 .and_then(|status| status.warning(paths))
-                .map(Into::into)
         }),
         status_error: settings.status_error.as_ref(),
-        result: settings.result.as_deref(),
+        result: settings.result.as_ref(),
         error: settings.error.as_ref(),
         hint: parts.hint,
         saved: settings
@@ -1549,7 +1548,7 @@ impl KeyRow<'_> {
         texts.extend(
             [
                 self.status_error.map(Saying::whole),
-                self.result.map(str::to_owned),
+                self.result.map(Saying::whole),
                 self.error.map(Saying::whole),
             ]
             .into_iter()
@@ -1718,7 +1717,7 @@ pub(super) fn gog_texts(settings: &super::gog::Settings) -> Vec<String> {
     texts.extend(
         [
             settings.status_error.as_ref().map(Saying::whole),
-            settings.result.clone(),
+            settings.result.as_ref().map(Saying::whole),
             settings.error.as_ref().map(Saying::whole),
         ]
         .into_iter()
@@ -2652,7 +2651,7 @@ fn add_target(
             unreadable,
         }) => {
             for notice in unreadable {
-                found = found.push(muted(notice.clone()));
+                found = found.push(muted(notice.whole()));
             }
             let mut shown: Vec<_> = programs.iter().collect();
             if editor.show_held_back {
@@ -2885,7 +2884,7 @@ fn list_chips(editor: &Editor, list: List, locked: bool, palette: Palette) -> El
             List::Tags => tr!("settings-tags-placeholder"),
         }
         .into(),
-        error: list.problem(items, input).map(Into::into),
+        error: list.problem(items, input).map(Saying::plain),
         on_input: Box::new(move |value| send(Event::ListInput(list, value))),
         on_add: send(Event::ListAdd(list)),
         on_remove: Box::new(move |index| send(Event::ListRemove(list, index))),

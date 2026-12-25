@@ -8,6 +8,7 @@ use iced::{Task, keyboard, window};
 use jiff::Timestamp;
 use wineo_core::library::CloseWindow;
 
+use crate::language::Saying;
 use crate::library::Card;
 use crate::tray::{self, Event, Menu, Row};
 use crate::{App, Message, OperationKind, SCROLL_ID};
@@ -224,7 +225,7 @@ impl App {
     /// A tray Play or Stop that can't go straight through: the window shows
     /// on that card with its panel open, where the reason or choice is, or
     /// as it is with `notice` when a page or flow is open.
-    pub(crate) fn tray_blocked(&mut self, name: String, notice: String) -> Task<Message> {
+    pub(crate) fn tray_blocked(&mut self, name: String, notice: Saying) -> Task<Message> {
         let show = self.show_window();
         if self.page_open() {
             self.flag_notice(notice);

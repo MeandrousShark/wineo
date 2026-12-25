@@ -94,7 +94,7 @@ impl Page {
         let available = match result {
             Ok(status) => {
                 let available = status.available();
-                self.steamgriddb.warning = status.warning(paths).map(Into::into);
+                self.steamgriddb.warning = status.warning(paths);
                 self.steamgriddb.status = Some(status);
                 self.steamgriddb.status_error = None;
                 available
@@ -257,7 +257,7 @@ impl Page {
         }
         match result {
             Ok(status) => {
-                self.steam_key.warning = status.warning(paths).map(Into::into);
+                self.steam_key.warning = status.warning(paths);
                 self.steam_key.status = Some(status);
                 self.steam_key.status_error = None;
             }

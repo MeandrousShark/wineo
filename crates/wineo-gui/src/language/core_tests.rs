@@ -77,7 +77,35 @@ fn toast(result: Result<Vec<CoreMessage>, CoreMessage>) -> String {
     app.toast = Some(removal::Toast::new(removed));
     app.change = Some(removal::Change::Restore { id, name });
     let _ = app.update(AppMessage::UndoFinished(app.change_generation, result));
-    app.toast.unwrap().text
+    app.toast.unwrap().text.whole()
+}
+
+/// The toast stays up through a switch, before the undo and after it.
+#[test]
+fn a_toast_follows_a_switch_of_language() {
+    let (home, removed) = removed("kept");
+    let mut app = App::boot(home.paths.clone()).0;
+    let (id, name) = (removed.id.clone(), removed.name.clone());
+    let toast = removal::Toast::new(removed);
+    let redrawn = |toast: &removal::Toast| {
+        let english = toast.text.whole();
+        assert!(english.contains(&name), "{english}");
+        super::redraw_tests::redrawn(&toast.text, &english, &[&name]);
+    };
+    redrawn(&toast);
+    app.toast = Some(toast);
+    app.change = Some(removal::Change::Restore {
+        id,
+        name: name.clone(),
+    });
+    let _ = app.update(AppMessage::UndoFinished(
+        app.change_generation,
+        Ok(vec![super::sweep::core_failure()]),
+    ));
+    let toast = app.toast.unwrap();
+    assert!(toast.text.contains("ystrad"), "{}", toast.text);
+    let english = toast.text.whole();
+    super::redraw_tests::redrawn(&toast.text, &english, &[&name, "ystrad"]);
 }
 
 #[track_caller]

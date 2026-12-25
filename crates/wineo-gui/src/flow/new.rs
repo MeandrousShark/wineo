@@ -202,7 +202,7 @@ pub(crate) struct Review {
     runner: Option<Runner>,
     /// The runner as the review shows it, worked out on the worker since
     /// naming its launcher reads the disk.
-    runner_row: Option<String>,
+    runner_row: Option<Saying>,
     template: Option<Template>,
     arch: Arch,
     prefix: Option<PathBuf>,
@@ -401,7 +401,7 @@ pub(crate) enum Event {
     /// The identity is the one to carry on with after the add's own write.
     TargetAdded(
         u64,
-        Result<Vec<String>, Saying>,
+        Result<Vec<Saying>, Saying>,
         Option<EnvironmentIdentity>,
     ),
     Options(Result<Options, Saying>),
@@ -622,10 +622,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping").into();
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("new-canceling").into();
+                self.status = Saying::said(|| tr!("new-canceling"));
             }
         }
     }
@@ -819,11 +819,11 @@ impl Page {
     /// What `validate` finds, said quietly for a blank field the user hasn't
     /// touched yet.
     fn problem(&self) -> Option<Problem> {
-        let reason = |touched: bool, reason: String| {
+        let reason = |touched: bool, reason: Saying| {
             if touched {
-                Problem::Error(reason.into())
+                Problem::Error(reason)
             } else {
-                Problem::Untouched(reason.into())
+                Problem::Untouched(reason)
             }
         };
         let draft = &self.draft;
@@ -832,16 +832,19 @@ impl Page {
             .as_deref()
             .is_none_or(|name| name.trim().is_empty());
         if draft.title.trim().is_empty() && no_override {
-            return Some(reason(self.name_touched, tr!("new-enter-name")));
+            return Some(reason(
+                self.name_touched,
+                Saying::said(|| tr!("new-enter-name")),
+            ));
         }
         if let Err(error) = self.validate_name() {
             return Some(Problem::Error(error));
         }
         if draft.source != Source::Empty && draft.path.trim().is_empty() {
             let field = if draft.source == Source::Installer {
-                tr!("new-choose-installer")
+                Saying::said(|| tr!("new-choose-installer"))
             } else {
-                tr!("new-choose-program")
+                Saying::said(|| tr!("new-choose-program"))
             };
             return Some(reason(self.path_touched, field));
         }
@@ -887,10 +890,10 @@ impl Page {
     fn validate(&self) -> Result<(), Saying> {
         self.validate_name()?;
         if self.draft.source != Source::Empty && self.draft.path.trim().is_empty() {
-            return Err(tr!("new-choose-executable").into());
+            return Err(Saying::said(|| tr!("new-choose-executable")));
         }
         if self.draft.kind == Kind::Native && self.draft.source == Source::Installer {
-            return Err(tr!("new-native-installer").into());
+            return Err(Saying::said(|| tr!("new-native-installer")));
         }
         Ok(())
     }
@@ -898,16 +901,19 @@ impl Page {
     fn validate_name(&self) -> Result<(), Saying> {
         let name = self.draft.environment_name();
         if name.is_empty() {
-            return Err(tr!("new-name-no-letters").into());
+            return Err(Saying::said(|| tr!("new-name-no-letters")));
         }
         if let Some(problem) = name::problem(&name) {
             return Err(problem.into());
         }
         if name.len() > name::TITLE_MAX {
-            return Err(tr!("new-name-too-long").into());
+            return Err(Saying::said(|| tr!("new-name-too-long")));
         }
         if self.paths.environment_config(&name).exists() {
-            return Err(tr!("new-name-taken", name = name.as_str()).into());
+            return Err({
+                let name = name.clone();
+                Saying::said(move || tr!("new-name-taken", name = name.as_str()))
+            });
         }
         // The Name is written as the title and core refuses a bad one at
         // create, so catch it here, where the field can still be fixed.
@@ -942,7 +948,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.stage = Stage::Working;
-        self.status = tr!("new-creating").into();
+        self.status = Saying::said(|| tr!("new-creating"));
         self.log.clear();
         self.log_view = LogView::default();
         let (sender, receiver) = unbounded();
@@ -1009,7 +1015,8 @@ impl Page {
         self.token = Some(token.clone());
         self.downloading = Some(provider);
         self.stage = Stage::Working;
-        self.status = tr!("new-finding-release", provider = provider.to_string()).into();
+        let named = provider.to_string();
+        self.status = Saying::said(move || tr!("new-finding-release", provider = named.as_str()));
         let (sender, receiver) = unbounded();
         let work = task::blocking(
             move || {
@@ -1082,7 +1089,7 @@ impl Page {
         self.token = None;
         self.fetching = true;
         self.stage = Stage::Working;
-        self.status = tr!("flows-fetching-art").into();
+        self.status = Saying::said(|| tr!("flows-fetching-art"));
         let paths = self.paths.clone();
         let name = self.draft.environment_name();
         let title = self.draft.target_title().unwrap_or_else(|| name.clone());
@@ -1107,7 +1114,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flows-skipping-art").into();
+            self.status = Saying::said(|| tr!("flows-skipping-art"));
         }
     }
 
@@ -1145,7 +1152,7 @@ impl Page {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.stage = Stage::Working;
-        self.status = tr!("new-adding-target").into();
+        self.status = Saying::said(|| tr!("new-adding-target"));
         task::blocking_value(
             move || {
                 let mut identity = identity;
@@ -1169,7 +1176,7 @@ impl Page {
         title: Option<String>,
         desktop: bool,
         identity: &mut Option<EnvironmentIdentity>,
-    ) -> Result<Vec<String>, Saying> {
+    ) -> Result<Vec<Saying>, Saying> {
         // A target is never added to a replacement, and the flow keeps what
         // it held, so its art step reads "changed" too.
         if let Some(held) = *identity
@@ -1198,7 +1205,7 @@ impl Page {
         match targets::write(paths, name, &batch).map_err(|e| Saying::top(&e))? {
             Written::Saved => {}
             Written::Changed(_) => {
-                return Err(tr!("flows-targets-changed").into());
+                return Err(Saying::said(|| tr!("flows-targets-changed")));
             }
         }
         // Gone since the write, it keeps the one it had, which then reads
@@ -1216,15 +1223,15 @@ impl Page {
             desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
                 .err()
                 .map(|error| {
-                    language::top(&error)
-                        .within(|error| tr!("flows-desktop-entry-error", error = error))
+                    Saying::top(&error)
+                        .framed(|error| tr!("flows-desktop-entry-error", error = error))
                 })
         } else {
             desktop::reconcile_native(paths, &global, &environment)
                 .err()
                 .map(|error| {
-                    language::top(&error)
-                        .within(|error| tr!("flows-desktop-entry-error", error = error))
+                    Saying::top(&error)
+                        .framed(|error| tr!("flows-desktop-entry-error", error = error))
                 })
         };
         Ok(note.into_iter().collect())
@@ -1523,7 +1530,7 @@ impl Page {
                     Ok(notes) => {
                         if let Some(report) = &mut self.report {
                             report.playable = true;
-                            report.notes.extend(notes.into_iter().map(Into::into));
+                            report.notes.extend(notes);
                         }
                         return self.finish();
                     }
@@ -1569,7 +1576,7 @@ impl Page {
                 let paths = self.paths.clone();
                 let name = self.draft.environment_name();
                 self.stage = Stage::Working;
-                self.status = tr!("new-cleaning-up").into();
+                self.status = Saying::said(|| tr!("new-cleaning-up"));
                 return task::blocking(
                     move || {
                         let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
@@ -1604,7 +1611,7 @@ impl Page {
                         }
                     }
                     Ok(false) => {
-                        self.error = Some(tr!("new-cleanup-unresolved").into());
+                        self.error = Some(Saying::said(|| tr!("new-cleanup-unresolved")));
                         return self.finish();
                     }
                     Err(error) => {
@@ -2402,7 +2409,7 @@ fn summary_groups(
     if draft.kind == Kind::Windows {
         let mut runtime = Vec::new();
         if let Some(row) = &review.runner_row {
-            runtime.push((tr!("new-field-runner"), row.clone()));
+            runtime.push((tr!("new-field-runner"), row.whole()));
         } else if let Some(Prerequisite::Runner(name)) = &review.prerequisite {
             runtime.push((
                 tr!("new-field-runner"),
@@ -2751,7 +2758,10 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, Saying> {
     let name = draft.environment_name();
     let name = name.as_str();
     if paths.environment_config(name).exists() {
-        return Err(tr!("new-name-taken", name = name).into());
+        return Err({
+            let name = name.to_owned();
+            Saying::said(move || tr!("new-name-taken", name = name.as_str()))
+        });
     }
     if draft.kind == Kind::Native {
         if draft.source == Source::Executable {
@@ -2774,7 +2784,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, Saying> {
         launch::check_program_path(paths, &draft.path).map_err(|error| Saying::top(&error))?;
         let lower = draft.path.to_ascii_lowercase();
         if !lower.ends_with(".exe") && !lower.ends_with(".msi") {
-            return Err(tr!("new-not-exe-or-msi").into());
+            return Err(Saying::said(|| tr!("new-not-exe-or-msi")));
         }
     }
     let template = if draft.template.is_empty() {
@@ -2864,7 +2874,10 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, Saying> {
             )
         };
         if !installer.as_ref().is_some_and(|path| path.is_file()) {
-            return Err(tr!("new-installer-not-found", path = draft.path.as_str()).into());
+            return Err({
+                let path = draft.path.clone();
+                Saying::said(move || tr!("new-installer-not-found", path = path.as_str()))
+            });
         }
     }
     let adopted = wineo_core::prefix::is_prefix(&actual);
@@ -2874,7 +2887,10 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, Saying> {
             .next()
             .is_some();
         if occupied {
-            return Err(tr!("new-prefix-occupied", path = prefix.display().to_string()).into());
+            return Err({
+                let path = prefix.display().to_string();
+                Saying::said(move || tr!("new-prefix-occupied", path = path.as_str()))
+            });
         }
     }
     let dropped = template.as_ref().and_then(|template| {
@@ -2933,7 +2949,10 @@ fn component_provider(component: &str) -> Result<Provider, Saying> {
     match component {
         "dxvk" => Ok(Provider::Dxvk),
         "vkd3d" => Ok(Provider::Vkd3d),
-        _ => Err(tr!("new-no-provider", component = component).into()),
+        _ => Err({
+            let component = component.to_owned();
+            Saying::said(move || tr!("new-no-provider", component = component.as_str()))
+        }),
     }
 }
 

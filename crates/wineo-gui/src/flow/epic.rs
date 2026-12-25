@@ -105,7 +105,7 @@ pub(crate) struct Page {
     paths: Paths,
     generation: u64,
     listing: Option<Listing>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     action: Option<Action>,
     install: Option<Box<Install>>,
@@ -151,7 +151,7 @@ impl Page {
             paths,
             generation: 0,
             listing: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             action: None,
             install: None,
@@ -303,7 +303,7 @@ impl Page {
         self.listing = None;
         self.posters.found.clear();
         self.posters.stop(&mut self.grid);
-        self.status = tr!("epic-reading");
+        self.status = Saying::said(|| tr!("epic-reading"));
         let generation = self.next_generation();
         let token = self.list_job.start(generation);
         let paths = self.paths.clone();
@@ -502,8 +502,8 @@ impl Page {
                     Tile {
                         title: &game.title,
                         poster: self.posters.get(&game.app),
-                        reason: reason.map(Into::into),
-                        note: note.map(Into::into),
+                        reason: reason.map(Saying::plain),
+                        note: note.map(Saying::plain),
                         chosen: false,
                         focus_ring: self.grid.focus_ring(index),
                         // As GOG's grid: nearly every game here isn't
@@ -575,7 +575,7 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
         Found::Usable(legendary) => match owned::load(&legendary, false, token) {
             Ok(owned) => Some(owned),
             Err(Error::LoggedOut) => {
-                listing.notes.push(logged_out().into());
+                listing.notes.push(Saying::said(logged_out));
                 None
             }
             Err(error) => {
@@ -597,7 +597,7 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
             match owned::cached(paths) {
                 Some(owned) => {
                     let note = match &why {
-                        None => tr!("epic-saved-list-no-legendary").into(),
+                        None => Saying::said(|| tr!("epic-saved-list-no-legendary")),
                         Some(why) => {
                             let why = why.clone();
                             Saying::made(move || {
@@ -611,7 +611,7 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
                 None => {
                     listing
                         .notes
-                        .push(why.unwrap_or_else(|| logged_out().into()));
+                        .push(why.unwrap_or_else(|| Saying::said(logged_out)));
                     None
                 }
             }

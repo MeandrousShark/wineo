@@ -520,7 +520,7 @@ fn a_room_of_zero_or_less_draws_nothing() {
 fn the_other_toasts_stay_centered_in_the_window_above_the_bar() {
     let (_home, mut app) = docked(Style::Xbox);
     let notice = "A notice over the library";
-    app.feature_notice = Some((notice.to_owned(), std::time::Instant::now()));
+    app.feature_notice = Some((notice.into(), std::time::Instant::now()));
     let shown = seen(&app);
     let (_, bounds) = shown
         .texts

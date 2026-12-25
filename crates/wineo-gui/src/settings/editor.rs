@@ -24,7 +24,7 @@ pub(crate) struct Editor {
     pub(crate) info: Loaded,
     pub(crate) form: Form,
     /// Why the last runner picked was refused.
-    pub(crate) refusal: Option<String>,
+    pub(crate) refusal: Option<Saying>,
     /// An extra gamescope arg typed but not added yet.
     pub(crate) args_input: String,
     /// Why the last build picked was refused.

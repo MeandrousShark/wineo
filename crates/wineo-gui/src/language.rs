@@ -141,6 +141,14 @@ impl Default for Saying {
 }
 
 impl Saying {
+    /// Text that stays as it is in every language, like a name, a path, or
+    /// what someone typed, or that's made for one draw and never kept. Words
+    /// the app keeps go through `said`, or a switch of language leaves them as
+    /// they were.
+    pub(crate) fn plain(text: impl Into<String>) -> Self {
+        Self::Own(text.into())
+    }
+
     /// Everything `error` says, like `{error:#}`.
     pub(crate) fn of(error: &anyhow::Error) -> Self {
         match error.downcast_ref::<Around>() {
@@ -434,12 +442,16 @@ impl PartialEq for Saying {
 
 impl Eq for Saying {}
 
+/// Only for tests. The app's code calls `plain`, so its own words can't become
+/// text nothing rewords without it showing.
+#[cfg(test)]
 impl From<String> for Saying {
     fn from(text: String) -> Self {
         Self::Own(text)
     }
 }
 
+#[cfg(test)]
 impl From<&str> for Saying {
     fn from(text: &str) -> Self {
         Self::Own(text.to_owned())

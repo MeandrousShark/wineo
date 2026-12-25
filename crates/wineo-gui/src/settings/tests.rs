@@ -102,7 +102,7 @@ fn steamgriddb_key_save_and_remove_results_stay_outside_the_save_bar() {
                     override_note: false,
                 },
                 warning: None,
-                result: Some("Saved the SteamGridDB key to the keyring".to_owned()),
+                result: Some("Saved the SteamGridDB key to the keyring".into()),
             }),
         ),
     );
@@ -140,7 +140,7 @@ fn steamgriddb_key_save_and_remove_results_stay_outside_the_save_bar() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the SteamGridDB key".to_owned(),
+                result: "Removed the SteamGridDB key".into(),
             }),
         ),
     );
@@ -278,7 +278,7 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
                     override_note: false,
                 },
                 warning: None,
-                result: Some("Saved the Steam Web API key to the keyring".to_owned()),
+                result: Some("Saved the Steam Web API key to the keyring".into()),
             }),
         ),
     );
@@ -320,7 +320,7 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the Steam Web API key".to_owned(),
+                result: "Removed the Steam Web API key".into(),
             }),
         ),
     );
@@ -353,7 +353,7 @@ fn steam_key_results_for_a_closed_page_are_dropped() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the Steam Web API key".to_owned(),
+                result: "Removed the Steam Web API key".into(),
             }),
         ),
     );
@@ -1077,7 +1077,7 @@ fn apply(page: &Page, paths: &Paths) -> wineo_core::settings::Applied {
 fn saved(page: &mut Page, paths: &Paths, lines: &[&str], failed: Option<&str>) {
     page.saving = true;
     let report = Report {
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        lines: lines.iter().map(|line| (*line).into()).collect(),
         failed: failed.map(str::to_owned).map(Into::into),
         checkup: false,
         created: Vec::new(),
@@ -2376,7 +2376,7 @@ fn steam_saved(ok: bool) -> Result<steam_key::Saved, Saying> {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the Steam Web API key to the keyring".to_owned()),
+            result: Some("Saved the Steam Web API key to the keyring".into()),
         })
     } else {
         Err("Couldn't check the key: Steam rejected the Web API key"
@@ -2488,7 +2488,7 @@ fn gog_logout_result_lands_after_leaving_and_returning() {
         None,
         Ok(gog::LoggedOut {
             status: gog::Status::LoggedOut,
-            result: "Removed the GOG login.".to_owned(),
+            result: "Removed the GOG login.".into(),
         }),
     ))));
     assert!(!app.gog_work.pending());
@@ -2632,7 +2632,7 @@ fn key_save_result_lands_after_leaving_and_returning_to_global_settings() {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the SteamGridDB key to the keyring".to_owned()),
+            result: Some("Saved the SteamGridDB key to the keyring".into()),
         }),
     )));
     assert!(app.steamgriddb_late_result.is_some());
@@ -2741,7 +2741,7 @@ fn completed_save_drops_an_older_status_result() {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the SteamGridDB key".to_owned()),
+            result: Some("Saved the SteamGridDB key".into()),
         }),
     )));
 
@@ -2848,7 +2848,7 @@ fn old_key_operation_results_leave_a_new_input_session_untouched() {
                         source: None,
                         override_note: false,
                     },
-                    result: "Old remove completed".to_owned(),
+                    result: "Old remove completed".into(),
                 }),
             )
         } else {
@@ -2862,7 +2862,7 @@ fn old_key_operation_results_leave_a_new_input_session_untouched() {
                         override_note: false,
                     },
                     warning: None,
-                    result: Some("Old save completed".to_owned()),
+                    result: Some("Old save completed".into()),
                 }),
             )
         };
@@ -3931,6 +3931,63 @@ fn a_save_that_fell_back_to_default_settings_says_so() {
             "Warning: again later"
         ]
     );
+}
+
+/// What a save says it did, one of each line.
+#[test]
+fn a_saves_report_is_worded_when_its_drawn() {
+    use wineo_core::components::Component;
+    use wineo_core::desktop::Change as Desktop;
+    use wineo_core::install::Change;
+    use wineo_core::settings::Applied;
+    let applied = Applied {
+        warnings: vec![crate::language::sweep::core_failure()],
+        components: vec![
+            Change::Installed {
+                component: Component::Dxvk,
+                build: "2.7".into(),
+            },
+            Change::Replaced {
+                component: Component::Vkd3d,
+                from: "2.1".into(),
+                to: "2.2".into(),
+            },
+            Change::Removed {
+                component: Component::Dxvk,
+                build: "2.7".into(),
+            },
+        ],
+        desktop: vec![
+            Desktop::Wrote {
+                target: "pellix".into(),
+                icon: true,
+            },
+            Desktop::Updated {
+                target: "pellix".into(),
+            },
+            Desktop::Skipped {
+                target: "pellix".into(),
+                reason: crate::language::sweep::core_failure(),
+            },
+        ],
+        changed_runner: Some("qorvel".into()),
+        running: true,
+        ..Applied::default()
+    };
+    let lines = load::report("hades", applied).lines;
+    assert_eq!(lines.len(), 9);
+    for line in lines {
+        let english = line.whole();
+        let data = [
+            "ystrad",
+            "pellix",
+            "qorvel",
+            "hades",
+            "DXVK",
+            "VKD3D-Proton",
+        ];
+        crate::language::redraw_tests::redrawn(&line, &english, &data);
+    }
 }
 
 mod cmd_keys;

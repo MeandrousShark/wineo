@@ -103,7 +103,7 @@ pub(crate) struct Toast {
     /// Tells this toast from a later one, for answers still in flight.
     serial: u64,
     pub(crate) name: String,
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     pub(crate) remaining: Duration,
     pub(crate) hovered: bool,
     pub(crate) focused: bool,
@@ -124,29 +124,35 @@ impl Toast {
     }
 
     pub(crate) fn new(entry: Entry) -> Self {
+        let snapshots_kept = entry.snapshots_left.as_ref().is_some_and(|snapshots| {
+            snapshots.is_dir()
+                && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
+        });
+        let prefix_kept = entry.prefix_left.is_some() && entry.prefix_present == Some(true);
+        let (name, desktop_removed) = (entry.name.clone(), entry.desktop_removed);
+        let warnings = entry.warnings.clone();
         // Whole sentences, each its own message, so a language words each
         // one its own way.
-        let mut sentences = vec![tr!("toast-removed", name = entry.name.as_str())];
-        if entry.prefix_left.is_some() && entry.prefix_present == Some(true) {
-            sentences.push(tr!("toast-prefix-kept"));
-        }
-        if entry.desktop_removed > 0 {
-            sentences.push(tr!(
-                "toast-desktop-entries-removed",
-                count = entry.desktop_removed
-            ));
-        }
-        let mut kept = Vec::new();
-        for warning in &entry.warnings {
-            sentences.push(toast_warning(warning, &mut kept));
-        }
-        if let Some(snapshots) = &entry.snapshots_left
-            && snapshots.is_dir()
-            && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
-        {
-            sentences.push(tr!("toast-snapshots-kept"));
-        }
-        let text = toast_text(&sentences, kept);
+        let text = Saying::said(move || {
+            let mut sentences = vec![tr!("toast-removed", name = name.as_str())];
+            if prefix_kept {
+                sentences.push(tr!("toast-prefix-kept"));
+            }
+            if desktop_removed > 0 {
+                sentences.push(tr!(
+                    "toast-desktop-entries-removed",
+                    count = desktop_removed
+                ));
+            }
+            let mut kept = Vec::new();
+            for warning in &warnings {
+                sentences.push(toast_warning(warning, &mut kept));
+            }
+            if snapshots_kept {
+                sentences.push(tr!("toast-snapshots-kept"));
+            }
+            toast_text(&sentences, kept)
+        });
         static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             id: entry.id,
@@ -723,24 +729,24 @@ impl App {
                 Ok(notes) if notes.is_empty() => self.toast = None,
                 // Kept up for a moment so what the restore said isn't lost.
                 Ok(notes) => {
-                    let mut sentences = vec![tr!("toast-restored", name = toast.name.as_str())];
-                    let mut kept = Vec::new();
-                    for note in &notes {
-                        sentences.push(toast_warning(note, &mut kept));
-                    }
-                    toast.text = toast_text(&sentences, kept);
+                    let name = toast.name.clone();
+                    toast.text = Saying::said(move || {
+                        let mut sentences = vec![tr!("toast-restored", name = name.as_str())];
+                        let mut kept = Vec::new();
+                        for note in &notes {
+                            sentences.push(toast_warning(note, &mut kept));
+                        }
+                        toast_text(&sentences, kept)
+                    });
                     toast.restored = true;
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
                 Err(error) => {
                     // A failure can span lines, which the toast can't.
-                    toast.text = language::message(&error.one_line()).within(|error| {
-                        tr!(
-                            "toast-restore-failed",
-                            name = toast.name.as_str(),
-                            error = error
-                        )
+                    let name = toast.name.clone();
+                    toast.text = Saying::from(error.one_line()).framed(move |error| {
+                        tr!("toast-restore-failed", name = name.as_str(), error = error)
                     });
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();

@@ -626,10 +626,11 @@ fn planning_again_reads_in_pirate_english() {
     };
     let review = review(&epic, &game, &choices());
     let mut page = page_with(&epic, game, review);
+    let _ = page.update(Event::FolderDone);
+    assert_eq!(page.status, "Checking Dlc Game with Epic...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::FolderDone);
+        assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     });
-    assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     assert!(epic.sweep().is_empty());
 }
 

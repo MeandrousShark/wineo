@@ -247,7 +247,7 @@ pub(crate) fn load_with(
     let Some(mut session) =
         Session::open(paths, keyring, client).map_err(|error| Saying::top(&error))?
     else {
-        return Err(crate::flow::logged_out().into());
+        return Err(Saying::said(crate::flow::logged_out));
     };
     match listing::list(paths, &mut session, name, entered, false, false) {
         Ok(listing) => Ok(Loaded::Galaxy(Box::new(listing))),

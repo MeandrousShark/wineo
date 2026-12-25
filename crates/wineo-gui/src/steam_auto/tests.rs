@@ -911,7 +911,7 @@ fn the_toast_stacks_with_the_undo_toast_and_the_notice() {
     let name = app.cards[0].name.clone();
     let entry = wineo_core::trash::remove(&app.paths, &name, false).unwrap();
     app.toast = Some(crate::removal::Toast::new(entry));
-    app.flag_notice("Something".to_owned());
+    app.flag_notice("Something".into());
     let _ = app.update(Message::ToastHover(false));
     assert!(app.toast.is_some());
     assert!(app.feature_notice.is_some());
@@ -969,7 +969,7 @@ fn toasts_coming_and_going_above_undo_leave_its_focus_alone() {
     assert!(app.import_toast.text().is_some());
     let steps: [fn(&mut App); 4] = [
         |_| {},
-        |app| app.flag_notice("Something".to_owned()),
+        |app| app.flag_notice("Something".into()),
         |app| {
             app.import_toast
                 .set_deadline(Instant::now() - Duration::from_secs(1))
