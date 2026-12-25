@@ -3,6 +3,7 @@
 use wineo_l10n::{find, with_catalog};
 
 use super::setup::{scripted, with_setup};
+use super::update::game_200;
 use super::*;
 use crate::gog::update::galaxy::present::{Label, Reporter, Wording, follow_rows};
 use crate::gog::update::galaxy::record::Follow;
@@ -177,4 +178,36 @@ core-gog-galaxy-progress-setup = STEP { $number }/{ $total } { $step }
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0].1, own);
     }
+}
+
+/// Each product's change is found by its id, since two can have one label.
+#[test]
+fn a_game_titled_like_its_dlc_reports_its_own_change() {
+    let fx = Fixture::new();
+    let title = format!("Fake Game - DLC {DLC} ({DLC})");
+    {
+        let mut gog = fx.gog.lock().unwrap();
+        gog.title = Some(title.clone());
+        gog.dlc = vec![DLC];
+    }
+    let dlc = |bytes| FakeDepot::new(DLC).file(FakeFile::new("Data\\dlc.dat", bytes));
+    fx.content
+        .add_build(Fixture::game("100").depot(dlc(b"one")));
+    fx.install();
+    fx.gog.lock().unwrap().newest_first = true;
+    fx.content.add_build(game_200().depot(dlc(b"two")));
+    let plan = fx.update_plan();
+    let updated = fx.apply_update(&plan).unwrap();
+    let changes: Vec<(String, String)> = plan
+        .changes(&fx.paths, &updated)
+        .into_iter()
+        .map(|(label, change)| (label.to_string(), change.to_string()))
+        .collect();
+    assert_eq!(
+        changes,
+        [
+            (title.clone(), "v100 -> v200".to_owned()),
+            (title, "v200".to_owned())
+        ]
+    );
 }

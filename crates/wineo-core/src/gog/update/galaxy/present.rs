@@ -359,15 +359,14 @@ impl Plan {
     /// the review showed them.
     pub fn changes(&self, _paths: &Paths, updated: &Updated) -> Vec<(Text, Text)> {
         let rows = self.product_rows();
-        let labels = self.product_labels();
         updated
             .products
             .iter()
             .filter(|product| product.status == ProductStatus::Installed)
             .filter_map(|product| {
-                let label = labels.get(&product.id)?;
+                // By id, since a base game can be titled like one of its DLC.
                 rows.iter()
-                    .find(|(_, name, _)| name == label)
+                    .find(|(id, ..)| *id == product.id)
                     .map(|(_, label, value)| (label.clone(), value.clone()))
             })
             .collect()
