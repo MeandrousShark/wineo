@@ -8,7 +8,7 @@ use crate::common;
 
 use std::process::{Command, Output};
 
-use common::pseudo::{Sweep, core_composed, pseudo, shown};
+use common::pseudo::{Sweep, outside_text, pseudo, shown};
 use common::pty::Pty;
 use common::{Fixture, assert_success, stderr, stdout};
 
@@ -18,21 +18,31 @@ fn run(mut command: Command, args: &[&str]) -> Output {
 
 /// Both streams of `args` under the pseudo-locale, each noted as a place.
 fn look(sweep: &mut Sweep, f: &Fixture, args: &[&str], data: &[&str]) -> Output {
-    look_with_core(sweep, f, args, data, &[])
+    look_with_outside(sweep, f, args, data, &[])
 }
 
-/// `look`, letting core's values through for this one command.
-fn look_with_core(
+/// `look`, letting another program's words through for this one command.
+fn look_with_outside(
     sweep: &mut Sweep,
     f: &Fixture,
     args: &[&str],
     data: &[&str],
-    core: &[String],
+    outside: &[String],
 ) -> Output {
     let output = run(pseudo(f), args);
     let place = args.join(" ");
-    sweep.look_with_core(&format!("{place} (stdout)"), &stdout(&output), data, core);
-    sweep.look_with_core(&format!("{place} (stderr)"), &stderr(&output), data, core);
+    sweep.look_with_outside(
+        &format!("{place} (stdout)"),
+        &stdout(&output),
+        data,
+        outside,
+    );
+    sweep.look_with_outside(
+        &format!("{place} (stderr)"),
+        &stderr(&output),
+        data,
+        outside,
+    );
     output
 }
 
@@ -98,19 +108,18 @@ fn tables_summaries_and_plurals_are_bracketed() {
     let f = library();
     let mut data = data(&f);
     let mut sweep = Sweep::default();
-    // Runner aliases are names, and one nothing installed answers shows
-    // core's reason in its row.
+    // Runner aliases are names.
     let paths = f.paths();
     let runners = wineo_core::runners::Runners::new(&paths, &Default::default()).unwrap();
     let listing = runners.list().unwrap();
-    let mut unavailable = Vec::new();
-    for candidate in runners.candidates(&listing) {
-        data.push(candidate.name);
-        if let Err(error) = candidate.runner {
-            unavailable.push(error.to_string());
-        }
-    }
-    let unavailable = core_composed(unavailable);
+    data.extend(
+        runners
+            .candidates(&listing)
+            .into_iter()
+            .map(|candidate| candidate.name),
+    );
+    // The names `runners download` takes, in core's hint for an alias.
+    data.extend(wineo_core::download::Provider::ALL.map(|provider| provider.to_string()));
     let data = borrowed(&data);
     for args in [
         &["list"][..],
@@ -123,13 +132,7 @@ fn tables_summaries_and_plurals_are_bracketed() {
     ] {
         assert_success(&look(&mut sweep, &f, args, &data));
     }
-    assert_success(&look_with_core(
-        &mut sweep,
-        &f,
-        &["runners"],
-        &data,
-        &unavailable,
-    ));
+    assert_success(&look(&mut sweep, &f, &["runners"], &data));
     assert_success(&look(&mut sweep, &f, &["start", ENVIRONMENTS[0]], &data));
     for args in [&["status"][..], &["list"], &["status", ENVIRONMENTS[0]]] {
         assert_success(&look(&mut sweep, &f, args, &data));
@@ -158,25 +161,21 @@ fn warnings_and_errors_around_cores_text_are_bracketed() {
         })
         .collect();
     assert_eq!(findings.len(), 1, "{findings:?}");
-    let findings = core_composed(findings);
-    let unknown =
-        core_composed([
-            wineo_core::error::Error::UnknownEnvironment("missing".to_owned()).to_string(),
-        ]);
-
-    let failed = look_with_core(&mut sweep, &f, &["validate"], &data, &findings);
+    let findings = outside_text(findings);
+    let failed = look_with_outside(&mut sweep, &f, &["validate"], &data, &findings);
     assert_eq!(failed.status.code(), Some(1));
     // A deprecation warning, then core's error behind the error prefix.
-    let failed = look_with_core(
+    let mut missing = data.clone();
+    missing.push("missing");
+    let failed = look(
         &mut sweep,
         &f,
         &["rm", "missing", "--delete-prefix"],
-        &data,
-        &unknown,
+        &missing,
     );
     assert!(!failed.status.success());
     assert!(stderr(&failed).lines().count() >= 2, "{}", stderr(&failed));
-    let failed = look_with_core(&mut sweep, &f, &["start", "missing"], &data, &unknown);
+    let failed = look(&mut sweep, &f, &["start", "missing"], &missing);
     assert!(!failed.status.success());
     // The terminal's own error, with commands in its hint.
     let failed = look(&mut sweep, &f, &["setup", ENVIRONMENTS[0]], &data);
@@ -266,9 +265,9 @@ fn a_guided_flow_and_its_review_are_bracketed() {
     let (status, output) = pty.finish();
     assert_eq!(status.code(), Some(130), "{output}");
     let mut data = data(&f);
-    // The built-in template's name, and the component builds it sets as
+    // The built-in template's name, and the builds and the key it sets as
     // its config writes them.
-    data.extend(["gaming", "DXVK latest", "vkd3d-proton latest"].map(str::to_owned));
+    data.extend(["gaming", "DXVK latest", "vkd3d-proton latest", "gamemode"].map(str::to_owned));
     let mut sweep = Sweep::default();
     sweep.look("guided new", output.raw(), &borrowed(&data));
     sweep.done();
@@ -312,23 +311,23 @@ fn json_is_the_same_under_the_pseudo_locale() {
 }
 
 /// The check itself: words outside brackets count unless they're data, a
-/// flag, a path, or core's value as a whole cell.
+/// flag, a path, or outside text as a whole cell.
 #[test]
-fn only_words_outside_brackets_data_and_cores_cells_pass() {
-    let core = "no compatible stable release is installed";
+fn only_words_outside_brackets_data_and_outside_cells_pass() {
+    let parser = "invalid type: integer, expected a string";
     let mut sweep = Sweep::default();
-    let allowed = core_composed([core.to_owned()]);
+    let allowed = outside_text([parser.to_owned()]);
     let clean = [
         "[Ŀîšţ éñṽîŕöñɱéñţš~~]".to_owned(),
         "ystrad  [îñåçţîṽé~~]  /tmp/ystrad".to_owned(),
         "  -v, --verbose  [Šĥöŵ~]".to_owned(),
         "  <NAME>  [Ñåɱé~]".to_owned(),
-        format!("GE-Proton-Latest  [åļîåš]  {core}"),
-        shown(|| wineo_l10n::tr!("error-line", message = core)),
+        format!("GE-Proton-Latest  [åļîåš]  {parser}"),
+        shown(|| wineo_l10n::tr!("error-line", message = parser)),
         "[Ŵåŕñîñĝ: [ñéšţéð~]~~]".to_owned(),
         "  3) 42".to_owned(),
     ];
-    sweep.look_with_core(
+    sweep.look_with_outside(
         "clean",
         &clean.join("\n"),
         &["ystrad", "GE-Proton-Latest"],
@@ -339,21 +338,46 @@ fn only_words_outside_brackets_data_and_cores_cells_pass() {
         "Saved: [Ŀöåð~]".to_owned(),
         "[Ŝåṽé~] Cancel".to_owned(),
         "ystrads".to_owned(),
-        format!("{core}, matey"),
-        format!("Unpacked {core}"),
+        format!("{parser}, matey"),
+        format!("Unpacked {parser}"),
         shown(|| wineo_l10n::tr!("error-line", message = "wineo setup needs a terminal")),
     ];
     for leak in &leaks {
         let mut sweep = Sweep::default();
-        sweep.look_with_core("leak", leak, &["ystrad"], &allowed);
+        sweep.look_with_outside("leak", leak, &["ystrad"], &allowed);
         assert_eq!(sweep.misses().len(), 1, "{leak:?}");
     }
 }
 
 #[test]
-#[should_panic(expected = "the terminal's own en-US message")]
-fn a_core_composed_value_cant_be_a_terminal_message() {
-    core_composed([common::pseudo::english(|| wineo_l10n::tr!("new-dry-done"))]);
+#[should_panic(expected = "a message of wineo's")]
+fn outside_text_cant_be_a_terminal_message() {
+    outside_text([common::pseudo::english(|| wineo_l10n::tr!("new-dry-done"))]);
+}
+
+#[test]
+#[should_panic(expected = "a message of wineo's")]
+fn data_cant_be_a_core_message() {
+    let gone = wineo_core::Error::UnknownEnvironment("ystrad".to_owned()).to_string();
+    Sweep::default().look("a page", "", &[&gone]);
+}
+
+/// English handed to a real message is a miss, and a name from the fixture,
+/// a path, or a size isn't.
+#[test]
+fn an_english_argument_is_caught() {
+    let misses = |name: &str| {
+        let mut sweep = Sweep::default();
+        let line = shown(|| wineo_l10n::tr!("start-started", name = name));
+        sweep.look("start", &line, &["ystrad"]);
+        sweep.misses().len()
+    };
+    for planted in ["canceled", "ystrad is busy", "42 files", "/tmp/a is gone"] {
+        assert_eq!(misses(planted), 1, "{planted}");
+    }
+    for outside in ["ystrad", "/tmp/a", "7 MiB", "--verbose", "Steam"] {
+        assert_eq!(misses(outside), 0, "{outside}");
+    }
 }
 
 /// Help's own excuses: clap's words, a Commands row's name, and the command
@@ -381,30 +405,30 @@ fn help_excuses_only_clap_words_command_names_and_the_usage_path() {
     }
 }
 
-/// A core-composed value excuses the call it was given for, and the same
+/// Outside text excuses the call it was given for, and the same
 /// text in another call is a miss.
 #[test]
-fn a_core_value_excuses_only_the_call_it_was_given_for() {
-    let core = "no compatible stable release is installed";
-    let allowed = core_composed([core.to_owned()]);
-    let line = format!("GE-Proton-Latest  [åļîåš]  {core}");
+fn outside_text_excuses_only_the_call_it_was_given_for() {
+    let parser = "invalid type: integer, expected a string";
+    let allowed = outside_text([parser.to_owned()]);
+    let line = format!("GE-Proton-Latest  [åļîåš]  {parser}");
     let mut sweep = Sweep::default();
-    sweep.look_with_core("first", &line, &["GE-Proton-Latest"], &allowed);
+    sweep.look_with_outside("first", &line, &["GE-Proton-Latest"], &allowed);
     assert_eq!(sweep.misses(), &[] as &[String]);
     sweep.look("second", &line, &["GE-Proton-Latest"]);
     assert_eq!(sweep.misses().len(), 1, "{:?}", sweep.misses());
 }
 
-/// Core's error over several lines behind the error prefix passes as a
+/// A parser's words over several lines behind the error prefix pass as a
 /// whole, and an English line inside it doesn't.
 #[test]
 fn a_multi_line_core_error_behind_the_prefix_passes_whole() {
-    let core = "invalid config: parse error\n  |\ninvalid type: integer";
-    let line = shown(|| wineo_l10n::tr!("error-line", message = core));
+    let parser = "invalid config: parse error\n  |\ninvalid type: integer";
+    let line = shown(|| wineo_l10n::tr!("error-line", message = parser));
     assert!(line.lines().last().unwrap().ends_with("~]"), "{line:?}");
-    let allowed = core_composed([core.to_owned()]);
+    let allowed = outside_text([parser.to_owned()]);
     let mut sweep = Sweep::default();
-    sweep.look_with_core("core", &line, &[], &allowed);
+    sweep.look_with_outside("whole", &line, &[], &allowed);
     assert_eq!(sweep.misses(), &[] as &[String]);
 
     let leaked = shown(|| {
@@ -414,6 +438,6 @@ fn a_multi_line_core_error_behind_the_prefix_passes_whole() {
         )
     });
     let mut sweep = Sweep::default();
-    sweep.look_with_core("leak", &leaked, &[], &allowed);
+    sweep.look_with_outside("leak", &leaked, &[], &allowed);
     assert_eq!(sweep.misses().len(), 2, "{:?}", sweep.misses());
 }
