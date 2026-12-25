@@ -153,6 +153,7 @@ fn a_toast_puts_every_sentence_before_any_notes() {
     let warnings = [restore_warning(), replaced_warning()].concat();
     let text = with_language(PSEUDO, || toast(Ok(warnings)));
     assert!(text.ends_with(&format!("]\n{NOTES}\n{NOTES}")), "{text}");
+    assert_eq!(text.matches(NOTES).count(), 2, "{text}");
 }
 
 /// The Trash page's own sentence goes around a failure, and what must
