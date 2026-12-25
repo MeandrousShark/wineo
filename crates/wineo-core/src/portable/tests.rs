@@ -1165,6 +1165,22 @@ fn a_file_whose_last_sync_failed_is_listed_as_left() {
     }
 }
 
+#[test]
+fn a_file_someone_else_puts_there_meanwhile_isnt_listed() {
+    let root = crate::test_script::tempdir();
+    let path = root.path().join("file");
+    let mut published = Vec::new();
+    for (written, listed) in [("theirs", false), ("ours and more", true)] {
+        let result = publish_file(&path, b"ours", &mut published, || {
+            fs::write(&path, written)?;
+            fail!("core-portable-templates-changed")
+        });
+        assert!(result.is_err());
+        assert_eq!(published.contains(&path), listed, "{written}");
+        fs::remove_file(&path).unwrap();
+    }
+}
+
 /// Even one that says just what the copy would have.
 #[test]
 fn a_file_that_was_there_first_isnt_listed_as_left() {
