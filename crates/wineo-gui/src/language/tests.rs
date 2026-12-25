@@ -46,8 +46,9 @@ fn a_hint_is_added_to_a_failure_once() {
         shown("It stopped.".into()),
         "It stopped. Finish it from the library."
     );
-    let already = format!("It stopped. {}", hint());
-    assert_eq!(shown(already.as_str().into()), already);
+    // One it has already is known by how it was made, not by its words.
+    let already = Saying::from("It stopped").with_hint(hint());
+    assert_eq!(shown(already.clone()), already.whole());
     assert_eq!(shown(missing()), format!("{plain}. {}", hint()));
     // Core's part is in the language it's drawn in, not the one the hint
     // was added in, and the hint is still there once.
@@ -58,6 +59,24 @@ fn a_hint_is_added_to_a_failure_once() {
         assert_eq!(pseudo.matches(&hint()).count(), 1, "{pseudo}");
         assert_eq!(hinted.clone().with_hint(hint()).whole(), pseudo);
     });
+}
+
+/// A hint made in one language is drawn in another, once.
+#[test]
+fn a_hint_follows_a_change_of_language() {
+    let hinted = wineo_l10n::with_language("en-x-pirate", || {
+        Saying::top(&wineo_core::Error::ExeNotFound("game.exe".into()))
+            .with_hint(Saying::said(|| tr!("store-finish-install-again")))
+    });
+    let hint = || tr!("store-finish-install-again");
+    let pirate = wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(hinted.whole().matches(&hint()).count(), 1);
+        hint()
+    });
+    let english = hinted.whole();
+    assert!(english.ends_with(&format!(". {}", hint())), "{english}");
+    assert!(!english.contains(&pirate), "{english}");
+    assert_eq!(english, hinted.english());
 }
 
 #[test]

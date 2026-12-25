@@ -233,17 +233,15 @@ impl Failure {
     /// What the page says, naming an interrupted install as one.
     fn message_for(&self, name: &str, install: bool) -> Saying {
         match self {
-            Self::Canceled { journal: true } if install => tr!(
-                "store-install-interrupted",
-                hint = finish_hint(JournalKind::Install, name)
-            )
-            .into(),
-            Self::Canceled { journal: true } => tr!(
-                "store-update-interrupted",
-                hint = finish_hint(JournalKind::Update, name)
-            )
-            .into(),
-            Self::Canceled { journal: false } => canceled().into(),
+            Self::Canceled { journal: true } if install => {
+                let hint = finish_hint(JournalKind::Install, name);
+                Saying::said(move || tr!("store-install-interrupted", hint = hint.whole()))
+            }
+            Self::Canceled { journal: true } => {
+                let hint = finish_hint(JournalKind::Update, name);
+                Saying::said(move || tr!("store-update-interrupted", hint = hint.whole()))
+            }
+            Self::Canceled { journal: false } => Saying::said(canceled),
             Self::NotStarted { message, .. } | Self::Failed(message) => message.clone(),
         }
     }
@@ -870,7 +868,7 @@ pub(crate) fn plan_with_options(
                     Some(AccountError::LoggedOut)
                 ) =>
         {
-            Err(self::logged_out().into())
+            Err(Saying::said(self::logged_out))
         }
         Err(error) => Err(planning_failed(paths, name, &error)),
     }
@@ -882,7 +880,7 @@ fn canceled_message(paths: &Paths, name: &str) -> Saying {
     match update::journal_of(paths, name) {
         Some(journal) => Failure::Canceled { journal: true }
             .message_for(name, journal.kind == JournalKind::Install),
-        None => canceled().into(),
+        None => Saying::said(canceled),
     }
 }
 
@@ -896,7 +894,8 @@ fn planning_failed(paths: &Paths, name: &str, error: &anyhow::Error) -> Saying {
         return message;
     };
     if journal.kind == JournalKind::Install && journal.target.track == Track::Galaxy {
-        return tr!("gog-install-didnt-finish", name = name).into();
+        let name = name.to_owned();
+        return Saying::said(move || tr!("gog-install-didnt-finish", name = name.as_str()));
     }
     message.with_hint(finish_hint(journal.kind, name))
 }
@@ -921,11 +920,16 @@ pub(crate) fn apply_with(
         }
     })
     .map_err(|error| {
+        let hint = |failure| hinted(paths, pending.environment(), failure);
         if let Some(UpdateError::Canceled { journal }) = error.downcast_ref::<UpdateError>() {
             return Failure::Canceled { journal: *journal };
         }
         if let Some(failure) = setup_failure(&error, pending) {
-            return failure;
+            return if says_hint(&error, pending.is_recovery()) {
+                failure
+            } else {
+                hint(failure)
+            };
         }
         if logged_out
             && matches!(
@@ -933,11 +937,10 @@ pub(crate) fn apply_with(
                 Some(AccountError::LoggedOut)
             )
         {
-            return Failure::Failed(self::logged_out().into());
+            return hint(Failure::Failed(Saying::said(self::logged_out)));
         }
-        Failure::Failed(Saying::of(&error))
+        hint(Failure::Failed(Saying::of(&error)))
     })
-    .map_err(|failure| hinted(paths, pending.environment(), failure))
 }
 
 /// Applies `ready` on its track.
@@ -984,7 +987,7 @@ pub(crate) fn apply_galaxy_with(
         .map_err(|error| Failure::Failed(Saying::top(&error)))?;
     // A Galaxy update fetches from GOG whatever it finishes.
     let Some(session) = session.as_mut() else {
-        return Err(Failure::Failed(self::logged_out().into()));
+        return Err(Failure::Failed(Saying::said(self::logged_out)));
     };
     let say = RefCell::new(say);
     let mut reporter = GalaxyReporter::new(PROGRESS_INTERVAL);
@@ -1001,10 +1004,10 @@ pub(crate) fn apply_galaxy_with(
         |event| {
             let line = match event {
                 WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-                    Some(tr!("gog-update-setup-canceling").into())
+                    Some(Saying::said(|| tr!("gog-update-setup-canceling")))
                 }
                 WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-                    Some(tr!("gog-update-setup-killing").into())
+                    Some(Saying::said(|| tr!("gog-update-setup-killing")))
                 }
                 WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
                     let error = Saying::top(&error);
@@ -1049,18 +1052,21 @@ pub(crate) fn apply_galaxy_with(
 }
 
 /// How to finish what `kind` left, in the app's words.
-fn finish_hint(kind: JournalKind, name: &str) -> String {
-    if kind == JournalKind::Install {
-        tr!("gog-finish-install-hint", name = name)
-    } else {
-        tr!("store-finish-update-hint", name = name)
-    }
+fn finish_hint(kind: JournalKind, name: &str) -> Saying {
+    let name = name.to_owned();
+    Saying::said(move || {
+        if kind == JournalKind::Install {
+            tr!("gog-finish-install-hint", name = name.as_str())
+        } else {
+            tr!("store-finish-update-hint", name = name.as_str())
+        }
+    })
 }
 
 /// Ends a failure's message with how to finish the game's unfinished
 /// operation, decided by the journal still being in its folder and not by
-/// what failed. A cancel says its own, and a message that has the hint
-/// already is left alone.
+/// what failed. A cancel says its own, and what `says_hint` names never
+/// comes here.
 fn hinted(paths: &Paths, name: &str, failure: Failure) -> Failure {
     let Failure::Failed(message) = failure else {
         return failure;
@@ -1069,6 +1075,15 @@ fn hinted(paths: &Paths, name: &str, failure: Failure) -> Failure {
         return Failure::Failed(message);
     };
     Failure::Failed(message.with_hint(finish_hint(journal.kind, name)))
+}
+
+/// Whether `setup_failure` words `error` with how to finish the game in it.
+fn says_hint(error: &anyhow::Error, recovery: bool) -> bool {
+    match error.downcast_ref() {
+        Some(SetupError::Partway { .. }) => true,
+        Some(SetupError::NotStarted { .. }) => recovery,
+        _ => false,
+    }
 }
 
 /// How a Windows installer that stopped on its own left things, like
@@ -1096,7 +1111,7 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
                         "gog-installer-never-started-recovery",
                         label = label,
                         code = code.as_str(),
-                        hint = finish.as_str()
+                        hint = finish.whole()
                     )
                 } else {
                     tr!(
@@ -1128,14 +1143,14 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
 
 /// An installer that failed after it started changing the game, with how to
 /// finish it.
-pub(super) fn partway(label: CoreText, detail: CoreMessage, hint: String) -> Saying {
+pub(super) fn partway(label: CoreText, detail: CoreMessage, hint: Saying) -> Saying {
     Saying::made(move || {
         language::message(&detail).inside(|detail| {
             tr!(
                 "gog-installer-partway",
                 label = language::text(&label),
                 detail = detail,
-                hint = hint.as_str()
+                hint = hint.whole()
             )
         })
     })
