@@ -218,7 +218,7 @@ pub(crate) enum Failure {
     /// running it as its own setup window may get further. `message` says
     /// what happened, for when that's declined.
     NotStarted {
-        label: String,
+        label: Saying,
         message: Saying,
     },
     Failed(Saying),
@@ -227,26 +227,24 @@ pub(crate) enum Failure {
 impl Failure {
     #[cfg(test)]
     fn message(&self, name: &str) -> String {
-        self.message_for(name, false)
+        self.message_for(name, false).whole()
     }
 
     /// What the page says, naming an interrupted install as one.
-    fn message_for(&self, name: &str, install: bool) -> String {
+    fn message_for(&self, name: &str, install: bool) -> Saying {
         match self {
-            Self::Canceled { journal: true } if install => {
-                tr!(
-                    "store-install-interrupted",
-                    hint = finish_hint(JournalKind::Install, name)
-                )
-            }
-            Self::Canceled { journal: true } => {
-                tr!(
-                    "store-update-interrupted",
-                    hint = finish_hint(JournalKind::Update, name)
-                )
-            }
-            Self::Canceled { journal: false } => canceled(),
-            Self::NotStarted { message, .. } | Self::Failed(message) => message.whole(),
+            Self::Canceled { journal: true } if install => tr!(
+                "store-install-interrupted",
+                hint = finish_hint(JournalKind::Install, name)
+            )
+            .into(),
+            Self::Canceled { journal: true } => tr!(
+                "store-update-interrupted",
+                hint = finish_hint(JournalKind::Update, name)
+            )
+            .into(),
+            Self::Canceled { journal: false } => canceled().into(),
+            Self::NotStarted { message, .. } | Self::Failed(message) => message.clone(),
         }
     }
 }
@@ -264,7 +262,7 @@ pub(crate) enum Event {
     Continue,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finished(u64, Result<Box<Updated>, Failure>),
     BackToLibrary,
 }
@@ -280,7 +278,7 @@ pub(crate) struct Page {
     /// card's badge.
     done: Option<String>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     note: Option<Saying>,
     /// The installer the setup window question is about.
@@ -316,7 +314,7 @@ impl Page {
             updated: None,
             done: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             note: None,
             question: None,
@@ -345,7 +343,7 @@ impl Page {
 
     pub(crate) fn cancel(&mut self, force: bool) {
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -399,7 +397,7 @@ impl Page {
     /// Starts planning, with the work left to run.
     fn plan_job(&mut self, password: Option<Secret>) -> PlanJob {
         self.step = Step::Planning;
-        self.status = tr!("gog-checking-with-gog", title = self.name.as_str());
+        self.status = tr!("gog-checking-with-gog", title = self.name.as_str()).into();
         let generation = self.next_generation();
         let (paths, name) = (self.paths.clone(), self.name.clone());
         // Planning is work too: Back waits for it, Cancel stops it, and
@@ -459,7 +457,7 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = tr!("gog-update-working", action = ready.action(&self.name));
+        self.status = tr!("gog-update-working", action = ready.action(&self.name)).into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -584,7 +582,7 @@ impl Page {
                     }
                     Err(failure) => {
                         let install = self.installs();
-                        self.error = Some(failure.message_for(&self.name, install).into());
+                        self.error = Some(failure.message_for(&self.name, install));
                     }
                 }
                 Task::none()
@@ -637,7 +635,7 @@ impl Page {
             body = body.push(text(note));
         }
         if let Some(Failure::NotStarted { label, .. }) = &self.question {
-            body = body.push(text(setup_window_question(label)));
+            body = body.push(text(setup_window_question(&label.whole())));
         }
         if let (Step::Password, Some((branch, title))) = (self.step, &self.asked) {
             body = body.push(text(tr!(
@@ -825,7 +823,7 @@ pub(crate) fn plan_with_options(
     let typed = options.password.is_some();
     let planned = core_galaxy::plan_update(paths, session.as_mut(), name, options, token);
     if token.is_canceled() {
-        return Err(canceled_message(paths, name).into());
+        return Err(canceled_message(paths, name));
     }
     if let Err(error) = &planned
         && let Some(GalaxyError::NeedsPassword { title, branch, .. }) =
@@ -880,11 +878,11 @@ pub(crate) fn plan_with_options(
 
 /// What a cancel during planning says: that an update is left to finish when
 /// the folder has a journal, else only that it was canceled.
-fn canceled_message(paths: &Paths, name: &str) -> String {
+fn canceled_message(paths: &Paths, name: &str) -> Saying {
     match update::journal_of(paths, name) {
         Some(journal) => Failure::Canceled { journal: true }
             .message_for(name, journal.kind == JournalKind::Install),
-        None => canceled(),
+        None => canceled().into(),
     }
 }
 
@@ -911,7 +909,7 @@ pub(crate) fn apply_with(
     client: Client,
     pending: &Pending,
     token: &Token,
-    mut say: impl FnMut(String),
+    mut say: impl FnMut(Saying),
 ) -> Result<Updated, Failure> {
     let mut session = Session::open(paths, keyring, client)
         .map_err(|error| Failure::Failed(Saying::top(&error)))?;
@@ -919,7 +917,7 @@ pub(crate) fn apply_with(
     let mut reporter = Reporter::new(pending.product_labels(), PROGRESS_INTERVAL);
     update::apply(paths, session.as_mut(), pending, token, |step| {
         if let Some(line) = reporter.line(&step) {
-            say(language::text(&line));
+            say(line.into());
         }
     })
     .map_err(|error| {
@@ -949,7 +947,7 @@ pub(crate) fn apply_ready(
     client: Client,
     ready: &Ready,
     token: &Token,
-    say: impl FnMut(String),
+    say: impl FnMut(Saying),
 ) -> Result<Updated, Failure> {
     match ready {
         Ready::Installer(pending) => apply_with(paths, keyring, client, pending, token, say),
@@ -980,7 +978,7 @@ pub(crate) fn apply_galaxy_with(
     client: Client,
     plan: &core_galaxy::update::Plan,
     token: &Token,
-    say: impl FnMut(String),
+    say: impl FnMut(Saying),
 ) -> Result<Updated, Failure> {
     let mut session = Session::open(paths, keyring, client)
         .map_err(|error| Failure::Failed(Saying::top(&error)))?;
@@ -997,21 +995,25 @@ pub(crate) fn apply_galaxy_with(
         token,
         |step| {
             if let Some(line) = reporter.line(&step) {
-                (say.borrow_mut())(language::text(&line));
+                (say.borrow_mut())(line.into());
             }
         },
         |event| {
             let line = match event {
                 WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-                    Some(tr!("gog-update-setup-canceling"))
+                    Some(tr!("gog-update-setup-canceling").into())
                 }
                 WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-                    Some(tr!("gog-update-setup-killing"))
+                    Some(tr!("gog-update-setup-killing").into())
                 }
-                WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => Some(
-                    language::top(&error)
-                        .within(|error| tr!("gog-update-setup-warning", error = error)),
-                ),
+                WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
+                    let error = Saying::top(&error);
+                    Some(Saying::made(move || {
+                        error
+                            .worded()
+                            .inside(|error| tr!("gog-update-setup-warning", error = error))
+                    }))
+                }
                 _ => None,
             };
             if let Some(line) = line {
@@ -1029,15 +1031,17 @@ pub(crate) fn apply_galaxy_with(
             detail,
         }) = error.downcast_ref::<GalaxyError>()
         {
-            return Failure::Failed(
-                tr!(
-                    "gog-setup-step-failed",
-                    title = title.as_str(),
-                    label = language::text(label),
-                    detail = language::message(detail).whole()
-                )
-                .into(),
-            );
+            let (title, label, detail) = (title.clone(), label.clone(), detail.clone());
+            return Failure::Failed(Saying::made(move || {
+                language::message(&detail).inside(|detail| {
+                    tr!(
+                        "gog-setup-step-failed",
+                        title = title.as_str(),
+                        label = language::text(&label),
+                        detail = detail
+                    )
+                })
+            }));
         }
         Failure::Failed(Saying::of(&error))
     })
@@ -1084,41 +1088,57 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
             wizard,
             ..
         } => {
-            let message = if recovery {
-                tr!(
-                    "gog-installer-never-started-recovery",
-                    label = language::text(label),
-                    code = code.to_string(),
-                    hint = finish
-                )
-            } else {
-                tr!(
-                    "gog-installer-never-started",
-                    label = language::text(label),
-                    code = code.to_string()
-                )
-            };
+            let (shown, code) = (label.clone(), code.to_string());
+            let message = Saying::made(move || {
+                let label = language::text(&shown);
+                if recovery {
+                    tr!(
+                        "gog-installer-never-started-recovery",
+                        label = label,
+                        code = code.as_str(),
+                        hint = finish.as_str()
+                    )
+                } else {
+                    tr!(
+                        "gog-installer-never-started",
+                        label = label,
+                        code = code.as_str()
+                    )
+                }
+                .into()
+            });
             Some(if *wizard {
                 Failure::NotStarted {
-                    label: language::text(label),
-                    message: message.into(),
+                    label: label.clone().into(),
+                    message,
                 }
             } else {
-                Failure::Failed(message.into())
+                Failure::Failed(message)
             })
         }
         // Its own message names the CLI's way to finish it.
-        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(
-            tr!(
-                "gog-installer-partway",
-                label = language::text(label),
-                detail = language::message(detail).whole(),
-                hint = finish
-            )
-            .into(),
-        )),
+        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(partway(
+            label.clone(),
+            detail.clone(),
+            finish,
+        ))),
         _ => None,
     }
+}
+
+/// An installer that failed after it started changing the game, with how to
+/// finish it.
+pub(super) fn partway(label: CoreText, detail: CoreMessage, hint: String) -> Saying {
+    Saying::made(move || {
+        language::message(&detail).inside(|detail| {
+            tr!(
+                "gog-installer-partway",
+                label = language::text(&label),
+                detail = detail,
+                hint = hint.as_str()
+            )
+        })
+    })
 }
 
 /// The review's rows, the ones `wineo update NAME` prints.

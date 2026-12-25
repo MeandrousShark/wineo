@@ -448,7 +448,7 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
         |_, _, name, id, title, _| {
             assert_eq!((name, id, title), ("rimworld", 1094900565, "RimWorld"));
             Extras {
-                lines: vec!["Imported 41 h of GOG playtime.".to_owned()],
+                lines: vec!["Imported 41 h of GOG playtime.".into()],
                 notes: vec!["Skipped SteamGridDB art: no key".to_owned().into()],
                 icon: false,
             }
@@ -460,7 +460,7 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
     assert!(
         report
             .lines
-            .contains(&"Imported 41 h of GOG playtime.".to_owned())
+            .contains(&"Imported 41 h of GOG playtime.".into())
     );
     assert_eq!(report.lines.last().unwrap(), &heroic_note());
     assert_eq!(report.warnings, ["Skipped SteamGridDB art: no key"]);
@@ -1911,7 +1911,7 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             &Token::new(),
             |_| {},
             |_, _, _, _, _, _| Extras {
-                lines: playtime.clone(),
+                lines: playtime.iter().cloned().map(Into::into).collect(),
                 // The app's own note, around core's word on the key.
                 notes: vec![tr!("store-skipped-steamgriddb", error = "no key").into()],
                 icon: false,
@@ -1960,5 +1960,25 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
         let _ = logged_out.update(Event::Listed(generation, Ok(listing)));
         sweep.look("logged out", logged_out.view(Palette::DARK), size, &data);
         sweep.done();
+    });
+}
+
+/// A migration's lines wait for the page to draw them, so they follow a
+/// change of language.
+#[test]
+fn what_the_extras_added_is_worded_when_its_drawn() {
+    let extras = Extras::from(extras::Report {
+        playtime: Some(extras::Playtime {
+            gog_seconds: 41 * 3600,
+            before_seconds: 0,
+            after_seconds: 41 * 3600,
+        }),
+        ..extras::Report::default()
+    });
+    assert_eq!(extras.lines, ["Imported 41 h of GOG playtime."]);
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let line = extras.lines[0].whole();
+        assert!(line.starts_with('[') && line.contains("41"), "{line}");
+        assert!(!line.contains("Imported"), "{line}");
     });
 }

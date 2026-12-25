@@ -50,7 +50,7 @@ fn apply(
     world: &Galaxy,
     plan: &galaxy_update::Plan,
     token: &Token,
-    say: impl FnMut(String),
+    say: impl FnMut(Saying),
 ) -> Result<Updated, Failure> {
     apply_galaxy_with(
         &world.paths,
@@ -1001,4 +1001,42 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         );
         sweep.done();
     });
+}
+
+/// What the worker sends is worded by each draw, so it follows a change of
+/// language: the progress, and a failed step's label and reason.
+#[test]
+fn progress_and_a_failed_step_are_worded_when_theyre_drawn() {
+    let world = world();
+    world.runtime(b"vc 2", "1");
+    let plan = planned_by(&world);
+    let mut said = Vec::new();
+    let failure = apply(&world, &plan, &Token::new(), |line| said.push(line)).unwrap_err();
+    let line = said
+        .iter()
+        .find(|line| line.starts_with("Running setup"))
+        .unwrap_or_else(|| panic!("{said:?}"))
+        .clone();
+    assert!(
+        failure
+            .message(NAME)
+            .contains("MSVC2017 failed (exit code 1)")
+    );
+
+    let mut page = Page::new(world.paths.clone(), NAME.to_owned()).0;
+    let generation = page.generation;
+    let _ = page.update(Event::Planned(generation, Ok(Planned::Galaxy(plan))));
+    let _ = page.update(Event::Update);
+    let generation = page.generation;
+    let _ = page.update(Event::Progress(generation, line));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || page.status.whole());
+    assert!(
+        shown.starts_with('[') && !shown.contains("Running"),
+        "{shown}"
+    );
+    let _ = page.update(Event::Finished(generation, Err(failure)));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || page.error.as_ref().unwrap().whole());
+    for english in ["Setting up", "failed", "exit code"] {
+        assert!(!shown.contains(english), "{english:?} in {shown}");
+    }
 }

@@ -61,7 +61,7 @@ pub(super) fn scroll_body<'a, Message: 'a>(
 
 /// What the page is waiting on, beside a spinner.
 pub(super) fn status_row<'a, Message: 'a>(
-    status: &'a str,
+    status: impl text::IntoFragment<'a>,
     palette: Palette,
 ) -> Element<'a, Message> {
     row![

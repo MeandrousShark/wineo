@@ -176,7 +176,7 @@ impl Prepared {
 /// What a migration did, for the finish page.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Report {
-    lines: Vec<String>,
+    lines: Vec<Saying>,
     warnings: Vec<Saying>,
     environment: Option<String>,
 }
@@ -197,7 +197,7 @@ pub(crate) enum Event {
     Migrate,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finished(u64, Result<Report, Saying>),
     BackToLibrary,
     /// Opens the install of the owned game at this index.
@@ -223,7 +223,7 @@ pub(crate) struct Page {
     prepared: Option<Prepared>,
     report: Option<Report>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     notes: Vec<Saying>,
     leave_prompt: bool,
@@ -279,7 +279,7 @@ impl Page {
             prepared: None,
             report: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             notes: Vec::new(),
             leave_prompt: false,
@@ -324,7 +324,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -493,7 +493,7 @@ impl Page {
         self.listing = None;
         self.posters.found.clear();
         self.posters.stop(&mut self.grid);
-        self.status = tr!("gog-reading");
+        self.status = tr!("gog-reading").into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -570,7 +570,7 @@ impl Page {
         let heroic = candidate.heroic.clone();
         let migration = migration.clone();
         self.error = None;
-        self.status = tr!("gog-checking", title = candidate.game.title.as_str());
+        self.status = tr!("gog-checking", title = candidate.game.title.as_str()).into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -582,7 +582,7 @@ impl Page {
     fn prerequisite(&mut self, operation: Prerequisite) -> Task<Event> {
         let token = Token::new();
         self.token = Some(token.clone());
-        self.status = operation.label();
+        self.status = operation.label().into();
         self.error = None;
         self.step = Step::Working;
         let generation = self.next_generation();
@@ -591,7 +591,7 @@ impl Page {
         let work = task::blocking(
             move || {
                 heroic::install_prerequisite(&paths, operation, &token, &|line| {
-                    let _ = sender.unbounded_send(Event::Progress(generation, line));
+                    let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
                 })
             },
             move |result| Event::PrerequisiteFinished(generation, result),
@@ -613,7 +613,8 @@ impl Page {
         self.status = tr!(
             "gog-migrating",
             title = prepared.migration.game().title.as_str()
-        );
+        )
+        .into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -1364,7 +1365,7 @@ fn run(
     paths: &Paths,
     prepared: &Prepared,
     token: &Token,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
     extras: impl FnOnce(&Paths, &GlobalConfig, &str, u64, &str, &Token) -> Extras,
 ) -> Result<Report, Saying> {
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
@@ -1384,11 +1385,14 @@ fn run(
             environment,
             folder,
         } => {
-            report.lines.push(tr!(
-                "gog-already-migrated",
-                name = environment.as_str(),
-                folder = folder.display().to_string()
-            ));
+            report.lines.push(
+                tr!(
+                    "gog-already-migrated",
+                    name = environment.as_str(),
+                    folder = folder.display().to_string()
+                )
+                .into(),
+            );
             report.environment = Some(environment);
             return Ok(report);
         }
@@ -1407,7 +1411,7 @@ fn run(
         report.warnings.push(tr!("gog-skipped-canceled").into());
         false
     } else {
-        progress(tr!("gog-adding-extras", title = title.as_str()));
+        progress(tr!("gog-adding-extras", title = title.as_str()).into());
         match migration.game().id.parse::<u64>() {
             Ok(gog_id) => {
                 let extras = extras(paths, &global, &migrated.environment, gog_id, &title, token);
@@ -1421,9 +1425,12 @@ fn run(
     // Last, so a new icon is in the entries.
     match &migrated.registered {
         Some(registered) => match registered.finish(paths, &global) {
-            Ok(changes) => report
-                .lines
-                .extend(changes.iter().map(crate::settings::desktop_line)),
+            Ok(changes) => report.lines.extend(
+                changes
+                    .iter()
+                    .map(crate::settings::desktop_line)
+                    .map(Into::into),
+            ),
             Err(error) => report.warnings.push(
                 language::top(&error)
                     .within(|error| tr!("flows-desktop-entry-error", error = error))
@@ -1447,15 +1454,16 @@ fn run(
             "gog-migrated",
             title = title.as_str(),
             name = migrated.environment.as_str()
-        ),
+        )
+        .into(),
     );
     if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
         let galaxy_install = crate::gog_library::galaxy_install(paths, &migrated.environment);
         report
             .lines
-            .push(interrupted_line(galaxy_install, &migrated.environment));
+            .push(interrupted_line(galaxy_install, &migrated.environment).into());
     }
-    report.lines.push(heroic_note());
+    report.lines.push(heroic_note().into());
     Ok(report)
 }
 
@@ -1477,9 +1485,19 @@ pub(crate) fn heroic_note() -> String {
 /// What importing GOG's extras said.
 #[derive(Debug, Default)]
 pub(super) struct Extras {
-    pub(super) lines: Vec<String>,
+    pub(super) lines: Vec<Saying>,
     pub(super) notes: Vec<Saying>,
     icon: bool,
+}
+
+impl From<extras::Report> for Extras {
+    fn from(report: extras::Report) -> Self {
+        Self {
+            lines: report.lines().into_iter().map(Into::into).collect(),
+            icon: report.art.iter().any(|filled| filled.kind == Kind::Icon),
+            notes: report.notes.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// Imports GOG's playtime and art, like `import gog` does after migrating.
@@ -1556,10 +1574,10 @@ pub(super) fn import_extras(
     };
     match extras::import(paths, session.as_mut(), &request, token) {
         Ok(report) => {
-            out.lines = report.lines().iter().map(crate::language::text).collect();
-            out.notes
-                .extend(report.notes.iter().cloned().map(Into::into));
-            out.icon = report.art.iter().any(|filled| filled.kind == Kind::Icon);
+            let imported = Extras::from(report);
+            out.lines = imported.lines;
+            out.notes.extend(imported.notes);
+            out.icon = imported.icon;
         }
         Err(error) => out.notes.push(
             language::error(&error)
