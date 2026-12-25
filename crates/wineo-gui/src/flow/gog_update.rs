@@ -538,7 +538,7 @@ impl Page {
                     return self.plan();
                 }
                 let install = self.installs();
-                self.error = Some(question.message_for(&self.name, install).into());
+                self.error = Some(question.message_for(&self.name, install));
                 self.step = Step::Finished;
                 Task::none()
             }
