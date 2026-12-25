@@ -1884,3 +1884,32 @@ fn the_shipped_layout_mismatch_has_a_form_for_each_runner_kind() {
         assert!(!shown.contains(kind), "{shown}");
     }
 }
+
+/// Core's names for these are English words, not a program's own.
+#[test]
+fn the_list_words_origins_and_kinds_in_the_language() {
+    let shown = || {
+        [
+            origin_word(HeroicOrigin::Native),
+            origin_word(HeroicOrigin::Explicit),
+            game_word(HeroicGameKind::Native),
+            game_word(HeroicGameKind::Browser),
+            game_word(HeroicGameKind::Unknown),
+            runner_word(HeroicRunnerKind::System),
+            runner_word(HeroicRunnerKind::Unknown),
+        ]
+    };
+    assert_eq!(
+        shown(),
+        [
+            "Native", "Explicit", "Native", "Browser", "Unknown", "System", "Unknown"
+        ]
+    );
+    for word in wineo_l10n::with_language("en-x-pseudo", shown) {
+        assert!(word.starts_with('['), "{word}");
+    }
+    assert_eq!(origin_word(HeroicOrigin::Flatpak), "Flatpak");
+    assert_eq!(game_word(HeroicGameKind::Windows), "Windows");
+    assert_eq!(runner_word(HeroicRunnerKind::Wine), "Wine");
+    assert_eq!(runner_word(HeroicRunnerKind::Proton), "Proton");
+}

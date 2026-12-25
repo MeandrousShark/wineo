@@ -51,13 +51,21 @@ import-heroic-runner-not-copyable = Heroic runner cannot be copied: { $error }; 
 import-heroic-needs-terminal = guided Heroic import needs a terminal; use --list or specify --game, -n, and --runner
 import-heroic-no-config = no Heroic configuration found; pass --config-dir /path/to/heroic
 import-heroic-several-configs = multiple Heroic configurations found; choose one with --config-dir
-# $origin is where the configuration came from, like Native or Flatpak.
+# Where a Heroic configuration came from.
+import-heroic-origin-native = Native
+import-heroic-origin-explicit = Explicit
+# What a game Heroic lists is, and what kind its runner is.
+import-heroic-kind-native = Native
+import-heroic-kind-browser = Browser
+import-heroic-kind-system = System
+import-heroic-kind-unknown = Unknown
+# $origin is one of the origins above, or Flatpak.
 import-heroic-source = Heroic source: { $path } ({ $origin })
 import-heroic-label-source = source
 import-heroic-label-issue = issue
 import-heroic-label-unresolved = unresolved
 import-heroic-list-prefix = { "  " }prefix: { $path }
-# $kind is a runner kind, like Proton or Wine.
+# $kind is Wine, Proton, or one of the kinds above.
 import-heroic-list-runner = { "  " }runner: { $runner } ({ $kind })
 import-heroic-list-exe = { "  " }exe: { $path }
 import-heroic-no-sideloads = Heroic has no importable sideloads in { $path }

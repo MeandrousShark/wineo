@@ -1273,7 +1273,6 @@ fn every_step_of_import_prefix_is_all_from_catalogs() {
             "/prefix/0",
             "/games/1",
             "/prefix/1",
-            "No logo artwork found",
             "SteamGridDB couldn't be reached",
         ];
         let mut sweep = Sweep::default();

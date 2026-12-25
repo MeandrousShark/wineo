@@ -135,3 +135,34 @@ fn the_panel_keeps_a_launchs_status_as_it_came() {
     let _ = app.cancel_start();
     redrawn(&status(&app), "Force stopping...", &[]);
 }
+
+/// The operation picks a form, since its name is an English word.
+#[test]
+fn a_busy_environment_names_its_work_in_the_language() {
+    use wineo_core::operation::Operation;
+    for (operation, word) in [
+        (Operation::Create, "create"),
+        (Operation::Remove, "remove"),
+        (Operation::Winetricks, "winetricks"),
+        (Operation::Configure, "configure"),
+        (Operation::Launch, "launch"),
+        (Operation::Install, "install"),
+        (Operation::Cleanup, "cleanup"),
+        (Operation::Snapshot, "snapshot"),
+        (Operation::Copy, "copy"),
+        (Operation::Trash, "trash"),
+        (Operation::Migrate, "migrate"),
+        (Operation::Update, "update"),
+    ] {
+        let busy = anyhow::Error::new(wineo_core::Error::Busy {
+            subject: wineo_core::error::Subject::Environment("game".into()),
+            holder: Some(operation),
+            holder_label: operation.describe(),
+        });
+        redrawn(
+            &crate::panel::PanelError::from_error(&busy).text,
+            &format!("Environment is busy with {word}"),
+            &[],
+        );
+    }
+}
