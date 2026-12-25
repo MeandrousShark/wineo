@@ -184,7 +184,8 @@ default = true
 `wineo import roms` creates these from a folder of ROMs; see
 [Emulated games](emulators.md). The target is what runs. Nothing builds
 the command from `[emulation]`, so
-if the two drift apart, the target wins. Launching, stopping, playtime,
+if the two drift apart, the target wins. The game's own settings are the one
+thing added to it, each time it starts. Launching, stopping, playtime,
 hooks, and desktop entries work as for any native game.
 
 | Key | Meaning |
@@ -192,6 +193,8 @@ hooks, and desktop entries work as for any native game.
 | `emulator` | Required. One of `dolphin`, `retroarch`, `cemu`, `pcsx2`, `duckstation`, `ppsspp`, `rpcs3`, `melonds`, `mgba`, `xemu`, or `azahar`, or `custom` for anything else. An id wineo doesn't know is kept. |
 | `system` | Optional. The game's system, like `gamecube` or `snes`. |
 | `rom` | Required. The game's file or folder. `set` stores it absolute, with your home as `~`. |
+| `resolution`, `renderer`, `aspect_ratio`, `vsync` | Optional. Settings for this game only, in Dolphin or RetroArch. |
+| `options` | Optional. A table of any other settings, by the emulator's own names. |
 
 Only a native environment can have the table. A Wine environment refuses it
 with `dusklight isn't a native environment, so it can't set emulation.`, and
@@ -211,6 +214,36 @@ Setting `emulation.system` alone before the table exists is refused with
 set.` `unset` takes `emulation`, which removes the table, and
 `emulation.system`. `emulation.emulator` and `emulation.rom` can't be unset
 on their own, since the table needs them.
+
+The game's own settings, explained in
+[Settings for one game](emulators.md#settings-for-one-game), look like this:
+
+```toml
+[emulation]
+emulator = "dolphin"
+rom = "~/roms/prime.rvz"
+resolution = 4
+vsync = true
+
+[emulation.options]
+"Graphics.Settings.wideScreenHack" = "True"
+```
+
+An option's name needs quotes when it has dots, and its value is always text.
+`set` takes the name as it is, without quotes:
+`emulation.options.Graphics.Settings.wideScreenHack=True`. `unset` takes one
+option the same way, or `emulation.options` for all of them.
+
+`set` refuses a setting the emulator would ignore:
+
+```
+error: emulation.resolution would be ignored: Dolphin takes 1 to 12, not `13`.
+```
+
+It checks only what you're changing, and all of them when you change
+`emulation.emulator`. In a file edited by hand, such a setting stays, the game
+starts without it, with a warning, and `validate` warns
+`emulated_setting_ignored`.
 
 In the desktop app, an emulated game's Source is its emulator, like
 "Dolphin" or "RetroArch", so the list's Source column, sorting, grouping,

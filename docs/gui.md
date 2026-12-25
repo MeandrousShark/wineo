@@ -1325,6 +1325,13 @@ button, and the page reloads once the file is fixed.
   there's no global gamescope. Turning it off forgets its fields when you
   save, but the page remembers them until you leave, so flipping it back on
   restores them.
+- **Dolphin** or **RetroArch:** the game's own settings in its emulator:
+  Resolution (Dolphin only), Renderer, Aspect ratio, and VSync. **Default** uses
+  the emulator's own. **Extra options** are name and value rows for any other
+  setting, by the emulator's own name. A setting the emulator can't use, from a
+  config edited by hand, says why and can be cleared. A game in another
+  emulator shows the section only while it has one to clear. See
+  [Settings for one game](emulators.md#settings-for-one-game).
 - **Components (Wine only):** DXVK and vkd3d-proton, each None, Latest, or
   an installed build. vkd3d-proton needs DXVK. On Proton they're off, and a
   leftover value gets a **Remove** button.
