@@ -12,7 +12,9 @@ use crate::os::ProcStat;
 use crate::test_script::KillOnDrop;
 // The /proc parsers and their fake only exist on Linux.
 #[cfg(target_os = "linux")]
-use crate::os::{Probe, group_live_in, group_live_settled, parse_stat_live, parse_stat_read};
+use crate::os::{
+    Probe, group_live_in, group_live_settled, parse_stat_live, parse_stat_read, reread_reaped,
+};
 
 /// A process's state, parent, and group, or how reading its stat fails.
 #[cfg(target_os = "linux")]
@@ -245,6 +247,60 @@ fn dead_proc_stat_without_a_group_is_gone_but_a_zombie_keeps_its_identity() {
         parse_stat_read(Ok("55 (wineo) X 0 -1".to_owned())),
         ProcRead::Unknown
     ));
+}
+
+/// Reads `stats` in turn through `reread_reaped`, the last one for good, and
+/// tells what came of it and how many reads it took.
+#[cfg(target_os = "linux")]
+fn reread(stats: &[Result<&str, Errno>]) -> (ProcRead, usize) {
+    let reads = AtomicUsize::new(0);
+    let read = reread_reaped(|| {
+        let turn = reads.fetch_add(1, Ordering::SeqCst);
+        stats[turn.min(stats.len() - 1)]
+            .map(str::to_owned)
+            .map_err(|errno| io::Error::from_raw_os_error(errno.raw_os_error()))
+    });
+    (parse_stat_read(read), reads.into_inner())
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_stat_that_caught_its_process_being_reaped_is_read_again() {
+    let reaped =
+        |state| format!("55 (a) b) {state} 0 -1 -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 42 0\n");
+    let found = "55 (a) b) S 1 55 55 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 43 0\n";
+    for state in ['Z', 'R', 'S', 'X'] {
+        let reaped = reaped(state);
+        for errno in [Errno::NOENT, Errno::SRCH] {
+            assert!(matches!(
+                reread(&[Ok(&reaped), Err(errno)]),
+                (ProcRead::Gone, 2)
+            ));
+        }
+        // The number is held again, by a thread that called exec or by a new
+        // process: that one is what's there, never a gone one.
+        assert!(matches!(
+            reread(&[Ok(&reaped), Ok(found)]),
+            (
+                ProcRead::Found(ProcStat {
+                    group: 55,
+                    start_time: 43,
+                }),
+                2
+            )
+        ));
+        assert!(matches!(
+            reread(&[Ok(&reaped), Err(Errno::ACCESS)]),
+            (ProcRead::Unknown, 2)
+        ));
+    }
+    // One that never settles proves nothing, and the reads end.
+    assert!(matches!(
+        reread(&[Ok(&reaped('Z'))]),
+        (ProcRead::Unknown, 4)
+    ));
+    // Any other stat is read once, even with -1 in another field.
+    assert!(matches!(reread(&[Ok(found)]), (ProcRead::Found(_), 1)));
 }
 
 fn id(group: u32, boot: &str, leader_start: u64) -> Identity {

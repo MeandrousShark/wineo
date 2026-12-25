@@ -252,8 +252,38 @@ fn proc_pids() -> Option<Vec<u32>> {
 /// 15 bytes, even mid-character, so the name in stat need not be UTF-8. The
 /// fields after it always are, so a lossy read keeps them intact.
 fn read_proc_stat(pid: u32) -> io::Result<String> {
-    let bytes = fs::read(format!("/proc/{pid}/stat"))?;
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    reread_reaped(|| {
+        let bytes = fs::read(format!("/proc/{pid}/stat"))?;
+        Ok(String::from_utf8_lossy(&bytes).into_owned())
+    })
+}
+
+/// How many times a stat that caught its process being reaped is read again.
+const REAPED_REREADS: usize = 3;
+
+/// `read`'s stat, read again while it shows a process reaped partway through
+/// the read: the state it had just before, often `Z` or `R`, with the group
+/// already gone. The kernel frees the number before the group, so the next
+/// read finds no process, or whichever one holds the number now. That one
+/// can be the same program, when a thread other than the first called exec,
+/// so the first read alone can't say the process is gone.
+pub(crate) fn reread_reaped(read: impl Fn() -> io::Result<String>) -> io::Result<String> {
+    let mut stat = read()?;
+    for _ in 0..REAPED_REREADS {
+        if !lost_its_group(&stat) {
+            break;
+        }
+        stat = read()?;
+    }
+    Ok(stat)
+}
+
+/// Whether a stat has the group -1, which the kernel prints only for a
+/// process that was already reaped.
+fn lost_its_group(stat: &str) -> bool {
+    stat.rsplit_once(')')
+        .and_then(|(_, fields)| fields.split_whitespace().nth(2))
+        == Some("-1")
 }
 
 fn denied(err: &io::Error) -> bool {
