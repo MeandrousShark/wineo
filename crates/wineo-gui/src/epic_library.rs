@@ -15,7 +15,7 @@ use wineo_core::epic::update::{self, Batch, Status, UpdateState};
 use wineo_core::paths::Paths;
 
 use crate::epic_legendary::{self as legendary, Found};
-use crate::gog_library::Badge;
+use crate::gog_library::{Badge, unchecked};
 
 /// What a card knows about Epic without asking Epic.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -369,10 +369,7 @@ pub(crate) fn checked_since(
             app.epic_updates.accept_batch(asked, batch.statuses);
         }
         Ok(None) => {}
-        Err(error) => eprintln!(
-            "wineo-gui: couldn't check for Epic updates: {}",
-            error.whole()
-        ),
+        Err(error) => eprintln!("{}", unchecked("Epic", None, &error)),
     }
 }
 
@@ -388,10 +385,7 @@ pub(crate) fn rechecked(
             app.epic_updates.accept_status(&name, generation, *status);
         }
         Ok(None) => {}
-        Err(error) => eprintln!(
-            "wineo-gui: couldn't check {name} for Epic updates: {}",
-            error.whole()
-        ),
+        Err(error) => eprintln!("{}", unchecked("Epic", Some(&name), &error)),
     }
 }
 

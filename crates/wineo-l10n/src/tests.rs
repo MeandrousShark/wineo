@@ -1345,6 +1345,24 @@ fn s(err: E) -> R { err.to_string(); (*failure()?.reason?).to_string() }
 }
 
 #[test]
+fn a_sentence_gets_a_full_stop_unless_its_language_ended_it() {
+    // English counts only a full stop, as it always has.
+    for text in ["a", "a?", "a!", "a >w<", "a :3"] {
+        assert_eq!(stopped(text), format!("{text}."));
+    }
+    assert_eq!(stopped("a."), "a.");
+    with_language("en-x-pseudo", || {
+        for text in ["a.", "a?", "a!", "a >w<", "a :3", "a! UwU", "uwu"] {
+            assert_eq!(stopped(text), text);
+        }
+        // Not a face of its own, but the end of a path or a name.
+        for text in ["a", "/b:3", "suwu", "a >w< b", ""] {
+            assert_eq!(stopped(text), format!("{text}."));
+        }
+    });
+}
+
+#[test]
 fn a_message_made_outside_its_macros_is_named() {
     let root = tempfile::tempdir().unwrap();
     let source = r#"

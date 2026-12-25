@@ -23,7 +23,6 @@ commands/exec.rs: `{message}`: `note` takes only text
 commands/new.rs: `{message}`: `note` takes only text
 commands/run.rs: `{message}`: `note` takes only text
 commands/transfer.rs: `{message}`: `say` takes only text
-commands/gog_support.rs: `{message}`: inside `within`, which gives it worded
 commands/notes.rs: `{message}`: the command's own words
 commands/notes.rs: `{error}`: inside `within`, which gives it worded
 commands/notes.rs: `{reason}`: `kept` takes only text

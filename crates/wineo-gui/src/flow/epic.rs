@@ -597,7 +597,7 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
                 Some(owned) => {
                     let note = match &why {
                         None => tr!("epic-saved-list-no-legendary"),
-                        Some(why) => tr!("epic-saved-list", why = why),
+                        Some(why) => why.within(|why| tr!("epic-saved-list", why = why)),
                     };
                     listing.notes.push(note.into());
                     Some(owned)

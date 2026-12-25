@@ -6,6 +6,9 @@
 dock.rs: `{error}`: the log, and AppKit's error
 epic_library.rs: `{error.message}`: the log
 gog_library.rs: `{error.message}`: the log
+gog_library.rs: `{error}`: the log, a saying's English
+main.rs: `{error:#}`: the log
+worker.rs: `{warning}`: the log
 picker.rs: `{error}`: the log
 
 # In the language in effect already.
@@ -16,9 +19,10 @@ flow/heroic/view.rs: `{warning}`: the app's own review warnings
 runner_label.rs: `{note}`: the app's own note on a runner
 
 # The words of `Saying`, which keeps the app's own apart from core's.
-language.rs: `wineo_core::error::one_line`: the app's own words
+language.rs: `wineo_core::error::one_line`: the app's own words, and the English a saying is compared or logged by
 
 # Not a sentence for the screen.
+downloads_work.rs: `{error}`: sorts the warnings and tells repeats
 settings/load.rs: `{err}`: stands for a file's text, to tell it changed
 settings/choice.rs: `ToString::to_string`: a choice's label
 remove_work.rs: `{error}`: the system's words, inside the app's own

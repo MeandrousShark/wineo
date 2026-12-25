@@ -221,7 +221,7 @@ impl Page {
             }
             Event::Warning(generation, warning) => {
                 if generation == self.generation && self.step == Step::Copying {
-                    self.warnings.push(warning.into());
+                    self.warnings.push(Saying::from(warning).one_line());
                 }
                 Task::none()
             }
@@ -488,13 +488,10 @@ impl Page {
             content = push_warnings(content, review, palette);
         }
         for warning in &self.warnings {
-            content = content.push(
-                text(tr!(
-                    "portable-warning",
-                    warning = warning.clone().one_line().whole()
-                ))
-                .color(palette.warning),
-            );
+            let warning = warning
+                .worded()
+                .within(|warning| tr!("portable-warning", warning = warning));
+            content = content.push(text(warning).color(palette.warning));
         }
         content = content.push(
             row![
@@ -1000,10 +997,23 @@ fn discard_prompt(palette: Palette) -> Element<'static, Event> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::ffi::OsString;
 
     use super::*;
+
+    /// What the page shows of `warning` once the copy it came from is done.
+    pub(crate) fn finished_with(paths: &Paths, warning: CoreMessage) -> String {
+        let (mut page, _) = Page::new(paths.clone(), "origin".into());
+        page.step = Step::Copying;
+        let _ = page.update(Event::Warning(page.generation, warning));
+        page.step = Step::Finished;
+        let size = iced::Size::new(900.0, 720.0);
+        crate::layout_probe::texts(page.finished_view(Palette::DARK), size)
+            .into_iter()
+            .find(|text| text.contains("last"))
+            .unwrap()
+    }
 
     fn paths(root: &Path) -> Paths {
         let home = root.to_owned();

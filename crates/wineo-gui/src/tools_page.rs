@@ -330,7 +330,9 @@ impl Page {
                     Ok(Some(code)) => tr!("tools-winetricks-exited", code = code),
                     Ok(None) => tr!("tools-installed-missing"),
                     Err(error) if error.canceled => tr!("tools-canceled"),
-                    Err(error) => tr!("tools-failed", error = &error.message),
+                    Err(error) => error
+                        .message
+                        .within(|error| tr!("tools-failed", error = error)),
                 });
                 return if self.kind == Kind::Winetricks {
                     self.refresh(paths)

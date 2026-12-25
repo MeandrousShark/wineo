@@ -785,7 +785,9 @@ impl App {
             let size = match &dialog.size {
                 None => tr!("remove-measuring"),
                 Some(Ok(bytes)) => crate::size::format_bytes(*bytes),
-                Some(Err(error)) => tr!("remove-size-unavailable", error = error),
+                Some(Err(error)) => {
+                    error.within(|error| tr!("remove-size-unavailable", error = error))
+                }
             };
             content = content
                 .push(focus_button::control(

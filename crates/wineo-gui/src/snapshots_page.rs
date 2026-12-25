@@ -723,8 +723,10 @@ impl Page {
                     }
                     Recovery::Invalid(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-marker-error", error = error))
-                                .color(palette.danger),
+                            text(
+                                error.within(|error| tr!("snapshots-marker-error", error = error)),
+                            )
+                            .color(palette.danger),
                         )
                     }
                     Recovery::None => {}
@@ -776,7 +778,8 @@ impl Page {
                     }
                     Err(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-list-failed", error = error)).color(palette.danger),
+                            text(error.within(|error| tr!("snapshots-list-failed", error = error)))
+                                .color(palette.danger),
                         )
                     }
                 }

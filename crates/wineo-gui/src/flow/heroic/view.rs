@@ -597,9 +597,9 @@ impl Page {
                             tr!("flow-heroic-imported", name = name.as_str())
                         }
                         Ok(_) => tr!("flow-heroic-imported-notes", name = name.as_str()),
-                        Err(error) => {
+                        Err(error) => error.within(|error| {
                             tr!("flow-import-failed", what = name.as_str(), reason = error)
-                        }
+                        }),
                     };
                     body = body.push(text(line).size(13));
                 }
@@ -630,9 +630,9 @@ impl Page {
                     body = body.push(
                         text(match result {
                             Ok(_) => tr!("flow-heroic-imported", name = name.as_str()),
-                            Err(error) => {
+                            Err(error) => error.within(|error| {
                                 tr!("flow-import-failed", what = name.as_str(), reason = error)
-                            }
+                            }),
                         })
                         .size(13),
                     );

@@ -104,6 +104,8 @@ pub(crate) enum Saying {
     Stopped(Box<Self>),
     /// Each on a line of its own.
     Lines(Vec<Self>),
+    /// On one line, for one of the three above.
+    OneLine(Box<Self>),
 }
 
 impl Saying {
@@ -146,18 +148,20 @@ impl Saying {
     }
 
     /// What it says with core's part in English, for telling what it holds
-    /// or comparing two without going by a translation. Never shown.
-    fn english(&self) -> String {
+    /// or comparing two without going by a translation, and for a log. Never
+    /// shown.
+    pub(crate) fn english(&self) -> String {
         match self {
             Self::Own(text) => text.clone(),
             Self::Core(text) => text.to_string(),
-            Self::Hinted(saying, hint) => hinted(&saying.english(), hint),
-            Self::Stopped(saying) => stopped(&saying.english()),
+            Self::Hinted(saying, hint) => hinted(&stopped_english(&saying.english()), hint),
+            Self::Stopped(saying) => stopped_english(&saying.english()),
             Self::Lines(lines) => lines
                 .iter()
                 .map(Self::english)
                 .collect::<Vec<_>>()
                 .join("\n"),
+            Self::OneLine(saying) => wineo_core::error::one_line(saying.english()),
         }
     }
 
@@ -177,6 +181,7 @@ impl Saying {
                     .map(|line| line.contracted(paths))
                     .collect(),
             ),
+            Self::OneLine(saying) => Self::OneLine(Box::new(saying.contracted(paths))),
         }
     }
 
@@ -185,7 +190,7 @@ impl Saying {
         match self {
             Self::Own(text) => Self::Own(wineo_core::error::one_line(text)),
             Self::Core(text) => Self::Core(text.one_line()),
-            lines => Self::Own(wineo_core::error::one_line(lines.whole())),
+            composed => Self::OneLine(Box::new(composed)),
         }
     }
 
@@ -193,28 +198,35 @@ impl Saying {
         match self {
             Self::Own(text) => text.clone().into(),
             Self::Core(text) => message(text),
-            Self::Hinted(saying, hint) => saying.worded().within(|text| hinted(&text, hint)).into(),
-            Self::Stopped(saying) => saying.worded().within(|text| stopped(&text)).into(),
-            Self::Lines(lines) => lines
-                .iter()
-                .map(Self::whole)
-                .collect::<Vec<_>>()
-                .join("\n")
-                .into(),
+            Self::Hinted(saying, hint) => {
+                saying.worded().inside(|text| hinted(&stopped(&text), hint))
+            }
+            Self::Stopped(saying) => saying.worded().inside(|text| stopped(&text)),
+            Self::Lines(lines) => Worded::lines(lines.iter().map(Self::worded)),
+            Self::OneLine(saying) => saying.worded().one_line(),
         }
     }
 
     pub(crate) fn whole(&self) -> String {
         self.worded().whole()
     }
+
+    /// Inside a sentence of the app's own, with what must survive after it.
+    pub(crate) fn within(&self, sentence: impl FnOnce(String) -> String) -> String {
+        self.worded().within(sentence)
+    }
 }
 
-fn hinted(text: &str, hint: &str) -> String {
-    format!("{} {hint}", stopped(text))
+/// `sentence`, which has its end, and then `hint`.
+fn hinted(sentence: &str, hint: &str) -> String {
+    format!("{sentence} {hint}")
 }
 
 /// `text` as a finished sentence, for another to follow it.
-pub(crate) fn stopped(text: &str) -> String {
+pub(crate) use wineo_l10n::stopped;
+
+/// `stopped` for core's English, whatever language is in effect.
+fn stopped_english(text: &str) -> String {
     let sep = if text.ends_with('.') { "" } else { "." };
     format!("{text}{sep}")
 }
@@ -307,13 +319,6 @@ impl From<Message> for Saying {
 impl From<Text> for Saying {
     fn from(text: Text) -> Self {
         Self::Core(text.into())
-    }
-}
-
-/// For `tr!`, inside a sentence of the app's own.
-impl From<&Saying> for wineo_l10n::FluentValue<'_> {
-    fn from(saying: &Saying) -> Self {
-        saying.whole().into()
     }
 }
 

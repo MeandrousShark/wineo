@@ -433,12 +433,15 @@ impl Draft {
             if !local.path.is_empty()
                 && let Some(error) = &local.error
             {
-                return Err(tr!(
-                    "flow-artwork-kind-error",
-                    kind = kind_key(*kind),
-                    error = error
-                )
-                .into());
+                return Err(error
+                    .within(|error| {
+                        tr!(
+                            "flow-artwork-kind-error",
+                            kind = kind_key(*kind),
+                            error = error
+                        )
+                    })
+                    .into());
             }
         }
         if self.fetch && self.selected.is_none() {
@@ -489,11 +492,13 @@ impl Draft {
                 continue;
             }
             let could_not = |error: Saying| {
-                Saying::from(tr!(
-                    "flow-artwork-could-not-store",
-                    kind = kind_key(*kind),
-                    error = &error
-                ))
+                Saying::from(error.within(|error| {
+                    tr!(
+                        "flow-artwork-could-not-store",
+                        kind = kind_key(*kind),
+                        error = error
+                    )
+                }))
             };
             let path = match resolve(Some(paths), &local.path).and_then(|path| {
                 art::check_manual_file(&path, *kind)
@@ -539,8 +544,9 @@ impl Draft {
             && let Some(game) = &self.selected
             && !kinds.is_empty()
         {
-            let failed =
-                |error: Saying| Saying::from(tr!("flow-artwork-fetch-failed", error = &error));
+            let failed = |error: Saying| {
+                Saying::from(error.within(|error| tr!("flow-artwork-fetch-failed", error = error)))
+            };
             let saved = match take(&mut held, paths, name) {
                 Ok(identity) => art::save_game_for(paths, name, game.0.id, identity, None)
                     .map(|()| identity)
@@ -606,12 +612,15 @@ impl Draft {
                     Ok(art_fetch::Fetched::Stored { .. }) => *icon |= kind == Kind::Icon,
                     Ok(_) => {}
                     Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                        tr!(
-                            "flow-artwork-could-not-fetch",
-                            kind = kind_key(kind),
-                            error = &error
-                        )
-                        .into()
+                        error
+                            .within(|error| {
+                                tr!(
+                                    "flow-artwork-could-not-fetch",
+                                    kind = kind_key(kind),
+                                    error = error
+                                )
+                            })
+                            .into()
                     })),
                 }
             } else if self
@@ -1130,12 +1139,15 @@ fn fetch_with(
             Ok(art_fetch::Fetched::Stored { .. }) => icon |= kind == Kind::Icon,
             Ok(_) => {}
             Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                tr!(
-                    "flow-artwork-could-not-fetch",
-                    kind = kind_key(kind),
-                    error = &error
-                )
-                .into()
+                error
+                    .within(|error| {
+                        tr!(
+                            "flow-artwork-could-not-fetch",
+                            kind = kind_key(kind),
+                            error = error
+                        )
+                    })
+                    .into()
             })),
         }
     }
@@ -1350,7 +1362,7 @@ impl FetchError {
     /// names the environment and its artwork.
     pub(crate) fn note(&self) -> String {
         match self {
-            Self::Other(error) => tr!("flow-artwork-note", error = error),
+            Self::Other(error) => error.within(|error| tr!("flow-artwork-note", error = error)),
             error => error.saying().whole(),
         }
     }
@@ -1430,12 +1442,10 @@ impl FetchError {
     pub(crate) fn with_entries(self, entries: &EntriesError) -> Self {
         match (self, entries) {
             (Self::Other(error), EntriesError::Failed(entry)) => {
-                Self::Other(tr!("flow-artwork-with-entry", error = &error, entry = entry).into())
+                Self::Other(with_entry(&error, entry))
             }
             (Self::LibraryUnreadable(error), EntriesError::Failed(entry)) => {
-                Self::LibraryUnreadable(
-                    tr!("flow-artwork-with-entry", error = &error, entry = entry).into(),
-                )
+                Self::LibraryUnreadable(with_entry(&error, entry))
             }
             (
                 Self::Other(error) | Self::LibraryUnreadable(error),
@@ -1463,6 +1473,16 @@ pub(crate) enum EntriesError {
     /// to tell whether the environment is still the same one.
     LibraryUnreadable(Saying),
     Failed(Saying),
+}
+
+/// `error` and the desktop entries' in one sentence, with what must survive
+/// of either after it.
+fn with_entry(error: &Saying, entry: &Saying) -> Saying {
+    error
+        .within(|error| {
+            entry.within(|entry| tr!("flow-artwork-with-entry", error = error, entry = entry))
+        })
+        .into()
 }
 
 #[cfg(test)]

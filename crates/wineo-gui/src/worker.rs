@@ -77,6 +77,7 @@ pub(crate) fn start(
                             None => wineo_core::hooks::Output::Inherit,
                         };
                         let mut after_output_start = None;
+                        let mut undoing = false;
                         let result = launch::start(
                             &paths,
                             &name,
@@ -94,6 +95,9 @@ pub(crate) fn start(
                                         progress_name.clone(),
                                         status,
                                     ));
+                                }
+                                if let Some(line) = after_hook_warning(&event, &mut undoing) {
+                                    eprintln!("{line}");
                                 }
                                 if let Some(note) = launch_note(&event) {
                                     let _ = sender.unbounded_send(Message::LaunchNote(
@@ -170,6 +174,21 @@ fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) 
         Some(wineo_core::Error::OtherCrossOver(_))
     );
     (panel, switch)
+}
+
+/// The log's line, in English, for the after hook of a launch being undone
+/// that failed itself. The panel says it too, but only for the game that's
+/// still picked. Core gives it once it has said the hook is running, which
+/// `undoing` keeps between events.
+fn after_hook_warning(event: &launch::LaunchEvent, undoing: &mut bool) -> Option<String> {
+    match event {
+        launch::LaunchEvent::AfterHook(_) => {
+            *undoing = true;
+            None
+        }
+        launch::LaunchEvent::Warning(warning) if *undoing => Some(format!("warning: {warning}")),
+        _ => None,
+    }
 }
 
 /// What the panel says about a launch event that doesn't stop the launch.

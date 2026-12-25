@@ -275,73 +275,74 @@ fn failure_notice(
     failed: &[(String, Saying)],
     total: usize,
 ) -> String {
-    let reason = &failed[0].1;
-    if total == 1 {
-        let title = failed[0].0.as_str();
-        return match (change, value) {
-            (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
-            (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
-            (Change::Flag(Flag::Favorite), true) => {
-                tr!("bulk-favorite-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Favorite), false) => {
-                tr!("bulk-unfavorite-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Hidden), true) => {
-                tr!("bulk-hide-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Hidden), false) => {
-                tr!("bulk-show-failed", title = title, reason = reason)
-            }
-        };
-    }
-    let count = failed.len();
-    let titles = failed_titles(failed);
-    let titles = titles.as_str();
-    match (change, value) {
-        (Change::Tag(_), true) => tr!(
-            "bulk-tag-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Tag(_), false) => tr!(
-            "bulk-untag-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Favorite), true) => tr!(
-            "bulk-favorite-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Favorite), false) => tr!(
-            "bulk-unfavorite-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Hidden), true) => tr!(
-            "bulk-hide-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Hidden), false) => tr!(
-            "bulk-show-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-    }
+    failed[0].1.within(|reason| {
+        if total == 1 {
+            let title = failed[0].0.as_str();
+            return match (change, value) {
+                (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
+                (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
+                (Change::Flag(Flag::Favorite), true) => {
+                    tr!("bulk-favorite-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Favorite), false) => {
+                    tr!("bulk-unfavorite-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Hidden), true) => {
+                    tr!("bulk-hide-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Hidden), false) => {
+                    tr!("bulk-show-failed", title = title, reason = reason)
+                }
+            };
+        }
+        let count = failed.len();
+        let titles = failed_titles(failed);
+        let titles = titles.as_str();
+        match (change, value) {
+            (Change::Tag(_), true) => tr!(
+                "bulk-tag-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Tag(_), false) => tr!(
+                "bulk-untag-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Favorite), true) => tr!(
+                "bulk-favorite-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Favorite), false) => tr!(
+                "bulk-unfavorite-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Hidden), true) => tr!(
+                "bulk-hide-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Hidden), false) => tr!(
+                "bulk-show-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+        }
+    })
 }
 
 /// The first few failed games' titles, and a count of the rest. Each shape

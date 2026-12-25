@@ -509,10 +509,7 @@ pub(crate) fn rechecked(
             app.gog_updates.accept_status(&name, generation, *status);
         }
         Ok(None) => {}
-        Err(error) => eprintln!(
-            "wineo-gui: couldn't check {name} for GOG updates: {}",
-            error.whole()
-        ),
+        Err(error) => eprintln!("{}", unchecked("GOG", Some(&name), &error)),
     }
 }
 
@@ -545,10 +542,17 @@ pub(crate) fn checked_since(
             app.gog_updates.accept_batch(asked, batch.statuses);
         }
         Ok(None) => {}
-        Err(error) => eprintln!(
-            "wineo-gui: couldn't check for GOG updates: {}",
-            error.whole()
-        ),
+        Err(error) => eprintln!("{}", unchecked("GOG", None, &error)),
+    }
+}
+
+/// The log's line for a check that failed, of one game or of them all, in
+/// English like the rest of the log.
+pub(crate) fn unchecked(store: &str, name: Option<&str>, error: &Saying) -> String {
+    let error = error.english();
+    match name {
+        Some(name) => format!("wineo-gui: couldn't check {name} for {store} updates: {error}"),
+        None => format!("wineo-gui: couldn't check for {store} updates: {error}"),
     }
 }
 

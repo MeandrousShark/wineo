@@ -486,18 +486,18 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             } else if let Err(error) = result {
                 // The window keeps the view it chose.
                 let error = error.text;
-                let notice = match written {
+                let notice = error.within(|error| match written {
                     Field::Zoom(_)
                     | Field::PosterOnly(_)
                     | Field::Random(_)
                     | Field::Layout(_)
                     | Field::Group(_)
                     | Field::Column(..)
-                    | Field::AdvancedSettings(_) => tr!("notice-view-not-saved", error = &error),
+                    | Field::AdvancedSettings(_) => tr!("notice-view-not-saved", error = error),
                     Field::Sort(..) | Field::Descending(_) | Field::FavoritesFirst(_) => {
-                        tr!("notice-sort-not-saved", error = &error)
+                        tr!("notice-sort-not-saved", error = error)
                     }
-                };
+                });
                 app.feature_notice = Some((notice, std::time::Instant::now() + NOTICE_TIME));
             }
             // A drag saves only where it lets go, so the values it passes

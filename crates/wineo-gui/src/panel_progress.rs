@@ -320,11 +320,13 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = tr!(
-                "notice-progress-failed",
-                title = card.display_title.as_str(),
-                error = &Saying::top(&refused)
-            );
+            let notice = Saying::top(&refused).within(|error| {
+                tr!(
+                    "notice-progress-failed",
+                    title = card.display_title.as_str(),
+                    error = error
+                )
+            });
             self.flag_notice(notice);
             return Task::none();
         }

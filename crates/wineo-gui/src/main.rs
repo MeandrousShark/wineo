@@ -2844,7 +2844,8 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
-            eprintln!("{}", language::error(&error).whole());
+            // The log, which is English like the rest of it.
+            eprintln!("{error:#}");
             ExitCode::FAILURE
         }
     }

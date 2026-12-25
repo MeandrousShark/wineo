@@ -20,16 +20,29 @@ use crate::{Message, runner_label};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
-pub(crate) fn warnings(paths: &Paths, errors: &[Unreadable]) -> Vec<String> {
+/// A warning's English, which sorts it and tells a repeat in any language,
+/// and then its words.
+type Warned = (String, String);
+
+fn warnings(paths: &Paths, errors: &[Unreadable]) -> Vec<Warned> {
     errors
         .iter()
         .map(|error| {
             let path = error.config.path(paths).display().to_string();
-            let warning = language::message(&error.error.clone().one_line())
+            let error = error.error.clone().one_line();
+            let english = format!("{path}: {error}");
+            let warning = language::message(&error)
                 .within(|message| tr!("downloads-warning-skipped", path = path, message = message));
-            paths.contract_text(&warning)
+            (paths.contract_text(&english), paths.contract_text(&warning))
         })
         .collect()
+}
+
+/// Each build reads every config, so each warning comes once a build.
+fn said_once(mut warnings: Vec<Warned>) -> Vec<String> {
+    warnings.sort_by(|(one, _), (other, _)| one.cmp(other));
+    warnings.dedup_by(|(one, _), (other, _)| one == other);
+    warnings.into_iter().map(|(_, words)| words).collect()
 }
 
 pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
@@ -83,6 +96,7 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
             }
         }
         let mut uses = build_removal::uses_all(paths);
+        let mut warned = Vec::new();
         for build in &mut snapshot.builds {
             match &mut uses {
                 Ok(uses) => {
@@ -90,13 +104,12 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
                         .remove(&(build.kind, build.name.clone()))
                         .unwrap_or_default();
                     build.users = uses.users.iter().map(|user| user.text().into()).collect();
-                    snapshot.warnings.extend(warnings(paths, &uses.errors));
+                    warned.extend(warnings(paths, &uses.errors));
                 }
                 Err(error) => build.error = Some(Saying::top(&*error).contracted(paths)),
             }
         }
-        snapshot.warnings.sort();
-        snapshot.warnings.dedup();
+        snapshot.warnings = said_once(warned);
         Ok(snapshot)
     };
     run().map_err(|error| Saying::of(&error).contracted(paths))
@@ -418,3 +431,5 @@ fn work<T: Send + 'static>(
 
 #[cfg(test)]
 mod english_text;
+#[cfg(test)]
+mod tests;

@@ -188,9 +188,11 @@ impl Page {
         self.token = None;
         match result {
             Ok(notes) => self.notes.extend(notes),
-            Err(error) => self
-                .notes
-                .push(tr!("flows-desktop-entry-error", error = &error).into()),
+            Err(error) => self.notes.push(
+                error
+                    .within(|error| tr!("flows-desktop-entry-error", error = error))
+                    .into(),
+            ),
         }
         if self.error.is_some() {
             self.step = Step::Working;

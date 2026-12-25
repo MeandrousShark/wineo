@@ -119,6 +119,46 @@ impl Worded {
         excerpts.extend(self.excerpt);
         said
     }
+
+    /// `within` for a sentence that goes on into another, with what must come
+    /// last still apart from it.
+    pub fn inside(self, sentence: impl FnOnce(String) -> String) -> Self {
+        let held = self.held.clone();
+        let mut excerpts = Vec::new();
+        let text = self.within_apart(&mut excerpts, sentence);
+        // Left out of the sentence, it's the excerpt from here on.
+        let held = held.filter(|held| !excerpts.contains(held));
+        Self {
+            text,
+            excerpt: joined(excerpts),
+            held,
+        }
+    }
+
+    /// On one line, all but what comes last.
+    pub fn one_line(mut self) -> Self {
+        self.text = crate::error::one_line(self.text);
+        self
+    }
+
+    /// Each on a line of its own, with every excerpt after them all.
+    pub fn lines(lines: impl IntoIterator<Item = Self>) -> Self {
+        let (mut texts, mut excerpts, mut held) = (Vec::new(), Vec::new(), Vec::new());
+        for line in lines {
+            texts.push(line.text);
+            excerpts.extend(line.excerpt);
+            held.extend(line.held);
+        }
+        Self {
+            text: texts.join("\n"),
+            excerpt: joined(excerpts),
+            held: joined(held),
+        }
+    }
+}
+
+fn joined(excerpts: Vec<String>) -> Option<String> {
+    (!excerpts.is_empty()).then(|| excerpts.join("\n"))
 }
 
 impl Message {

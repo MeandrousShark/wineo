@@ -249,7 +249,11 @@ impl Page {
                 self.snapshot()
                     .is_none_or(|snapshot| !snapshot.builds.iter().any(|build| &build.id() == *id))
             })
-            .map(|(id, error)| (tr!("pages-id-error", id = id.as_str(), error = error), true))
+            .map(|(id, error)| {
+                let error =
+                    error.within(|error| tr!("pages-id-error", id = id.as_str(), error = error));
+                (error, true)
+            })
             .collect()
     }
 

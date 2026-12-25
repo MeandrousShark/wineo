@@ -106,20 +106,18 @@ enum Failure {
 impl FinishHint {
     pub(crate) fn worded(&self) -> Worded {
         let hint = |message: String| {
-            let sep = if message.ends_with('.') { "" } else { "." };
             tr!(
                 "gog-finish-hint",
-                message = format!("{message}{sep}"),
+                message = wineo_l10n::stopped(&message),
                 command = self.command.as_str()
             )
         };
         match &self.failure {
-            Failure::Message(message) => language::message(message).within(hint),
+            Failure::Message(message) => language::message(message).inside(hint),
             Failure::UnfinishedInstall(name) => {
-                hint(tr!("gog-install-unfinished", name = name.as_str()))
+                hint(tr!("gog-install-unfinished", name = name.as_str())).into()
             }
         }
-        .into()
     }
 }
 

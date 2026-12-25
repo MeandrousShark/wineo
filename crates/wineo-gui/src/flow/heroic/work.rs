@@ -474,7 +474,7 @@ pub(super) fn finish_batch_game(
         Ok(_) => {}
         Err(artwork::EntriesError::LibraryUnreadable(sentence)) => notes.push(sentence.whole()),
         Err(artwork::EntriesError::Failed(error)) => {
-            notes.push(tr!("flows-desktop-entry-error", error = &error));
+            notes.push(error.within(|error| tr!("flows-desktop-entry-error", error = error)));
         }
     }
     notes

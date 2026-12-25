@@ -106,7 +106,7 @@ pub(crate) enum Write {
 impl Write {
     /// The notice when this write fails with `error`.
     fn failed(&self, error: &Saying) -> String {
-        match self {
+        error.within(|error| match self {
             Self::Create(name, _) | Self::Save(name, _) => {
                 tr!("preset-save-failed", name = name.as_str(), error = error)
             }
@@ -114,7 +114,7 @@ impl Write {
                 tr!("preset-rename-failed", name = old.as_str(), error = error)
             }
             Self::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
-        }
+        })
     }
 
     /// Whether it writes the name typed in the field.

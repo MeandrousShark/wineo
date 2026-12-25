@@ -474,6 +474,31 @@ fn a_launch_warning_and_a_missing_wayland_session_become_panel_notes() {
     assert_eq!(launch_note(&launch::LaunchEvent::Starting), None);
 }
 
+/// Only the after hook's, which the log had before the panel said it too, and
+/// in English, whatever game is picked by then.
+#[test]
+fn an_after_hook_that_fails_is_in_the_log_too() {
+    use launch::LaunchEvent;
+    let warning = || {
+        let error = wineo_core::Error::ExeNotFound("game.exe".into());
+        LaunchEvent::Warning(wineo_core::text::Message::of_error(&error))
+    };
+    let mut undoing = false;
+    let mut line = |event: &LaunchEvent| after_hook_warning(event, &mut undoing);
+    wineo_l10n::with_language("en-x-pseudo", || {
+        assert_eq!(line(&warning()), None);
+        assert_eq!(line(&LaunchEvent::AfterHook(Token::new())), None);
+        assert_eq!(
+            line(&warning()).unwrap(),
+            format!(
+                "warning: {}",
+                wineo_core::Error::ExeNotFound("game.exe".into())
+            )
+        );
+        assert_eq!(line(&LaunchEvent::Starting), None);
+    });
+}
+
 #[test]
 fn an_epic_game_starting_offline_says_so_in_the_panel() {
     let notice = "Epic didn't answer, so fowl starts offline. Online features may not work.";

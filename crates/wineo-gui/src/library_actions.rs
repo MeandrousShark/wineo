@@ -90,14 +90,14 @@ impl Flag {
 
     /// The notice when setting the flag to `value` fails with `error`.
     fn failure(self, value: bool, title: &str, error: &Saying) -> String {
-        match (self, value) {
+        error.within(|error| match (self, value) {
             (Self::Favorite, true) => tr!("notice-favorite-failed", title = title, error = error),
             (Self::Favorite, false) => {
                 tr!("notice-unfavorite-failed", title = title, error = error)
             }
             (Self::Hidden, true) => tr!("notice-hide-failed", title = title, error = error),
             (Self::Hidden, false) => tr!("notice-unhide-failed", title = title, error = error),
-        }
+        })
     }
 }
 

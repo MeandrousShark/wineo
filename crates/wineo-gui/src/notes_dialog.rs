@@ -670,7 +670,7 @@ fn problem_line(problem: &Problem) -> String {
     match problem {
         Problem::Gone => tr!("notes-gone"),
         Problem::Changed(_) => tr!("notes-changed-elsewhere"),
-        Problem::Failed(error) => tr!("notes-save-failed", error = error),
+        Problem::Failed(error) => error.within(|error| tr!("notes-save-failed", error = error)),
     }
 }
 
