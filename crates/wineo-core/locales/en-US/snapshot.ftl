@@ -9,7 +9,11 @@ core-snapshot-label-invalid = invalid snapshot label `{ $label }`
 core-snapshot-exists = snapshot `{ $label }` already exists
 core-snapshot-prefix-moved = configured prefix root changed during inspection
 # $names is a list of environments.
-core-snapshot-shared = prefix is shared with environment(s): { $names }
+core-snapshot-shared =
+    { $count ->
+        [one] prefix is shared with environment(s): { $names }
+       *[other] prefix is shared with environment(s): { $names }
+    }
 core-snapshot-review-changed = reviewed environment changed; inspect it again
 core-snapshot-restore-review-changed = reviewed restore changed; inspect it again
 core-snapshot-prefix-changed = prefix changed while creating snapshot; retry
@@ -57,7 +61,11 @@ core-snapshot-environment-unknown = unknown environment `{ $name }`
 core-snapshot-marker-invalid = invalid restore marker at { $path }
 core-snapshot-marker-elsewhere = restore marker config points to a different prefix
 # $configs is a list of the config files that can't be read.
-core-snapshot-recover-unread = { $configs } can't be read, so it's unknown whether its prefix is inside { $name }'s. Fix it and run `wineo snapshot recover { $name }` again.
+core-snapshot-recover-unread =
+    { $count ->
+        [one] { $configs } can't be read, so it's unknown whether its prefix is inside { $name }'s. Fix it and run `wineo snapshot recover { $name }` again.
+       *[other] { $configs } can't be read, so it's unknown whether its prefix is inside { $name }'s. Fix it and run `wineo snapshot recover { $name }` again.
+    }
 # $config is a symlink. $now is the file it leads to, and $restored the one it
 # led to before.
 core-snapshot-recover-config-moved = { $config } now leads to { $now }, but the restore was writing { $restored }, so nothing was changed. Point it back and run `wineo snapshot recover { $name }` again.

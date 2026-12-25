@@ -21,7 +21,7 @@ use crate::operation::{ConfigGuard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::{Message, Say, fail, text};
+use crate::text::{Message, Say, count, fail, text};
 
 const VERSION: u32 = 1;
 const MANIFEST: &str = "manifest.json";
@@ -716,7 +716,13 @@ pub fn recover(paths: &Paths, name: &str) -> Result<()> {
                 .map(|other| paths.environment_config(other))
                 .collect();
             let configs = crate::text::list(&configs, text!("core-list-comma"));
-            text!("core-snapshot-recover-unread", configs, name).into()
+            text!(
+                "core-snapshot-recover-unread",
+                count = count(names.len()),
+                configs,
+                name
+            )
+            .into()
         }
         err => anyhow::Error::from(err),
     })?;
@@ -847,6 +853,7 @@ fn check_sharing(paths: &Paths, name: &str, prefix: &Path) -> Result<()> {
     if !shared.names.is_empty() {
         fail!(
             "core-snapshot-shared",
+            count = count(shared.names.len()),
             names = crate::text::list(&shared.names, text!("core-list-comma"))
         );
     }

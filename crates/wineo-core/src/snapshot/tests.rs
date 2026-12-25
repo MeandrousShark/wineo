@@ -1659,10 +1659,16 @@ fn what_stops_a_snapshot_is_worded_whole() {
     const OWN: &str = "
 core-list-comma = { \" + \" }
 core-snapshot-label-invalid = NO { $label }
-core-snapshot-shared = SHARED BY { $names }
+core-snapshot-shared = SHARED BY { $count ->
+    [one] ONE,
+   *[other] MORE,
+  } { $names }
 core-snapshot-interrupted = RECOVER { $name }
 core-error-config-invalid = { $path } IS BAD, { $problem }
-core-snapshot-recover-unread = UNREAD { $configs } FOR { $name }
+core-snapshot-recover-unread = UNREAD { $count ->
+    [one] ONE,
+   *[other] MORE,
+  } { $configs } FOR { $name }
 core-snapshot-not-directory = { $path } IS NO FOLDER
 core-snapshot-recover-copy-kept = STILL AT { $path }
 ";
@@ -1674,13 +1680,13 @@ core-snapshot-recover-copy-kept = STILL AT { $path }
         "prefix = '{}'\nrunner = 'wine'\narch = 'win64'\n",
         prefix.display()
     );
-    for name in ["abe", "zed"] {
+    for (name, sharers) in [("abe", "ONE, abe"), ("zed", "MORE, abe + zed")] {
         fs::write(paths.environment_config(name), &shared).unwrap();
+        assert_eq!(
+            said(check_sharing(&paths, "game", &prefix).unwrap_err()),
+            format!("SHARED BY {sharers}")
+        );
     }
-    assert_eq!(
-        said(check_sharing(&paths, "game", &prefix).unwrap_err()),
-        "SHARED BY abe + zed"
-    );
 
     interrupted_marker(&paths, &prefix, &config);
     let error = check_recovery_marker(&paths, "game").unwrap_err();
@@ -1698,9 +1704,18 @@ core-snapshot-recover-copy-kept = STILL AT { $path }
     assert_eq!(
         said(recover(&paths, "game").unwrap_err()),
         format!(
-            "UNREAD {} + {} FOR game",
+            "UNREAD MORE, {} + {} FOR game",
             paths.environment_config("abe").display(),
             paths.environment_config("zed").display()
+        )
+    );
+
+    fs::remove_file(paths.environment_config("zed")).unwrap();
+    assert_eq!(
+        said(recover(&paths, "game").unwrap_err()),
+        format!(
+            "UNREAD ONE, {} FOR game",
+            paths.environment_config("abe").display()
         )
     );
 
