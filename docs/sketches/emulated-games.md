@@ -268,6 +268,6 @@ cards (`[MemoryCards] SlotN_Filename`), and controller profile. It must end in
 
 ## Left for later
 
-Per-game emulator settings, achievements (see
-[achievements](achievements.md)), watching a ROM folder for new games, and
+Per-game settings for emulators other than Dolphin and RetroArch, achievements
+(see [achievements](achievements.md)), watching a ROM folder for new games, and
 user-defined emulator files.

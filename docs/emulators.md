@@ -139,6 +139,88 @@ them. See [RetroArch](native.md#retroarch) for where cores are found, how
 games get their systems, and how wineo makes RetroArch quit when the game
 closes.
 
+## Settings for one game
+
+A Dolphin or RetroArch game can have settings of its own, like a higher
+resolution or another renderer. Every other game keeps using the emulator's
+settings, and nothing is saved in the emulator.
+
+```sh
+wineo set metroid-prime emulation.resolution=4 emulation.vsync=true
+wineo set metroid-prime --unset emulation.vsync
+```
+
+In the desktop app, they're in the game's Settings, in a section named for the
+emulator.
+
+| Setting | Values | Dolphin | RetroArch |
+|---|---|---|---|
+| `emulation.resolution` | `1` to `12`, times the console's own | yes | no |
+| `emulation.renderer` | `vulkan`, `opengl` | yes | yes |
+| `emulation.aspect_ratio` | `auto`, `4:3`, `16:9`, `stretch` | yes | yes |
+| `emulation.vsync` | `true`, `false` | yes | yes |
+
+- A setting you leave out uses the emulator's own.
+- `16:9` changes the picture's shape. It doesn't make a 4:3 game widescreen.
+- `auto` is the game's own shape. RetroArch calls it "Core provided".
+- RetroArch keeps resolution in each core's options, and can save those for one
+  game itself, in its Core Options menu.
+- A renderer the emulator can't start stops the game from starting. Some builds
+  of Dolphin come without OpenGL, for example.
+- In RetroArch, a core that needs another renderer can switch to it.
+- `stretch` needs RetroArch 1.10 or newer.
+
+The settings take effect the next time the game starts.
+
+### Any other setting
+
+`emulation.options` passes on any other setting by the emulator's own name:
+
+```sh
+wineo set metroid-prime emulation.options.Graphics.Settings.wideScreenHack=True
+wineo set chrono-trigger emulation.options.video_smooth=true
+```
+
+- **Dolphin:** `Dolphin` for general settings or `Graphics` for video, then the
+  section and the key, as in `Dolphin.ini` and `GFX.ini`. The value can't have an
+  `=`.
+- **RetroArch:** a key from `retroarch.cfg`. The value can't have a `"`. wineo
+  sets `config_save_on_exit` and `quit_on_close_content` itself, and
+  `core_options_path` and `global_core_options` would swap out other games'
+  options, so those four are refused.
+
+wineo can't check whether the emulator knows a name, so a misspelled one does
+nothing. In the config file, a name with dots needs quotes; see
+[Emulated games](native.md#emulated-games).
+
+### When the emulator has its own settings for the game
+
+The emulator's win. Dolphin's are the ones in a game's Properties, and
+RetroArch's are the overrides saved for a core, folder, or game. If a setting in
+wineo does nothing, look there first.
+
+Three things to know about a RetroArch game with settings in wineo:
+
+- Changes you make in RetroArch's menus aren't saved when it closes, even with
+  [`quit_with_game`](native.md#quitting-with-the-game) off. Without that, wineo's
+  settings would be saved for every game.
+- **Save Current Configuration** saves them for every game too, and so does an
+  override of your own that sets `config_save_on_exit` to `true`.
+- A second game opened without leaving RetroArch keeps the first one's settings.
+
+### Targets you've changed by hand
+
+wineo adds the settings to the game's command as it starts, and never edits the
+target. It looks for the part the import wrote: `-e` and the ROM for Dolphin,
+`-L`, a core, and the ROM for RetroArch. A script or a program in front is fine.
+When the default target has no such part, the game starts without its settings,
+with a warning, and `wineo validate` says so too.
+
+Your own `-C` and `-v` options for Dolphin beat wineo's.
+
+PCSX2 can't take settings for one game in its stable releases yet. Until it can,
+set them in PCSX2 itself, in the game's Properties.
+
 ## Custom emulators
 
 Any other emulator works with `--custom`:
