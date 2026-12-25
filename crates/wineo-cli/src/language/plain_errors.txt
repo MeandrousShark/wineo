@@ -41,6 +41,6 @@ commands/templates.rs: `{detail}`: the command's own words
 commands/import_heroic/bulk.rs: `style::warning(tr!("import-heroic-row-warn", warning= warning)).to_string()`: a color around the command's own words
 commands/import_heroic/bulk.rs: `{style::warning(tr!("import-heroic-row-warn", warning= warning))}`: a color around the command's own words
 
-# Not a sentence of core's, or one core still writes as plain text.
+# Not a sentence of core's.
 commands/import_roms.rs: `{note}`: a file's name
 output.rs: `{error}`: the system's, in a panic
