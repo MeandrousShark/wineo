@@ -17,6 +17,10 @@ use crate::bundles::Bundles;
 use crate::languages::{EN_US, LANGUAGES, find};
 use crate::{Catalog, SHARED};
 
+mod wording;
+
+pub use wording::{faces, same_as_english};
+
 /// One message as a catalog writes it.
 struct Message {
     id: String,

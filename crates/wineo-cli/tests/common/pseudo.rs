@@ -55,7 +55,8 @@ pub fn english(text: impl FnOnce() -> String) -> String {
 fn catalog_files() -> Vec<(&'static str, String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
     let mut found = Vec::new();
-    for tag in ["en-US", "en-x-pirate"] {
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
         let mut files: Vec<_> = fs::read_dir(root.join(tag))
             .unwrap()
             .map(|entry| entry.unwrap().path())

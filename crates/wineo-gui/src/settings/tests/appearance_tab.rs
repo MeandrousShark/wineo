@@ -1834,6 +1834,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
         "English",
         "English (Pirate)",
         "English (Shakespearean)",
+        "English (Engwish)",
     ];
     assert_eq!(shown(&LanguageChoice::System), listed);
     assert_eq!(shown(&LanguageChoice::of(Some("EN-x-PIRATE"))), listed);
@@ -1844,6 +1845,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
             "English",
             "English (Pirate)",
             "English (Shakespearean)",
+            "English (Engwish)",
             "de (not in this version)"
         ]
     );
@@ -1860,6 +1862,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
                 "English",
                 "English (Pirate)",
                 "English (Shakespearean)",
+                "English (Engwish)",
                 "de (not aboard this version)"
             ]
         );

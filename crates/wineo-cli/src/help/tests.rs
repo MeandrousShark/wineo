@@ -41,7 +41,8 @@ fn every_help_text_has_a_message_and_no_message_is_left_over() {
         tree.len(),
         "two help texts share an id, so one would show the other's text"
     );
-    for tag in ["en-US", "en-x-pirate"] {
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
         let catalog = catalog_ids(tag);
         let missing: Vec<_> = tree.iter().filter(|id| !catalog.contains(id)).collect();
         assert!(missing.is_empty(), "{tag} has no message for {missing:?}");

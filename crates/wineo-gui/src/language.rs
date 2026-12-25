@@ -38,6 +38,15 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-x-bard", "flow-stores.ftl"),
     catalog!("en-x-bard", "flow-new.ftl"),
     catalog!("en-x-bard", "flow-imports.ftl"),
+    catalog!("en-x-engwish", "frame.ftl"),
+    catalog!("en-x-engwish", "library.ftl"),
+    catalog!("en-x-engwish", "settings.ftl"),
+    catalog!("en-x-engwish", "pages.ftl"),
+    catalog!("en-x-engwish", "words.ftl"),
+    catalog!("en-x-engwish", "flows.ftl"),
+    catalog!("en-x-engwish", "flow-stores.ftl"),
+    catalog!("en-x-engwish", "flow-new.ftl"),
+    catalog!("en-x-engwish", "flow-imports.ftl"),
 ];
 
 /// The variable that picks a language over the setting.

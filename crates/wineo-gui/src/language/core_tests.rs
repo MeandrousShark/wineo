@@ -108,6 +108,24 @@ fn a_workers_failure_shows_in_the_language_in_effect() {
     assert!(!text.contains("already exists"), "{text}");
 }
 
+/// The same in a language wineo ships, whose own catalog words core.
+#[test]
+fn a_workers_failure_shows_in_engwish() {
+    const ENGWISH: &str = "en-x-engwish";
+    let (home, removed) = removed("kept");
+    home.config("game", "kind = 'native'\n");
+    let failed = restore(&home, &removed.id).unwrap_err();
+    let mut args = wineo_l10n::FluentArgs::new();
+    args.set("name", "game");
+    let language = wineo_l10n::find(ENGWISH).unwrap();
+    register();
+    let worded = wineo_l10n::message_in(language, "core-trash-restore-exists", &args).unwrap();
+    assert_ne!(worded, failed.to_string());
+    let text = with_language(ENGWISH, || toast(Err(failed.clone())));
+    assert!(text.contains(&worded), "{text}");
+    assert!(!text.contains(&failed.to_string()), "{text}");
+}
+
 #[test]
 fn the_toast_ends_with_notes_that_couldnt_be_saved() {
     let warnings = [restore_warning(), replaced_warning()];

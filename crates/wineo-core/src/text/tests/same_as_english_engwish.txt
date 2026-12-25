@@ -1,0 +1,264 @@
+# Engwish messages that read exactly like en-US: they hold only names, words a
+# person types, words the spelling rules leave plain, or words with no r or l to
+# respell. Grouped by file.
+
+# app.ftl
+core-app-steam-not-found
+core-app-theme-line
+core-app-theme-color
+
+# art.ftl
+core-art-unknown-kind
+core-art-out-of-range
+core-art-file-name
+core-art-steamgriddb-no-game
+core-art-asset-format
+core-art-steamgriddb-url
+
+# build.ftl
+core-build-in-use
+core-build-in-use-two
+core-build-in-use-many
+
+# clone.ftl
+core-clone-game-tag-added
+
+# config.ftl
+core-config-arch-name
+core-config-epic-id-with
+core-config-name-empty
+core-config-name-spaces
+core-config-env-prefix
+core-config-key-proxied
+core-config-key-proxied-only
+core-config-gog-id-managed
+core-config-epic-id-managed
+core-config-emulation-needs
+core-config-emulation-needs-two
+core-config-value-steam
+core-config-value-command
+core-config-value-bool
+core-config-value-count
+core-config-value-arch
+core-config-target-not-added
+
+# download.ftl
+core-download-verified-by-github
+core-download-api-not-https
+core-download-test-api-not-url
+core-download-test-api-no-host
+core-download-destination-link
+
+# epic.ftl
+core-epic-game
+core-epic-cover-none
+core-epic-setting-unusable
+core-epic-setting-empty
+core-epic-setting-missing
+core-epic-setting-too-old
+core-epic-legendary-failed
+core-epic-command-not-waited
+core-epic-command-exit-code
+core-epic-command-timed-out
+core-epic-output-not-json
+core-epic-output-no-account
+core-epic-logged-out
+core-epic-login-rejected
+core-epic-login-rejected-why
+core-epic-login-not-a-code
+core-epic-logout-failed
+core-epic-owned-failed
+core-epic-record-names-other
+core-epic-record-names-key
+core-epic-installed-unreadable
+core-epic-install-not-owned
+core-epic-folder-no-name
+core-epic-folder-not-utf8
+
+# error.ftl
+core-error-env-assignment
+core-error-setting-unknown
+core-error-setting-read-only
+core-error-theme-name-taken
+core-error-preset-name-taken
+core-error-theme-unknown
+core-error-busy-config
+core-error-busy-steam-app
+core-error-busy-environment-hook
+core-error-program-not-found
+core-error-art-format
+core-error-icon-decode
+core-error-exe-not-found
+
+# files.ftl
+core-files-config-dangling
+
+# gog-folder.ftl
+core-gog-folder-unset-mid-update
+core-gog-game-in
+core-gog-folder-no-state
+core-gog-folder-unreadable
+core-gog-folder-unreadable-at
+core-gog-folder-state-names
+core-gog-folder-state-names-other
+core-gog-folder-state-names-key
+
+# gog-galaxy.ftl
+core-gog-galaxy-game-other
+core-gog-galaxy-record-link-outside
+core-gog-galaxy-setup-unresolved
+core-gog-galaxy-md5-unknown
+core-gog-galaxy-review-pin
+core-gog-galaxy-review-unpin
+
+# gog-package.ftl
+core-gog-package-path-utf8
+core-gog-package-twice
+core-gog-package-outside
+core-gog-package-unsafe
+core-gog-package-under-symlink
+core-gog-package-size
+core-gog-package-checksum
+core-gog-package-list-utf8
+core-gog-package-list-space
+core-gog-package-no-pieces
+core-gog-package-used-twice
+
+# gog-update.ftl
+core-gog-id-not-text
+core-gog-update-cant
+core-gog-update-no-game
+core-gog-package-unopened
+core-gog-setup-exit-code
+core-gog-setup-no-exit-code
+core-gog-setup-path
+core-gog-publish-missing
+core-gog-publish-nul
+core-gog-review-left
+core-gog-review-unpacked
+core-gog-progress-unpack
+core-gog-progress-unpack-size
+core-gog-progress-setup-window
+
+# gog.ftl
+core-gog-reason-timeout
+core-gog-reason-invalid-grant
+core-gog-reason-malformed
+core-gog-paste-empty
+core-gog-heroic-other
+core-gog-heroic-other-at
+core-gog-heroic-place
+core-gog-owned-failed
+core-gog-dlc-unnamed
+core-gog-art-format
+core-gog-cover-none
+core-gog-steamgriddb-no-game
+core-gog-game
+core-gog-migrate-no-info
+core-gog-migrate-task-no-path
+core-gog-migrate-task-outside
+core-gog-migrate-id-invalid
+core-gog-review-prefix
+
+# heroic.ftl
+core-heroic-json-object
+core-heroic-missing-prefix
+core-heroic-missing-metadata
+core-heroic-issue-platform
+core-heroic-issue-gamescope-number
+core-heroic-review-fsr
+core-heroic-review-gamescope
+core-heroic-review-unknown
+core-heroic-gog-id
+core-heroic-gog-dlc
+
+# import.ftl
+core-import-adopt-with-dir
+core-import-runner-links
+
+# keys.ftl
+core-keys-not-text
+core-keys-keychain-not-key
+
+# launch.ftl
+core-launch-after-hook-failed
+
+# library.ftl
+core-library-value-hidden
+core-library-value-added
+core-library-value-notes
+core-library-field-invalid
+core-library-button-taken
+core-library-button-taken-none
+core-library-found-nothing
+core-library-expected-text
+core-library-expected-one-of
+core-library-expected-app-id
+core-library-expected-theme-id
+
+# list.ftl
+core-list-and
+core-list-or
+core-list-last-and
+core-list-last-or
+
+# operation.ftl
+core-operation-using
+core-operation-changing
+
+# process.ftl
+core-process-no-boot-id
+
+# roms.ftl
+core-roms-no-system
+
+# runners.ftl
+core-runners-skip-no-wineserver
+core-runners-skip-no-file
+core-runners-wineserver-signal
+core-runners-crossover-busy-unknown
+core-runners-crossover-win32
+core-runners-emulator-rom-parent
+core-runners-emulator-no-flatpak
+
+# snapshot.ftl
+core-snapshot-gog-other
+core-snapshot-epic-other
+core-snapshot-tree-mount
+
+# steam.ftl
+core-steam-app-id-invalid
+core-steam-vdf-unexpected-close
+core-steam-manifest-no-state
+core-steam-manifest-flags-missing
+core-steam-manifest-flags-bad
+core-steam-manifest-flags-range
+core-steam-number
+core-steam-account-none
+core-steam-account-id
+core-steam-api-timeout
+core-steam-owned-malformed
+core-steam-owned-failed
+core-steam-import-no-steam
+core-steam-import-stopped
+core-steam-process-no-uptime
+core-steam-playtime-no-steam
+
+# supervisor.ftl
+core-supervisor-folder-updating
+core-supervisor-after-skipped
+
+# target.ftl
+core-target-path-missing
+
+# trash.ftl
+core-trash-manifest-missing
+core-trash-name-mismatch
+core-trash-inspecting
+core-trash-syncing
+core-trash-prune-age
+
+# validate.ftl
+core-validate-runner-download
+core-validate-rom-missing
+core-validate-steam-not-found

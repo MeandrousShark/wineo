@@ -20,7 +20,7 @@ pub struct Language {
 
 const PSEUDO: &str = "en-x-pseudo";
 
-pub(crate) static LANGUAGES: [Language; 4] = [
+pub(crate) static LANGUAGES: [Language; 5] = [
     Language {
         tag: "en-US",
         base: "en-US",
@@ -43,6 +43,13 @@ pub(crate) static LANGUAGES: [Language; 4] = [
         name: "English (Shakespearean)",
         listed: true,
         core: false,
+    },
+    Language {
+        tag: "en-x-engwish",
+        base: "en",
+        name: "English (Engwish)",
+        listed: true,
+        core: true,
     },
     Language {
         tag: PSEUDO,
