@@ -547,9 +547,15 @@ core-list-comma = { "/" }
 "#;
     let f = Fixture::new();
     f.wine("game", "winetricks = ['gdiplus', 'corefonts']\n");
-    assert_eq!(said(&f, OWN), ["VERBS gdiplus/corefonts"]);
+    // A machine without winetricks also hears that it's missing.
+    let verbs = || {
+        let mut lines = said(&f, OWN);
+        lines.retain(|line| line.contains("VERB"));
+        lines
+    };
+    assert_eq!(verbs(), ["VERBS gdiplus/corefonts"]);
     fs::write(f.prefix_dir("game").join("winetricks.log"), "gdiplus\n").unwrap();
-    assert_eq!(said(&f, OWN), ["A VERB corefonts"]);
+    assert_eq!(verbs(), ["A VERB corefonts"]);
 
     // No entries are found off Linux, whatever the capability list says.
     if !cfg!(target_os = "linux") || !Capabilities::current().has(Feature::DesktopEntries) {
