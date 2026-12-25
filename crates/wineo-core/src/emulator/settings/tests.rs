@@ -280,16 +280,16 @@ fn an_option_value_arrives_whole_or_not_at_all() {
 }
 
 #[test]
-fn what_wineo_sets_in_retroarch_is_never_an_option() {
-    for name in [
-        "config_save_on_exit",
-        "quit_on_close_content",
-        "core_options_path",
-        "global_core_options",
+fn what_reaches_past_one_game_is_never_an_option() {
+    for (name, reason) in [
+        ("config_save_on_exit", Reason::Managed),
+        ("quit_on_close_content", Reason::Managed),
+        ("core_options_path", Reason::Shared),
+        ("global_core_options", Reason::Shared),
     ] {
         assert_eq!(
             option(Emulator::RetroArch, name, "true"),
-            Some(Reason::Managed),
+            Some(reason),
             "{name}"
         );
     }
@@ -387,7 +387,8 @@ fn each_reason_says_what_the_emulator_takes() {
             Reason::OptionValue(RetroArch),
             "its value can't have `\"` or control characters",
         ),
-        (Reason::Managed, "wineo sets it itself"),
+        (Reason::Managed, "wineo manages it"),
+        (Reason::Shared, "it would change other games' options too"),
         (
             Reason::Covered(Key::AspectRatio),
             "`emulation.aspect_ratio` is set, and is the same setting",

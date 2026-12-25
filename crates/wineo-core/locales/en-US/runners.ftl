@@ -112,7 +112,8 @@ core-runners-emulator-option-name-retroarch = a RetroArch option has only lowerc
 core-runners-emulator-option-empty = its value is empty
 core-runners-emulator-option-value-dolphin = its value can't have `=` or control characters
 core-runners-emulator-option-value-retroarch = its value can't have `"` or control characters
-core-runners-emulator-option-managed = wineo sets it itself
+core-runners-emulator-option-managed = wineo manages it
+core-runners-emulator-option-shared = it would change other games' options too
 core-runners-emulator-option-covered = `emulation.{ $key }` is set, and is the same setting
 core-runners-emulator-no-place-dolphin = it has no `-e` with the game's ROM
 core-runners-emulator-no-place-retroarch = it has no `-L` with a core and the game's ROM

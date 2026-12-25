@@ -103,13 +103,11 @@ fn offer(emulator: Emulator, key: Key) -> Option<Offer> {
 
 pub(super) const DOLPHIN_BACKEND: &str = "Dolphin.Core.GFXBackend";
 
-/// What wineo sets in RetroArch itself, or what would undo that.
-const RETROARCH_MANAGED: [&str; 4] = [
-    "config_save_on_exit",
-    "quit_on_close_content",
-    "core_options_path",
-    "global_core_options",
-];
+/// What wineo manages in RetroArch, so that a game's settings stay its own.
+const RETROARCH_MANAGED: [&str; 2] = ["config_save_on_exit", "quit_on_close_content"];
+
+/// Where RetroArch keeps core options, which every other game reads too.
+const RETROARCH_SHARED: [&str; 2] = ["core_options_path", "global_core_options"];
 
 impl Emulator {
     /// Whether one game can have settings of its own in this emulator, any
@@ -188,8 +186,10 @@ pub enum Reason {
     OptionEmpty,
     /// The option's value has something that can't be passed.
     OptionValue(Emulator),
-    /// wineo sets it itself.
+    /// wineo manages it.
     Managed,
+    /// It would change other games' options too.
+    Shared,
     /// This key is set, and is the same setting.
     Covered(Key),
 }
@@ -251,6 +251,7 @@ impl Reason {
             }
             Self::OptionValue(_) => text!("core-runners-emulator-option-value-dolphin"),
             Self::Managed => text!("core-runners-emulator-option-managed"),
+            Self::Shared => text!("core-runners-emulator-option-shared"),
             Self::Covered(key) => {
                 text!("core-runners-emulator-option-covered", key = key.name())
             }
@@ -319,8 +320,13 @@ fn check_option(
     if !named {
         return Err(Reason::OptionName(emulator));
     }
-    if emulator == Emulator::RetroArch && RETROARCH_MANAGED.contains(&name) {
-        return Err(Reason::Managed);
+    if emulator == Emulator::RetroArch {
+        if RETROARCH_MANAGED.contains(&name) {
+            return Err(Reason::Managed);
+        }
+        if RETROARCH_SHARED.contains(&name) {
+            return Err(Reason::Shared);
+        }
     }
     // Dolphin finds a section and a key in any case.
     let covered = Key::ALL.into_iter().find(|key| {

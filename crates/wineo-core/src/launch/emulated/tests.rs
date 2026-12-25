@@ -326,7 +326,7 @@ fn what_is_ignored_is_warned_of_and_the_rest_applies() {
         [
             "emulation.resolution is ignored: RetroArch games take only renderer, aspect_ratio, vsync, and options.",
             "emulation.options.b = \"1\"\\nc is ignored: a RetroArch option has only lowercase letters, digits, and `_`.",
-            "emulation.options.config_save_on_exit is ignored: wineo sets it itself.",
+            "emulation.options.config_save_on_exit is ignored: wineo manages it.",
             "emulation.options.video_a is ignored: its value can't have `\"` or control characters.",
             "emulation.options.video_vsync is ignored: `emulation.vsync` is set, and is the same setting.",
         ]

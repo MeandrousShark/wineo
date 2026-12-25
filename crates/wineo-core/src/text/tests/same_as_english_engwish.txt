@@ -242,6 +242,8 @@ core-runners-emulator-rom-parent
 core-runners-emulator-no-flatpak
 core-runners-emulator-setting-range
 core-runners-emulator-setting-value
+core-runners-emulator-option-managed
+core-runners-emulator-option-shared
 core-runners-emulator-option-covered
 core-runners-emulator-no-place-dolphin
 
