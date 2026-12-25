@@ -462,6 +462,15 @@ mod tests {
         ] {
             assert_eq!(misses(outside), 0, "{outside}");
         }
+        // A name with a space in it, at the end of a path under known data.
+        let known = ["/tmp/root", "Disco Elysium"];
+        for text in [
+            "/tmp/root/Games/Disco Elysium",
+            "[/tmp/root/Games/Disco Elysium~]",
+        ] {
+            assert!(!unaccented(text, &known), "{text}");
+            assert_eq!(found(&[text], &known), Vec::<String>::new());
+        }
         // Core's own sentence inside the app's, with the name it holds.
         let core = wineo_l10n::with_language("en-x-pseudo", || {
             tr!(

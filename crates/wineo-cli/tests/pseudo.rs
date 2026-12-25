@@ -385,6 +385,16 @@ fn an_english_argument_is_caught() {
     for outside in ["ystrad", "/tmp/a", "7 MiB", "--verbose", "Steam"] {
         assert_eq!(misses(outside), 0, "{outside}");
     }
+    // A name with a space in it, at the end of a path under known data.
+    let path = "/tmp/root/Games/Disco Elysium";
+    let mut sweep = Sweep::default();
+    let line = shown(|| wineo_l10n::tr!("start-started", name = path));
+    sweep.look(
+        "a path",
+        &format!("{line}\n{path}"),
+        &["/tmp/root", "Disco Elysium"],
+    );
+    sweep.done();
 }
 
 /// Help's own excuses: clap's words, a Commands row's name, and the command
