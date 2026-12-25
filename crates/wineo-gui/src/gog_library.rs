@@ -1222,16 +1222,6 @@ pub(crate) mod tests {
                 pinned_level,
             ];
             let mut sweep = Sweep::default();
-            // Core-composed values: the notes core words for each status.
-            for status in &statuses {
-                sweep.core_composed(
-                    status
-                        .reason
-                        .iter()
-                        .map(|reason| reason.note_for(Wording::App)),
-                );
-                sweep.core_composed(status.pin_note_for(Wording::App));
-            }
             for status in statuses {
                 app.gog_updates.insert(status.environment.clone(), status);
             }

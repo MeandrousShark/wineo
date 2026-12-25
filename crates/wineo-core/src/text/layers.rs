@@ -9,7 +9,7 @@ use crate::epic::Error as EpicError;
 use crate::gog::account::{AccountError, CallError};
 use crate::gog::client_text;
 use crate::gog::covers::CoverError;
-use crate::gog::folder::{FolderError, in_use_message};
+use crate::gog::folder::FolderError;
 use crate::gog::owned::LoadError as GogOwnedError;
 use crate::gog::update::galaxy::GalaxyError;
 use crate::heroic_import::PlanError;
@@ -160,7 +160,7 @@ known! {
         AccountError::Store(error) => Says::Inner(error),
         AccountError::Temporary(error) | AccountError::Gog(error) => Says::Inner(error),
         AccountError::Paste(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     CallError => |error: &'a CallError| match error {
         CallError::Account(error) => Says::Inner(error),
@@ -168,7 +168,7 @@ known! {
     },
     GogOwnedError => |error: &'a GogOwnedError| match error {
         GogOwnedError::Account(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     GalaxyError => |error: &'a GalaxyError| match error {
         GalaxyError::Layout(error) => Says::Inner(error),
@@ -201,22 +201,23 @@ known! {
     crate::epic::launch::LaunchError,
     crate::epic::update::UpdateError,
     crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
-    crate::gog::extras::ExtrasError,
-    FolderError => |error: &FolderError| match error {
-        FolderError::InUse {
-            name,
-            holders,
-            action,
-        } => Says::Text(in_use_message(name, holders, *action)),
-        error => plain(error),
+    crate::gog::extras::ExtrasError => |error: &crate::gog::extras::ExtrasError| {
+        Says::Text(error.text())
     },
-    crate::gog::migrate::MigrateError,
-    crate::gog::package::PackageError,
-    crate::gog::product::LoadError,
-    crate::gog::update::UpdateError,
+    FolderError => |error: &FolderError| Says::Text(error.text()),
+    crate::gog::migrate::MigrateError => |error: &crate::gog::migrate::MigrateError| {
+        Says::Text(error.text())
+    },
+    crate::gog::package::PackageError => |error: &crate::gog::package::PackageError| {
+        Says::Text(error.text())
+    },
+    crate::gog::product::LoadError => |error: &crate::gog::product::LoadError| {
+        Says::Text(error.text())
+    },
+    crate::gog::update::UpdateError => |error: &crate::gog::update::UpdateError| Says::Text(error.text()),
     crate::gog::update::galaxy::LayoutError,
-    crate::gog::update::install::InstallError,
-    crate::gog::update::windows::SetupError,
+    crate::gog::update::install::InstallError => |error: &crate::gog::update::install::InstallError| Says::Text(error.text()),
+    crate::gog::update::windows::SetupError => |error: &crate::gog::update::windows::SetupError| Says::Text(error.text()),
     crate::heroic_import::ApplyError,
     crate::import::ArchUnknown,
     crate::import::Cancelled,

@@ -10,13 +10,13 @@ use std::fs::{self, File};
 use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use sha2::{Digest, Sha256};
 use zip::ZipArchive;
 
 use crate::gog::folder::EntryType;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Say, Text, text};
 use crate::units;
 
 mod stage;
@@ -80,29 +80,54 @@ const S_IFDIR: u32 = 0o040_000;
 const S_IFLNK: u32 = 0o120_000;
 
 /// Refusals a frontend may want to tell apart.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum PackageError {
-    #[error("This GOG package has a setup script wineo doesn't support.")]
     UnsupportedScript,
-    #[error("This isn't a valid GOG package: {0}.")]
     Invalid(Text),
-    #[error(
-        "Not enough space: needs {}, {} free on {place}.",
-        units::size(*needed),
-        units::size(*free)
-    )]
     NoSpace {
         needed: u64,
         free: u64,
         /// The game folder's parent, with `~` for the home directory.
         place: String,
     },
-    #[error("Canceled.")]
     Canceled,
 }
 
-fn invalid(detail: impl Into<String>) -> PackageError {
-    PackageError::Invalid(Text::plain(detail))
+impl PackageError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::UnsupportedScript => text!("core-gog-package-script"),
+            Self::Invalid(reason) => text!("core-gog-package-invalid", reason),
+            Self::NoSpace {
+                needed,
+                free,
+                place,
+            } => text!(
+                "core-gog-package-no-space",
+                needed = units::size(*needed),
+                free = units::size(*free),
+                place
+            ),
+            Self::Canceled => text!("core-gog-canceled"),
+        }
+    }
+}
+
+impl std::fmt::Display for PackageError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for PackageError {}
+
+fn invalid(reason: Text) -> PackageError {
+    PackageError::Invalid(reason)
+}
+
+/// What the zip reader says is wrong, which only it can word.
+fn unreadable(error: &zip::result::ZipError) -> PackageError {
+    invalid(Text::plain(error.to_string()))
 }
 
 /// A game entry in a package, relative to the game folder.
@@ -177,7 +202,7 @@ impl Package {
 fn checked_sum(sizes: impl IntoIterator<Item = u64>) -> Result<u64, PackageError> {
     sizes.into_iter().try_fold(0u64, |sum, size| {
         sum.checked_add(size)
-            .ok_or_else(|| invalid("its sizes are too large"))
+            .ok_or_else(|| invalid(text!("core-gog-package-sizes")))
     })
 }
 
@@ -189,27 +214,26 @@ pub fn open(path: &Path) -> Result<Package> {
 /// `open` with the list of known setup scripts supplied, so tests can use
 /// their own.
 pub(crate) fn open_with(path: &Path, known: &[KnownScript]) -> Result<Package> {
-    let file = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    let walk = file
-        .try_clone()
-        .with_context(|| format!("failed to open {}", path.display()))?;
-    let mut archive = ZipArchive::new(file).map_err(|error| invalid(error.to_string()))?;
+    let file = File::open(path).say(|| text!("core-files-open", path))?;
+    let walk = file.try_clone().say(|| text!("core-files-open", path))?;
+    let mut archive = ZipArchive::new(file).map_err(|error| unreadable(&error))?;
     check_raw_names(walk, &archive)?;
 
     let mut entries = BTreeMap::new();
     for index in 0..archive.len() {
         let zipped = archive
             .by_index_raw(index)
-            .map_err(|error| invalid(error.to_string()))?;
+            .map_err(|error| unreadable(&error))?;
         let Some(rest) = zipped.name_raw().strip_prefix(GAME_PREFIX) else {
             continue;
         };
         if rest.is_empty() {
             continue;
         }
-        let name = std::str::from_utf8(rest).map_err(|_| invalid("a path isn't UTF-8"))?;
+        let name =
+            std::str::from_utf8(rest).map_err(|_| invalid(text!("core-gog-package-path-utf8")))?;
         if zipped.encrypted() {
-            return Err(invalid(format!("{name} is encrypted")).into());
+            return Err(invalid(text!("core-gog-package-encrypted", path = name)).into());
         }
         let (name, marked_dir) = match name.strip_suffix('/') {
             Some(name) => (name, true),
@@ -221,7 +245,7 @@ pub(crate) fn open_with(path: &Path, known: &[KnownScript]) -> Result<Package> {
             (None | Some(0) | Some(S_IFDIR), true) | (Some(S_IFDIR), false) => EntryType::Directory,
             (None | Some(0) | Some(S_IFREG), false) => EntryType::File,
             (Some(S_IFLNK), false) => EntryType::Symlink,
-            _ => return Err(invalid(format!("{name} isn't a file, folder, or symlink")).into()),
+            _ => return Err(invalid(text!("core-gog-package-kind", path = name)).into()),
         };
         let mode = match kind {
             EntryType::Directory => 0o755,
@@ -242,7 +266,7 @@ pub(crate) fn open_with(path: &Path, known: &[KnownScript]) -> Result<Package> {
             index: Some(index),
         };
         if entries.insert(name.to_owned(), entry).is_some() {
-            return Err(invalid(format!("{name} appears twice")).into());
+            return Err(invalid(text!("core-gog-package-twice", path = name)).into());
         }
     }
 
@@ -256,9 +280,9 @@ pub(crate) fn open_with(path: &Path, known: &[KnownScript]) -> Result<Package> {
     for (path, index) in links {
         let bytes = read_small(&mut archive, index, &path)?;
         let target = String::from_utf8(bytes)
-            .map_err(|_| invalid(format!("{path}'s target isn't UTF-8")))?;
+            .map_err(|_| invalid(text!("core-gog-package-target-utf8", path)))?;
         if target.is_empty() || target.starts_with('/') || target.contains('\0') {
-            return Err(invalid(format!("{path} points outside the game")).into());
+            return Err(invalid(text!("core-gog-package-outside", path)).into());
         }
         entries.get_mut(&path).expect("listed").target = Some(target);
     }
@@ -324,12 +348,12 @@ fn check_raw_names(file: File, archive: &ZipArchive<File>) -> Result<()> {
         reader.seek_relative(i64::from(field(30)) + i64::from(field(32)))?;
         if name.starts_with(GAME_PREFIX) && !seen.insert(name.clone()) {
             let shown = String::from_utf8_lossy(&name[GAME_PREFIX.len()..]).into_owned();
-            return Err(invalid(format!("{shown} appears twice")).into());
+            return Err(invalid(text!("core-gog-package-twice", path = shown)).into());
         }
         count += 1;
     }
     if count < archive.len() {
-        return Err(invalid("its zip directory is damaged").into());
+        return Err(invalid(text!("core-gog-package-damaged")).into());
     }
     Ok(())
 }
@@ -343,7 +367,10 @@ fn check_path(path: &str) -> Result<(), PackageError> {
             .split('/')
             .any(|part| part.is_empty() || part == "." || part == "..");
     if bad {
-        return Err(invalid(format!("{path:?} isn't a safe path")));
+        return Err(invalid(text!(
+            "core-gog-package-unsafe",
+            path = format!("{path:?}")
+        )));
     }
     Ok(())
 }
@@ -362,10 +389,14 @@ fn add_parents(entries: &mut BTreeMap<String, Entry>) -> Result<(), PackageError
             match entries.get(parent).map(|entry| entry.kind) {
                 Some(EntryType::Directory) => {}
                 Some(EntryType::Symlink) => {
-                    return Err(invalid(format!("{path} is beneath the symlink {parent}")));
+                    return Err(invalid(text!(
+                        "core-gog-package-under-symlink",
+                        path,
+                        parent
+                    )));
                 }
                 Some(EntryType::File) => {
-                    return Err(invalid(format!("{path} is beneath the file {parent}")));
+                    return Err(invalid(text!("core-gog-package-under-file", path, parent)));
                 }
                 None => {
                     entries.insert(
@@ -446,7 +477,7 @@ impl<'a> Resolver<'a> {
                 "" | "." => {}
                 ".." => {
                     if at.pop().is_none() {
-                        return Err(invalid(format!("{} points outside the game", self.link)));
+                        return Err(invalid(text!("core-gog-package-outside", path = self.link)));
                     }
                 }
                 name => {
@@ -457,7 +488,7 @@ impl<'a> Resolver<'a> {
                     };
                     self.hops += 1;
                     if self.active.contains(&key) || self.hops > MAX_LINK_HOPS {
-                        return Err(invalid(format!("{} is a symlink loop", self.link)));
+                        return Err(invalid(text!("core-gog-package-loop", path = self.link)));
                     }
                     at.pop();
                     self.active.push(key);
@@ -475,18 +506,18 @@ impl<'a> Resolver<'a> {
 fn read_small(archive: &mut ZipArchive<File>, index: usize, path: &str) -> Result<Vec<u8>> {
     let zipped = archive
         .by_index(index)
-        .map_err(|error| invalid(error.to_string()))?;
+        .map_err(|error| unreadable(&error))?;
     let declared = zipped.size();
     if declared > SMALL_LIMIT {
-        return Err(invalid(format!("{path} is too large")).into());
+        return Err(invalid(text!("core-gog-package-too-large", path)).into());
     }
     let mut bytes = Vec::new();
     zipped
         .take(declared + 1)
         .read_to_end(&mut bytes)
-        .with_context(|| format!("failed to read {path} from the package"))?;
+        .say(|| text!("core-gog-package-read", path))?;
     if bytes.len() as u64 != declared {
-        return Err(invalid(format!("{path}'s size doesn't match")).into());
+        return Err(invalid(text!("core-gog-package-size", path)).into());
     }
     Ok(bytes)
 }
@@ -525,22 +556,27 @@ fn split_files(
         let list = &entries[list_path];
         let index = match (list.kind, list.index) {
             (EntryType::File, Some(index)) => index,
-            _ => return Err(invalid(format!("{list_path} isn't a file")).into()),
+            _ => return Err(invalid(text!("core-gog-package-not-file", path = list_path)).into()),
         };
         let bytes = read_small(archive, index, list_path)?;
-        let text =
-            String::from_utf8(bytes).map_err(|_| invalid(format!("{list_path} isn't UTF-8")))?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| invalid(text!("core-gog-package-list-utf8", list = list_path)))?;
         // The Lists flavor only skips a line when bash would read the same
         // name. `read` strips just spaces and tabs and keeps `\r`, where
         // `trim` and `lines` drop more, so a list whose names could differ
         // is refused rather than skipped.
         if flavor == ScriptFlavor::Lists && text.contains('\r') {
-            return Err(invalid(format!("{list_path} has a carriage return")).into());
+            return Err(invalid(text!("core-gog-package-list-return", list = list_path)).into());
         }
         for line in text.lines() {
             let path = line.trim();
             if flavor == ScriptFlavor::Lists && path != line.trim_matches([' ', '\t']) {
-                return Err(invalid(format!("{list_path} has an odd space in {line:?}")).into());
+                return Err(invalid(text!(
+                    "core-gog-package-list-space",
+                    list = list_path,
+                    line = format!("{line:?}")
+                ))
+                .into());
             }
             if path.is_empty() {
                 continue;
@@ -549,7 +585,7 @@ fn split_files(
             if let Some(entry) = entries.get(path)
                 && entry.kind != EntryType::File
             {
-                return Err(invalid(format!("{path} isn't a file")).into());
+                return Err(invalid(text!("core-gog-package-not-file", path)).into());
             }
             // Bash follows a symlinked folder to pieces wineo can't see
             // through, so skipping the file would publish raw pieces.
@@ -558,7 +594,7 @@ fn split_files(
                 while let Some(parent) = parent_of(current) {
                     if entries.get(parent).map(|entry| entry.kind) == Some(EntryType::Symlink) {
                         return Err(
-                            invalid(format!("{path} is beneath the symlink {parent}")).into()
+                            invalid(text!("core-gog-package-under-symlink", path, parent)).into(),
                         );
                     }
                     current = parent;
@@ -583,7 +619,9 @@ fn split_files(
                     continue;
                 }
                 if entry.kind != EntryType::File {
-                    return Err(invalid(format!("{} isn't a file", entry.path)).into());
+                    return Err(
+                        invalid(text!("core-gog-package-not-file", path = entry.path)).into(),
+                    );
                 }
                 pieces.push(entry.path.clone());
                 size = checked_sum([size, entry.size])?;
@@ -594,17 +632,17 @@ fn split_files(
                 if flavor == ScriptFlavor::Lists {
                     continue;
                 }
-                return Err(invalid(format!("{path} has no pieces")).into());
+                return Err(invalid(text!("core-gog-package-no-pieces", path)).into());
             }
             // BTreeMap order is already byte-wise; sort anyway so it never
             // depends on that.
             pieces.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
             if !claimed.insert(path.to_owned()) {
-                return Err(invalid(format!("{path} is listed twice")).into());
+                return Err(invalid(text!("core-gog-package-listed-twice", path)).into());
             }
             for piece in &pieces {
                 if !claimed.insert(piece.clone()) {
-                    return Err(invalid(format!("{piece} is used twice")).into());
+                    return Err(invalid(text!("core-gog-package-used-twice", path = piece)).into());
                 }
             }
             joined.insert(path.to_owned());
@@ -655,8 +693,8 @@ pub fn check_space(paths: &Paths, folder: &Path, packages: &[&Package]) -> Resul
 /// would be on once created.
 pub fn free_space(path: &Path) -> Result<u64> {
     let probe = existing(path);
-    let stat = rustix::fs::statvfs(probe)
-        .with_context(|| format!("failed to check free space on {}", probe.display()))?;
+    let stat =
+        rustix::fs::statvfs(probe).say(|| text!("core-gog-package-space-check", path = probe))?;
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 

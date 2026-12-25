@@ -226,12 +226,12 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
                 DlcState::UpToDate => unreachable!("filtered out"),
             };
             // An unnamed DLC's label already starts with "DLC".
-            let prefix = if dlc.label_says_dlc(&status.title) {
-                ""
+            let line = if dlc.label_says_dlc(&status.title) {
+                tr!("dlc-note-unnamed", label = label, state = what)
             } else {
-                "DLC "
+                tr!("dlc-note", label = label, state = what)
             };
-            format!("  {prefix}{label}: {what}")
+            format!("  {line}")
         })
         .collect()
 }

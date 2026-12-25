@@ -1269,3 +1269,23 @@ fn a_native_install_returns_its_new_id_or_after_a_failed_stamp_its_fingerprint()
         }
     }
 }
+
+/// The refusal keeps its type, so another language can word it.
+#[test]
+fn a_bad_language_is_refused_in_words_that_can_be_translated() {
+    use wineo_l10n::{find, with_catalog};
+    let fx = Fixture::fresh();
+    let error = fx
+        .install_plan(&Request {
+            language: Some("not a tag".to_owned()),
+            ..request()
+        })
+        .unwrap_err();
+    let message = crate::text::Message::of(&error);
+    let worded = with_catalog(
+        "en-x-pseudo",
+        "core-config-language-invalid = BAD TAG: { $reason }\ncore-config-value-language = LIKE en-US",
+        || message.worded(find("en-x-pseudo").unwrap()),
+    );
+    assert_eq!(worded.whole(), "BAD TAG: LIKE en-US");
+}

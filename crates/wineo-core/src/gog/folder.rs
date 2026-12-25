@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ use sha2::{Digest, Sha256};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
-use crate::text::{Message, Text, all_of, count, text};
+use crate::text::{Message, Say, Text, all_of, count, fail, text};
 
 mod holders;
 mod in_use;
@@ -317,16 +317,16 @@ impl FolderState {
 
     /// How messages name the game: its owner, or its GOG id.
     pub fn label(&self) -> Text {
-        Text::plain(match (&self.owner, self.gog_id()) {
-            (Some(owner), _) => owner.clone(),
-            (None, Some(id)) => format!("GOG game {id}"),
-            (None, None) => format!("the GOG game in {}", self.folder.display()),
-        })
+        match (&self.owner, self.gog_id()) {
+            (Some(owner), _) => Text::plain(owner.clone()),
+            (None, Some(id)) => text!("core-gog-game", gog_id = id),
+            (None, None) => text!("core-gog-game-in", folder = self.folder),
+        }
     }
 
     pub fn parse(text: &str) -> Result<Self> {
         let state: Self =
-            toml::from_str(text).map_err(|error| anyhow!("{}", error.message().trim_end()))?;
+            toml::from_str(text).map_err(|error| Text::plain(error.message().trim_end()))?;
         state.check()?;
         Ok(state)
     }
@@ -338,13 +338,13 @@ impl FolderState {
 
     fn check(&self) -> Result<()> {
         if self.version != VERSION {
-            bail!("unsupported GOG folder state version {}", self.version);
+            fail!("core-gog-folder-state-version", version = self.version);
         }
         check_folder(&self.folder)?;
         if let Some(owner) = &self.owner
             && !name::is_valid(owner)
         {
-            bail!("invalid GOG folder owner {owner}");
+            fail!("core-gog-folder-state-owner", owner);
         }
         if let Some(committed) = &self.committed {
             for entry in &committed.files {
@@ -364,7 +364,10 @@ impl FolderState {
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             {
-                bail!("invalid GOG operation id {}", journal.operation);
+                fail!(
+                    "core-gog-folder-state-operation",
+                    operation = journal.operation
+                );
             }
             for entry in &journal.attempted {
                 // A Windows install names only the folder itself, since its
@@ -404,7 +407,7 @@ fn check_entry(
             .components()
             .any(|part| !matches!(part, std::path::Component::Normal(_)))
     {
-        bail!("invalid GOG game file path {path}");
+        fail!("core-gog-folder-state-file", path);
     }
     let fits = match kind {
         EntryType::File => has_content && !has_target,
@@ -412,7 +415,7 @@ fn check_entry(
         EntryType::Directory => !has_target && !has_any_content,
     };
     if !fits {
-        bail!("GOG game file {path} has fields that don't match its type");
+        fail!("core-gog-folder-state-file-fields", path);
     }
     Ok(())
 }
@@ -428,7 +431,7 @@ pub fn check_folder(folder: &Path) -> Result<()> {
             .components()
             .any(|part| matches!(part, std::path::Component::ParentDir))
     {
-        bail!("GOG folder {} isn't a canonical path", folder.display());
+        fail!("core-gog-folder-not-canonical", folder);
     }
     Ok(())
 }
@@ -449,30 +452,33 @@ pub fn state_path(paths: &Paths, folder: &Path) -> PathBuf {
 
 /// The folder as state files name it. The folder has to exist.
 pub fn canonical(folder: &Path) -> Result<PathBuf> {
-    fs::canonicalize(folder).with_context(|| format!("failed to resolve {}", folder.display()))
+    fs::canonicalize(folder).say(|| text!("core-files-resolve", path = folder))
 }
 
 /// Refusals a frontend may want to tell apart.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum FolderError {
-    #[error(
-        "{name} is mid-update. Finish it with wineo update {name}, or remove it anyway with --force."
-    )]
-    RemoveMidUpdate { name: String },
-    #[error("{name} is mid-update. Finish it with wineo update {name}.")]
-    UnsetMidUpdate { name: String },
+    RemoveMidUpdate {
+        name: String,
+    },
+    UnsetMidUpdate {
+        name: String,
+    },
     /// `RemoveMidUpdate` for a Galaxy first install, which `wineo update`
     /// can't finish.
-    #[error(
-        "{name}'s GOG install didn't finish. Finish it with wineo import gog --game {gog_id}, or remove it anyway with --force."
-    )]
-    RemoveMidInstall { name: String, gog_id: u64 },
+    RemoveMidInstall {
+        name: String,
+        gog_id: u64,
+    },
     /// `UnsetMidUpdate` for a Galaxy first install.
-    #[error("{name}'s GOG install didn't finish. Finish it with wineo import gog --game {gog_id}.")]
-    UnsetMidInstall { name: String, gog_id: u64 },
-    #[error("{folder} belongs to {owner}.")]
-    OwnedByOther { folder: PathBuf, owner: String },
-    #[error("{folder} overlaps {other}'s game folder {other_folder}.")]
+    UnsetMidInstall {
+        name: String,
+        gog_id: u64,
+    },
+    OwnedByOther {
+        folder: PathBuf,
+        owner: String,
+    },
     Overlap {
         folder: PathBuf,
         other: Text,
@@ -480,56 +486,59 @@ pub enum FolderError {
     },
     /// A fresh install into a folder that already has files and isn't this
     /// environment's own unfinished install.
-    #[error("{folder} already exists and isn't empty.")]
-    NotEmpty { folder: PathBuf },
+    NotEmpty {
+        folder: PathBuf,
+    },
     /// A title with nothing left once it is made safe for a folder name.
-    #[error("{title:?} can't be made into a folder name.")]
-    UnusableTitle { title: String },
-    #[error("No GOG state for {0}.")]
+    UnusableTitle {
+        title: String,
+    },
     NoState(PathBuf),
-    #[error("{name}'s GOG state can't be checked: {detail}.")]
-    Unreadable { name: String, detail: Message },
-    #[error("Canceled.")]
+    Unreadable {
+        name: String,
+        detail: Message,
+    },
     Canceled,
-    #[error(
-        "{name}'s GOG state is missing. Migrate it again with wineo import gog --game {gog_id}, or stop tracking it with wineo set {name} --unset gog_id."
-    )]
-    StateMissing { name: String, gog_id: String },
+    StateMissing {
+        name: String,
+        gog_id: String,
+    },
     /// A launch found the folder's in-use lock held by an update or
     /// migration.
-    #[error("{name}'s game folder is being updated.")]
-    Updating { name: Text },
-    #[error("{name}'s game folder is mid-update. Finish it with wineo update {name}.")]
-    MidUpdate { name: String },
+    Updating {
+        name: Text,
+    },
+    MidUpdate {
+        name: String,
+    },
     /// `MidUpdate` for a Galaxy first install, which only installing again
     /// finishes.
-    #[error("{name}'s GOG install didn't finish. Finish it with wineo import gog --game {gog_id}.")]
-    MidInstall { name: String, gog_id: u64 },
-    #[error(
-        "GOG game {gog_id}'s folder is mid-update. Migrate it again with wineo import gog --game {gog_id} and finish it."
-    )]
-    OwnerlessMidUpdate { gog_id: u64 },
+    MidInstall {
+        name: String,
+        gog_id: u64,
+    },
+    OwnerlessMidUpdate {
+        gog_id: u64,
+    },
     /// An install whose state was written but whose environment's config
     /// wasn't yet.
-    #[error(
-        "{name}'s GOG install didn't finish. Install GOG game {gog_id} again as {name} to finish it."
-    )]
-    UnfinishedInstall { name: String, gog_id: u64 },
+    UnfinishedInstall {
+        name: String,
+        gog_id: u64,
+    },
     /// An unfinished install whose environment was removed. Installing again
     /// only finishes an environment's own install.
-    #[error(
-        "GOG game {gog_id}'s install in {folder} didn't finish, and no environment owns it. Delete the folder, forget it with wineo import gog --forget {folder}, and install the game again."
-    )]
-    OwnerlessInstall { gog_id: u64, folder: PathBuf },
+    OwnerlessInstall {
+        gog_id: u64,
+        folder: PathBuf,
+    },
     /// A folder with no files but a GOG state of its own.
-    #[error(
-        "{folder} is already a GOG game folder. Forget it with wineo import gog --forget {folder} first."
-    )]
-    Tracked { folder: PathBuf },
+    Tracked {
+        folder: PathBuf,
+    },
     /// An update or migration found something running from the folder.
     /// `holders` names the environments running from it, sorted, and is
     /// empty when none could be named.
-    #[error("{}", in_use_message(.name, .holders, *.action))]
     InUse {
         name: String,
         holders: Vec<String>,
@@ -537,15 +546,83 @@ pub enum FolderError {
     },
     /// More than one ownerless folder of an environment's game is among the
     /// paths it names, so which one is its own can't be told.
-    #[error(
-        "More than one game folder could be {name}'s: {}.",
-        .folders.iter().map(|folder| folder.display().to_string()).collect::<Vec<_>>().join(", ")
-    )]
-    SeveralFolders { name: String, folders: Vec<PathBuf> },
+    SeveralFolders {
+        name: String,
+        folders: Vec<PathBuf>,
+    },
     /// A state file that would cover a launched path can't be read.
-    #[error("The GOG state for {folder} can't be checked: {detail}.")]
-    UnreadableFolder { folder: PathBuf, detail: Message },
+    UnreadableFolder {
+        folder: PathBuf,
+        detail: Message,
+    },
 }
+
+impl FolderError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::RemoveMidUpdate { name } => text!("core-gog-folder-remove-mid-update", name),
+            Self::UnsetMidUpdate { name } => text!("core-gog-folder-unset-mid-update", name),
+            Self::RemoveMidInstall { name, gog_id } => {
+                text!("core-gog-folder-remove-mid-install", name, gog_id)
+            }
+            Self::UnsetMidInstall { name, gog_id } | Self::MidInstall { name, gog_id } => {
+                text!("core-gog-folder-mid-install", name, gog_id)
+            }
+            Self::OwnedByOther { folder, owner } => text!("core-gog-folder-owned", folder, owner),
+            Self::Overlap {
+                folder,
+                other,
+                other_folder,
+            } => text!("core-gog-folder-overlap", folder, other, other_folder),
+            Self::NotEmpty { folder } => text!("core-gog-folder-not-empty", folder),
+            Self::UnusableTitle { title } => text!(
+                "core-gog-folder-title-unusable",
+                title = format!("{title:?}")
+            ),
+            Self::NoState(folder) => text!("core-gog-folder-no-state", folder),
+            Self::Unreadable { name, detail } => {
+                text!("core-gog-folder-unreadable", name, error = detail)
+            }
+            Self::Canceled => text!("core-gog-canceled"),
+            Self::StateMissing { name, gog_id } => {
+                text!("core-gog-folder-state-missing", name, gog_id)
+            }
+            Self::Updating { name } => text!("core-gog-folder-updating", name),
+            Self::MidUpdate { name } => text!("core-gog-folder-mid-update", name),
+            Self::OwnerlessMidUpdate { gog_id } => {
+                text!("core-gog-folder-ownerless-mid-update", gog_id)
+            }
+            Self::UnfinishedInstall { name, gog_id } => {
+                text!("core-gog-folder-unfinished-install", name, gog_id)
+            }
+            Self::OwnerlessInstall { gog_id, folder } => {
+                text!("core-gog-folder-ownerless-install", gog_id, folder)
+            }
+            Self::Tracked { folder } => text!("core-gog-folder-tracked", folder),
+            Self::InUse {
+                name,
+                holders,
+                action,
+            } => in_use_message(name, holders, *action),
+            Self::SeveralFolders { name, folders } => text!(
+                "core-gog-folder-several",
+                name,
+                folders = crate::text::list(folders, text!("core-list-comma"))
+            ),
+            Self::UnreadableFolder { folder, detail } => {
+                text!("core-gog-folder-unreadable-at", folder, error = detail)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for FolderError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for FolderError {}
 
 /// What a refused in-use lock was for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -643,7 +720,7 @@ impl FolderLock {
     /// The Galaxy record's bytes, if there is one.
     pub fn read_sidecar(&self) -> Result<Option<Vec<u8>>> {
         let path = self.sidecar_path();
-        files::read_optional(&path).with_context(|| format!("failed to read {}", path.display()))
+        files::read_optional(&path).say(|| text!("core-files-read", path))
     }
 
     /// Replaces the Galaxy record in one durable write, like the state.
@@ -675,11 +752,11 @@ impl FolderLock {
             return Ok(None);
         };
         if state.folder != self.folder {
-            bail!(
-                "{} names {}, not {}",
-                self.state.display(),
-                state.folder.display(),
-                self.folder.display()
+            fail!(
+                "core-gog-folder-state-names-other",
+                path = self.state,
+                folder = state.folder,
+                expected = self.folder
             );
         }
         Ok(Some(state))
@@ -689,10 +766,7 @@ impl FolderLock {
     pub fn write(&self, state: &FolderState) -> Result<()> {
         self.require_exclusive()?;
         if state.folder != self.folder {
-            bail!(
-                "state for {} written under the wrong lock",
-                state.folder.display()
-            );
+            fail!("core-gog-folder-wrong-lock", folder = state.folder);
         }
         failpoint("write.before")?;
         write_durable(
@@ -771,9 +845,7 @@ impl FolderLock {
         match fs::remove_dir_all(&self.support) {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => {
-                Err(error).with_context(|| format!("failed to remove {}", self.support.display()))
-            }
+            Err(error) => Err(error).say(|| text!("core-files-remove", path = self.support)),
         }
     }
 
@@ -794,7 +866,7 @@ impl FolderLock {
 
     fn require_exclusive(&self) -> Result<()> {
         if !self.exclusive {
-            bail!("GOG folder state changed under a shared lock");
+            fail!("core-gog-folder-shared-lock");
         }
         Ok(())
     }
@@ -810,7 +882,7 @@ impl Drop for FolderLock {
 /// Opens and flocks `path`, polling so `cancel` still works.
 pub(crate) fn lock_file(path: &Path, exclusive: bool, cancel: &dyn Fn() -> bool) -> Result<File> {
     let dir = path.parent().expect("a lock has a parent");
-    fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(dir).say(|| text!("core-files-create", path = dir))?;
     let operation = if exclusive {
         FlockOperation::NonBlockingLockExclusive
     } else {
@@ -824,7 +896,7 @@ pub(crate) fn lock_file(path: &Path, exclusive: bool, cancel: &dyn Fn() -> bool)
             .write(true)
             .mode(0o600)
             .open(path)
-            .with_context(|| format!("failed to open {}", path.display()))?;
+            .say(|| text!("core-files-open", path))?;
         loop {
             match flock(&file, operation) {
                 Ok(()) => break,
@@ -836,8 +908,7 @@ pub(crate) fn lock_file(path: &Path, exclusive: bool, cancel: &dyn Fn() -> bool)
                 }
                 Err(Errno::INTR) => {}
                 Err(error) => {
-                    return Err(io::Error::from(error))
-                        .with_context(|| format!("failed to lock {}", path.display()));
+                    return Err(io::Error::from(error)).say(|| text!("core-files-lock", path));
                 }
             }
         }
@@ -880,13 +951,15 @@ impl Drop for AdoptionLock {
 fn read_file(path: &Path) -> Result<Option<FolderState>> {
     match fs::read_to_string(path) {
         Ok(text) => FolderState::parse(&text).map(Some).map_err(|error| {
-            anyhow!(
-                "{} isn't a valid GOG folder state ({error:#})",
-                path.display()
+            text!(
+                "core-gog-folder-state-invalid",
+                path,
+                error = Message::of(&error)
             )
+            .into()
         }),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error).with_context(|| format!("failed to read {}", path.display())),
+        Err(error) => Err(error).say(|| text!("core-files-read", path)),
     }
 }
 
@@ -898,7 +971,7 @@ pub fn list(paths: &Paths) -> Result<Vec<(PathBuf, Result<FolderState>)>> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     let mut found = Vec::new();
@@ -911,12 +984,12 @@ pub fn list(paths: &Paths) -> Result<Vec<(PathBuf, Result<FolderState>)>> {
             continue;
         }
         let state = read_file(&path).and_then(|state| {
-            let state = state.ok_or_else(|| anyhow!("{} disappeared", path.display()))?;
+            let state = state.ok_or_else(|| text!("core-gog-folder-state-gone", path))?;
             if path.file_stem().and_then(|stem| stem.to_str()) != Some(&key(&state.folder)) {
-                bail!(
-                    "{} names {}, which isn't its key",
-                    path.display(),
-                    state.folder.display()
+                fail!(
+                    "core-gog-folder-state-names-key",
+                    path,
+                    folder = state.folder
                 );
             }
             Ok(state)
@@ -939,11 +1012,11 @@ pub fn peek(paths: &Paths, folder: &Path) -> Result<Option<FolderState>> {
         return Ok(None);
     };
     if state.folder != folder {
-        bail!(
-            "{} names {}, not {}",
-            state_path(paths, folder).display(),
-            state.folder.display(),
-            folder.display()
+        fail!(
+            "core-gog-folder-state-names-other",
+            path = state_path(paths, folder),
+            folder = state.folder,
+            expected = folder
         );
     }
     Ok(Some(state))
@@ -990,10 +1063,12 @@ pub fn find(paths: &Paths, name: &str, gog_id: &str) -> Result<Option<FolderStat
         .filter(|state| state.is_game(gog_id));
     let first = found.next();
     if let Some(other) = found.next() {
-        bail!(
-            "{name} owns more than one folder for GOG game {gog_id}: {} and {}",
-            first.expect("checked").folder.display(),
-            other.folder.display()
+        fail!(
+            "core-gog-folder-two-owned",
+            name,
+            gog_id,
+            first = first.expect("checked").folder,
+            second = other.folder
         );
     }
     Ok(first)
@@ -1116,7 +1191,7 @@ pub fn check_overlap(paths: &Paths, folder: &Path) -> Result<()> {
 /// overlap check agree with it.
 pub(crate) fn canonical_new(folder: &Path) -> Result<PathBuf> {
     if !folder.is_absolute() {
-        bail!("{} isn't an absolute path.", folder.display());
+        fail!("core-gog-folder-relative", path = folder);
     }
     let mut missing = Vec::new();
     let mut existing = folder;
@@ -1127,14 +1202,13 @@ pub(crate) fn canonical_new(folder: &Path) -> Result<PathBuf> {
             Ok(_) => break canonical(existing)?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) else {
-                    bail!("{} isn't a usable folder path.", folder.display());
+                    fail!("core-gog-folder-unusable", path = folder);
                 };
                 missing.push(name);
                 existing = parent;
             }
             Err(error) => {
-                return Err(error)
-                    .with_context(|| format!("failed to inspect {}", existing.display()));
+                return Err(error).say(|| text!("core-files-inspect", path = existing));
             }
         }
     };
@@ -1359,7 +1433,7 @@ pub fn release_missing_owner(
     cancel: &dyn Fn() -> bool,
 ) -> Result<bool> {
     if paths.portable_root().is_some() {
-        bail!("GOG games live in the host library. Run this without --portable.");
+        fail!("core-gog-host-only");
     }
     let lock = FolderLock::exclusive(paths, folder, cancel)?;
     let Some(state) = lock.read()? else {
@@ -1384,7 +1458,7 @@ fn owner_exists(paths: &Paths, owner: &str) -> Result<bool> {
     match fs::symlink_metadata(&config) {
         Ok(_) => Ok(true),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).with_context(|| format!("failed to inspect {}", config.display())),
+        Err(error) => Err(error).say(|| text!("core-files-inspect", path = config)),
     }
 }
 
@@ -1407,11 +1481,11 @@ pub fn lock_owned(
         let lock = FolderLock::exclusive(paths, folder, cancel)?;
         match lock.read()? {
             Some(state) if state.owner.as_deref() == Some(name) => held.push((lock, state)),
-            _ => bail!("{name}'s GOG folders changed while locking; retry"),
+            _ => fail!("core-gog-folder-changed", name),
         }
     }
     if owned_by(paths, name, strict)?.len() != held.len() {
-        bail!("{name}'s GOG folders changed while locking; retry");
+        fail!("core-gog-folder-changed", name);
     }
     Ok(held)
 }
@@ -1425,7 +1499,7 @@ fn write_durable(dir: &Path, path: &Path, prefix: &str, text: &str) -> Result<()
     let mut temp = tempfile::Builder::new()
         .prefix(prefix)
         .tempfile_in(dir)
-        .with_context(|| format!("failed to write in {}", dir.display()))?;
+        .say(|| text!("core-gog-folder-write-in", path = dir))?;
     temp.write_all(text.as_bytes())?;
     temp.as_file().sync_all()?;
     failpoint("write.before_rename")?;
@@ -1461,7 +1535,7 @@ fn remove_stale_temps(dir: &Path, prefix: &str) -> Result<()> {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to read {}", dir.display()));
+            return Err(error).say(|| text!("core-files-read", path = dir));
         }
     };
     for entry in entries {
@@ -1472,7 +1546,7 @@ fn remove_stale_temps(dir: &Path, prefix: &str) -> Result<()> {
             .is_some_and(|name| name.starts_with(prefix))
         {
             fs::remove_file(entry.path())
-                .with_context(|| format!("failed to remove {}", entry.path().display()))?;
+                .say(|| text!("core-files-remove", path = entry.path()))?;
         }
     }
     Ok(())
@@ -1486,14 +1560,14 @@ pub(crate) fn create_dir_durable(dir: &Path) -> Result<()> {
         missing.push(current.to_owned());
         current = current
             .parent()
-            .ok_or_else(|| anyhow!("{} has no parent", dir.display()))?;
+            .ok_or_else(|| text!("core-gog-folder-no-parent", path = dir))?;
     }
     for path in missing.into_iter().rev() {
         match fs::create_dir(&path) {
             Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => {
-                return Err(error).with_context(|| format!("failed to create {}", path.display()));
+                return Err(error).say(|| text!("core-files-create", path));
             }
         }
         sync_dir(path.parent().expect("created under a parent"))?;
@@ -1502,7 +1576,7 @@ pub(crate) fn create_dir_durable(dir: &Path) -> Result<()> {
 }
 
 fn sync_dir(dir: &Path) -> Result<()> {
-    files::sync_dir(dir).with_context(|| format!("failed to sync {}", dir.display()))
+    files::sync_dir(dir).say(|| text!("core-files-sync", path = dir))
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -1537,7 +1611,7 @@ pub(crate) fn failpoint(_at: &str) -> Result<()> {
         match point.get() {
             Some((at, 0)) if at == _at => {
                 point.set(None);
-                bail!("injected GOG folder interruption at {_at}");
+                anyhow::bail!("injected GOG folder interruption at {_at}");
             }
             Some((at, skip)) if at == _at => point.set(Some((at, skip - 1))),
             _ => {}

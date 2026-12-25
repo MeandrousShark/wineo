@@ -54,15 +54,18 @@ pub struct Report {
 impl Report {
     /// What Epic added, in a line, or none.
     pub fn line(&self) -> Option<String> {
-        added_line("Epic", &self.art)
+        added_line("Epic", &self.art).map(|line| line.to_string())
     }
 
     /// What was added from each source, in a line apiece, like GOG's.
     pub fn lines(&self) -> Vec<String> {
-        [self.line(), added_line("SteamGridDB", &self.steamgriddb)]
-            .into_iter()
-            .flatten()
-            .collect()
+        [
+            self.line(),
+            added_line("SteamGridDB", &self.steamgriddb).map(|line| line.to_string()),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 }
 

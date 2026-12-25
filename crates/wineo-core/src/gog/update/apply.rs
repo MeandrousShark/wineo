@@ -49,7 +49,7 @@ use crate::gog::package::{self, PackageError};
 use crate::gog::product;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, count, text};
 
 /// What `plan` is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -87,22 +87,22 @@ impl Options {
     pub fn check(&self) -> Result<(), UpdateError> {
         if self.repair && (self.reinstall || self.track.is_some()) {
             return Err(UpdateError::Options {
-                why: Text::plain("A repair can't be combined with a reinstall or a track."),
+                why: text!("core-gog-update-repair-alone"),
             });
         }
         if self.repair && !self.choice.is_keep() {
             return Err(UpdateError::Options {
-                why: Text::plain("A repair can't be combined with a branch or build."),
+                why: text!("core-gog-update-repair-builds"),
             });
         }
         if self.track == Some(Track::Installer) && !self.choice.is_keep() {
             return Err(UpdateError::Options {
-                why: Text::plain("A branch or build can't be combined with the installer track."),
+                why: text!("core-gog-update-installer-builds"),
             });
         }
         if self.track.is_some() && !self.reinstall {
             return Err(UpdateError::Options {
-                why: Text::plain("A track is only for a reinstall."),
+                why: text!("core-gog-update-track-alone"),
             });
         }
         Ok(())
@@ -324,7 +324,7 @@ impl Pending {
 
     /// The target with each product in `failed` recorded as failed, saying
     /// why in `warnings`.
-    fn failing(&self, failed: &BTreeMap<u64, String>, warnings: &mut Vec<Message>) -> Target {
+    fn failing(&self, failed: &BTreeMap<u64, Message>, warnings: &mut Vec<Message>) -> Target {
         let mut target = self.target.clone();
         for (id, why) in failed {
             if let Some(product) = target.products.iter_mut().find(|p| p.id == *id) {
@@ -332,10 +332,11 @@ impl Pending {
                 product.version = None;
             }
             warnings.push(
-                Text::plain(format!(
-                    "{} failed and wasn't installed: {why}",
-                    self.dlc_label(*id)
-                ))
+                text!(
+                    "core-gog-dlc-not-installed",
+                    label = self.dlc_label(*id),
+                    error = why
+                )
                 .into(),
             );
         }
@@ -517,7 +518,7 @@ pub fn plan(
     let committed = state
         .committed
         .clone()
-        .ok_or_else(|| anyhow::anyhow!("{name}'s GOG install hasn't started."))?;
+        .ok_or_else(|| text!("core-gog-install-not-started", name))?;
     // A Galaxy game moves to the installer track by a reinstall asking for it.
     let moving = options.reinstall
         && options.track == Some(Track::Installer)
@@ -690,7 +691,8 @@ fn select_windows(
     }
 }
 
-pub(super) fn kind_word(kind: JournalKind) -> &'static str {
+/// What `core-gog-update-later` picks its words by.
+pub(super) fn kind_key(kind: JournalKind) -> &'static str {
     match kind {
         JournalKind::Install => "install",
         JournalKind::Update => "update",
@@ -708,7 +710,7 @@ fn installer_only(name: &str, platform: Platform, track: Track) -> Result<()> {
         (Platform::Windows, Track::Galaxy) => Err(UpdateError::Galaxy { name }.into()),
         (Platform::Linux, Track::Galaxy) => Err(UpdateError::CantCompare {
             name,
-            why: Text::plain("GOG's Galaxy builds are only for Windows games.").into(),
+            why: text!("core-gog-galaxy-windows-only").into(),
         }
         .into()),
     }
@@ -765,7 +767,7 @@ pub(super) fn cached(
         }
         files.push(PlannedFile {
             product: package.product,
-            label: Text::plain(format!("GOG product {}", package.product)),
+            label: text!("core-gog-product", product = package.product),
             download_id: package.download_id.clone(),
             file_id: package.file_id.clone(),
             size: package.size,
@@ -869,7 +871,7 @@ pub(super) fn resolve(
     };
     let gog_id = state
         .gog_id()
-        .ok_or_else(|| anyhow::anyhow!("{name}'s GOG state names no game"))?;
+        .ok_or_else(|| text!("core-gog-update-no-game", name))?;
     let details = product::load_with(paths, session.client(), gog_id, how.refresh, !how.read_only)?;
     let warnings: Vec<Message> = details.warning.into_iter().collect();
     let refuse = |why: Text| UpdateError::NoInstaller {
@@ -880,7 +882,7 @@ pub(super) fn resolve(
         .iter()
         .any(|product| product.id == gog_id && product.status == ProductStatus::Installed)
     {
-        return Err(refuse(Text::plain("The base game isn't installed.")).into());
+        return Err(refuse(text!("core-gog-base-missing")).into());
     }
     let mut target = Vec::new();
     let mut planned = Vec::new();
@@ -910,11 +912,9 @@ pub(super) fn resolve(
             continue;
         }
         let label = if product.id == gog_id {
-            Text::plain(
-                title
-                    .clone()
-                    .unwrap_or_else(|| format!("GOG game {}", product.id)),
-            )
+            title
+                .clone()
+                .map_or_else(|| text!("core-gog-game", gog_id = product.id), Text::plain)
         } else {
             let name = names.get(&product.id).map(String::as_str);
             names::dlc_label(
@@ -931,17 +931,16 @@ pub(super) fn resolve(
         }
         let parts = match (platform, installer.files.as_slice()) {
             (_, []) => {
-                return Err(refuse(Text::plain(format!(
-                    "GOG lists no files for {label}'s {shown} installer."
-                )))
-                .into());
+                return Err(refuse(text!("core-gog-installer-no-files", label, os = shown)).into());
             }
             (Platform::Linux, [_]) | (Platform::Windows, _) => installer.files.as_slice(),
             (Platform::Linux, more) => {
-                return Err(refuse(Text::plain(format!(
-                    "{label}'s Linux installer comes in {} files, which wineo can't unpack.",
-                    more.len()
-                )))
+                return Err(refuse(text!(
+                    "core-gog-installer-pieces",
+                    count = count(more.len()),
+                    label,
+                    files = more.len()
+                ))
                 .into());
             }
         };
@@ -1069,11 +1068,17 @@ fn run(
             Err(error) if pending.adds(file.product) && !is_cancel(&error) => {
                 failed.insert(
                     file.product,
-                    format!("Couldn't open {}'s package: {error:#}", file.label),
+                    text!(
+                        "core-gog-package-unopened",
+                        label = file.label,
+                        error = Message::of(&error)
+                    )
+                    .into(),
                 );
             }
             Err(error) => {
-                return Err(error.context(format!("failed to open {}'s package", file.label)));
+                return Err(error)
+                    .say(|| text!("core-gog-package-open-failed", label = file.label));
             }
         }
     }
@@ -1184,7 +1189,7 @@ fn run_windows(
                 if !pending.adds(product) {
                     return Err(error.into());
                 }
-                failed.insert(product, error.to_string());
+                failed.insert(product, Message::top_error(&error));
             }
         }
     }
@@ -1558,7 +1563,7 @@ fn fetch(
     token: &Token,
     progress: &RefCell<impl FnMut(Progress)>,
     warnings: &mut Vec<Message>,
-    failed: &mut BTreeMap<u64, String>,
+    failed: &mut BTreeMap<u64, Message>,
 ) -> Result<Vec<PlannedFile>> {
     // Finishing offline uses what the journal names, checked once pinned.
     if pending.offline {
@@ -1574,7 +1579,7 @@ fn fetch(
         match download(session, &cache, file, token, progress, warnings) {
             Ok(file) => fetched.push(file),
             Err(error) if pending.adds(file.product) && dlc_can_fail(&error) => {
-                failed.insert(file.product, format!("{error:#}"));
+                failed.insert(file.product, Message::of(&error));
             }
             Err(error) => return Err(error),
         }
@@ -1623,25 +1628,19 @@ pub(super) fn download(
                 &report,
             )
         })
-        .map_err(|error| match error {
-            CallError::Account(error) => anyhow::Error::from(error),
+        .or_else(|error| match error {
+            CallError::Account(error) => Err(error.into()),
             CallError::Request(error) if error.kind() == wineo_gog::ErrorKind::Canceled => {
-                UpdateError::Canceled { journal: false }.into()
+                Err(UpdateError::Canceled { journal: false }.into())
             }
             CallError::Request(error) => {
-                anyhow::Error::from(error).context(format!("Couldn't download {}", file.label))
+                Err(error).say(|| text!("core-gog-download-failed", label = file.label))
             }
         })?;
     let md5 = match downloaded.verification {
         Verification::Md5(md5) => Some(md5),
         Verification::SizeOnly => {
-            warnings.push(
-                Text::plain(format!(
-                    "GOG publishes no checksum for {}'s package, so only its size was checked.",
-                    file.label
-                ))
-                .into(),
-            );
+            warnings.push(text!("core-gog-download-no-checksum", label = file.label).into());
             None
         }
     };
@@ -1788,9 +1787,10 @@ pub(super) fn remove_packages(
             Ok(pin) => pin,
             Err(error) => {
                 warnings.push(
-                    Text::plain(format!(
-                        "Couldn't remove the downloaded GOG packages: {error}"
-                    ))
+                    text!(
+                        "core-gog-packages-not-removed",
+                        error = Message::top_error(&error)
+                    )
                     .into(),
                 );
                 continue;
@@ -1804,17 +1804,16 @@ pub(super) fn remove_packages(
             Ok(false) => {
                 if let Err(error) = pin.remove() {
                     warnings.push(
-                        Text::plain(format!(
-                            "Couldn't remove the downloaded GOG packages: {error}"
-                        ))
+                        text!(
+                            "core-gog-packages-not-removed",
+                            error = Message::top_error(&error)
+                        )
                         .into(),
                     );
                 }
             }
             Err(error) => {
-                warnings.push(Text::plain(format!(
-                    "Kept the downloaded GOG packages in case another game needs them: {error:#}"
-                )).into());
+                warnings.push(text!("core-gog-packages-kept", error = Message::of(&error)).into());
             }
         }
     }

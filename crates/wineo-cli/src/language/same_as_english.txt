@@ -118,6 +118,7 @@ update-review-branch
 update-review-pin
 update-review-version
 update-review-dlc
+dlc-note
 update-review-support
 update-review-setup
 
