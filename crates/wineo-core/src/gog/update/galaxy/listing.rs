@@ -1,7 +1,7 @@
 //! The builds GOG offers for a Galaxy game, read only: what `--builds`
 //! lists, and what a version picker offers.
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use wineo_gog::{Builds, Secret};
 
 use super::install::{self, GalaxyError};
@@ -14,7 +14,7 @@ use crate::gog::migrate::host_only;
 use crate::gog::update::UpdateError;
 use crate::gog::{names, product};
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text};
 
 /// One generation 2 build GOG lists, and how it stands against the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -108,10 +108,10 @@ pub fn list(
     host_only(paths)?;
     Environment::ensure_exists(paths, name)?;
     let mut state = crate::gog::update::game_of(paths, name)?;
-    let committed = state
-        .committed
-        .clone()
-        .ok_or_else(|| anyhow!("{name}'s GOG install hasn't started."))?;
+    let committed = state.committed.clone().say(|| {
+        // TODO 4b: a message shared with update.rs and apply.rs.
+        Text::plain(format!("{name}'s GOG install hasn't started."))
+    })?;
     if committed.track != Track::Galaxy {
         return Err(UpdateError::NotGalaxy {
             name: name.to_owned(),
@@ -205,6 +205,7 @@ pub fn list(
             }));
             if !read_only && let Err(error) = fetched.forget_refused(session, gog_id, &branch) {
                 warnings.push(
+                    // TODO 4b: a message shared with update.rs.
                     Text::plain(format!(
                         "Couldn't remove the saved password for branch {branch}: {error}"
                     ))
