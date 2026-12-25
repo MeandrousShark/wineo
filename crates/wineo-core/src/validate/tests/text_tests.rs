@@ -194,11 +194,30 @@ fn every_kind_of_art_record_is_named() {
 fn every_feature_a_mac_lacks_is_named() {
     const OWN: &str =
         "core-validate-not-on-macos = { $feature }: { $refusal }\ncore-error-not-on-macos = NO\n";
+    // In `Feature::ALL`'s order.
+    const NAMES: [&str; Feature::ALL.len()] = [
+        "Wine and Proton runners",
+        "runner downloads",
+        "DXVK and vkd3d-proton",
+        "winetricks",
+        "gamemode",
+        "gamescope",
+        "mangohud",
+        "wayland",
+        "desktop entries",
+        "external_runners",
+        "snapshots",
+        "Steam",
+        "GOG",
+        "Epic",
+        "Heroic import",
+        "emulators",
+    ];
     let mut keys = BTreeSet::new();
-    for feature in Feature::ALL {
+    for (feature, name) in Feature::ALL.into_iter().zip(NAMES) {
         assert_eq!(
             not_on_macos(feature).to_string(),
-            format!("{}: Not available on macOS.", feature.label())
+            format!("{name}: Not available on macOS.")
         );
         let said = said_in(OWN, not_on_macos(feature));
         assert!(said.ends_with(": NO"), "{said}");

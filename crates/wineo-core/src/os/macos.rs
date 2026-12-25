@@ -15,6 +15,7 @@ use rustix::process::{Pid, Signal};
 use super::kinfo::{self, Kinfo, Lookup};
 use super::{Birth, ClockRead, Look, ProcRead, ProcStat};
 use crate::cancel::Token;
+use crate::text::text;
 
 /// A boot's id. A process recorded under another one is long gone.
 pub(crate) fn boot_id() -> io::Result<String> {
@@ -24,7 +25,7 @@ pub(crate) fn boot_id() -> io::Result<String> {
         .map_err(io::Error::other)?;
     let id = id.trim();
     if id.is_empty() {
-        return Err(io::Error::other("kern.bootsessionuuid is empty"));
+        return Err(io::Error::other(text!("core-process-no-boot-id")));
     }
     Ok(id.to_owned())
 }
@@ -232,7 +233,7 @@ impl Member {
                 group: info.group,
             })),
             Read::Found(_) | Read::Gone => Ok(None),
-            Read::Unknown => Err(io::Error::other("process details couldn't be read")),
+            Read::Unknown => Err(io::Error::other(text!("core-process-unreadable"))),
         }
     }
 
@@ -243,7 +244,7 @@ impl Member {
                 Ok(Some(info))
             }
             Read::Found(_) | Read::Gone => Ok(None),
-            Read::Unknown => Err(io::Error::other("process details couldn't be read")),
+            Read::Unknown => Err(io::Error::other(text!("core-process-unreadable"))),
         }
     }
 

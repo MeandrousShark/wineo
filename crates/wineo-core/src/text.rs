@@ -271,10 +271,9 @@ impl Text {
         }))
     }
 
-    /// Text from outside wineo, like the system's or another program's, which
-    /// stays as it is in every language. Until core's sentences are all in
-    /// its catalogs, one that isn't yet is plain too. Nothing becomes plain
-    /// without this call, so what's left can be found.
+    /// Text from outside wineo, like the system's or another program's, or a
+    /// name, which stays as it is in every language. A sentence of wineo's own
+    /// is a `text!`: a check finds an English string given to this.
     pub fn plain(text: impl Into<String>) -> Self {
         Self(Box::new(Words::Plain(text.into())))
     }

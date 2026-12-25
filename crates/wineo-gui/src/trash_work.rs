@@ -1,7 +1,7 @@
 use iced::Task;
 use wineo_core::cancel::Token;
 use wineo_core::paths::Paths;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text};
 use wineo_core::trash::{self, Phase, PruneReview};
 use wineo_core::validate::{self, Fix};
 
@@ -128,11 +128,11 @@ pub(crate) fn prune_selection(paths: &Paths, review: &PruneReview) -> Vec<Outcom
             review
                 .entries
                 .iter()
-                .map(|entry| entry.name.as_str())
+                .map(|entry| Text::plain(&entry.name))
                 .chain(review.unreadable.iter().map(|entry| entry.scope())),
         )
         .map(|((id, result), name)| Outcome {
-            name: name.to_owned(),
+            name,
             id,
             result: result.map_err(|error| CoreMessage::of(&error).contracted(paths)),
         })

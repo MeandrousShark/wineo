@@ -20,6 +20,8 @@ core-trash-path-unsafe = unsafe trash path: { $path }
 
 core-trash-unreadable = trash entry { $path } is unreadable ({ $reason }) and blocks { $name }; see `wineo validate`
 core-trash-unreadable-all = trash entry { $path } is unreadable ({ $reason }) and blocks every environment; see `wineo validate`
+# What an entry blocks when nothing says whose it is, in place of a name.
+core-trash-blocks-all = every environment
 
 core-trash-not-folder = it isn't a folder
 core-trash-manifest-not-file = { $file } isn't a regular file

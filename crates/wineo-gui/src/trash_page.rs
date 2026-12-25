@@ -5,7 +5,7 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Space, column, container, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::paths::Paths;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text};
 use wineo_core::trash::{Entry, PendingEntry, Phase, PruneReview, Unreadable};
 
 use crate::language::{self, tr};
@@ -34,22 +34,20 @@ pub(crate) enum Selection {
 #[derive(Debug, Clone)]
 pub(crate) struct Outcome {
     pub(crate) id: String,
-    pub(crate) name: String,
+    /// The environment's name, or for an entry nothing names, what it blocks.
+    pub(crate) name: Text,
     pub(crate) result: Result<(), CoreMessage>,
 }
 
 impl Outcome {
     pub(crate) fn label(&self) -> String {
+        let name = language::text(&self.name);
         match &self.result {
-            Ok(()) => tr!(
-                "trash-deleted",
-                name = self.name.as_str(),
-                id = self.id.as_str()
-            ),
+            Ok(()) => tr!("trash-deleted", name = name, id = self.id.as_str()),
             Err(error) => language::message(error).within(|error| {
                 tr!(
                     "trash-delete-failed",
-                    name = self.name.as_str(),
+                    name = name,
                     id = self.id.as_str(),
                     error = error
                 )

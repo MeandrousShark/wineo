@@ -9,7 +9,7 @@ use sha2::{Digest, Sha256};
 
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
-use crate::text::{Message, Say, fail, text};
+use crate::text::{Message, Say, Text, fail, text};
 
 use super::identity::{delete_owned, preflight_tree, require_same_mount_as_parent, sync};
 use super::{
@@ -30,8 +30,12 @@ pub struct Unreadable {
 }
 
 impl Unreadable {
-    pub fn scope(&self) -> &str {
-        self.blocks.as_deref().unwrap_or("every environment")
+    /// Who it blocks: an environment's name, or that it's all of them.
+    pub fn scope(&self) -> Text {
+        match &self.blocks {
+            Some(name) => Text::plain(name),
+            None => text!("core-trash-blocks-all"),
+        }
     }
 
     fn new(paths: &Paths, found: &Unverifiable) -> Self {

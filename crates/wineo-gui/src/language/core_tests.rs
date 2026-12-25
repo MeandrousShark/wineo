@@ -267,7 +267,7 @@ fn a_toast_puts_every_sentence_before_any_notes() {
 fn a_trash_page_result_is_worded_with_its_notes_last() {
     let outcome = Outcome {
         id: "ID".to_owned(),
-        name: "game".to_owned(),
+        name: wineo_core::text::Text::plain("game"),
         result: Err(failed_restore()),
     };
     ends_with_notes(&with_language(PSEUDO, || outcome.label()), "]");

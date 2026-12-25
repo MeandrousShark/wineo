@@ -66,6 +66,9 @@ core-config-emulation-unset = { $key } can't be unset on its own, since [emulati
 # $reason is core-config-value-language, which says what to use instead.
 core-config-language-invalid = Invalid gog.language: { $reason }.
 
+# $key is what a template can't have.
+core-config-template-key = `{ $key }` belongs to an environment, not a template
+
 ## Why a new value for a setting is refused. Each comes after the setting's
 ## name. $text is what was given.
 
