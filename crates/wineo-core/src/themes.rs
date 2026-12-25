@@ -153,7 +153,7 @@ pub struct InvalidTheme {
     /// The file name without `.toml`.
     pub id: String,
     pub path: PathBuf,
-    pub error: String,
+    pub error: Text,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -176,7 +176,7 @@ pub fn list(paths: &Paths) -> Themes {
             themes.invalid.push(InvalidTheme {
                 id: String::new(),
                 path: dir,
-                error: error.to_string(),
+                error: Text::plain(error.to_string()),
             });
             return themes;
         }
@@ -195,10 +195,10 @@ pub fn list(paths: &Paths) -> Themes {
         // renamed or deleted, so it's reported rather than offered.
         let read = if valid_id(&id) {
             fs::read_to_string(&path)
-                .map_err(|error| error.to_string())
+                .map_err(|error| Text::plain(error.to_string()))
                 .and_then(|text| parse(&id, &text))
         } else {
-            Err("the file name isn't a usable theme id".to_owned())
+            Err(Text::plain("the file name isn't a usable theme id"))
         };
         match read {
             Ok(theme) => themes.themes.push(theme),
@@ -224,7 +224,7 @@ fn theme_path(paths: &Paths, id: &str) -> Result<PathBuf> {
 }
 
 /// Parses a theme file; Err is why it doesn't.
-fn parse(id: &str, text: &str) -> std::result::Result<ThemeFile, String> {
+fn parse(id: &str, text: &str) -> std::result::Result<ThemeFile, Text> {
     let document = parse_document(text)?;
     let newer_version = match document.get("schema_version") {
         None => false,
@@ -232,10 +232,10 @@ fn parse(id: &str, text: &str) -> std::result::Result<ThemeFile, String> {
             Some(SCHEMA_VERSION) => false,
             Some(version) if version > SCHEMA_VERSION => true,
             _ => {
-                return Err(format!(
+                return Err(Text::plain(format!(
                     "unsupported schema_version {}",
                     item.to_string().trim()
-                ));
+                )));
             }
         },
     };
@@ -276,7 +276,7 @@ fn parse(id: &str, text: &str) -> std::result::Result<ThemeFile, String> {
     })
 }
 
-fn parse_document(text: &str) -> std::result::Result<DocumentMut, String> {
+fn parse_document(text: &str) -> std::result::Result<DocumentMut, Text> {
     text.parse::<DocumentMut>().map_err(|error| {
         let reason = error.message().trim().to_owned();
         match error.span() {
@@ -285,9 +285,9 @@ fn parse_document(text: &str) -> std::result::Result<DocumentMut, String> {
                     .iter()
                     .filter(|byte| **byte == b'\n')
                     .count();
-                format!("line {line}: {reason}")
+                Text::plain(format!("line {line}: {reason}"))
             }
-            None => reason,
+            None => Text::plain(reason),
         }
     })
 }
@@ -473,7 +473,7 @@ fn set_colors(path: &Path, document: &mut DocumentMut, colors: &Colors) -> Resul
             None => None,
             Some(text) => Some(normalize_color(text).ok_or_else(|| Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: format!("{role}: use #rrggbb"),
+                message: Text::plain(format!("{role}: use #rrggbb")).into(),
             })?),
         };
         wanted.push((role, color));

@@ -50,7 +50,7 @@ pub(crate) fn run(
         detail,
     };
     if token.is_canceled() {
-        return Err(crate::Error::Canceled("legendary").into());
+        return Err(crate::Error::Canceled(crate::error::Work::Legendary).into());
     }
     command
         .stdin(Stdio::null())
@@ -96,9 +96,9 @@ pub(crate) fn run(
             let _ = process::signal_led_group(&child, Signal::KILL);
             Ok(())
         }
-        Ok(Ok(Ended::Stopped | Ended::Unconfirmed)) => {
-            Err(Error::from(crate::Error::Canceled("legendary")))
-        }
+        Ok(Ok(Ended::Stopped | Ended::Unconfirmed)) => Err(Error::from(crate::Error::Canceled(
+            crate::error::Work::Legendary,
+        ))),
         Ok(Err(((), _))) => Err(Error::TimedOut {
             command: label.to_owned(),
             seconds: timeout.as_secs(),
@@ -195,7 +195,7 @@ pub(crate) fn stream(
         detail,
     };
     if token.is_canceled() {
-        return Err(crate::Error::Canceled("legendary").into());
+        return Err(crate::Error::Canceled(crate::error::Work::Legendary).into());
     }
     command
         .stdin(Stdio::null())
@@ -247,9 +247,9 @@ pub(crate) fn stream(
             let _ = process::signal_led_group(&child, Signal::KILL);
             Ok(())
         }
-        Ok(Ok(Ended::Stopped | Ended::Unconfirmed)) => {
-            Err(Error::from(crate::Error::Canceled("legendary")))
-        }
+        Ok(Ok(Ended::Stopped | Ended::Unconfirmed)) => Err(Error::from(crate::Error::Canceled(
+            crate::error::Work::Legendary,
+        ))),
         Ok(Err(((), _))) => unreachable!("the tick never fails"),
         Err(error) => Err(failed(format!("couldn't wait for it: {error}"))),
     };

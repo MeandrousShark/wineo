@@ -3,7 +3,7 @@
 use wineo_core::library::{self, Library, Progress};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 /// For a command that writes progress or notes, or filters by them: a file
@@ -23,7 +23,7 @@ pub fn lenient(paths: &Paths) -> Library {
     if let Some(problem) = &library.problem {
         eprintln!(
             "{}",
-            style::warning_stderr(tr!("warning-line", message = problem.message()))
+            style::warning_stderr(language::warning_line(&problem.message().into()))
         );
     }
     library
@@ -105,7 +105,7 @@ pub fn shown(error: &anyhow::Error) -> String {
                 Saving::Notes => tr!("library-gone-notes", name = name),
             }
         }
-        None => format!("{error:#}"),
+        None => language::error(error).whole(),
     }
 }
 

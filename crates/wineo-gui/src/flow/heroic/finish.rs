@@ -8,19 +8,19 @@ use wineo_core::cancel::Token;
 use wineo_core::heroic_import::{Registered, RunnerSuggestion};
 
 use crate::flow::Action;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 
 use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_note};
 
 impl Page {
-    pub(super) fn prerequisite_finished(&mut self, result: Result<String, String>) -> Task<Event> {
+    pub(super) fn prerequisite_finished(&mut self, result: Result<String, Saying>) -> Task<Event> {
         self.token = None;
         self.step = Step::Details;
         match result {
             Ok(name) => {
                 self.notes
-                    .push(tr!("flows-prerequisite-installed", name = name.as_str()));
+                    .push(tr!("flows-prerequisite-installed", name = name.as_str()).into());
                 if self.draft.runner.is_empty()
                     || self.prepared.as_ref().is_some_and(|prepared| {
                         matches!(prepared.suggested, Some(RunnerSuggestion::Copy(_)))
@@ -45,9 +45,10 @@ impl Page {
     ) -> Task<Event> {
         match result {
             Ok(registered) => {
-                self.notes.extend(registered.warnings.iter().cloned());
+                self.notes
+                    .extend(registered.warnings.iter().cloned().map(Into::into));
                 if let Some(note) = playtime_note(&registered.playtime) {
-                    self.notes.push(note);
+                    self.notes.push(note.into());
                 }
                 let title = match &self.review {
                     Some(Review::Single { game, .. }) => game.title(),
@@ -63,7 +64,8 @@ impl Page {
             Err(error) => {
                 self.token = None;
                 if error.source_changed {
-                    self.notes.push(tr!("flow-heroic-settings-changed-plan"));
+                    self.notes
+                        .push(tr!("flow-heroic-settings-changed-plan").into());
                     self.step = Step::Details;
                     self.plan()
                 } else {
@@ -74,7 +76,7 @@ impl Page {
         }
     }
 
-    pub(super) fn batch_finished(&mut self, result: Result<(bool, bool), String>) -> Task<Event> {
+    pub(super) fn batch_finished(&mut self, result: Result<(bool, bool), Saying>) -> Task<Event> {
         self.token = None;
         let (changed, canceled) = match result {
             Ok(value) => value,
@@ -84,7 +86,8 @@ impl Page {
             }
         };
         if changed {
-            self.notes.push(tr!("flow-heroic-settings-changed-games"));
+            self.notes
+                .push(tr!("flow-heroic-settings-changed-games").into());
             self.step = Step::Details;
             self.plan()
         } else {
@@ -123,14 +126,14 @@ impl Page {
         self.art_identity = self.art_identity.or(fetched.identity);
         match fetched.art {
             Ok(notes) => {
-                self.notes.extend(notes);
+                self.notes.extend(notes.into_iter().map(Into::into));
                 self.finish_art()
             }
             // The desktop entries now belong to whatever replaced the
             // import, so they aren't finished, and only Skip is offered.
             Err(error @ artwork::FetchError::Changed { .. }) => {
                 self.art_changed = true;
-                self.error = Some(error.to_string());
+                self.error = Some(error.saying());
                 self.token = None;
                 self.step = Step::Working;
                 self.status = tr!("flow-heroic-art-issue");
@@ -138,15 +141,27 @@ impl Page {
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
                 // Other kinds' lines may follow the library's sentence.
-                let end = if error.ends_with('.') { "" } else { "." };
-                self.error = Some(tr!(
-                    "flow-heroic-art-registered",
-                    error = format!("{error}{end}")
-                ));
+                self.error = Some(
+                    error
+                        .worded()
+                        .within(|error| {
+                            tr!(
+                                "flow-heroic-art-registered",
+                                error = language::stopped(&error)
+                            )
+                        })
+                        .into(),
+                );
                 self.finish_art()
             }
             Err(error) => {
-                self.error = Some(tr!("flow-heroic-art-failed", error = error.to_string()));
+                self.error = Some(
+                    error
+                        .saying()
+                        .worded()
+                        .within(|error| tr!("flow-heroic-art-failed", error = error))
+                        .into(),
+                );
                 self.finish_art()
             }
         }
@@ -168,14 +183,16 @@ impl Page {
 
     pub(super) fn finished_registered(
         &mut self,
-        result: Result<Vec<String>, String>,
+        result: Result<Vec<Saying>, Saying>,
     ) -> Task<Event> {
         self.token = None;
         match result {
             Ok(notes) => self.notes.extend(notes),
-            Err(error) => self
-                .notes
-                .push(tr!("flows-desktop-entry-error", error = error.as_str())),
+            Err(error) => self.notes.push(
+                error
+                    .within(|error| tr!("flows-desktop-entry-error", error = error))
+                    .into(),
+            ),
         }
         if self.error.is_some() {
             self.step = Step::Working;

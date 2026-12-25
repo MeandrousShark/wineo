@@ -141,9 +141,10 @@ impl Sweep {
     /// reads as one of the app's own en-US messages is refused, so a label
     /// like "Galaxy" can't pass as core's.
     #[track_caller]
-    pub(crate) fn core_composed(&mut self, values: impl IntoIterator<Item = String>) {
+    pub(crate) fn core_composed<T: ToString>(&mut self, values: impl IntoIterator<Item = T>) {
         let messages = plain_messages();
         for value in values {
+            let value = value.to_string();
             assert!(
                 !messages.iter().any(|message| message == value.trim()),
                 "{value:?} is the app's own en-US message, not a core-composed value"

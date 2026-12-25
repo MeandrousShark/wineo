@@ -4,6 +4,7 @@
 //! install (see `epic_install`).
 
 use std::path::PathBuf;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::keyboard::{self, Key, key::Named};
 use iced::widget::{column, image, row, text};
@@ -23,7 +24,7 @@ use super::frame;
 use super::import_grid::{ImportGrid, Tile};
 use super::store_posters::{self, Cover, PosterLoad};
 use crate::epic_legendary::{self as legendary, Found, Jobs};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::secondary_button;
@@ -80,22 +81,22 @@ impl Game {
 pub(crate) struct Listing {
     pub(crate) games: Vec<Game>,
     /// Why the list is missing or not fresh, like being logged out.
-    pub(crate) notes: Vec<String>,
+    pub(crate) notes: Vec<Saying>,
     /// Records of wineo's that couldn't be read.
-    pub(crate) issues: Vec<String>,
+    pub(crate) issues: Vec<CoreMessage>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Back,
-    Listed(u64, Result<Listing, String>),
+    Listed(u64, Result<Listing, Saying>),
     /// Opens the install of the game at this index, when it can be
     /// installed.
     Open(usize),
     /// An install's event, with the instance it belongs to, so a reply to
     /// a review that was left can't reach the next one.
     Installing(u64, Box<epic_install::Event>),
-    Poster(u64, String, Result<image::Handle, String>),
+    Poster(u64, String, Result<image::Handle, Saying>),
     PostersEnded(u64),
     ProgressDue(u64),
 }
@@ -105,7 +106,7 @@ pub(crate) struct Page {
     generation: u64,
     listing: Option<Listing>,
     status: String,
-    error: Option<String>,
+    error: Option<Saying>,
     action: Option<Action>,
     install: Option<Box<Install>>,
     /// Which opened review `install` is; each one gets a new number.
@@ -470,7 +471,11 @@ impl Page {
             return frame::scroll_body(body, None, palette);
         };
         for issue in &listing.issues {
-            body = body.push(text(issue).size(13).color(palette.warning));
+            body = body.push(
+                text(language::message(issue).whole())
+                    .size(13)
+                    .color(palette.warning),
+            );
         }
         for note in &listing.notes {
             body = body.push(text(note).size(13).color(palette.muted));
@@ -497,8 +502,8 @@ impl Page {
                     Tile {
                         title: &game.title,
                         poster: self.posters.get(&game.app),
-                        reason,
-                        note,
+                        reason: reason.map(Into::into),
+                        note: note.map(Into::into),
                         chosen: false,
                         focus_ring: self.grid.focus_ring(index),
                         // As GOG's grid: nearly every game here isn't
@@ -556,27 +561,29 @@ impl Page {
 /// Every owned game with what wineo has of it, sorted by title, the way
 /// `import epic --list` reads it: the saved list when no Legendary can run,
 /// and a note saying why when there is no list at all.
-pub(crate) fn load_listing(paths: &Paths, token: &Token) -> Result<Listing, String> {
+pub(crate) fn load_listing(paths: &Paths, token: &Token) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(HOST_ONLY.to_owned());
+        return Err(HOST_ONLY.to_owned().into());
     }
     let found = legendary::find(paths, token)?;
     listing_from(paths, found, token)
 }
 
-pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result<Listing, String> {
+pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result<Listing, Saying> {
     let mut listing = Listing::default();
     let owned = match found {
         Found::Usable(legendary) => match owned::load(&legendary, false, token) {
             Ok(owned) => Some(owned),
             Err(Error::LoggedOut) => {
-                listing.notes.push(logged_out());
+                listing.notes.push(logged_out().into());
                 None
             }
             Err(error) => {
-                listing
-                    .notes
-                    .push(tr!("store-list-owned-failed", error = error.to_string()));
+                listing.notes.push(
+                    language::top(&error)
+                        .within(|error| tr!("store-list-owned-failed", error = error))
+                        .into(),
+                );
                 None
             }
         },
@@ -588,14 +595,17 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
             };
             match owned::cached(paths) {
                 Some(owned) => {
-                    listing.notes.push(match &why {
+                    let note = match &why {
                         None => tr!("epic-saved-list-no-legendary"),
-                        Some(why) => tr!("epic-saved-list", why = why.as_str()),
-                    });
+                        Some(why) => why.within(|why| tr!("epic-saved-list", why = why)),
+                    };
+                    listing.notes.push(note.into());
                     Some(owned)
                 }
                 None => {
-                    listing.notes.push(why.unwrap_or_else(logged_out));
+                    listing
+                        .notes
+                        .push(why.unwrap_or_else(|| logged_out().into()));
                     None
                 }
             }
@@ -605,8 +615,8 @@ pub(crate) fn listing_from(paths: &Paths, found: Found, token: &Token) -> Result
         return Ok(listing);
     };
     let Owned { games, warning, .. } = owned;
-    listing.notes.extend(warning);
-    let (local, errors) = install::local(paths).map_err(|error| format!("{error:#}"))?;
+    listing.notes.extend(warning.map(Into::into));
+    let (local, errors) = install::local(paths).map_err(|error| Saying::of(&error))?;
     listing.issues = errors;
     let mut games: Vec<Game> = games
         .into_iter()
@@ -644,8 +654,10 @@ fn state(game: &owned::Game, local: Option<&Local>) -> State {
 type Job = store_posters::Job<Vec<Image>>;
 type Source = store_posters::Source<Vec<Image>>;
 
-fn open_transport() -> Result<Box<dyn Transport>, String> {
-    Ok(Box::new(Https::new().map_err(|error| error.to_string())?))
+fn open_transport() -> Result<Box<dyn Transport>, Saying> {
+    Ok(Box::new(
+        Https::new().map_err(|error| Saying::top_of(&error))?,
+    ))
 }
 
 /// Epic's covers come from the owned list's addresses, cached by app name.

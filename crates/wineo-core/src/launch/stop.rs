@@ -5,7 +5,7 @@ use anyhow::{Context, bail};
 use crate::cancel::Token;
 use crate::config::{DEFAULT_STOP_TIMEOUT, GlobalConfig};
 use crate::environment::Environment;
-use crate::error::Result;
+use crate::error::{Result, Work, warning_line};
 use crate::hooks::Phase;
 use crate::installer::{self, Cleaned};
 use crate::operation::{Locks, Operation};
@@ -14,28 +14,28 @@ use crate::process::Identity;
 use crate::runtime::{LostRunCleanup, RunState, RunStatus, Runtime};
 use crate::steam;
 use crate::supervisor;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 /// The result of stopping an environment.
 #[derive(Debug)]
 pub enum StopOutcome {
     Stopped {
-        messages: Vec<String>,
+        messages: Vec<Message>,
         action: StopAction,
     },
     NotRunning {
-        messages: Vec<String>,
+        messages: Vec<Message>,
     },
     CleanedUp {
-        messages: Vec<String>,
+        messages: Vec<Message>,
     },
     Unresolved {
-        messages: Vec<String>,
+        messages: Vec<Message>,
     },
 }
 
 impl StopOutcome {
-    pub fn messages(&self) -> &[String] {
+    pub fn messages(&self) -> &[Message] {
         match self {
             StopOutcome::Stopped { messages, .. }
             | StopOutcome::NotRunning { messages }
@@ -110,19 +110,19 @@ pub fn stop_with(
     append_unique_warning(&mut messages, warning);
     match cleaned {
         Some(Cleaned::Stopped) => {
-            messages.push(format!(
+            messages.push(Text::plain(format!(
                 "wineo could not confirm that {name}'s last installer had finished, so it stopped anything left behind"
-            ));
+            )).into());
             Ok(StopOutcome::CleanedUp { messages })
         }
         Some(Cleaned::Gone) => {
-            messages.push(format!(
+            messages.push(Text::plain(format!(
                 "wineo could not confirm that {name}'s last installer had finished, and what it started had already exited"
-            ));
+            )).into());
             Ok(StopOutcome::CleanedUp { messages })
         }
         Some(Cleaned::Untracked | Cleaned::Unresolved) => {
-            messages.push(installer::unresolved_message(paths, name));
+            messages.push(installer::unresolved_message(paths, name).into());
             Ok(StopOutcome::Unresolved { messages })
         }
         None => Ok(StopOutcome::NotRunning { messages }),
@@ -192,7 +192,7 @@ pub fn stop_run_with(
         // run lock. Wait through it before checking the Hook lock.
         while has_after && runtime.is_running()? {
             if token.is_canceled() {
-                return Err(crate::error::Error::Canceled("stop").into());
+                return Err(crate::error::Error::Canceled(Work::Stop).into());
             }
             token.wait_timeout(Duration::from_millis(20));
         }
@@ -213,7 +213,7 @@ pub fn stop_run_with(
         } => {
             append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
-            messages.push(message);
+            messages.push(message.into());
             return Ok(StopOutcome::Unresolved { messages });
         }
         LostRunOutcome::Gone { warning, hook } => {
@@ -225,9 +225,9 @@ pub fn stop_run_with(
                     matches!(environment.config.kind, crate::config::Kind::Proxied(_))
                 })
             {
-                messages.push(format!(
+                messages.push(Text::plain(format!(
                     "wineo lost track of {name}'s last run, and what it started had already exited"
-                ));
+                )).into());
                 return Ok(StopOutcome::CleanedUp { messages });
             }
             cleaned_proxied_run = true;
@@ -235,9 +235,12 @@ pub fn stop_run_with(
         LostRunOutcome::Killed { warning, hook } => {
             append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
-            messages.push(format!(
-                "wineo lost track of {name}'s last run, so it killed anything left behind"
-            ));
+            messages.push(
+                Text::plain(format!(
+                    "wineo lost track of {name}'s last run, so it killed anything left behind"
+                ))
+                .into(),
+            );
             return Ok(StopOutcome::CleanedUp { messages });
         }
     }
@@ -271,7 +274,7 @@ pub fn stop_run_with(
         }
     }
     if cleaned_proxied_run {
-        messages.push(format!("wineo lost track of {name}'s last run"));
+        messages.push(Text::plain(format!("wineo lost track of {name}'s last run")).into());
         Ok(StopOutcome::CleanedUp { messages })
     } else {
         Ok(StopOutcome::NotRunning { messages })
@@ -339,7 +342,7 @@ fn wait_hook(
             listening = true;
         }
         if token.is_canceled() {
-            return Err(crate::error::Error::Canceled("stop"));
+            return Err(crate::error::Error::Canceled(Work::Stop));
         }
         if phase == Phase::After && !force && !waiting {
             events(StopEvent::WaitingAfter);
@@ -374,17 +377,17 @@ fn wait_hook(
 pub(crate) enum LostRunOutcome {
     NotLost,
     Unresolved {
-        warning: Option<String>,
-        message: String,
-        hook: Option<String>,
+        warning: Option<Message>,
+        message: Text,
+        hook: Option<Message>,
     },
     Gone {
-        warning: Option<String>,
-        hook: Option<String>,
+        warning: Option<Message>,
+        hook: Option<Message>,
     },
     Killed {
-        warning: Option<String>,
-        hook: Option<String>,
+        warning: Option<Message>,
+        hook: Option<Message>,
     },
 }
 
@@ -420,7 +423,7 @@ pub(crate) fn clean_up_lost_run(
 pub(crate) fn clean_up_installer(
     paths: &Paths,
     name: &str,
-) -> Result<(Option<Cleaned>, Option<String>)> {
+) -> Result<(Option<Cleaned>, Option<Message>)> {
     clean_up_installer_with(paths, name, GlobalConfig::load_or_default(paths)?)
 }
 
@@ -437,39 +440,36 @@ fn clean_up_installer_with(
     paths: &Paths,
     name: &str,
     loaded: crate::config::Loaded,
-) -> Result<(Option<Cleaned>, Option<String>)> {
+) -> Result<(Option<Cleaned>, Option<Message>)> {
     let timeout = installer::clean_up_timeout(&loaded.config);
     let cleaned = installer::clean_up(paths, &loaded.config, name, timeout)?;
     Ok((cleaned, loaded.warning))
 }
 
-pub(crate) fn stop_timeout(paths: &Paths) -> (u32, Vec<String>) {
+pub(crate) fn stop_timeout(paths: &Paths) -> (u32, Vec<Message>) {
     match GlobalConfig::load(paths) {
         Ok(global) => (global.stop_timeout, Vec::new()),
         Err(err) => (
             DEFAULT_STOP_TIMEOUT,
-            vec![format!(
-                "warning: {}",
-                crate::config::default_settings_warning(&err)
-            )],
+            vec![warning_line(&crate::config::default_settings_warning(&err))],
         ),
     }
 }
 
 /// `stop_timeout` words a global config fallback the same way, so the line is
 /// only added when it isn't already there.
-fn append_unique_warning(messages: &mut Vec<String>, warning: Option<String>) {
+fn append_unique_warning(messages: &mut Vec<Message>, warning: Option<Message>) {
     if let Some(warning) = warning {
-        let line = format!("warning: {warning}");
+        let line = warning_line(&warning);
         if !messages.contains(&line) {
             messages.push(line);
         }
     }
 }
 
-fn append_warning(messages: &mut Vec<String>, warning: Option<String>) {
+fn append_warning(messages: &mut Vec<Message>, warning: Option<Message>) {
     if let Some(warning) = warning {
-        messages.push(format!("warning: {warning}"));
+        messages.push(warning_line(&warning));
     }
 }
 
@@ -506,11 +506,14 @@ mod tests {
             (timeout.0, messages)
         };
         assert_eq!(messages.len(), 1, "{messages:?}");
-        append_unique_warning(&mut messages, Some("something else".to_owned()));
+        append_unique_warning(&mut messages, Some(Text::plain("something else").into()));
         assert_eq!(messages.len(), 2, "{messages:?}");
 
-        let mut unrelated = vec!["warning: unrelated".to_owned()];
-        append_unique_warning(&mut unrelated, Some("using default settings: x".to_owned()));
+        let mut unrelated = vec![Text::plain("warning: unrelated").into()];
+        append_unique_warning(
+            &mut unrelated,
+            Some(Text::plain("using default settings: x").into()),
+        );
         assert_eq!(unrelated.len(), 2, "{unrelated:?}");
     }
 
@@ -630,11 +633,16 @@ mod tests {
         fs::write(&release, "").unwrap();
 
         let warning = match &outcome {
-            LostRunOutcome::Unresolved { warning, .. } => warning.clone().unwrap_or_default(),
+            LostRunOutcome::Unresolved { warning, .. } => warning
+                .as_ref()
+                .map(ToString::to_string)
+                .unwrap_or_default(),
             _ => panic!("expected an unresolved run, got {outcome:?}"),
         };
         assert!(
-            warning.contains("cleanup did not settle within 30 ms"),
+            warning
+                .to_string()
+                .contains("cleanup did not settle within 30 ms"),
             "{warning}"
         );
         // Far below the fake's own 10 s limit, yet loose enough for a loaded machine.
@@ -658,8 +666,12 @@ mod tests {
         );
         assert!(runtime.status().unwrap().lost);
         let guidance = runtime.unresolved_run_message("app");
-        assert!(guidance.contains("Verify its processes have stopped"));
-        assert!(guidance.contains("state.toml"));
+        assert!(
+            guidance
+                .to_string()
+                .contains("Verify its processes have stopped")
+        );
+        assert!(guidance.to_string().contains("state.toml"));
     }
 
     /// A Wine game whose leader exited before its kill answers the kill with

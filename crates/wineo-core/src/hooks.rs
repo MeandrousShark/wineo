@@ -11,7 +11,7 @@ use rustix::process::Signal;
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::Token;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::operation::Guard;
 use crate::paths::{PORTABLE_VAR, Paths};
 use crate::process::{self, Identity};
@@ -244,7 +244,7 @@ pub fn run(
     output: Output,
 ) -> Result<Outcome> {
     if token.is_canceled() {
-        return Err(Error::Canceled("hook"));
+        return Err(Error::Canceled(Work::Hook));
     }
     guard.record_hook(context.hook.phase(), None)?;
     let mut command = command(paths, context, text);
@@ -261,10 +261,12 @@ pub fn run(
     let group = spawned.child.id();
     let running = Identity {
         group,
-        boot_id: process::boot_id()
-            .ok_or_else(|| Error::Unsettled("could not read hook boot identity".to_owned()))?,
-        leader_start: process::start_time(group)
-            .ok_or_else(|| Error::Unsettled("could not read hook process identity".to_owned()))?,
+        boot_id: process::boot_id().ok_or_else(|| {
+            Error::Unsettled(Text::plain("could not read hook boot identity").into())
+        })?,
+        leader_start: process::start_time(group).ok_or_else(|| {
+            Error::Unsettled(Text::plain("could not read hook process identity").into())
+        })?,
     };
     guard.record_hook(context.hook.phase(), Some(&running))?;
     let stopped = wait_for_exit_requested(
@@ -340,7 +342,7 @@ fn wait_for_exit_requested(
         process::Ended::Stopped => Ok(true),
         // The leader is still unreaped here, so `Spawned` can kill the group
         // again safely as `run` returns this.
-        process::Ended::Unconfirmed => Err(Error::Unsettled(UNCONFIRMED.to_owned())),
+        process::Ended::Unconfirmed => Err(Error::Unsettled(Text::plain(UNCONFIRMED).into())),
     }
 }
 
@@ -413,7 +415,8 @@ pub fn spawn_started(
     running.identity = Identity::of(running.child.id());
     if running.identity.is_none() {
         return Err(Error::Unsettled(
-            "could not read the started hook's process identity, so it was stopped".to_owned(),
+            Text::plain("could not read the started hook's process identity, so it was stopped")
+                .into(),
         ));
     }
     Ok(running)
@@ -481,7 +484,7 @@ impl Running {
                         if killed_at.is_some_and(|at: std::time::Instant| {
                             at.elapsed() >= process::CLEANUP_BOUND
                         }) {
-                            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+                            return Err(Error::Unsettled(Text::plain(STARTED_UNCONFIRMED).into()));
                         }
                         if !token.is_forced() && force() {
                             token.force();
@@ -507,7 +510,7 @@ impl Running {
             .context(|| Text::plain("failed to wait for the started hook"))?;
         self.finished = true;
         if ended == process::Ended::Unconfirmed {
-            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+            return Err(Error::Unsettled(Text::plain(STARTED_UNCONFIRMED).into()));
         }
         if exited_first && !status.success() {
             return Err(Error::StartFailed(

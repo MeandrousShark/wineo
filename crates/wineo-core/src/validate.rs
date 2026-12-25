@@ -25,7 +25,7 @@ use crate::desktop::{self, Entry, Pending};
 use crate::emulator;
 use crate::environment::{self, Environment};
 use crate::epic;
-use crate::error::{Error, IoContext, Result, chain};
+use crate::error::{Error, IoContext, Result, Subject, chain};
 use crate::files;
 use crate::gog::folder::{self, DeviceOf, FolderState};
 use crate::install::{self, Wanted};
@@ -42,7 +42,7 @@ use crate::runtime::Runtime;
 use crate::snapshot;
 use crate::steam::{self, AppState};
 use crate::templates::{Template, Templates};
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, text};
 use crate::themes;
 use crate::trash::{self, Phase};
 use crate::winetricks;
@@ -429,7 +429,7 @@ pub struct Problem {
     pub area: Area,
     pub level: Level,
     pub code: Code,
-    pub message: String,
+    pub message: Message,
     pub fix: Option<Fix>,
     /// The name a stray item was left by, for grouping it in a report.
     /// `environment` stays None, since that environment is gone.
@@ -441,7 +441,7 @@ pub struct Problem {
 }
 
 impl Problem {
-    fn new(code: Code, environment: Option<&str>, message: String, fix: Option<Fix>) -> Self {
+    fn new(code: Code, environment: Option<&str>, message: Message, fix: Option<Fix>) -> Self {
         Self {
             environment: environment.map(str::to_owned),
             area: code.area(),
@@ -454,14 +454,14 @@ impl Problem {
         }
     }
 
-    fn stray(code: Code, name: &str, message: String, fix: Option<Fix>) -> Self {
+    fn stray(code: Code, name: &str, message: Message, fix: Option<Fix>) -> Self {
         Self {
             stray: Some(name.to_owned()),
             ..Self::new(code, None, message, fix)
         }
     }
 
-    fn template(code: Code, name: &str, message: String) -> Self {
+    fn template(code: Code, name: &str, message: Message) -> Self {
         Self {
             template: Some(name.to_owned()),
             ..Self::new(code, None, message, None)
@@ -487,14 +487,19 @@ fn push_deprecated(
         );
         let fix = Some(Fix::RenameDeprecatedKeys(config.clone()));
         report.push(match &config {
-            deprecated::Config::Global => Problem::new(Code::DeprecatedKey, None, message, fix),
+            deprecated::Config::Global => {
+                Problem::new(Code::DeprecatedKey, None, Text::plain(message).into(), fix)
+            }
             deprecated::Config::Template(name) => Problem {
                 fix,
-                ..Problem::template(Code::DeprecatedKey, name, message)
+                ..Problem::template(Code::DeprecatedKey, name, Text::plain(message).into())
             },
-            deprecated::Config::Environment(name) | deprecated::Config::Art(name) => {
-                Problem::new(Code::DeprecatedKey, Some(name), message, fix)
-            }
+            deprecated::Config::Environment(name) | deprecated::Config::Art(name) => Problem::new(
+                Code::DeprecatedKey,
+                Some(name),
+                Text::plain(message).into(),
+                fix,
+            ),
         });
     }
 }
@@ -598,7 +603,7 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
 /// Paths in messages are shown with `~` for the home dir, as elsewhere.
 fn contract(paths: &Paths, report: &mut Report) {
     for problem in &mut report.problems {
-        problem.message = paths.contract_text(&problem.message);
+        problem.message = problem.message.clone().contracted(paths);
     }
 }
 
@@ -674,11 +679,14 @@ fn check_nesting(paths: &Paths, selected: Option<&str>, names: &[String], report
         report.push(Problem::new(
             Code::PrefixNested,
             Some(&inner),
-            Error::NestedPrefix {
-                inner: inner.clone(),
-                outer,
-            }
-            .to_string(),
+            Text::plain(
+                Error::NestedPrefix {
+                    inner: inner.clone(),
+                    outer,
+                }
+                .to_string(),
+            )
+            .into(),
             None,
         ));
     }
@@ -711,7 +719,7 @@ fn check_bottles(paths: &Paths, selected: Option<&str>, names: &[String], report
             report.push(Problem::new(
                 Code::BottleShared,
                 Some(second),
-                crate::crossover::text::bottle_shared(prefix, first),
+                crate::crossover::text::bottle_shared(prefix, first).into(),
                 None,
             ));
         }
@@ -736,7 +744,7 @@ fn check_library(
         report.push(Problem::new(
             Code::LibraryInvalid,
             None,
-            unreadable.message,
+            unreadable.message.into(),
             fix,
         ));
         return;
@@ -757,7 +765,7 @@ fn check_library(
         report.push(Problem::new(
             code,
             finding.environment.as_deref(),
-            finding.message,
+            finding.message.into(),
             None,
         ));
     }
@@ -772,9 +780,9 @@ fn check_library(
                 report.push(Problem::stray(
                     Code::LibraryEntryStray,
                     &name,
-                    format!(
+                    Text::plain(format!(
                         "library.toml has an entry for {name}, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show {name}` and remove them with `wineo notes clear {name}`."
-                    ),
+                    )).into(),
                     None,
                 ));
                 continue;
@@ -782,7 +790,10 @@ fn check_library(
             report.push(Problem::stray(
                 Code::LibraryEntryStray,
                 &name,
-                format!("library.toml has an entry for {name}, which doesn't exist"),
+                Text::plain(format!(
+                    "library.toml has an entry for {name}, which doesn't exist"
+                ))
+                .into(),
                 Some(Fix::RemoveStrayLibraryEntries),
             ));
         }
@@ -796,11 +807,12 @@ fn check_themes(paths: &Paths, report: &mut Report) {
         report.push(Problem::new(
             Code::ThemeInvalid,
             None,
-            format!(
+            Text::plain(format!(
                 "{} can't be read as a theme ({})",
                 theme.path.display(),
                 theme.error
-            ),
+            ))
+            .into(),
             None,
         ));
     }
@@ -848,7 +860,7 @@ fn check_gog(
                 report.push(Problem::new(
                     Code::GogStateInvalid,
                     None,
-                    format!("GOG folder states can't be read: {err:#}"),
+                    Text::plain(format!("GOG folder states can't be read: {err:#}")).into(),
                     None,
                 ));
             }
@@ -862,7 +874,7 @@ fn check_gog(
             Err(err) if show_invalid => report.push(Problem::new(
                 Code::GogStateInvalid,
                 None,
-                format!("{err:#}"),
+                Text::plain(format!("{err:#}")).into(),
                 None,
             )),
             Err(_) => {}
@@ -884,10 +896,11 @@ fn check_gog(
             report.push(Problem::new(
                 Code::GogOwnerMissing,
                 None,
-                format!(
+                Text::plain(format!(
                     "GOG game folder {} names {owner}, which doesn't exist.",
                     state.folder.display()
-                ),
+                ))
+                .into(),
                 Some(Fix::ReleaseGogFolder {
                     folder: state.folder.clone(),
                     owner: owner.clone(),
@@ -932,7 +945,12 @@ fn check_gog(
                 ),
             ),
         };
-        report.push(Problem::new(code, Some(name), message, None));
+        report.push(Problem::new(
+            code,
+            Some(name),
+            Text::plain(message).into(),
+            None,
+        ));
     }
 }
 
@@ -969,7 +987,12 @@ fn check_gog_folder(
                 ),
             },
         };
-        report.push(Problem::new(Code::GogMidUpdate, environment, message, None));
+        report.push(Problem::new(
+            Code::GogMidUpdate,
+            environment,
+            Text::plain(message).into(),
+            None,
+        ));
     }
     match device_of(&state.folder) {
         Ok(Some(_)) => {}
@@ -980,7 +1003,7 @@ fn check_gog_folder(
             report.push(Problem::new(
                 Code::GogFolderMissing,
                 environment,
-                format!("GOG game folder {folder} is missing."),
+                Text::plain(format!("GOG game folder {folder} is missing.")).into(),
                 safe.then(|| Fix::ForgetGogFolder {
                     folder: state.folder.clone(),
                 }),
@@ -990,7 +1013,7 @@ fn check_gog_folder(
         Err(err) => report.push(Problem::new(
             Code::GogFolderMissing,
             environment,
-            format!("GOG game folder {folder} can't be checked: {err}."),
+            Text::plain(format!("GOG game folder {folder} can't be checked: {err}.")).into(),
             None,
         )),
     }
@@ -1046,7 +1069,7 @@ fn check_epic(
                     Err(err) if selected_has_game => report.push(Problem::new(
                         Code::EpicRecordInvalid,
                         None,
-                        format!("{err:#}"),
+                        Text::plain(format!("{err:#}")).into(),
                         None,
                     )),
                     Err(_) => {}
@@ -1056,7 +1079,7 @@ fn check_epic(
         Err(err) if selected_has_game => report.push(Problem::new(
             Code::EpicRecordInvalid,
             None,
-            format!("Epic game records can't be read: {err:#}"),
+            Text::plain(format!("Epic game records can't be read: {err:#}")).into(),
             None,
         )),
         Err(_) => {}
@@ -1082,7 +1105,7 @@ fn check_epic(
             report.push(Problem::new(
                 Code::EpicUnfinished,
                 owner,
-                message.to_string(),
+                Message::top_error(&message),
                 None,
             ));
             // Work under way leaves the folder and Legendary's records in
@@ -1096,7 +1119,7 @@ fn check_epic(
                 report.push(Problem::new(
                     Code::EpicFolderMissing,
                     owner,
-                    format!("Epic game folder {folder} is missing."),
+                    Text::plain(format!("Epic game folder {folder} is missing.")).into(),
                     None,
                 ));
                 continue;
@@ -1105,7 +1128,10 @@ fn check_epic(
                 report.push(Problem::new(
                     Code::EpicFolderMissing,
                     owner,
-                    format!("Epic game folder {folder} can't be checked: {err}."),
+                    Text::plain(format!(
+                        "Epic game folder {folder} can't be checked: {err}."
+                    ))
+                    .into(),
                     None,
                 ));
                 continue;
@@ -1119,7 +1145,10 @@ fn check_epic(
                     report.push(Problem::new(
                         Code::EpicRecordMismatch,
                         None,
-                        format!("Legendary's record of installed games can't be read: {err:#}"),
+                        Text::plain(format!(
+                            "Legendary's record of installed games can't be read: {err:#}"
+                        ))
+                        .into(),
                         None,
                     ));
                 }
@@ -1164,7 +1193,7 @@ fn check_epic(
             report.push(Problem::new(
                 Code::EpicRecordMismatch,
                 owner,
-                format!("{disagreement}{hint}"),
+                Text::plain(format!("{disagreement}{hint}")).into(),
                 None,
             ));
         }
@@ -1183,7 +1212,7 @@ fn check_epic(
             report.push(Problem::new(
                 Code::EpicRecordMissing,
                 Some(name),
-                missing.to_string(),
+                Message::top_error(&missing),
                 None,
             ));
         }
@@ -1192,9 +1221,9 @@ fn check_epic(
             report.push(Problem::new(
                 Code::EpicIdTaken,
                 Some(name),
-                format!(
+                Text::plain(format!(
                     "{name} and {first} both have epic_id {app}, and one environment owns a game. Remove the copy with wineo rm."
-                ),
+                )).into(),
                 None,
             ));
         }
@@ -1229,7 +1258,7 @@ fn check_epic(
     report.push(Problem::new(
         Code::EpicLegendaryMissing,
         None,
-        message,
+        Text::plain(message).into(),
         None,
     ));
 }
@@ -1252,11 +1281,12 @@ fn check_trash(
                 report.push(Problem::new(
                     Code::TrashInterrupted,
                     Some(&entry.name),
-                    format!(
+                    Text::plain(format!(
                         "trash entry {} has pending recovery{}; run `wineo validate --fix`",
                         entry.id,
                         if entry.finished { " (finalizing)" } else { "" }
-                    ),
+                    ))
+                    .into(),
                     Some(Fix::RecoverTrash { id: entry.id }),
                 ));
             }
@@ -1264,7 +1294,10 @@ fn check_trash(
         Err(err) => report.push(Problem::new(
             Code::TrashInvalid,
             None,
-            format!("pending trash markers cannot be inspected: {err:#}"),
+            Text::plain(format!(
+                "pending trash markers cannot be inspected: {err:#}"
+            ))
+            .into(),
             None,
         )),
     }
@@ -1298,12 +1331,13 @@ fn check_trash(
                 report.push(Problem::new(
                     Code::TrashInvalid,
                     entry.blocks.as_deref(),
-                    format!(
+                    Text::plain(format!(
                         "trash entry {} is unreadable ({}) and blocks {}; {advice}",
                         entry.id,
                         entry.reason,
                         entry.scope()
-                    ),
+                    ))
+                    .into(),
                     fix,
                 ));
             }
@@ -1318,10 +1352,11 @@ fn check_trash(
                 report.push(Problem::new(
                     Code::TrashInterrupted,
                     Some(&entry.name),
-                    format!(
+                    Text::plain(format!(
                         "trash entry {} has interrupted {:?}; recover with `wineo validate --fix`",
                         entry.id, entry.phase
-                    ),
+                    ))
+                    .into(),
                     Some(Fix::RecoverTrash { id: entry.id }),
                 ));
             }
@@ -1329,7 +1364,7 @@ fn check_trash(
         Err(err) => report.push(Problem::new(
             Code::TrashInvalid,
             None,
-            format!("trash storage cannot be inspected: {err:#}"),
+            Text::plain(format!("trash storage cannot be inspected: {err:#}")).into(),
             None,
         )),
     }
@@ -1352,7 +1387,7 @@ fn check_global(paths: &Paths, report: &mut Report) -> GlobalConfig {
             report.push(Problem::new(
                 Code::GlobalConfigInvalid,
                 None,
-                chain(&err),
+                Message::of_error(&err),
                 None,
             ));
             GlobalConfig::default()
@@ -1385,7 +1420,7 @@ fn check_ignored_defaults(capabilities: Capabilities, global: &GlobalConfig, rep
         report.push(Problem::new(
             Code::DefaultIgnored,
             None,
-            format!("{key} is ignored on macOS."),
+            Text::plain(format!("{key} is ignored on macOS.")).into(),
             None,
         ));
     }
@@ -1410,7 +1445,7 @@ fn check_templates(paths: &Paths, global: &GlobalConfig, report: &mut Report) ->
             Err(err) => report.push(Problem::template(
                 Code::TemplateInvalid,
                 &listed.name,
-                chain(&err),
+                Message::of_error(&err),
             )),
         }
         report.templates.push(listed.name);
@@ -1431,7 +1466,7 @@ fn check_template(
         report.push(Problem::template(
             Code::TemplateUnresolved,
             name,
-            format!("template {name}: {}", chain(&err)),
+            Text::plain(format!("template {name}: {}", chain(&err))).into(),
         ));
     };
     let runners = match Runners::new(paths, global) {
@@ -1525,7 +1560,7 @@ fn check_one(
             report.push(Problem::new(
                 Code::SnapshotRestoreInterrupted,
                 Some(name),
-                message,
+                Text::plain(message).into(),
                 fix,
             ));
             return Ok(());
@@ -1550,7 +1585,7 @@ fn check_one(
             report.push(Problem::new(
                 Code::EnvironmentConfigInvalid,
                 Some(name),
-                chain(&err),
+                Message::of_error(&err),
                 None,
             ));
             return Ok(());
@@ -1565,7 +1600,12 @@ fn check_one(
     // Loading takes any title, so a hand edit that breaks the rules shows
     // up here. A Steam game's fallback is checked the same way.
     if let Some(problem) = config.title.as_deref().and_then(title_problem) {
-        report.push(Problem::new(Code::TitleInvalid, Some(name), problem, None));
+        report.push(Problem::new(
+            Code::TitleInvalid,
+            Some(name),
+            problem.into(),
+            None,
+        ));
     }
     let environment = Environment {
         name: name.to_owned(),
@@ -1629,7 +1669,12 @@ fn check_capabilities(
             report.push(Problem::new(
                 Code::UnavailableOnMacos,
                 Some(&environment.name),
-                format!("{}: {}", feature.label(), capabilities::NOT_ON_MACOS),
+                Text::plain(format!(
+                    "{}: {}",
+                    feature.label(),
+                    capabilities::not_on_macos()
+                ))
+                .into(),
                 None,
             ));
         }
@@ -1660,7 +1705,7 @@ fn check_managed_env(
             report.push(Problem::new(
                 Code::EnvManaged,
                 Some(&environment.name),
-                format!("{}: {err}", path.display()),
+                Text::plain(format!("{}: {err}", path.display())).into(),
                 None,
             ));
         }
@@ -1687,7 +1732,12 @@ fn check_proxied_steam(
         } else {
             (Code::SteamNotFound, "Steam isn't found.".to_owned())
         };
-        report.push(Problem::new(code, Some(name), message, None));
+        report.push(Problem::new(
+            code,
+            Some(name),
+            Text::plain(message).into(),
+            None,
+        ));
         return;
     };
     match steam::app_state(Some(install), &proxied.app_id) {
@@ -1702,13 +1752,17 @@ fn check_proxied_steam(
         AppState::Unavailable(library) => report.push(Problem::new(
             Code::SteamLibraryUnavailable,
             Some(name),
-            format!("Steam library at {} is unavailable.", library.display()),
+            Text::plain(format!(
+                "Steam library at {} is unavailable.",
+                library.display()
+            ))
+            .into(),
             None,
         )),
         AppState::Unknown(_) => report.push(Problem::new(
             Code::SteamDataUnknown,
             Some(name),
-            format!("Steam data for {name} is unreadable or invalid."),
+            Text::plain(format!("Steam data for {name} is unreadable or invalid.")).into(),
             None,
         )),
     }
@@ -1731,7 +1785,7 @@ fn check_wine(
     {
         Ok(runner) => Some(runner),
         Err(err @ Error::OnlyCrossOver) => {
-            push(Code::RunnerRefused, err.to_string());
+            push(Code::RunnerRefused, Message::top_error(&err));
             None
         }
         Err(err) => {
@@ -1743,14 +1797,14 @@ fn check_wine(
             } else {
                 chain(&err)
             };
-            push(Code::RunnerMissing, message);
+            push(Code::RunnerMissing, Text::plain(message).into());
             None
         }
     };
     let prefix = match environment.prefix(paths) {
         Ok(prefix) => Some(prefix),
         Err(err) => {
-            push(Code::PrefixRefused, chain(&err));
+            push(Code::PrefixRefused, Message::of_error(&err));
             None
         }
     };
@@ -1766,16 +1820,20 @@ fn check_wine(
                     Ok(BuildPlan::Ready) => usable = true,
                     Ok(BuildPlan::Build) => push(
                         Code::PrefixMissing,
-                        format!(
+                        Text::plain(format!(
                             "prefix {} is missing, `wineo start` will build it",
                             dir.display()
-                        ),
+                        ))
+                        .into(),
                     ),
                     Err(err @ (Error::EmptyPrefix(_) | Error::EmptyPrefixParent { .. })) => push(
                         Code::PrefixRefused,
-                        format!("{err}. Run `wineo setup {name}` to create it there."),
+                        Text::plain(format!(
+                            "{err}. Run `wineo setup {name}` to create it there."
+                        ))
+                        .into(),
                     ),
-                    Err(err) => push(Code::PrefixRefused, chain(&err)),
+                    Err(err) => push(Code::PrefixRefused, Message::of_error(&err)),
                 }
             }
             // With the runner unknown, the layout says whether there is one.
@@ -1817,7 +1875,7 @@ fn check_wine(
             report.push(Problem::new(
                 Code::BuildMissing,
                 Some(name),
-                chain(&err),
+                Message::of_error(&err),
                 fix,
             ));
         }
@@ -1830,7 +1888,7 @@ fn check_wine(
             report.push(Problem::new(
                 Code::WinetricksUnavailable,
                 Some(name),
-                err.to_string(),
+                Message::top(&err),
                 None,
             ));
         }
@@ -1841,7 +1899,7 @@ fn check_wine(
                 Ok(missing) if !missing.is_empty() => report.push(Problem::new(
                     Code::WinetricksMissing,
                     Some(name),
-                    format!("winetricks verbs missing: {}", missing.join(", ")),
+                    Text::plain(format!("winetricks verbs missing: {}", missing.join(", "))).into(),
                     Some(Fix::InstallWinetricks {
                         environment: name.to_owned(),
                     }),
@@ -1849,7 +1907,7 @@ fn check_wine(
                 Err(err) => report.push(Problem::new(
                     Code::WinetricksMissing,
                     Some(name),
-                    format!("cannot read winetricks log: {err}"),
+                    Text::plain(format!("cannot read winetricks log: {err}")).into(),
                     None,
                 )),
                 Ok(_) => {}
@@ -1885,7 +1943,7 @@ fn check_emulation(
         report.push(Problem::new(
             Code::EmulatedRomMissing,
             Some(name),
-            format!("ROM {} not found", emulation.rom),
+            Text::plain(format!("ROM {} not found", emulation.rom)).into(),
             None,
         ));
     }
@@ -1899,7 +1957,8 @@ fn check_emulation(
                 report.push(Problem::new(
                     Code::EmulatedEmulatorMissing,
                     Some(name),
-                    format!("target {target_name}: Flatpak app {app} not found"),
+                    Text::plain(format!("target {target_name}: Flatpak app {app} not found"))
+                        .into(),
                     None,
                 ));
             } else if retroarch
@@ -1918,9 +1977,9 @@ fn check_emulation(
                     report.push(Problem::new(
                         Code::EmulatedEmulatorMissing,
                         Some(name),
-                        format!(
+                        Text::plain(format!(
                             "target {target_name}: RetroArch core {core} not found in the Flatpak's cores folder"
-                        ),
+                        )).into(),
                         None,
                     ));
                 }
@@ -1937,7 +1996,10 @@ fn check_emulation(
             report.push(Problem::new(
                 Code::EmulatedEmulatorMissing,
                 Some(name),
-                format!("target {target_name}: RetroArch core {core} not found"),
+                Text::plain(format!(
+                    "target {target_name}: RetroArch core {core} not found"
+                ))
+                .into(),
                 None,
             ));
         }
@@ -1970,7 +2032,7 @@ fn check_targets(
             {
                 push(
                     Code::NativeExeInvalid,
-                    format!("target {target_name}: {}", chain(&err)),
+                    Text::plain(format!("target {target_name}: {}", chain(&err))).into(),
                 );
             }
         } else if winpath::is_windows_path(exe) {
@@ -1979,15 +2041,17 @@ fn check_targets(
                 && let Some(dir) = &wine.prefix
                 && desktop::check(paths, dir, exe).is_err()
             {
-                push(Code::ExeMissing, not_found());
+                push(Code::ExeMissing, Text::plain(not_found()).into());
             }
         } else {
             match launch::check_unix_program(paths, exe, false) {
                 Ok(()) => {}
-                Err(Error::ExeNotFound(_)) => push(Code::ExeMissing, not_found()),
+                Err(Error::ExeNotFound(_)) => {
+                    push(Code::ExeMissing, Text::plain(not_found()).into())
+                }
                 Err(err) => push(
                     Code::ExeMissing,
-                    format!("target {target_name}: {}", chain(&err)),
+                    Text::plain(format!("target {target_name}: {}", chain(&err))).into(),
                 ),
             }
         }
@@ -1998,7 +2062,10 @@ fn check_targets(
         {
             push(
                 Code::CwdMissing,
-                format!("target {target_name}: working directory {cwd} not found"),
+                Text::plain(format!(
+                    "target {target_name}: working directory {cwd} not found"
+                ))
+                .into(),
             );
         }
 
@@ -2015,17 +2082,21 @@ fn check_targets(
         {
             push(
                 Code::GamemodeMissing,
-                format!(
+                Text::plain(format!(
                     "target {target_name}: gamemode is on, but {} was not found",
                     launch::GAMEMODE
-                ),
+                ))
+                .into(),
             );
         }
         let gamescope = launch::gamescope(environment, Some(target)).is_some();
         if gamescope && runner::find_on_path("gamescope").is_none() {
             push(
                 Code::GamescopeMissing,
-                format!("target {target_name}: gamescope is on, but gamescope was not found"),
+                Text::plain(format!(
+                    "target {target_name}: gamescope is on, but gamescope was not found"
+                ))
+                .into(),
             );
         }
         if launch::mangohud(global, environment, Some(target)) {
@@ -2033,7 +2104,10 @@ fn check_targets(
             if runner::find_on_path(binary).is_none() {
                 push(
                     Code::MangohudMissing,
-                    format!("target {target_name}: mangohud is on, but {binary} was not found"),
+                    Text::plain(format!(
+                        "target {target_name}: mangohud is on, but {binary} was not found"
+                    ))
+                    .into(),
                 );
             }
         }
@@ -2043,10 +2117,11 @@ fn check_targets(
         {
             push(
                 Code::WaylandUnsupported,
-                format!(
+                Text::plain(format!(
                     "target {target_name}: wayland is on, but {} doesn't support it",
                     runner.name()
-                ),
+                ))
+                .into(),
             );
         }
     }
@@ -2054,7 +2129,8 @@ fn check_targets(
     if targets.len() > 1 && !targets.values().any(|target| target.default) {
         push(
             Code::TargetAmbiguous,
-            "several targets and none is the default, so `wineo start` needs --target".to_owned(),
+            Text::plain("several targets and none is the default, so `wineo start` needs --target")
+                .into(),
         );
     }
 }
@@ -2065,7 +2141,7 @@ fn check_runtime(paths: &Paths, name: &str, report: &mut Report) -> Result<()> {
         Ok(status) if status.lost => report.push(Problem::new(
             Code::LostRun,
             Some(name),
-            "the last run was lost, so what it started may still be running".to_owned(),
+            Text::plain("the last run was lost, so what it started may still be running").into(),
             Some(Fix::CleanUpLostRun {
                 environment: name.to_owned(),
             }),
@@ -2073,7 +2149,12 @@ fn check_runtime(paths: &Paths, name: &str, report: &mut Report) -> Result<()> {
         Ok(_) => {}
         // `stop` can't tell what an unreadable state owned, so there is no fix.
         Err(err @ Error::StateSyntax { .. }) => {
-            report.push(Problem::new(Code::LostRun, Some(name), chain(&err), None));
+            report.push(Problem::new(
+                Code::LostRun,
+                Some(name),
+                Message::of_error(&err),
+                None,
+            ));
         }
         Err(err) => return Err(err),
     }
@@ -2081,8 +2162,7 @@ fn check_runtime(paths: &Paths, name: &str, report: &mut Report) -> Result<()> {
         Ok(Some(_)) => report.push(Problem::new(
             Code::InstallerUnresolved,
             Some(name),
-            "the last installer did not finish cleanly, so what it started may still be running"
-                .to_owned(),
+            Text::plain("the last installer did not finish cleanly, so what it started may still be running").into(),
             Some(Fix::CleanUpInstaller {
                 environment: name.to_owned(),
             }),
@@ -2091,7 +2171,7 @@ fn check_runtime(paths: &Paths, name: &str, report: &mut Report) -> Result<()> {
         Err(err @ Error::StateSyntax { .. }) => report.push(Problem::new(
             Code::InstallerUnresolved,
             Some(name),
-            chain(&err),
+            Message::of_error(&err),
             None,
         )),
         Err(err) => return Err(err),
@@ -2114,11 +2194,12 @@ fn check_desktop(
             report.push(Problem::new(
                 Code::UnavailableOnMacos,
                 Some(name),
-                format!(
+                Text::plain(format!(
                     "{}: {}",
                     Feature::DesktopEntries.label(),
-                    capabilities::NOT_ON_MACOS
-                ),
+                    capabilities::not_on_macos()
+                ))
+                .into(),
                 None,
             ));
         }
@@ -2129,8 +2210,10 @@ fn check_desktop(
             report.push(Problem::new(
                 Code::DesktopPortable,
                 Some(name),
-                "desktop = true is set, but portable environments never get desktop entries"
-                    .to_owned(),
+                Text::plain(
+                    "desktop = true is set, but portable environments never get desktop entries",
+                )
+                .into(),
                 None,
             ));
         }
@@ -2165,10 +2248,11 @@ fn check_desktop(
     report.push(Problem::new(
         Code::DesktopOutdated,
         Some(name),
-        format!(
+        Text::plain(format!(
             "desktop entries for {} are out of date with the config",
             targets.into_iter().collect::<Vec<_>>().join(", ")
-        ),
+        ))
+        .into(),
         Some(Fix::RewriteDesktop {
             environment: name.to_owned(),
         }),
@@ -2186,7 +2270,7 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
             report.push(Problem::new(
                 Code::ArtConfigInvalid,
                 Some(name),
-                chain(&err),
+                Message::of_error(&err),
                 None,
             ));
             return;
@@ -2215,7 +2299,12 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
             art::Warning::MissingFile { target, kind, path } => Problem::new(
                 Code::ArtFileMissing,
                 Some(name),
-                format!("{}: {} is recorded but missing", spot(&target), file(&path)),
+                Text::plain(format!(
+                    "{}: {} is recorded but missing",
+                    spot(&target),
+                    file(&path)
+                ))
+                .into(),
                 Some(Fix::DropArtRecord {
                     environment: name.to_owned(),
                     target,
@@ -2225,7 +2314,10 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
             art::Warning::UnknownTarget(target) => Problem::new(
                 Code::ArtTargetUnknown,
                 Some(name),
-                format!("art: records target {target}, which no longer exists"),
+                Text::plain(format!(
+                    "art: records target {target}, which no longer exists"
+                ))
+                .into(),
                 Some(Fix::DropArtTarget {
                     environment: name.to_owned(),
                     target,
@@ -2241,13 +2333,14 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
                 Problem::new(
                     Code::ArtDuplicates,
                     Some(name),
-                    format!(
+                    Text::plain(format!(
                         "{}: {} is used, so {} {} ignored",
                         spot(&target),
                         file(&used),
                         ignored.join(", "),
                         if ignored.len() == 1 { "is" } else { "are" }
-                    ),
+                    ))
+                    .into(),
                     None,
                 )
             }
@@ -2279,7 +2372,7 @@ fn check_strays(
         report.push(Problem::stray(
             Code::StateDirStray,
             &stray,
-            format!("state dir {} has no environment", dir.display()),
+            Text::plain(format!("state dir {} has no environment", dir.display())).into(),
             fix,
         ));
     }
@@ -2298,7 +2391,7 @@ fn check_strays(
             report.push(Problem::stray(
                 Code::DesktopEntryStray,
                 &entry.environment,
-                format!("desktop entry {file} has no environment"),
+                Text::plain(format!("desktop entry {file} has no environment")).into(),
                 fix,
             ));
         }
@@ -2311,7 +2404,7 @@ fn check_strays(
         report.push(Problem::stray(
             Code::ArtDirStray,
             &stray,
-            format!("art dir {} has no environment", dir.display()),
+            Text::plain(format!("art dir {} has no environment", dir.display())).into(),
             None,
         ));
     }
@@ -2326,7 +2419,7 @@ fn check_strays(
         report.push(Problem::stray(
             Code::StatsStray,
             &stray,
-            format!("play stats {} has no environment", file.display()),
+            Text::plain(format!("play stats {} has no environment", file.display())).into(),
             fix,
         ));
     }
@@ -2540,7 +2633,7 @@ fn clean_up_lost_run(paths: &Paths, name: &str) -> Result<Vec<Note>> {
     Environment::ensure_exists(paths, name)?;
     if let Some(operation) = launch::busy_with(paths, name)? {
         return Err(Error::Busy {
-            subject: format!("environment `{name}`"),
+            subject: Subject::Environment(name.to_owned()),
             holder: Some(operation),
             holder_label: operation.describe(),
         });
@@ -2555,17 +2648,15 @@ fn clean_up_lost_run(paths: &Paths, name: &str) -> Result<Vec<Note>> {
         } => Err(Error::Unsettled(
             hook.into_iter()
                 .chain(warning)
-                .chain([message])
-                .collect::<Vec<_>>()
-                .join(". "),
+                .chain([message.into()])
+                .reduce(|before, after| text!("core-error-and-then", before, after).into())
+                .expect("the message is always there"),
         )),
         launch::LostRunOutcome::NotLost => Ok(Vec::new()),
         launch::LostRunOutcome::Gone { warning, hook }
-        | launch::LostRunOutcome::Killed { warning, hook } => Ok(hook
-            .into_iter()
-            .chain(warning)
-            .map(|warning| Note::Warning(Text::plain(warning).into()))
-            .collect()),
+        | launch::LostRunOutcome::Killed { warning, hook } => {
+            Ok(hook.into_iter().chain(warning).map(Note::Warning).collect())
+        }
     }
 }
 
@@ -2573,9 +2664,9 @@ fn clean_up_installer(paths: &Paths, name: &str) -> Result<()> {
     Environment::ensure_exists(paths, name)?;
     // As for `Fix::Download`, the report already said a fallback happened.
     match launch::clean_up_installer(paths, name)?.0 {
-        Some(Cleaned::Untracked | Cleaned::Unresolved) => {
-            Err(Error::Unsettled(installer::unresolved_message(paths, name)))
-        }
+        Some(Cleaned::Untracked | Cleaned::Unresolved) => Err(Error::Unsettled(
+            installer::unresolved_message(paths, name).into(),
+        )),
         Some(Cleaned::Stopped | Cleaned::Gone) | None => Ok(()),
     }
 }

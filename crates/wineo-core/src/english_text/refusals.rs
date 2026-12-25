@@ -11,6 +11,7 @@ use crate::gog::update::UpdateError;
 use crate::gog::update::galaxy::GalaxyError;
 use crate::gog::update::install::InstallError;
 use crate::gog::update::windows::SetupError;
+use crate::text::Text;
 
 /// The longest id GOG could give.
 const LONG: u64 = u64::MAX;
@@ -72,13 +73,13 @@ fn a_sentence_held_whole_is_shown_as_it_is() {
     use crate::heroic_import::PlanError;
     let text = "one: {two}\n`three`";
     each([
-        (Error::InvalidPresetName(text.into()), text),
-        (Error::OtherCrossOver(text.into()), text),
+        (Error::InvalidPresetName(Text::plain(text)), text),
+        (Error::OtherCrossOver(Text::plain(text)), text),
     ]);
     each([
-        (EditError::Managed(text.into()), text),
-        (EditError::InvalidList(text.into()), text),
-        (EditError::Refused(text.into()), text),
+        (EditError::Managed(Text::plain(text)), text),
+        (EditError::InvalidList(Text::plain(text)), text),
+        (EditError::Refused(Text::plain(text)), text),
     ]);
     each([
         (PlanError::InvalidArguments(text.into()), text),
@@ -330,7 +331,7 @@ fn gog_update_and_install_refusals() {
         (
             UpdateError::NoInstaller {
                 name: name(),
-                why: "why.".into(),
+                why: Text::plain("why."),
             },
             "game can't be updated: why.",
         ),
@@ -339,7 +340,7 @@ fn gog_update_and_install_refusals() {
         (
             InstallError::NoInstaller {
                 title: title(),
-                why: "why.".into(),
+                why: Text::plain("why."),
             },
             "Game can't be installed: why.",
         ),

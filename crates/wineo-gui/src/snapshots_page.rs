@@ -15,7 +15,7 @@ use wineo_core::snapshot::{
     self, CreateInspection, RestoreInspection, SnapshotEvent, SnapshotInfo,
 };
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -54,12 +54,12 @@ pub(crate) enum Event {
     Confirm,
     Dismiss,
     Cancel,
-    EnvironmentsLoaded(u64, Result<Vec<Choice>, String>),
-    Loaded(u64, Result<Loaded, String>),
+    EnvironmentsLoaded(u64, Result<Vec<Choice>, Saying>),
+    Loaded(u64, Result<Loaded, Saying>),
     Progress(u64, String),
     Finishing(u64),
-    Reviewed(u64, Result<Review, String>),
-    Finished(u64, Result<Outcome, String>),
+    Reviewed(u64, Result<Review, Saying>),
+    Finished(u64, Result<Outcome, Saying>),
 }
 
 impl Event {
@@ -90,7 +90,7 @@ impl Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
     name: String,
-    problem: Option<String>,
+    problem: Option<Saying>,
 }
 
 impl std::fmt::Display for Choice {
@@ -105,7 +105,7 @@ impl std::fmt::Display for Choice {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Loaded {
-    snapshots: Result<Vec<SnapshotInfo>, String>,
+    snapshots: Result<Vec<SnapshotInfo>, Saying>,
     recovery: Recovery,
 }
 
@@ -113,7 +113,7 @@ pub(crate) struct Loaded {
 enum Recovery {
     None,
     Ready,
-    Invalid(String),
+    Invalid(Saying),
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +146,7 @@ pub(crate) enum Action {
 pub(crate) struct Page {
     paths: Paths,
     choices: Vec<Choice>,
-    choices_error: Option<String>,
+    choices_error: Option<Saying>,
     selected: Option<String>,
     loaded: Option<Loaded>,
     label: String,
@@ -155,7 +155,7 @@ pub(crate) struct Page {
     review_log: LogView,
     show_config: bool,
     status: Option<String>,
-    error: Option<String>,
+    error: Option<Saying>,
     result: Option<String>,
     result_log: LogView,
     /// The result is a restore's, which offers a checkup.
@@ -548,7 +548,7 @@ impl Page {
         };
         let label = self.label.clone();
         if !name::is_valid(&label) {
-            self.error = Some(tr!("snapshots-invalid-label"));
+            self.error = Some(tr!("snapshots-invalid-label").into());
             return Task::none();
         }
         self.clear_review();
@@ -556,9 +556,10 @@ impl Page {
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Review, String> {
-                let global = GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
-                wait_idle(&paths, &global, &name, &token).map_err(|error| error.to_string())?;
+            move || -> Result<Review, Saying> {
+                let global = GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
+                wait_idle(&paths, &global, &name, &token)
+                    .map_err(|error| Saying::top_of(&error))?;
                 let review = snapshot::inspect_create_with(
                     &paths,
                     &global,
@@ -572,7 +573,7 @@ impl Page {
                         ));
                     },
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top_of(&error))?;
                 Ok(Review::Create(review))
             },
             move |result| Event::Reviewed(generation, result),
@@ -589,9 +590,10 @@ impl Page {
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Review, String> {
-                let global = GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
-                wait_idle(&paths, &global, &name, &token).map_err(|error| error.to_string())?;
+            move || -> Result<Review, Saying> {
+                let global = GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
+                wait_idle(&paths, &global, &name, &token)
+                    .map_err(|error| Saying::top_of(&error))?;
                 let review = snapshot::inspect_restore_with(
                     &paths,
                     &global,
@@ -605,7 +607,7 @@ impl Page {
                         ));
                     },
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top_of(&error))?;
                 Ok(Review::Restore(Box::new(review)))
             },
             move |result| Event::Reviewed(generation, result),
@@ -630,20 +632,20 @@ impl Page {
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Outcome, String> {
+            move || -> Result<Outcome, Saying> {
                 let result = match review {
                     Review::Create(review) => {
                         let global =
-                            GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
+                            GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
                         snapshot::create_reviewed_with(&paths, &global, &review, &token, |event| {
                             let _ = sender.unbounded_send(event_message(generation, event));
                         })
                         .map(|info| Outcome::Created(info.label))
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| Saying::top_of(&error))
                     }
                     Review::Restore(review) => {
                         let global =
-                            GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
+                            GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
                         snapshot::restore_reviewed_with(&paths, &global, &review, &token, |event| {
                             let _ = sender.unbounded_send(event_message(generation, event));
                         })
@@ -651,16 +653,16 @@ impl Page {
                             label: review.label,
                             retained_old_prefix: outcome.retained_old_prefix,
                         })
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| Saying::top_of(&error))
                     }
                     Review::Delete(label) => snapshot::delete(&paths, &name, &label)
                         .map(|()| Outcome::Deleted(label))
-                        .map_err(|error| error.to_string()),
+                        .map_err(|error| Saying::top_of(&error)),
                     Review::Recover => snapshot::recover(&paths, &name)
                         .map(|()| Outcome::Recovered)
-                        .map_err(|error| error.to_string()),
+                        .map_err(|error| Saying::top_of(&error)),
                 };
-                result.map_err(|error| paths.contract_text(&error))
+                result.map_err(|error| error.contracted(&paths))
             },
             move |result| Event::Finished(generation, result),
         );
@@ -721,8 +723,10 @@ impl Page {
                     }
                     Recovery::Invalid(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-marker-error", error = error.as_str()))
-                                .color(palette.danger),
+                            text(
+                                error.within(|error| tr!("snapshots-marker-error", error = error)),
+                            )
+                            .color(palette.danger),
                         )
                     }
                     Recovery::None => {}
@@ -774,7 +778,7 @@ impl Page {
                     }
                     Err(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-list-failed", error = error.as_str()))
+                            text(error.within(|error| tr!("snapshots-list-failed", error = error)))
                                 .color(palette.danger),
                         )
                     }
@@ -868,8 +872,8 @@ impl Page {
     }
 }
 
-fn read_choices(paths: &Paths) -> Result<Vec<Choice>, String> {
-    let names = environment::names(paths).map_err(|error| error.to_string())?;
+fn read_choices(paths: &Paths) -> Result<Vec<Choice>, Saying> {
+    let names = environment::names(paths).map_err(|error| Saying::top(&error))?;
     let mut choices = Vec::new();
     for name in names {
         match Environment::load(paths, &name) {
@@ -880,24 +884,24 @@ fn read_choices(paths: &Paths) -> Result<Vec<Choice>, String> {
             Ok(_) => {}
             Err(error) => choices.push(Choice {
                 name,
-                problem: Some(paths.contract_text(&error.to_string())),
+                problem: Some(Saying::top(&error).contracted(paths)),
             }),
         }
     }
     Ok(choices)
 }
 
-fn read_selected(paths: &Paths, name: &str) -> Result<Loaded, String> {
+fn read_selected(paths: &Paths, name: &str) -> Result<Loaded, Saying> {
     let recovery = match fs::symlink_metadata(paths.restore_marker(name)) {
         Ok(_) => match snapshot::inspect_recovery(paths, name) {
             Ok(()) => Recovery::Ready,
-            Err(error) => Recovery::Invalid(paths.contract_text(&error.to_string())),
+            Err(error) => Recovery::Invalid(Saying::top_of(&error).contracted(paths)),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Recovery::None,
-        Err(error) => Recovery::Invalid(paths.contract_text(&error.to_string())),
+        Err(error) => Recovery::Invalid(Saying::top(&error).contracted(paths)),
     };
     let snapshots =
-        snapshot::list(paths, name).map_err(|error| paths.contract_text(&error.to_string()));
+        snapshot::list(paths, name).map_err(|error| Saying::top_of(&error).contracted(paths));
     Ok(Loaded {
         snapshots,
         recovery,
@@ -931,7 +935,7 @@ fn progress_status(progress: &ImportProgress) -> String {
             )
         }
         ImportProgress::Finished { .. } => tr!("snapshots-progress-finished"),
-        ImportProgress::Warning(warning) => warning.clone(),
+        ImportProgress::Warning(warning) => language::message(warning).whole(),
     }
 }
 
@@ -1286,7 +1290,7 @@ mod language_tests {
             let choices = [None, Some("broken".to_owned())].map(|problem| {
                 Choice {
                     name: "before-boss".into(),
-                    problem,
+                    problem: problem.map(Into::into),
                 }
                 .to_string()
             });

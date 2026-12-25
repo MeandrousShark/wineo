@@ -1,8 +1,9 @@
 use std::process::ExitCode;
+use wineo_core::text::Message;
 
 use crate::cancel;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use wineo_core::launch::{self, StopAction, StopOutcome};
 use wineo_core::paths::Paths;
 
@@ -69,8 +70,8 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn print_messages(messages: Vec<String>) {
+fn print_messages(messages: Vec<Message>) {
     for message in messages {
-        eprintln!("{message}");
+        eprintln!("{}", language::message(&message).whole());
     }
 }

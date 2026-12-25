@@ -1042,10 +1042,9 @@ fn installing_a_game_beside_an_unreadable_record_warns_and_removes_nothing() {
         .join(&plan.manifest_for_tests().setup.redist[0].manifest);
     let installed = fx.apply(&plan).unwrap();
     assert!(
-        installed
-            .warnings
-            .iter()
-            .any(|warning| warning.starts_with("Couldn't clean up GOG's redistributables")),
+        installed.warnings.iter().any(|warning| warning
+            .to_string()
+            .starts_with("Couldn't clean up GOG's redistributables")),
         "{:?}",
         installed.warnings
     );

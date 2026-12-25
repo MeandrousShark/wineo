@@ -1,0 +1,52 @@
+# Errors and core messages made into plain strings that the scan allows, one
+# site a line: file: `code`: why, or file: `code` x2: why for code the file
+# has twice. Everything else is worded in the language in effect, by
+# `language`, where it's shown.
+
+# `--json`, which is English in every language. The same warning is worded
+# beside it for stderr.
+commands/build_update.rs: `{error}`: `failure_message` is only for --json
+commands/build_update.rs: `{error:#}`: `failure_message` is only for --json
+commands/import_epic/list.rs: `warning.to_string()`: the --json half
+commands/import_epic/list.rs: `{Error::Python}`: the --json half
+commands/import_gog/list.rs: `warning.to_string()` x2: the --json half
+commands/import_gog/list.rs: `{error:#}` x2: the --json half
+commands/update.rs: `warning.to_string()`: the --json half
+commands/update/epic.rs: `warning.to_string()`: the --json half
+
+# Looked at, or only text already.
+commands/gog_support.rs: `message.to_string()` x2: one looks for the command, which no language changes; the other is in `usage_error`, which takes only text
+output.rs: `error.to_string()`: clap's, to tell a closed pipe
+output.rs: `io::Error::from_raw_os_error(rustix::io::Errno::PIPE.raw_os_error()).to_string()`: the system's words for a closed pipe
+
+# In the language in effect already.
+commands/exec.rs: `{message}`: `note` takes only text
+commands/new.rs: `{message}`: `note` takes only text
+commands/run.rs: `{message}`: `note` takes only text
+commands/transfer.rs: `{message}`: `say` takes only text
+commands/notes.rs: `{message}`: the command's own words
+commands/notes.rs: `{error}`: inside `within`, which gives it worded
+commands/notes.rs: `{reason}`: `kept` takes only text
+commands/import_heroic/bulk.rs: `{note}`: the command's own note on hidden games
+commands/import_heroic/review.rs: `{note}`: the command's own note on art
+commands/update.rs: `{note}` x2: from `notes` and `dlc_notes`, which word them
+commands/update/epic.rs: `{note}`: from `notes`, which words them
+picker.rs: `{note}`: the command's own note on a program
+wizard.rs: `{note}`: the notes on runners, worded where they're listed
+commands/build.rs: `{creating_note(paths, name, &runner, &dir)}`: the command's own words
+commands/new.rs: `{created_message(&name, &stored_prefix, created_prefix, paths, target== TargetOutcome::Added)}`: the command's own words
+commands/build_update.rs: `{detail}`: the command's own words for a build
+commands/builds.rs: `{detail}`: the command's own words, with core's reason worded in them
+commands/templates.rs: `{detail}`: the command's own words
+commands/import_heroic/bulk.rs: `style::warning(tr!("import-heroic-row-warn", warning= warning)).to_string()`: a color around the command's own words
+commands/import_heroic/bulk.rs: `{style::warning(tr!("import-heroic-row-warn", warning= warning))}`: a color around the command's own words
+
+# Not a sentence of core's, or one core still writes as plain text.
+commands/import_heroic.rs: `{issue.message}`: Heroic's issues are saved, in English
+commands/import_heroic/native.rs: `{issue.message}`: Heroic's issues are saved, in English
+commands/import_heroic/summary.rs: `{issue.message}` x3: Heroic's issues are saved, in English
+commands/import_roms.rs: `{note}`: a file's name
+commands/validate.rs: `note.to_string()` x2: for --json, and the library's repair, a list of lines
+commands/import_gog/install.rs: `detail.to_string()`: Galaxy's reason, which core still writes as plain text
+commands/update/apply.rs: `detail.to_string()`: Galaxy's reason, which core still writes as plain text
+output.rs: `{error}`: the system's, in a panic

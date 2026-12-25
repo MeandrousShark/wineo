@@ -10,7 +10,7 @@ use crate::build_lock;
 use crate::cancel::Token;
 use crate::config::{self, Arch, EnvironmentConfig, GlobalConfig, WineConfig};
 use crate::edit;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::files;
 use crate::installer::Output;
 use crate::library::Id;
@@ -22,7 +22,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Template;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 #[derive(Debug)]
 pub struct Environment {
@@ -399,7 +399,7 @@ impl Environment {
     pub fn load_for_heroic_match(paths: &Paths, name: &str) -> Result<(Self, HeroicIdSnapshot)> {
         check_name(name)?;
         crate::trash::check_pending(paths, name, &[])
-            .map_err(|err| Error::Unsettled(err.to_string()))?;
+            .map_err(|err| Error::Unsettled(Message::top(&err)))?;
         crate::snapshot::check_recovery_marker(paths, name)?;
         let path = paths.environment_config(name);
         let mut file = match fs::File::open(&path) {
@@ -437,7 +437,7 @@ impl Environment {
     pub fn load(paths: &Paths, name: &str) -> Result<Self> {
         check_name(name)?;
         crate::trash::check_pending(paths, name, &[])
-            .map_err(|err| Error::Unsettled(err.to_string()))?;
+            .map_err(|err| Error::Unsettled(Message::top(&err)))?;
         Self::read(paths, name)
     }
 
@@ -461,7 +461,7 @@ impl Environment {
             .and_then(|()| {
                 pending
                     .check(paths, name, &[])
-                    .map_err(|err| Error::Unsettled(err.to_string()))
+                    .map_err(|err| Error::Unsettled(Message::top(&err)))
             })
             .and_then(|()| crate::snapshot::check_recovery_marker(paths, name));
         match checked {
@@ -508,7 +508,7 @@ impl Environment {
     pub fn check_config(paths: &Paths, name: &str) -> Result<bool> {
         check_name(name)?;
         crate::trash::check_pending(paths, name, &[])
-            .map_err(|err| Error::Unsettled(err.to_string()))?;
+            .map_err(|err| Error::Unsettled(Message::top(&err)))?;
         if paths.environment_config(name).is_file() {
             crate::snapshot::check_recovery_marker(paths, name)?;
             Ok(true)
@@ -628,7 +628,7 @@ impl Environment {
         name: &str,
         exe: Option<&str>,
         desktop: bool,
-        warnings: impl FnMut(String),
+        warnings: impl FnMut(Message),
     ) -> Result<(Self, Option<EnvironmentIdentity>)> {
         Self::create_native_titled(paths, global, name, exe, None, desktop, warnings)
     }
@@ -643,7 +643,7 @@ impl Environment {
         exe: Option<&str>,
         title: Option<&str>,
         desktop: bool,
-        mut warnings: impl FnMut(String),
+        warnings: impl FnMut(Message),
     ) -> Result<(Self, Option<EnvironmentIdentity>)> {
         Self::plan_native(paths, global, name, exe)?;
         let title = title.map(normalize_env_title).transpose()?;
@@ -670,9 +670,7 @@ impl Environment {
         }
         let _guard = Locks::new(paths).config(&path)?;
         write_new(&path, &doc.to_string())?;
-        let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
-            warnings(warning.to_string())
-        });
+        let stamped = crate::library_lifecycle::fresh_warning(paths, name, warnings);
         let environment = Self::load(paths, name)?;
         Ok((
             environment,
@@ -715,7 +713,7 @@ impl Environment {
     ) -> Result<()> {
         self.wait_idle_with(paths, global, |runner, prefix| {
             match runner.wait_idle_for_copy_noting(prefix, token, on_wait) {
-                Err(Error::Canceled(_)) => Err(Error::Canceled("removing environment")),
+                Err(Error::Canceled(_)) => Err(Error::Canceled(Work::Removing)),
                 // wait_idle_noting never failed removal on wineserver's exit status.
                 Err(Error::Unsettled(_)) => Ok(()),
                 other => other,
@@ -855,7 +853,7 @@ impl Environment {
         if config.heroic_id.is_some() {
             return Err(Error::ConfigInvalid {
                 path,
-                message: "Heroic ID changed; retry the import".to_owned(),
+                message: Text::plain("Heroic ID changed; retry the import").into(),
             });
         }
         if text != expected.text
@@ -865,7 +863,10 @@ impl Environment {
         {
             return Err(Error::ConfigInvalid {
                 path,
-                message: "environment changed during Heroic matching; retry the import".to_owned(),
+                message: Text::plain(
+                    "environment changed during Heroic matching; retry the import",
+                )
+                .into(),
             });
         }
         let mut doc: DocumentMut = text.parse().map_err(|source| Error::ConfigParse {
@@ -921,7 +922,7 @@ impl Environment {
             Some(_) => {
                 return Err(Error::ConfigInvalid {
                     path,
-                    message: "gog_id changed during the migration; retry it".to_owned(),
+                    message: Text::plain("gog_id changed during the migration; retry it").into(),
                 });
             }
             None => {}

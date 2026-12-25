@@ -13,7 +13,7 @@ use crate::external_runners::{self, Comparison, Folder, Source};
 use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
-use crate::text::Text;
+use crate::text::{Text, text};
 
 pub mod switch;
 
@@ -34,17 +34,17 @@ pub enum Skipped {
 }
 
 impl Skipped {
-    pub fn as_str(self) -> &'static str {
-        match self {
+    pub fn text(self) -> Text {
+        Text::plain(match self {
             Skipped::AliasReserved => "this name is reserved for a runner alias",
             Skipped::Reserved => "`wine` is reserved for the system wine",
             Skipped::InvalidName => "not a usable name: use letters, digits, `-`, `_`, and `.`",
             Skipped::NoWine => "no bin/wine and no proton script",
             Skipped::NoWineserver => "no bin/wineserver",
             Skipped::NotExecutable => "its wine or proton program is not executable",
-            Skipped::NoArm64Loader => crate::crossover::text::NO_LOADER,
-            Skipped::CrossOverReserved => crate::crossover::text::RESERVED,
-        }
+            Skipped::NoArm64Loader => return crate::crossover::text::no_loader(),
+            Skipped::CrossOverReserved => return crate::crossover::text::reserved(),
+        })
     }
 }
 
@@ -197,7 +197,7 @@ impl Runners {
         if dir.is_dir() {
             return Err(Error::NotARunner {
                 name: name.to_owned(),
-                reason: reason.as_str(),
+                reason: reason.text(),
             });
         }
         let owner = external_runners::entries(&self.external)
@@ -208,7 +208,7 @@ impl Runners {
             Some(Ok(runner)) => Ok(runner),
             Some(Err(reason)) => Err(Error::NotARunner {
                 name: name.to_owned(),
-                reason: reason.as_str(),
+                reason: reason.text(),
             }),
             None => Err(Error::UnknownRunner {
                 name: name.to_owned(),
@@ -425,22 +425,31 @@ impl Runners {
     }
 
     fn resolve_alias(&self, alias: &str) -> Result<Runner> {
-        let failure = |reason: String| Error::RunnerAlias {
+        let failure = |reason, not_installed| Error::RunnerAlias {
             name: alias.to_owned(),
             reason,
+            not_installed,
         };
-        if self.root.join(alias).symlink_metadata().is_ok() {
-            return Err(failure(format!(
-                "{} already exists; rename it before using this alias",
-                self.root.join(alias).display()
-            )));
+        let taken = self.root.join(alias);
+        if taken.symlink_metadata().is_ok() {
+            return Err(failure(
+                text!("core-error-alias-exists", path = taken),
+                false,
+            ));
         }
         if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-            return Err(failure("only Linux x86_64 builds are supported".to_owned()));
+            return Err(failure(text!("core-error-alias-platform"), false));
         }
         self.newest_in_family(alias)?
             .map(|(_, runner)| runner.with_selection(alias))
-            .ok_or_else(|| failure(format!("no compatible stable release is installed; use `wineo runners download {}` or select an installed version", if alias == "GE-Proton-Latest" { "ge-proton" } else { "proton-cachyos" })))
+            .ok_or_else(|| {
+                let family = if alias == "GE-Proton-Latest" {
+                    "ge-proton"
+                } else {
+                    "proton-cachyos"
+                };
+                failure(text!("core-error-alias-not-installed", family), true)
+            })
     }
 
     /// The newest build of an alias's family in this root, with its version,
@@ -559,7 +568,7 @@ fn crossover_candidates(find: impl Fn(&str) -> crate::crossover::Found) -> Vec<C
                 Found::Usable(runner) => Ok(runner),
                 Found::Skipped(_, reason) => Err(Error::NotARunner {
                     name: name.to_owned(),
-                    reason: reason.as_str(),
+                    reason: reason.text(),
                 }),
                 Found::Missing => return None,
             };

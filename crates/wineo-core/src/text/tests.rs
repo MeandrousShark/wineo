@@ -38,6 +38,7 @@ core-trash-remove-shared = { $names } SHARE { $path }
 core-trash-remove-lost = LOST { $name }
 core-trash-manifest-unreadable = { $file } UNREAD: { $error }
 core-library-create = CREATE { $path }
+core-error-library-unreadable = Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup.
 ";
 
 #[test]
@@ -293,7 +294,7 @@ fn a_printed_source_leaves_its_own_source_to_be_read() {
         source: Box::new(error()),
     }));
     let text = said(
-        "core-trash-id-invalid = BAD { $id }",
+        BASIC,
         &text!("core-trash-id-invalid", id = Message::of_error(&boxed)).into(),
     );
     assert!(
@@ -503,6 +504,44 @@ fn an_excerpt_survives_the_sentence_around_it() {
             "<it has no config payload a b>"
         );
     }
+}
+
+/// A sentence that goes on into another, and lines put together, keep what
+/// must come last apart until the end.
+#[test]
+fn excerpts_stay_last_as_wordings_are_put_together() {
+    let message = Message::from(text!("core-trash-config-missing")).with_excerpt("a\n b");
+    let other = Worded::from("after  it".to_owned());
+    let own = worded(BASIC, &message);
+    let around = |text| format!("<{text}>");
+    assert_eq!(
+        own.clone().inside(around).inside(around).whole(),
+        "<<NO CONFIG>>\na\n b"
+    );
+    let lines = Worded::lines([own.clone(), other.clone(), own.clone()]);
+    assert_eq!(
+        lines.clone().whole(),
+        "NO CONFIG\nafter  it\nNO CONFIG\na\n b\na\n b"
+    );
+    assert_eq!(
+        lines.one_line().within(around),
+        "<NO CONFIG after it NO CONFIG>\na\n b\na\n b"
+    );
+
+    // English has it in place, and shows it apart only when it's left out.
+    let english = message.worded(wineo_l10n::EN_US);
+    let lines = Worded::lines([english.clone(), other]);
+    assert_eq!(
+        lines.clone().inside(around).whole(),
+        "<it has no config payload\na\n b\nafter  it>"
+    );
+    assert_eq!(
+        lines.one_line().inside(around).within(around),
+        "<<it has no config payload a b after it>>"
+    );
+    let lost = english.inside(|_| "LOST".to_owned());
+    assert_eq!(lost.clone().inside(around).whole(), "<LOST>\na\n b");
+    assert_eq!(lost.within(|_| "GONE".to_owned()), "GONE\na\n b");
 }
 
 #[test]

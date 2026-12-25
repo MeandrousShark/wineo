@@ -24,6 +24,54 @@ fn no_code_branches_on_display_text() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Errors are worded where they're shown, so one made into a plain string is
+/// English in every language.
+#[test]
+fn no_code_flattens_an_error() {
+    let problems = check::flattened(&[source()], include_str!("plain_errors.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn a_hint_is_added_to_a_failure_once() {
+    let hint = || "Finish it from the library.".to_owned();
+    let shown = |saying: Saying| saying.with_hint(hint()).whole();
+    let missing = || Saying::top(&wineo_core::Error::ExeNotFound("game.exe".into()));
+    let plain = missing().whole();
+    assert_eq!(
+        shown("It stopped".into()),
+        "It stopped. Finish it from the library."
+    );
+    assert_eq!(
+        shown("It stopped.".into()),
+        "It stopped. Finish it from the library."
+    );
+    let already = format!("It stopped. {}", hint());
+    assert_eq!(shown(already.as_str().into()), already);
+    assert_eq!(shown(missing()), format!("{plain}. {}", hint()));
+    // Core's part is in the language it's drawn in, not the one the hint
+    // was added in, and the hint is still there once.
+    let hinted = missing().with_hint(hint());
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let pseudo = hinted.whole();
+        assert!(!pseudo.contains(&plain), "{pseudo}");
+        assert_eq!(pseudo.matches(&hint()).count(), 1, "{pseudo}");
+        assert_eq!(hinted.clone().with_hint(hint()).whole(), pseudo);
+    });
+}
+
+#[test]
+fn sayings_on_lines_of_their_own_and_on_one() {
+    let core = Saying::top(&wineo_core::Error::AlreadyRunning("game".into()));
+    let lines = Saying::lines(vec!["one\n two".into(), core.clone()]);
+    assert_eq!(lines.whole(), format!("one\n two\n{}", core.whole()));
+    assert_eq!(
+        lines.one_line().whole(),
+        format!("one two {}", core.whole())
+    );
+    assert_eq!(Saying::lines(vec![core.clone()]), core);
+}
+
 /// Tooltips, placeholders, and pick lists go through `ui`'s wrappers, which
 /// note their text for the pseudo sweep, since no layout reaches it.
 #[test]

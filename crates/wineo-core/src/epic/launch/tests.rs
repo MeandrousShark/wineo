@@ -139,8 +139,8 @@ fn when_epic_doesnt_answer_a_game_marked_offline_starts_through_legendarys_offli
     let record = installed(&setup, true);
     let start = ask(&setup, &record).unwrap();
     assert_eq!(
-        start.notice.as_deref(),
-        Some("Epic didn't answer, so fowl starts offline. Online features may not work.")
+        start.notice.as_ref().unwrap().to_string(),
+        "Epic didn't answer, so fowl starts offline. Online features may not work."
     );
     assert_eq!(start.program, program(&record));
     assert_eq!(start.parameters, ["-skipintro", "-lang=en"]);
@@ -179,10 +179,9 @@ fn logged_out_a_game_marked_offline_starts_from_wineos_record() {
             parameters: vec!["-fromrecord".to_owned()],
             environment: BTreeMap::new(),
             epic: Secret::default(),
-            notice: Some(
+            notice: Some(Text::plain(
                 "Not logged in to Epic, so fowl starts offline. Online features may not work."
-                    .to_owned()
-            ),
+            )),
         }
     );
     assert_eq!(launches(&setup), [ONLINE, STATUS]);
@@ -211,6 +210,7 @@ fn a_login_epic_no_longer_takes_counts_as_logged_out() {
         start
             .notice
             .unwrap()
+            .to_string()
             .starts_with("Not logged in to Epic, so fowl starts offline.")
     );
     assert_eq!(launches(&setup), [ONLINE, STATUS]);
@@ -264,7 +264,7 @@ fn without_legendary_a_game_marked_offline_starts_from_wineos_record() {
     ];
     for (found, notice, refusal) in cases {
         let start = ask_with(&setup.paths, "fowl", &record, found, &Token::new()).unwrap();
-        assert_eq!(start.notice.as_deref(), Some(notice));
+        assert_eq!(start.notice.as_ref().unwrap().to_string(), notice);
         assert_eq!(start.program, program(&record));
         assert_eq!(start.parameters, ["-fromrecord"]);
         assert!(start.epic.is_empty());
@@ -352,7 +352,7 @@ fn a_cancel_is_a_canceled_launch() {
     assert!(
         matches!(
             error.downcast_ref::<crate::Error>(),
-            Some(crate::Error::Canceled("launch"))
+            Some(crate::Error::Canceled(crate::error::Work::Launch))
         ),
         "{error:#}"
     );

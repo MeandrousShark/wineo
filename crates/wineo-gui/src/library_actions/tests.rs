@@ -1003,7 +1003,7 @@ fn a_dropped_rescan_still_delivers_its_other_changes_next_time() {
     // A rescan that started before the write finished also found a new
     // environment and a broken library.toml.
     let problem = wineo_core::library::Problem {
-        reason: "expected `]`".into(),
+        reason: wineo_core::text::Text::plain("expected `]`"),
         line: Some(1),
         newer_version: false,
     };

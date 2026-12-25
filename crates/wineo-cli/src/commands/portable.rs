@@ -10,7 +10,7 @@ use wineo_core::portable::{self, CopyEvent, CopyInspection, Storage};
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -64,7 +64,7 @@ fn copy(
         &reviewed,
         &cancellation.token,
         transfer::copy_progress(),
-        |warning| eprintln!("{}", tr!("warning-line", message = warning.to_string())),
+        |warning| eprintln!("{}", language::warning_line(&warning)),
     );
     match result {
         Ok(environment) => {
@@ -137,7 +137,7 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
     let cancellation = Cancellation::new()?;
     match portable::execute_native_with(paths, folder, &reviewed, &cancellation.token, |event| {
         if let CopyEvent::Warning(warning) = event {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(&warning));
         }
     }) {
         Ok(environment) => {

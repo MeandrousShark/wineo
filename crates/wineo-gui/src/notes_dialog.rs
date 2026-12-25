@@ -12,7 +12,7 @@ use jiff::Timestamp;
 use wineo_core::library::{self, NOTES_MAX_CHARS, NotesSaved};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::theme::Palette;
 use crate::ui::ScrollStyle;
@@ -78,7 +78,7 @@ pub(crate) enum Problem {
     /// The stored notes are no longer the ones the text started from; they
     /// are these now.
     Changed(Option<Arc<str>>),
-    Failed(String),
+    Failed(Saying),
 }
 
 impl Draft {
@@ -132,7 +132,7 @@ pub(crate) enum Event {
     Reload,
     /// Saves over notes changed elsewhere.
     SaveAnyway,
-    Saved(u64, Result<NotesSaved, String>),
+    Saved(u64, Result<NotesSaved, Saying>),
     /// The close prompt's Keep editing and Discard.
     QuitKeep,
     QuitDiscard,
@@ -154,7 +154,7 @@ pub(crate) fn save(
     added: Option<Timestamp>,
     from: Option<&str>,
     notes: &str,
-) -> Result<NotesSaved, String> {
+) -> Result<NotesSaved, Saying> {
     let result = library::set_notes_for(paths, name, added, from, notes);
     let _ = watch.refresh_library_entry(paths, name);
     result.map_err(|error| crate::sort_control::error_text(paths, &error))
@@ -357,7 +357,7 @@ impl App {
         )
     }
 
-    fn notes_saved(&mut self, number: u64, result: Result<NotesSaved, String>) -> Task<Message> {
+    fn notes_saved(&mut self, number: u64, result: Result<NotesSaved, Saying>) -> Task<Message> {
         let Some(draft) = self
             .notes
             .as_mut()
@@ -670,7 +670,7 @@ fn problem_line(problem: &Problem) -> String {
     match problem {
         Problem::Gone => tr!("notes-gone"),
         Problem::Changed(_) => tr!("notes-changed-elsewhere"),
-        Problem::Failed(error) => tr!("notes-save-failed", error = error.as_str()),
+        Problem::Failed(error) => error.within(|error| tr!("notes-save-failed", error = error)),
     }
 }
 

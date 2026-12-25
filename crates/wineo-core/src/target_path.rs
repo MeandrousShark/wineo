@@ -3,8 +3,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
+use crate::error::Error;
 use crate::launch;
 use crate::paths::Paths;
+use crate::text::{Message, text};
 use crate::winpath;
 
 /// Removes shell quoting and escaped spaces without changing Windows separators.
@@ -21,17 +23,41 @@ pub fn clean_path(answer: &str) -> String {
     }
 }
 
+/// Why an entered path can't be a target's program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExeProblem {
+    /// Nothing was entered.
+    Empty,
+    /// No file is there. Holds the path as entered.
+    Missing(String),
+    Other(Message),
+}
+
+impl ExeProblem {
+    fn of(error: &Error) -> Self {
+        Self::Other(Message::top_error(error))
+    }
+
+    pub fn message(&self) -> Message {
+        match self {
+            Self::Empty => text!("core-target-path-empty").into(),
+            Self::Missing(answer) => text!("core-target-path-missing", path = answer).into(),
+            Self::Other(message) => message.clone(),
+        }
+    }
+}
+
 /// Resolves a Wine target's exe to the value stored in config.
 pub fn resolve_exe(
     paths: &Paths,
     wine_prefix: Option<&Path>,
     answer: &str,
-) -> Result<String, String> {
+) -> Result<String, ExeProblem> {
     let answer = clean_path(answer);
     if answer.is_empty() {
-        return Err("Enter the path to the program".to_owned());
+        return Err(ExeProblem::Empty);
     }
-    let missing = || format!("`{answer}` does not exist");
+    let missing = || ExeProblem::Missing(answer.clone());
     if winpath::is_windows_path(&answer) {
         let wine_prefix = wine_prefix.ok_or_else(missing)?;
         return match winpath::to_unix(wine_prefix, &answer) {
@@ -39,7 +65,9 @@ pub fn resolve_exe(
             _ => Err(missing()),
         };
     }
-    let unix = paths.absolute(&answer).map_err(|err| err.to_string())?;
+    let unix = paths
+        .absolute(&answer)
+        .map_err(|err| ExeProblem::of(&err))?;
     if !unix.is_file() {
         return Err(missing());
     }
@@ -70,22 +98,25 @@ pub fn native_exe(
     name: &str,
     env: &BTreeMap<String, String>,
     answer: &str,
-) -> Result<String, String> {
+) -> Result<String, ExeProblem> {
     let answer = clean_path(answer);
     if answer.is_empty() {
-        return Err("Enter the path to the program".to_owned());
+        return Err(ExeProblem::Empty);
     }
     let path_var = launch::native_path_var(env);
     if !answer.contains('/') && !answer.starts_with('~') {
         launch::resolve_native_exe(paths, name, &answer, &path_var)
-            .map_err(|err| err.to_string())?;
+            .map_err(|err| ExeProblem::of(&err))?;
         return Ok(answer);
     }
-    let unix = paths.absolute(&answer).map_err(|err| err.to_string())?;
+    let unix = paths
+        .absolute(&answer)
+        .map_err(|err| ExeProblem::of(&err))?;
     let stored = paths
         .store(&unix)
         .unwrap_or_else(|_| unix.display().to_string());
-    launch::resolve_native_exe(paths, name, &stored, &path_var).map_err(|err| err.to_string())?;
+    launch::resolve_native_exe(paths, name, &stored, &path_var)
+        .map_err(|err| ExeProblem::of(&err))?;
     Ok(stored)
 }
 

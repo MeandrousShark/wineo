@@ -387,9 +387,9 @@ pub(crate) fn check_epic_program(
     };
     match after {
         Some(new) if same_program(paths, &old.exe, new) => Ok(()),
-        _ => Err(crate::edit::EditError::Managed(format!(
+        _ => Err(crate::edit::EditError::Managed(Text::plain(format!(
             "{environment}'s main program comes from Epic and can't be changed."
-        ))),
+        )))),
     }
 }
 

@@ -23,7 +23,7 @@ pub use languages::{EN_US, Language, find, listed};
 pub use messages::Messages;
 pub use negotiate::{matching, resolve};
 
-pub use fluent_bundle::FluentArgs;
+pub use fluent_bundle::{FluentArgs, FluentValue};
 
 use bundles::Bundles;
 use languages::LANGUAGES;
@@ -160,6 +160,24 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
     let _restore = Restore(OVERRIDE.replace(Some(language)));
     OVERRIDES.set(OVERRIDES.get() + 1);
     f()
+}
+
+/// `text`, worded in the active language, as a finished sentence for another
+/// to follow it. English counts only a full stop as an end, as it always has.
+/// The rest end in other marks too, and some in a face.
+pub fn stopped(text: &str) -> String {
+    let ended = text.ends_with('.')
+        || (active() != EN_US && (text.ends_with(['?', '!']) || ends_in_a_face(text)));
+    format!("{text}{}", if ended { "" } else { "." })
+}
+
+fn ends_in_a_face(text: &str) -> bool {
+    const FACES: [&str; 10] = [
+        ">w<", ":3", "uwu", "owo", "^w^", ">.<", ";w;", ";-;", "^_^", "-w-",
+    ];
+    text.rsplit(char::is_whitespace)
+        .next()
+        .is_some_and(|word| FACES.iter().any(|face| word.eq_ignore_ascii_case(face)))
 }
 
 /// The message `id` in the active language, else in `en-US`, or None when

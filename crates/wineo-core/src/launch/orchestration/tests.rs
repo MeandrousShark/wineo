@@ -63,7 +63,7 @@ fn launcher_cleanup_after_writes_to_the_callers_output() {
                     |_| {},
                 )
                 .unwrap();
-                prepared.failed(&paths, None, &Token::new());
+                let _ = prepared.failed(&paths, None, &Token::new());
             }
             _ => unreachable!(),
         }

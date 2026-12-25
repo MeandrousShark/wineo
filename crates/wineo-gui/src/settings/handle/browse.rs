@@ -3,7 +3,7 @@
 use wineo_core::paths::Paths;
 
 use crate::Message;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::settings::{Event, Page, Step, TargetEdit, View, global};
 
 impl Page {
@@ -59,7 +59,7 @@ impl Page {
         target: Option<String>,
         cwd: bool,
         previous: String,
-        result: Result<Option<std::path::PathBuf>, String>,
+        result: Result<Option<std::path::PathBuf>, Saying>,
     ) -> Step {
         if generation != self.generation || sequence != self.resolve_sequence || self.locked() {
             return Step::none();
@@ -119,7 +119,7 @@ impl Page {
         paths: &Paths,
         generation: u64,
         previous: String,
-        result: Result<Option<std::path::PathBuf>, String>,
+        result: Result<Option<std::path::PathBuf>, Saying>,
     ) -> Step {
         let View::Global(editor) = &self.view else {
             return Step::none();

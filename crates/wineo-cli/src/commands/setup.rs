@@ -2,6 +2,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Duration;
+use wineo_core::text::Message;
 
 use anyhow::bail;
 use wineo_core::config::{GlobalConfig, Kind, proxied_key_message};
@@ -20,7 +21,7 @@ use wineo_core::targets::{Batch, Written};
 use super::transfer::Cancellation;
 use super::{build, components, desktop};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker::{self, Place};
 use crate::prompt::{self, Canceled, Input, Prompt, Reply, numbered};
 use crate::text;
@@ -65,10 +66,11 @@ fn refuse_proxied(environment: &Environment) -> anyhow::Result<()> {
                 wineo_core::capabilities::Capabilities::current(),
                 &environment.config,
             )?;
-            bail!(
-                "{}",
-                proxied_key_message(&environment.name, proxied.launcher, "targets")
-            )
+            bail!(proxied_key_message(
+                &environment.name,
+                proxied.launcher,
+                "targets"
+            ))
         }
     }
 }
@@ -203,7 +205,7 @@ fn offer_build<I: Input, W: Write>(
         Ok((_, _, BuildPlan::Ready)) => return Ok(prefix::wine_prefix_in(&dir)),
         Ok((runner, guard, BuildPlan::Build)) => (runner, guard),
         Err(err) => {
-            prompt.say(format!("{err:#}"))?;
+            prompt.say(language::error(&err).whole())?;
             return Ok(None);
         }
     };
@@ -359,7 +361,7 @@ fn offer_cleanup<I: Input, W: Write>(
         prompt.say(tr!(
             "setup-busy",
             name = name,
-            operation = operation.describe()
+            operation = language::text(&operation.describe())
         ))?;
         return Ok(true);
     }
@@ -402,11 +404,10 @@ fn offer_cleanup<I: Input, W: Write>(
         }
         Ok(None) => {}
         Err(err) => {
-            prompt.say(tr!(
-                "setup-cleanup-failed",
-                name = name,
-                error = format!("{:#}", anyhow::Error::from(err))
-            ))?;
+            prompt.say(
+                language::error(&err.into())
+                    .within(|error| tr!("setup-cleanup-failed", name = name, error = error)),
+            )?;
             return Ok(false);
         }
     }
@@ -431,11 +432,10 @@ fn check_run_recovery<I: Input, W: Write>(
             Ok(false)
         }
         Err(err) => {
-            prompt.say(tr!(
-                "setup-run-unreadable",
-                name = name,
-                error = format!("{err:#}")
-            ))?;
+            prompt.say(
+                language::message(&Message::top_error(&err))
+                    .within(|error| tr!("setup-run-unreadable", name = name, error = error)),
+            )?;
             Ok(false)
         }
         _ => Ok(true),
@@ -556,11 +556,10 @@ fn reconcile<I: Input, W: Write>(
     match reconciled {
         Ok(()) => true,
         Err(err) => {
-            let _ = prompt.say(tr!(
-                "setup-desktop-failed",
-                name = name,
-                error = format!("{err:#}")
-            ));
+            let _ = prompt.say(
+                language::error(&err)
+                    .within(|error| tr!("setup-desktop-failed", name = name, error = error)),
+            );
             false
         }
     }
@@ -579,7 +578,7 @@ fn install<I: Input, W: Write>(
         } else {
             wineo_core::launch::check_program_path(paths, &answer)
                 .map(|()| answer)
-                .map_err(|err| format!("{err}"))
+                .map_err(|err| language::top(&err).whole())
         }
     })?;
     let Reply::Value(program) = reply else {
@@ -604,7 +603,7 @@ fn install<I: Input, W: Write>(
     let installer = match Installer::prepare(paths, global, name, &program) {
         Ok(installer) => installer,
         Err(err) => {
-            prompt.say(format!("{:#}", anyhow::Error::from(err)))?;
+            prompt.say(language::error(&err.into()).whole())?;
             let resolved = Runtime::new(paths, name).check_resolved(name).is_ok();
             report_recovery(paths, name, prompt)?;
             return if resolved {
@@ -675,10 +674,9 @@ pub(crate) fn watched_message(watched: Watched) -> Option<String> {
         Watched::Exited(_) => tr!("setup-installer-exited"),
         Watched::Notice(Notice::Stopping) => tr!("new-installer-stopping"),
         Watched::Notice(Notice::Killing) => tr!("new-installer-killing"),
-        Watched::Notice(Notice::Warning(err)) => tr!(
-            "warning-line",
-            message = format!("{:#}", anyhow::Error::from(err))
-        ),
+        Watched::Notice(Notice::Warning(err)) => {
+            language::error(&err.into()).within(|message| tr!("warning-line", message = message))
+        }
     })
 }
 
@@ -692,10 +690,9 @@ pub(crate) fn report_installer<I: Input, W: Write>(
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(err) => {
-            prompt.say(tr!(
-                "error-line",
-                message = format!("{:#}", anyhow::Error::from(err))
-            ))?;
+            prompt.say(
+                language::error(&err.into()).within(|message| tr!("error-line", message = message)),
+            )?;
             report_recovery(paths, name, prompt)?;
             return Ok(Ran::Ended(ExitCode::FAILURE));
         }
@@ -726,9 +723,10 @@ pub(crate) fn report_installer<I: Input, W: Write>(
         Outcome::Unresolved {
             exit_code, error, ..
         } => {
-            let error = format!("{:#}", anyhow::Error::from(error));
-            let message = tr!("new-installer-unconfirmed", error = error);
-            prompt.say(tr!("error-line", message = message))?;
+            prompt.say(language::error(&error.into()).within(|error| {
+                let message = tr!("new-installer-unconfirmed", error = error);
+                tr!("error-line", message = message)
+            }))?;
             match exit_code {
                 Some(0) => prompt.say(tr!("setup-installer-itself-finished"))?,
                 Some(code) => prompt.say(tr!("new-installer-exited-code", code = code))?,
@@ -806,4 +804,29 @@ fn next_steps<I: Input, W: Write>(
 
 fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use wineo_core::text::Text;
+
+    use super::*;
+
+    /// Core's sentence stays the error, for `main` to word.
+    #[test]
+    fn a_proxied_environments_refusal_holds_its_sentence() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().as_os_str().to_owned();
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| home.clone())).unwrap();
+        let config = paths.environment_config("game");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            &config,
+            "kind = 'proxied'\nlauncher = 'steam'\napp_id = '1'\n",
+        )
+        .unwrap();
+        let environment = Environment::load(&paths, "game").unwrap();
+        let error = refuse_proxied(&environment).unwrap_err();
+        assert!(error.is::<Text>(), "{error:#}");
+    }
 }

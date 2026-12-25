@@ -34,6 +34,7 @@ use crate::operation::Guard;
 use crate::paths::Paths;
 use crate::supervisor::Watched;
 use crate::targets::{self, Batch, Spec, Written};
+use crate::text::{Message, Text};
 
 /// The target a new game's environment gets, as a native one does.
 pub(super) const TARGET: &str = "game";
@@ -334,7 +335,7 @@ pub(super) fn install(
     job: Job,
     token: &Token,
     events: &mut dyn FnMut(Event),
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
 ) -> Result<Done> {
     let Job {
         name,
@@ -520,11 +521,19 @@ pub(super) fn install(
                             .find(|old| old.id == id && old.status == ProductStatus::Installed)
                     }) {
                     Some(old) => {
-                        warnings.push(format!("{} wasn't updated: {why}.", label(id)));
+                        warnings.push(
+                            Text::plain(format!("{} wasn't updated: {why}.", label(id))).into(),
+                        );
                         *product = old.clone();
                     }
                     None => {
-                        warnings.push(format!("{} failed and wasn't installed: {why}.", label(id)));
+                        warnings.push(
+                            Text::plain(format!(
+                                "{} failed and wasn't installed: {why}.",
+                                label(id)
+                            ))
+                            .into(),
+                        );
                         product.status = ProductStatus::Failed;
                         product.version = None;
                     }
@@ -563,12 +572,16 @@ pub(super) fn install(
             asked
         };
         warnings.push(if product.id == gog_id {
-            format!("Requested {asked_shown}; the installed game reports {shown}.")
+            Text::plain(format!(
+                "Requested {asked_shown}; the installed game reports {shown}."
+            ))
+            .into()
         } else {
-            format!(
+            Text::plain(format!(
                 "Requested {asked_shown}; {} reports {shown}.",
                 label(product.id)
-            )
+            ))
+            .into()
         });
         product.reported_language = Some(code);
     }
@@ -616,9 +629,12 @@ pub(super) fn install(
     // moving off it drops them once the new track is committed. A crash
     // before this leaves them ignored.
     if let Err(error) = lock.remove_galaxy_files() {
-        warnings.push(format!(
-            "Couldn't remove the Galaxy files of {title}: {error:#}"
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Couldn't remove the Galaxy files of {title}: {error:#}"
+            ))
+            .into(),
+        );
     }
     drop(lock);
     drop(guard);

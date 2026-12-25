@@ -13,7 +13,7 @@ fn code(code: i32) -> KeyringError {
 }
 
 fn failed(message: &str) -> KeyringError {
-    KeyringError::Failed(message.to_owned())
+    KeyringError::Failed(Text::plain(message))
 }
 
 const NO_KEYCHAIN: [i32; 2] = [-25291, -25307];

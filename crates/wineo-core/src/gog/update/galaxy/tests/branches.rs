@@ -404,9 +404,9 @@ fn an_install_retargets_to_the_branch_its_record_kept_and_drops_a_pin() {
     assert_eq!(plan.build(), "301");
     assert_eq!(plan.follow(), &beta());
     assert!(
-        plan.warnings()
-            .iter()
-            .any(|warning| warning.ends_with("The pin to build 300 is removed.")),
+        plan.warnings().iter().any(|warning| warning
+            .to_string()
+            .ends_with("The pin to build 300 is removed.")),
         "{:?}",
         plan.warnings()
     );

@@ -7,12 +7,17 @@ use std::ffi::OsStr;
 
 use crate::config::{EnvironmentConfig, Kind, Target};
 use crate::error::{Error, Result};
+use crate::text::{Text, text};
 
 /// The one message every macOS refusal gives.
-pub const NOT_ON_MACOS: &str = "Not available on macOS.";
+pub fn not_on_macos() -> Text {
+    text!("core-error-not-on-macos")
+}
 
 /// What a Windows program with a Wine or Proton runner gets on macOS.
-pub const ONLY_CROSSOVER: &str = "Only CrossOver runs Windows programs on macOS.";
+pub fn only_crossover() -> Text {
+    text!("core-error-only-crossover")
+}
 
 /// Picks the macOS list on any OS when set to `macos`, and the Linux list
 /// when set to `linux`. Unpromised, like every `WINEO_TEST_*` variable.
@@ -313,6 +318,9 @@ fn is_kind(feature: Feature) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const NOT_ON_MACOS: &str = "Not available on macOS.";
+    const ONLY_CROSSOVER: &str = "Only CrossOver runs Windows programs on macOS.";
 
     #[test]
     fn the_switch_picks_either_list_on_any_os() {

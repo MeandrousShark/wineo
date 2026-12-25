@@ -401,7 +401,7 @@ impl<I: Input, W: Write> Prompt<I, W> {
     }
 
     /// Prints a line of the conversation.
-    pub fn say(&mut self, text: impl fmt::Display) -> io::Result<()> {
+    pub fn say(&mut self, text: impl fmt::Display + AsRef<str>) -> io::Result<()> {
         writeln!(self.out, "{text}")
     }
 

@@ -97,9 +97,9 @@ fn read_plain(error: &(dyn StdError + 'static), top: bool) -> Vec<Layer> {
 fn push(error: &(dyn StdError + 'static), layers: &mut Vec<Layer>) -> bool {
     // One wineo doesn't know is somebody else's, and stays as it is.
     match known(error).unwrap_or_else(|| plain(error)) {
-        Says::Text(text) => layers.push(Layer::Text(text.0)),
+        Says::Text(text) => layers.push(Layer::Text(*text.0)),
         Says::Once(text) => {
-            layers.push(Layer::Text(text.0));
+            layers.push(Layer::Text(*text.0));
             return true;
         }
         Says::Message(message) => layers.push(Layer::Message(message.parts().clone())),
@@ -177,7 +177,7 @@ known! {
     },
     crate::build_update::NotInstalled,
     crate::download::RateLimited,
-    crate::edit::EditError,
+    crate::edit::EditError => |error: &crate::edit::EditError| Says::Text(error.text()),
     crate::epic::art::ArtError,
     crate::epic::game::GameError,
     crate::epic::install::InstallError,
@@ -195,7 +195,11 @@ known! {
     crate::gog::update::install::InstallError,
     crate::gog::update::windows::SetupError,
     crate::heroic_import::ApplyError,
+    crate::import::ArchUnknown,
     crate::import::Cancelled,
+    crate::import::Unregistered => |error: &crate::import::Unregistered| {
+        Says::Text(error.message.clone())
+    },
     crate::settings::CheckError,
     crate::settings::RunnerChanged,
     crate::steam::api::ApiError,
@@ -212,10 +216,9 @@ known! {
 
 fn core(error: &Error) -> Says<'_> {
     match error {
-        Error::Io { context, .. } => Says::Text(context.clone()),
         Error::Edit(error) => Says::Inner(error),
         Error::Network(error) => Says::Inner(&**error),
-        Error::StartFailed(message) => Says::Message(message),
-        error => plain(error),
+        Error::StartFailed(message) | Error::Unsettled(message) => Says::Message(message),
+        error => Says::Text(error.text()),
     }
 }

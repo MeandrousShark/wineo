@@ -15,7 +15,7 @@ use crate::cancel::Token;
 use crate::components::Component;
 use crate::config::{Arch, GlobalConfig};
 use crate::download::{Client, Provider, Release, Transport};
-use crate::error::Error;
+use crate::error::{Error, Work};
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::templates::{self, Template, Templates};
@@ -245,7 +245,7 @@ pub(crate) fn fetch_with<T: Transport>(
 
 fn check_cancel(token: &Token) -> Result<()> {
     if token.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(Work::Download).into());
     }
     Ok(())
 }

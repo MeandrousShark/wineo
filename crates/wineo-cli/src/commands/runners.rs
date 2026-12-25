@@ -8,7 +8,7 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 use wineo_core::runners::{CandidateKind, Runners};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text;
 
 #[derive(clap::Args)]
@@ -162,7 +162,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     String::new()
                 },
                 source: String::new(),
-                detail: err.to_string(),
+                detail: language::top(&err).whole(),
                 last: String::new(),
             },
         })
@@ -172,7 +172,7 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
             name: name.clone(),
             kind: String::new(),
             source: String::new(),
-            detail: tr!("builds-skipped", reason = reason.as_str()),
+            detail: tr!("builds-skipped", reason = language::text(&reason.text())),
             last: String::new(),
         }));
         rows.extend(listing.external_skipped.iter().map(|skipped| {
@@ -184,7 +184,10 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
                     .unwrap_or_default(),
                 kind: String::new(),
                 source: skipped.source.to_string(),
-                detail: tr!("builds-skipped", reason = skipped.reason.as_str()),
+                detail: tr!(
+                    "builds-skipped",
+                    reason = language::text(&skipped.reason.text())
+                ),
                 last: String::new(),
             }
         }));
@@ -289,23 +292,23 @@ fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<ExitCode> {
     for (name, error) in &switched.warned {
         eprintln!(
             "{}",
-            tr!(
+            language::error(error).within(|error| tr!(
                 "runners-switch-warned",
                 name = name.as_str(),
                 to = to,
-                error = format!("{error:#}")
-            )
+                error = error
+            ))
         );
     }
     for (name, error) in &switched.refused {
         eprintln!(
             "{}",
-            tr!(
+            language::error(error).within(|error| tr!(
                 "runners-switch-refused",
                 name = name.as_str(),
                 from = from,
-                error = format!("{error:#}")
-            )
+                error = error
+            ))
         );
     }
     Ok(

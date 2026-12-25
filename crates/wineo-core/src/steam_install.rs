@@ -15,6 +15,7 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::runtime::{Runtime, State};
 use crate::steam::{self, AppState, Install};
+use crate::text::Text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
@@ -52,14 +53,14 @@ pub enum Outcome {
 
 impl Outcome {
     /// The line to show when there was nothing to ask Steam.
-    pub fn note(&self) -> Option<String> {
+    pub fn note(&self) -> Option<Text> {
         match self {
             Outcome::Opened => None,
-            Outcome::AlreadyInstalled => Some("Already installed.".to_owned()),
+            Outcome::AlreadyInstalled => Some(Text::plain("Already installed.")),
             Outcome::AlreadyInstalling(name) => {
-                Some(format!("Steam is already installing {name}."))
+                Some(Text::plain(format!("Steam is already installing {name}.")))
             }
-            Outcome::NotInstalled => Some("Not installed.".to_owned()),
+            Outcome::NotInstalled => Some(Text::plain("Not installed.")),
         }
     }
 }
@@ -166,7 +167,7 @@ pub enum Update {
     Uninstalling,
     /// The manifest couldn't be read this time. Steam rewrites it as it
     /// works, so following goes on.
-    Unreadable(String),
+    Unreadable(Text),
     /// Installed, or for an uninstall, gone.
     Finished,
     /// The install's manifest disappeared, or the uninstall's came back fully
@@ -263,10 +264,10 @@ impl Follow {
             }
         };
         match (self.action, state) {
-            (_, AppState::Unavailable(path)) => Update::Unreadable(format!(
+            (_, AppState::Unavailable(path)) => Update::Unreadable(Text::plain(format!(
                 "Steam's library at {} isn't available",
                 path.display()
-            )),
+            ))),
             (_, AppState::Unknown(reason)) => Update::Unreadable(reason),
             (Action::Install, AppState::NotInstalled) if self.moved => Update::SteamCanceled,
             (Action::Install, AppState::NotInstalled) => Update::Waiting,

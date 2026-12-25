@@ -67,7 +67,7 @@ pub(crate) fn with_tray(app: &mut App) {
 
 fn error(text: &str) -> PanelError {
     PanelError {
-        text: text.to_owned(),
+        text: text.to_owned().into(),
         cleanup: false,
         output: None,
     }

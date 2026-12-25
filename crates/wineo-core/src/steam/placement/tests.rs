@@ -1,3 +1,4 @@
+use crate::text::Text;
 use std::cell::Cell;
 use std::fs;
 
@@ -276,7 +277,7 @@ fn a_game_that_is_not_fully_installed_gets_nothing() {
     let broken = ManifestEntry {
         app_id: ID.to_owned(),
         library: std::env::temp_dir(),
-        manifest: Err("has no StateFlags".to_owned()),
+        manifest: Err(Text::plain("has no StateFlags")),
     };
     let tools: HashMap<_, _> = tools
         .iter()

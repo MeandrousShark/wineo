@@ -46,7 +46,9 @@ fn run(server: &Server, paths: &Paths, refresh: bool, now: i64) -> Result<Loaded
 
 fn games(loaded: Result<Loaded, LoadError>) -> (Vec<OwnedGame>, Option<String>) {
     match loaded.unwrap() {
-        Loaded::Owned(Owned { games, warning }) => (games, warning),
+        Loaded::Owned(Owned { games, warning }) => {
+            (games, warning.map(|warning| warning.to_string()))
+        }
         Loaded::NoKey => panic!("no key"),
     }
 }

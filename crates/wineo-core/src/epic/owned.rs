@@ -16,7 +16,7 @@ use crate::cancel::Token;
 use crate::error::IoContext;
 use crate::files::{self, write_unique};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 /// How long a fetched list is used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -73,7 +73,7 @@ pub struct Owned {
     pub games: Vec<Game>,
     /// `Couldn't refresh owned Epic games: REASON` when an old list stands
     /// in, or a note that the new list couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -132,9 +132,9 @@ pub(crate) fn load_at(
                 account,
                 games,
             };
-            let warning = write_cache(&path, &cache)
-                .err()
-                .map(|reason| format!("Couldn't save owned Epic games: {reason}"));
+            let warning = write_cache(&path, &cache).err().map(|reason| {
+                Text::plain(format!("Couldn't save owned Epic games: {reason}")).into()
+            });
             Ok(Owned {
                 account: cache.account,
                 games: cache.games,
@@ -152,7 +152,9 @@ pub(crate) fn load_at(
                 Some(cache) => Ok(Owned {
                     account,
                     games: cache.games,
-                    warning: Some(format!("Couldn't refresh owned Epic games: {error}")),
+                    warning: Some(
+                        Text::plain(format!("Couldn't refresh owned Epic games: {error}")).into(),
+                    ),
                 }),
                 None => Err(Error::Owned(Box::new(error))),
             }

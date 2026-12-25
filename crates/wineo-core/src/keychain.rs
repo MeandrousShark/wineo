@@ -2,6 +2,7 @@
 //! themselves, so Linux tests it too.
 
 use crate::key_store::KeyringError;
+use crate::text::Text;
 
 #[cfg(target_os = "macos")]
 mod system;
@@ -38,7 +39,7 @@ fn failure(code: i32, describe: impl FnOnce() -> Option<String>) -> KeyringError
             None => format!("Keychain error {code}"),
         },
     };
-    KeyringError::Failed(message)
+    KeyringError::Failed(Text::plain(message))
 }
 
 /// `failure`, except that no such item is an answer and not an error.
@@ -57,10 +58,12 @@ fn unless_missing<T>(
 /// same as no item. The error never quotes them.
 fn text(data: Option<Vec<u8>>) -> Result<String, KeyringError> {
     let data = data.ok_or_else(|| {
-        KeyringError::Failed("Keychain found the key but gave no value for it".to_owned())
+        KeyringError::Failed(Text::plain(
+            "Keychain found the key but gave no value for it",
+        ))
     })?;
     String::from_utf8(data)
-        .map_err(|_| KeyringError::Failed("the saved key is not text".to_owned()))
+        .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))
 }
 
 #[cfg(test)]

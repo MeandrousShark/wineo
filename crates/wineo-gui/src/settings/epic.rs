@@ -16,7 +16,7 @@ use super::key_settings::Secret;
 use crate::Message;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
 use crate::epic_library::{Call, Calls};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub(crate) enum Program {
     /// None, and Log in offers to download one.
     Missing,
     /// None, and none can be had or used, with why.
-    Unusable(String),
+    Unusable(Saying),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -79,7 +79,7 @@ impl Status {
     pub(crate) fn legendary_label(&self) -> String {
         match &self.legendary {
             Program::InUse(in_use) => in_use.label(),
-            Program::Unusable(line) => line.clone(),
+            Program::Unusable(line) => line.whole(),
             Program::Missing => tr!("settings-epic-missing"),
         }
     }
@@ -114,13 +114,13 @@ pub(crate) enum Event {
     Login,
     Logout,
     CopyLink,
-    StatusLoaded(u64, u64, Result<Status, String>),
-    LoginReady(u64, u64, Result<Ready, String>),
+    StatusLoaded(u64, u64, Result<Status, Saying>),
+    LoginReady(u64, u64, Result<Ready, Saying>),
     /// The download offer's event, with the sequence of the download it
     /// belongs to once one started.
     Offer(u64, legendary::Event),
-    LoggedIn(u64, u64, Option<u64>, Result<String, String>),
-    LoggedOut(u64, u64, Option<u64>, Result<String, String>),
+    LoggedIn(u64, u64, Option<u64>, Result<String, Saying>),
+    LoggedOut(u64, u64, Option<u64>, Result<String, Saying>),
 }
 
 impl Event {
@@ -151,11 +151,11 @@ impl Event {
 #[derive(Default)]
 pub(crate) struct Settings {
     pub(crate) status: Option<Status>,
-    pub(crate) status_error: Option<String>,
+    pub(crate) status_error: Option<Saying>,
     pub(crate) input_open: bool,
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Saying>,
     pub(crate) result: Option<String>,
     /// The question, then the download, while Log in waits on Legendary.
     pub(crate) offer: Option<Offer>,
@@ -486,11 +486,11 @@ impl Settings {
 
 /// Who is logged in and which Legendary is in use, read without asking
 /// Epic or offering a download.
-pub(crate) fn status_with(paths: &Paths, token: &Token) -> Result<Status, String> {
+pub(crate) fn status_with(paths: &Paths, token: &Token) -> Result<Status, Saying> {
     status_from(paths, legendary::find(paths, token)?, token)
 }
 
-pub(crate) fn status_from(paths: &Paths, found: Found, token: &Token) -> Result<Status, String> {
+pub(crate) fn status_from(paths: &Paths, found: Found, token: &Token) -> Result<Status, Saying> {
     let saved = || {
         if wineo_core::epic::state_dir(paths)
             .join("user.json")
@@ -503,10 +503,11 @@ pub(crate) fn status_from(paths: &Paths, found: Found, token: &Token) -> Result<
     };
     Ok(match found {
         Found::Usable(found) => {
-            let account = match account::status(&found, token).map_err(|error| error.to_string())? {
-                account::Status::LoggedIn { account } => Account::LoggedIn(account),
-                account::Status::LoggedOut => Account::LoggedOut,
-            };
+            let account =
+                match account::status(&found, token).map_err(|error| Saying::top(&error))? {
+                    account::Status::LoggedIn { account } => Account::LoggedIn(account),
+                    account::Status::LoggedOut => Account::LoggedOut,
+                };
             Status {
                 account,
                 legendary: Program::InUse(legendary::in_use(paths, &found)),
@@ -525,7 +526,7 @@ pub(crate) fn status_from(paths: &Paths, found: Found, token: &Token) -> Result<
 
 /// Opens the login page when Legendary is there; otherwise says what Log in
 /// offers instead.
-pub(crate) fn ready_from(found: Found, open: impl FnOnce(&str)) -> Result<Ready, String> {
+pub(crate) fn ready_from(found: Found, open: impl FnOnce(&str)) -> Result<Ready, Saying> {
     match found {
         Found::Usable(_) => {
             open(LOGIN_URL);
@@ -538,13 +539,13 @@ pub(crate) fn ready_from(found: Found, open: impl FnOnce(&str)) -> Result<Ready,
 
 /// Logs in with what was pasted and returns the account. Errors never
 /// repeat what was pasted.
-pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<String, String> {
-    let code = LoginCode::parse(pasted).map_err(|error| error.to_string())?;
+pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<String, Saying> {
+    let code = LoginCode::parse(pasted).map_err(|error| Saying::top(&error))?;
     match legendary::find(paths, token)? {
         Found::Usable(found) => {
-            account::login(&found, &code, token).map_err(|error| error.to_string())
+            account::login(&found, &code, token).map_err(|error| Saying::top(&error))
         }
-        Found::Offer(_) => Err(tr!("settings-epic-not-installed")),
+        Found::Offer(_) => Err(tr!("settings-epic-not-installed").into()),
         Found::Unusable(why) => Err(why),
     }
 }
@@ -552,17 +553,17 @@ pub(crate) fn login_with(paths: &Paths, pasted: &str, token: &Token) -> Result<S
 /// Logs out and says what was removed, like `import epic --logout`. It
 /// never offers a download: without Legendary, wineo removes the saved
 /// login itself.
-pub(crate) fn logout_with(paths: &Paths, token: &Token) -> Result<String, String> {
+pub(crate) fn logout_with(paths: &Paths, token: &Token) -> Result<String, Saying> {
     logout_from(paths, legendary::find(paths, token)?, token)
 }
 
-pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<String, String> {
+pub(crate) fn logout_from(paths: &Paths, found: Found, token: &Token) -> Result<String, Saying> {
     let was = match found {
         Found::Usable(found) => {
-            account::logout(&found, token).map_err(|error| error.to_string())?
+            account::logout(&found, token).map_err(|error| Saying::top(&error))?
         }
         Found::Offer(_) | Found::Unusable(_) => {
-            account::logout_without_legendary(paths).map_err(|error| error.to_string())?
+            account::logout_without_legendary(paths).map_err(|error| Saying::top(&error))?
         }
     };
     Ok(if was {

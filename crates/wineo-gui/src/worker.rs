@@ -22,7 +22,7 @@ use wineo_core::steam_install::{self, Action};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::Message;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
@@ -77,6 +77,7 @@ pub(crate) fn start(
                             None => wineo_core::hooks::Output::Inherit,
                         };
                         let mut after_output_start = None;
+                        let mut undoing = false;
                         let result = launch::start(
                             &paths,
                             &name,
@@ -94,6 +95,9 @@ pub(crate) fn start(
                                         progress_name.clone(),
                                         status,
                                     ));
+                                }
+                                if let Some(line) = after_hook_warning(&event, &mut undoing) {
+                                    eprintln!("{line}");
                                 }
                                 if let Some(note) = launch_note(&event) {
                                     let _ = sender.unbounded_send(Message::LaunchNote(
@@ -172,14 +176,29 @@ fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) 
     (panel, switch)
 }
 
+/// The log's line, in English, for the after hook of a launch being undone
+/// that failed itself. The panel says it too, but only for the game that's
+/// still picked. Core gives it once it has said the hook is running, which
+/// `undoing` keeps between events.
+fn after_hook_warning(event: &launch::LaunchEvent, undoing: &mut bool) -> Option<String> {
+    match event {
+        launch::LaunchEvent::AfterHook(_) => {
+            *undoing = true;
+            None
+        }
+        launch::LaunchEvent::Warning(warning) if *undoing => Some(format!("warning: {warning}")),
+        _ => None,
+    }
+}
+
 /// What the panel says about a launch event that doesn't stop the launch.
 fn launch_note(event: &launch::LaunchEvent) -> Option<String> {
     match event {
         launch::LaunchEvent::NoWaylandSession => Some(tr!("panel-no-wayland")),
-        launch::LaunchEvent::Warning(warning) => {
-            Some(tr!("toast-warning", warning = warning.as_str()))
-        }
-        launch::LaunchEvent::Notice(notice) => Some(notice.clone()),
+        launch::LaunchEvent::Warning(warning) => Some(
+            language::message(warning).within(|warning| tr!("toast-warning", warning = warning)),
+        ),
+        launch::LaunchEvent::Notice(notice) => Some(language::message(notice).whole()),
         _ => None,
     }
 }
@@ -193,7 +212,7 @@ pub(crate) fn stop(paths: Paths, name: String, force: bool) -> Task<Message> {
                 anyhow::Error::from,
             )
             .await
-            .map(|outcome| outcome.messages().to_vec())
+            .map(stop_messages)
             .map_err(|error| PanelError::from_error(&error))
         },
         move |result| Message::StopFinished(finish_name, result),
@@ -224,10 +243,13 @@ pub(crate) fn steam_request_now(
 ) -> anyhow::Result<String> {
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
-    Ok(outcome.note().unwrap_or_else(|| match action {
-        Action::Install => tr!("panel-asked-steam-install", name = name),
-        Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
-    }))
+    Ok(outcome
+        .note()
+        .map(|note| language::text(&note))
+        .unwrap_or_else(|| match action {
+            Action::Install => tr!("panel-asked-steam-install", name = name),
+            Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
+        }))
 }
 
 pub(crate) fn stop_after(
@@ -239,7 +261,7 @@ pub(crate) fn stop_after(
     Task::perform(
         async move {
             let Some(expected) = expected else {
-                return Ok(vec![after_hook_ended_note()]);
+                return Ok(vec![after_hook_ended_note().into()]);
             };
             task::join(
                 move || launch::force_stop_after(&paths, &name, &expected),
@@ -253,11 +275,15 @@ pub(crate) fn stop_after(
     )
 }
 
-fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<String> {
+fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<Saying> {
     match outcome {
-        launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note()],
-        outcome => outcome.messages().to_vec(),
+        launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note().into()],
+        outcome => stop_messages(outcome),
     }
+}
+
+fn stop_messages(outcome: launch::StopOutcome) -> Vec<Saying> {
+    outcome.messages().iter().cloned().map(Into::into).collect()
 }
 
 const HOOK_CAPTURE_LIMIT: usize = 64 * 1024;
@@ -586,7 +612,7 @@ pub(crate) fn log(
                 anyhow::Error::from,
             )
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| Saying::top_of(&error))
         },
         move |result| Message::LogFinished(generation, result),
     );

@@ -13,7 +13,7 @@ use wineo_core::library::{self, Guarded};
 use wineo_core::paths::Paths;
 use wineo_core::settings::{self, TagChange};
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::library_actions::Flag;
 use crate::{App, Message, rescan};
@@ -200,7 +200,7 @@ pub(crate) struct Saved {
     /// Each game in the batch, with its `added` when the change was made.
     pub(crate) games: Vec<(String, Option<Timestamp>)>,
     /// One result per game, in order, or why the worker gave none.
-    pub(crate) results: Result<Vec<Result<Outcome, String>>, String>,
+    pub(crate) results: Result<Vec<Result<Outcome, Saying>>, Saying>,
 }
 
 /// Makes `change` on each of `games` in turn. Each stands alone, so one that
@@ -211,7 +211,7 @@ pub(crate) fn save(
     games: &[(String, Option<Timestamp>)],
     change: &Change,
     value: bool,
-) -> Vec<Result<Outcome, String>> {
+) -> Vec<Result<Outcome, Saying>> {
     let results = games
         .iter()
         .map(|(name, added)| {
@@ -222,9 +222,7 @@ pub(crate) fn save(
             match written {
                 Ok(outcome) => Ok(outcome),
                 // A parse error spans lines, which a notice can't.
-                Err(error) => Err(wineo_core::error::one_line(
-                    crate::sort_control::error_text(paths, &error),
-                )),
+                Err(error) => Err(crate::sort_control::error_text(paths, &error).one_line()),
             }
         })
         .collect();
@@ -274,81 +272,82 @@ fn write_flag(
 fn failure_notice(
     change: &Change,
     value: bool,
-    failed: &[(String, String)],
+    failed: &[(String, Saying)],
     total: usize,
 ) -> String {
-    let reason = failed[0].1.as_str();
-    if total == 1 {
-        let title = failed[0].0.as_str();
-        return match (change, value) {
-            (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
-            (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
-            (Change::Flag(Flag::Favorite), true) => {
-                tr!("bulk-favorite-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Favorite), false) => {
-                tr!("bulk-unfavorite-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Hidden), true) => {
-                tr!("bulk-hide-failed", title = title, reason = reason)
-            }
-            (Change::Flag(Flag::Hidden), false) => {
-                tr!("bulk-show-failed", title = title, reason = reason)
-            }
-        };
-    }
-    let count = failed.len();
-    let titles = failed_titles(failed);
-    let titles = titles.as_str();
-    match (change, value) {
-        (Change::Tag(_), true) => tr!(
-            "bulk-tag-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Tag(_), false) => tr!(
-            "bulk-untag-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Favorite), true) => tr!(
-            "bulk-favorite-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Favorite), false) => tr!(
-            "bulk-unfavorite-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Hidden), true) => tr!(
-            "bulk-hide-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-        (Change::Flag(Flag::Hidden), false) => tr!(
-            "bulk-show-failed-some",
-            count = count,
-            total = total,
-            titles = titles,
-            reason = reason
-        ),
-    }
+    failed[0].1.within(|reason| {
+        if total == 1 {
+            let title = failed[0].0.as_str();
+            return match (change, value) {
+                (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
+                (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
+                (Change::Flag(Flag::Favorite), true) => {
+                    tr!("bulk-favorite-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Favorite), false) => {
+                    tr!("bulk-unfavorite-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Hidden), true) => {
+                    tr!("bulk-hide-failed", title = title, reason = reason)
+                }
+                (Change::Flag(Flag::Hidden), false) => {
+                    tr!("bulk-show-failed", title = title, reason = reason)
+                }
+            };
+        }
+        let count = failed.len();
+        let titles = failed_titles(failed);
+        let titles = titles.as_str();
+        match (change, value) {
+            (Change::Tag(_), true) => tr!(
+                "bulk-tag-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Tag(_), false) => tr!(
+                "bulk-untag-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Favorite), true) => tr!(
+                "bulk-favorite-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Favorite), false) => tr!(
+                "bulk-unfavorite-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Hidden), true) => tr!(
+                "bulk-hide-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+            (Change::Flag(Flag::Hidden), false) => tr!(
+                "bulk-show-failed-some",
+                count = count,
+                total = total,
+                titles = titles,
+                reason = reason
+            ),
+        }
+    })
 }
 
 /// The first few failed games' titles, and a count of the rest. Each shape
 /// is its own whole string, so a translation can order it as it needs.
-pub(crate) fn failed_titles(failed: &[(String, String)]) -> String {
+pub(crate) fn failed_titles(failed: &[(String, Saying)]) -> String {
     let title = |index: usize| failed[index].0.as_str();
     match failed.len() {
         0 => String::new(),
@@ -414,11 +413,11 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let failed: Vec<(String, String)> = self
+            let failed: Vec<(String, Saying)> = self
                 .marked_cards()
                 .into_iter()
                 .filter(|card| change.present(card) != value)
-                .map(|card| (card.display_title.clone(), refused.to_string()))
+                .map(|card| (card.display_title.clone(), Saying::top(&refused)))
                 .collect();
             let notice = failure_notice(change, value, &failed, failed.len());
             self.flag_notice(notice);
@@ -581,10 +580,10 @@ mod tests {
     use super::{Change, failed_titles, failure_notice};
     use crate::library_actions::Flag;
 
-    fn failed(titles: &[&str]) -> Vec<(String, String)> {
+    fn failed(titles: &[&str]) -> Vec<(String, crate::language::Saying)> {
         titles
             .iter()
-            .map(|title| ((*title).to_owned(), format!("{title} broke")))
+            .map(|title| ((*title).to_owned(), format!("{title} broke").into()))
             .collect()
     }
 
@@ -623,10 +622,10 @@ mod tests {
     #[test]
     fn a_notice_gives_only_the_first_reason_when_they_differ() {
         let failed = vec![
-            ("Hades".to_owned(), "disk full".to_owned()),
-            ("Celeste".to_owned(), "permission denied".to_owned()),
-            ("Tunic".to_owned(), "disk full".to_owned()),
-            ("Inside".to_owned(), "read-only file system".to_owned()),
+            ("Hades".to_owned(), "disk full".into()),
+            ("Celeste".to_owned(), "permission denied".into()),
+            ("Tunic".to_owned(), "disk full".into()),
+            ("Inside".to_owned(), "read-only file system".into()),
         ];
         assert_eq!(
             failure_notice(&Change::Tag("rpg".into()), true, &failed, 5),

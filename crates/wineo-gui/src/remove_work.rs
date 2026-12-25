@@ -11,7 +11,7 @@ use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{self, Entry, RemoveEvent};
 
 use crate::Message;
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::task;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,9 +132,9 @@ pub(crate) async fn restore_worker(
     .await
 }
 
-fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
+fn measure_size(root: &Path, token: &Token) -> Result<u64, Saying> {
     if token.is_canceled() {
-        return Err("measurement canceled".to_owned());
+        return Err("measurement canceled".to_owned().into());
     }
 
     let resolved_root = fs::canonicalize(root)
@@ -154,14 +154,14 @@ fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
 
     while let Some(path) = pending.pop() {
         if token.is_canceled() {
-            return Err("measurement canceled".to_owned());
+            return Err("measurement canceled".to_owned().into());
         }
 
         let entries = fs::read_dir(&path)
             .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
         for entry in entries {
             if token.is_canceled() {
-                return Err("measurement canceled".to_owned());
+                return Err("measurement canceled".to_owned().into());
             }
             let entry =
                 entry.map_err(|error| format!("failed to read {}: {error}", path.display()))?;

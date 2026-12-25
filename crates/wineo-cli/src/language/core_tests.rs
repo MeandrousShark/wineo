@@ -106,6 +106,30 @@ fn stands_in(line: &str, english: &str) {
     assert_eq!(line.matches("last").count(), 1, "{line}");
 }
 
+/// The command that finishes the work goes on after the failure, and the
+/// error line goes around both.
+#[test]
+fn a_finish_hint_leaves_notes_last_and_ends_the_failure_once() {
+    use crate::commands::hinted;
+    let command = "wineo update game";
+    let hinted = |error| hinted(error, command.to_owned());
+    let lost = hinted(failed_restore());
+    let gone = hinted(anyhow::anyhow!("It's gone!"));
+    let line = |hinted| error(hinted).within(|text| tr!("error-line", message = text));
+    assert!(
+        line(&gone).contains("It's gone!. Finish"),
+        "{}",
+        line(&gone)
+    );
+    with_language(PSEUDO, || {
+        let shown = line(&lost);
+        ends_with_notes(&shown, "]");
+        assert!(shown.contains(command), "{shown}");
+        let shown = line(&gone);
+        assert!(shown.contains("It's gone! "), "{shown}");
+    });
+}
+
 #[test]
 fn notes_that_couldnt_be_saved_come_last_in_a_good_translation() {
     let error = failed_restore();

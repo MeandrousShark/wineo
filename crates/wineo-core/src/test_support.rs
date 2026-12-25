@@ -6,6 +6,7 @@ use std::io;
 use crate::environment::EnvironmentIdentity;
 use crate::key_store::{Keyring, KeyringError};
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// Replaces `name` the way `rm` and then making it again would, as far as
 /// its identity goes: a new config file with the same text, and a new
@@ -81,9 +82,9 @@ pub const KEYRING_TRIPWIRE: &str = "WINEO_TEST_KEYRING_TRIPWIRE";
 pub(crate) struct TrippedKeyring;
 
 fn tripped<T>() -> Result<T, KeyringError> {
-    Err(KeyringError::Failed(
-        "a shipped wineo would have used the real one here".to_owned(),
-    ))
+    Err(KeyringError::Failed(Text::plain(
+        "a shipped wineo would have used the real one here",
+    )))
 }
 
 impl Keyring for TrippedKeyring {

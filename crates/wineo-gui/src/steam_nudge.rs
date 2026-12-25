@@ -11,7 +11,7 @@ use wineo_core::library as saved;
 use wineo_core::paths::Paths;
 use wineo_core::steam::PendingGame;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::{App, Early, Message, flow, focus_button, rescan, task, ui};
 
 pub(crate) const IMPORT_ID: &str = "library-steam-nudge-import";
@@ -186,7 +186,7 @@ impl App {
     pub(crate) fn nudge_dismissed(
         &mut self,
         ids: &[String],
-        result: Result<(), String>,
+        result: Result<(), Saying>,
     ) -> Task<Message> {
         self.steam_nudge.writing = false;
         match result {
@@ -196,17 +196,21 @@ impl App {
                 self.outdate_reads()
             }
             Err(error) => {
-                self.flag_notice(tr!("steam-dismiss-failed", error = error.to_string()));
+                self.flag_notice(
+                    error
+                        .worded()
+                        .within(|error| tr!("steam-dismiss-failed", error = error)),
+                );
                 Task::none()
             }
         }
     }
 }
 
-fn dismiss(paths: &Paths, watch: &rescan::Watch, ids: &[String]) -> Result<(), String> {
+fn dismiss(paths: &Paths, watch: &rescan::Watch, ids: &[String]) -> Result<(), Saying> {
     let result = saved::dismiss_games(paths, ids);
     watch.refresh_library(paths);
-    result.map(|_| ()).map_err(|error| error.to_string())
+    result.map(|_| ()).map_err(|error| Saying::top(&error))
 }
 
 #[cfg(test)]

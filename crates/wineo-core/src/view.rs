@@ -4,6 +4,7 @@ use crate::operation::Operation;
 use crate::report::{ComponentReport, EnvironmentReport, KindReport, Played};
 use crate::runtime::{RunMode, RunState, State, Status};
 use crate::stats::{Longest, Session, Summary, TagBreakdown, TagTotals, TargetSummary};
+use crate::text::{Message, Text};
 use jiff::Timestamp;
 use serde::Serialize;
 
@@ -55,7 +56,7 @@ pub struct StatusOutput<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub install_problem: Option<&'a str>,
+    pub install_problem: Option<&'a Text>,
     /// Present for Steam games, and null unless an install has a percent.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub install_progress: Option<Option<u8>>,
@@ -101,7 +102,7 @@ impl<'a> StatusOutput<'a> {
                 State::Exited | State::Failed | State::Stopped | State::Inactive => None,
             }),
             install: proxied.map(|(_, _, install)| install.state),
-            install_problem: proxied.and_then(|(_, _, install)| install.problem.as_deref()),
+            install_problem: proxied.and_then(|(_, _, install)| install.problem.as_ref()),
             install_progress: proxied.map(|(_, _, install)| install.progress),
             emulation: None,
         }
@@ -230,7 +231,7 @@ pub struct CollectionOutput<'a> {
 #[derive(Serialize)]
 pub struct CollectionError {
     pub name: String,
-    pub message: String,
+    pub message: Message,
 }
 
 /// `wineo tag add|remove --json`'s shape. Names keep the order they were given.

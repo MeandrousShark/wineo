@@ -330,7 +330,10 @@ fn delete_error_after_move_stays_visible_after_refresh_removes_the_build() {
     fs::create_dir_all(&staged).unwrap();
     fs::rename(&build_dir, staged.join("build")).unwrap();
     let error = format!("failed to delete {}", staged.display());
-    send(Event::Deleted(generation, Err(error.clone())), &mut app);
+    send(
+        Event::Deleted(generation, Err(error.clone().into())),
+        &mut app,
+    );
     load(&mut app);
 
     assert!(
@@ -1019,7 +1022,7 @@ fn lists_and_the_work_line_follow_the_language() {
     assert_eq!(join(&names(3)), "a, b, and c");
     let mut build = Build::new(Kind::Dxvk, "dxvk-2.5");
     assert_eq!(build.uses_label(), "unused");
-    build.users = names(2);
+    build.users = names(2).into_iter().map(Into::into).collect();
     assert_eq!(build.uses_label(), "used by a, b");
     assert_eq!(Change::Delete(build.clone()).work(), "deleting dxvk-2.5");
 

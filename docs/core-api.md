@@ -89,7 +89,7 @@ checks.
 
 | Variant | Meaning |
 |---|---|
-| `Canceled(what)` | The token stopped it |
+| `Canceled(work)` | The token stopped it. `work` is the `error::Work` that was under way |
 | `Network(_)` | A download or API request failed, including rate limits. It keeps the underlying error's message and causes |
 | `Busy { holder, .. }` | Another operation holds the lock. `holder` is the `Operation` when known |
 | `Running { name, .. }` | The environment is running, so this can't touch it |
@@ -197,7 +197,8 @@ CLI's attached `wineo run` holds the terminal and isn't meant for a GUI.
 - `launch::exec(paths, name, program, args, env, &token, events) -> ExitStatus`:
   validates explicit paths, builds a missing prefix, reconciles, and runs an
   arbitrary program. Shared launch and build locks last until the immediate
-  command exits. Output arrives as `ExecEvent::OutputLine`; nonzero and
+  command exits. Output arrives as `ExecEvent::OutputLine`,
+  and wineo's own warnings among it as `ExecEvent::Notice`; nonzero and
   canceled exits are statuses. Cancellation signals only its process group.
   Wine handoffs may survive, and a frontend crash leaves the program running
   while releasing locks. It doesn't record playtime or install declared verbs.

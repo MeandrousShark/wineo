@@ -14,6 +14,7 @@ use crate::gog::migrate::host_only;
 use crate::gog::update::UpdateError;
 use crate::gog::{names, product};
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// One generation 2 build GOG lists, and how it stands against the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +83,7 @@ pub struct Listing {
     /// The default branch first, then each other branch in the order GOG
     /// lists it; newest first within each branch.
     pub builds: Vec<Listed>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 /// Lists the generation 2 builds GOG offers for `name`'s Galaxy game.
@@ -198,17 +199,17 @@ pub fn list(
         } else {
             // Said the same whether it was typed or saved: GOG can't tell
             // either from a branch that isn't there.
-            warnings.push(
-                GalaxyError::Refused {
-                    title: title.clone(),
-                    branch: branch.clone(),
-                }
-                .to_string(),
-            );
+            warnings.push(Message::top_error(&GalaxyError::Refused {
+                title: title.clone(),
+                branch: branch.clone(),
+            }));
             if !read_only && let Err(error) = fetched.forget_refused(session, gog_id, &branch) {
-                warnings.push(format!(
-                    "Couldn't remove the saved password for branch {branch}: {error}"
-                ));
+                warnings.push(
+                    Text::plain(format!(
+                        "Couldn't remove the saved password for branch {branch}: {error}"
+                    ))
+                    .into(),
+                );
             }
         }
     }

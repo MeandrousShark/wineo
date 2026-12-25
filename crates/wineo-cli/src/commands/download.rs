@@ -10,7 +10,7 @@ use wineo_core::paths::Paths;
 
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Choice, Input, Prompt, Reply, Terminal, numbered};
 use crate::style;
 
@@ -329,10 +329,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(tr!(
-                    "download-list-failed",
-                    error = format!("{error:#}")
-                )))?;
+                prompt.say(style::error(
+                    language::error(&error)
+                        .within(|error| tr!("download-list-failed", error = error)),
+                ))?;
                 return Ok(Reply::Back);
             }
         };
@@ -378,10 +378,10 @@ fn pick_release<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(tr!(
-                            "download-failed",
-                            error = format!("{error:#}")
-                        )))?;
+                        prompt.say(style::error(
+                            language::error(&error)
+                                .within(|error| tr!("download-failed", error = error)),
+                        ))?;
                     }
                 }
             }
@@ -404,10 +404,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
             Ok(catalog) => catalog,
             Err(error) if cancel::prompted(&error) => return Err(error),
             Err(error) => {
-                prompt.say(style::error(tr!(
-                    "download-list-failed",
-                    error = format!("{error:#}")
-                )))?;
+                prompt.say(style::error(
+                    language::error(&error)
+                        .within(|error| tr!("download-list-failed", error = error)),
+                ))?;
                 return Ok(Reply::Back);
             }
         };
@@ -461,10 +461,10 @@ fn pick_from_full_list<I: Input, W: Write, T: Transport>(
                     Ok(name) => return Ok(Reply::Value(name)),
                     Err(error) if cancel::prompted(&error) => return Err(error),
                     Err(error) => {
-                        prompt.say(style::error(tr!(
-                            "download-failed",
-                            error = format!("{error:#}")
-                        )))?;
+                        prompt.say(style::error(
+                            language::error(&error)
+                                .within(|error| tr!("download-failed", error = error)),
+                        ))?;
                     }
                 }
             }

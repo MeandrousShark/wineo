@@ -15,6 +15,7 @@ use crate::environment::{Environment, EnvironmentIdentity};
 use crate::gog::extras::{Filled, Lookup, added_line, fill_from_steamgriddb};
 use crate::operation::Locks;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ArtError {
@@ -47,7 +48,7 @@ pub struct Report {
     /// The kinds Epic has no image for that SteamGridDB filled.
     pub steamgriddb: Vec<Kind>,
     /// Anything skipped or failed, ready to show as warnings.
-    pub notes: Vec<String>,
+    pub notes: Vec<Message>,
 }
 
 impl Report {
@@ -127,7 +128,7 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
         if token.is_canceled() {
             report
                 .notes
-                .push(format!("Skipped {kind} artwork: canceled."));
+                .push(Text::plain(format!("Skipped {kind} artwork: canceled.")).into());
             continue;
         }
         if !missing(paths, name, kind, &mut report) {
@@ -137,14 +138,14 @@ pub fn import(paths: &Paths, request: &Request<'_>, token: &Token) -> Result<Rep
             Err(_) if token.is_canceled() => {
                 report
                     .notes
-                    .push(format!("Skipped {kind} artwork: canceled."));
+                    .push(Text::plain(format!("Skipped {kind} artwork: canceled.")).into());
             }
             Ok(true) => report.art.push(kind),
             // Art appeared since the check, and it is kept.
             Ok(false) => {}
             Err(error) => report
                 .notes
-                .push(format!("Couldn't fetch Epic {kind} artwork: {error:#}")),
+                .push(Text::plain(format!("Couldn't fetch Epic {kind} artwork: {error:#}")).into()),
         }
     }
     // A failed Epic image isn't Epic lacking the art, so it doesn't fall back.
@@ -179,7 +180,7 @@ fn missing(paths: &Paths, name: &str, kind: Kind, report: &mut Report) -> bool {
         Err(error) => {
             report
                 .notes
-                .push(format!("Skipped {kind} artwork: {error}"));
+                .push(Text::plain(format!("Skipped {kind} artwork: {error}")).into());
             false
         }
     }

@@ -17,7 +17,7 @@ use wineo_core::cancel::Token;
 
 use super::artwork as flow_artwork;
 use crate::artwork;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::progress::{self, Delayed};
 use crate::theme::Palette;
 
@@ -27,21 +27,21 @@ const HEAD: u64 = 64 * 1024;
 /// Decodes the poster at `path`, and says which format it is stored as. Checks
 /// the file like the art draft does, so a file that is not a Grid image is
 /// refused before any decoding.
-pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), String> {
-    let mut file = std::fs::File::open(path).map_err(|e| e.to_string())?;
-    let length = file.metadata().map_err(|e| e.to_string())?.len();
+pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), Saying> {
+    let mut file = std::fs::File::open(path).map_err(|e| Saying::top(&e))?;
+    let length = file.metadata().map_err(|e| Saying::top(&e))?.len();
     if length > art::MAX_BYTES {
-        return Err(flow_artwork::too_big());
+        return Err(flow_artwork::too_big().into());
     }
     let mut head = Vec::new();
     (&mut file)
         .take(HEAD)
         .read_to_end(&mut head)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Saying::top(&e))?;
     let mut format = art::detect(&head);
     // A prolog longer than the head is rare, so only then read it all.
     if format.is_none() && length > HEAD {
-        file.read_to_end(&mut head).map_err(|e| e.to_string())?;
+        file.read_to_end(&mut head).map_err(|e| Saying::top(&e))?;
         format = art::detect(&head);
     }
     let format = format
@@ -49,7 +49,7 @@ pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), Stri
         .ok_or_else(|| flow_artwork::unsupported(Kind::Grid))?;
     drop(head);
     let handle = artwork::decode_as(path, artwork::TILE, Some(cache), format == Format::Svg)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Saying::top_of(&e))?;
     Ok((handle, format))
 }
 
@@ -94,22 +94,22 @@ pub(super) fn progress_bar<'a, Event: Send + 'static, Message: 'a>(
 /// free, holding it until `work` returns.
 pub(super) async fn bounded<T: Send + 'static>(
     work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
+) -> Result<T, Saying> {
     bounded_by(import_decode_slots(), work).await
 }
 
 async fn bounded_by<T: Send + 'static>(
     slots: Arc<Semaphore>,
     work: impl FnOnce() -> T + Send + 'static,
-) -> Result<T, String> {
-    let permit = slots.acquire_owned().await.map_err(|e| e.to_string())?;
+) -> Result<T, Saying> {
+    let permit = slots.acquire_owned().await.map_err(|e| Saying::top(&e))?;
     tokio::task::spawn_blocking(move || {
         let done = work();
         drop(permit);
         done
     })
     .await
-    .map_err(|e| e.to_string())
+    .map_err(|e| Saying::top(&e))
 }
 
 /// `decode` for a caller already on a worker thread, once an import permit is
@@ -120,7 +120,7 @@ pub(super) fn decode_waiting(
     path: &Path,
     cache: &Path,
     token: Option<&Token>,
-) -> Option<Result<(Handle, Format), String>> {
+) -> Option<Result<(Handle, Format), Saying>> {
     waiting(import_decode_slots(), token, || decode(path, cache))
 }
 

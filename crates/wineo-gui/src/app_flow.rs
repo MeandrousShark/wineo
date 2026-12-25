@@ -1,5 +1,6 @@
 //! Hosting the Add flow: routing its events and landing in the library when it finishes.
 
+use crate::language::Saying;
 use std::ops::ControlFlow;
 use std::time::Instant;
 
@@ -117,7 +118,7 @@ impl App {
             // An explicit library reload like `reload_library`.
             self.shown.reloading_library();
             return task::blocking(
-                move || load_read_on(&paths, capabilities).map_err(|e| e.to_string()),
+                move || load_read_on(&paths, capabilities).map_err(|e| Saying::top_of(&e)),
                 move |read| match read {
                     Ok(Loaded { cards, discovery }) => Message::FlowRead(
                         generation,
@@ -135,7 +136,7 @@ impl App {
     pub(crate) fn flow_returned(
         &mut self,
         action: flow::Action,
-        result: Result<Vec<Card>, String>,
+        result: Result<Vec<Card>, Saying>,
     ) -> Task<Message> {
         if self.closing {
             return if self.exit_waits() {

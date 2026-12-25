@@ -18,7 +18,7 @@ use wineo_core::winetricks::{EnsureOutput, WinetricksEvent};
 
 use crate::Message;
 use crate::checkup::{Event, Outcome, Scope};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -28,7 +28,7 @@ pub(crate) fn check(scope: Scope, generation: u64, paths: Paths) -> Task<Message
     task::blocking(
         move || {
             let result = check_report(&paths, &scope);
-            result.map_err(|error| paths.contract_text(&format!("{error:#}")))
+            result.map_err(|error| Saying::top(&error).contracted(&paths))
         },
         move |result| Message::Checkup(Event::Checked(event_scope, generation, result)),
     )
@@ -85,7 +85,7 @@ pub(crate) fn apply_confirmed(generation: u64, paths: Paths, fix: Fix) -> Task<M
                     ..Outcome::default()
                 },
             };
-            Ok::<_, String>(outcome)
+            Ok::<_, Saying>(outcome)
         },
         move |result| Message::Checkup(Event::Finished(generation, result)),
     )
@@ -144,8 +144,8 @@ impl Outcome {
     fn add_notes(&mut self, notes: Vec<Note>) {
         for note in notes {
             match note {
-                Note::Warning(warning) => self.warnings.push(warning),
-                note @ Note::LibraryRepaired(_) => self.notes.push(note.to_string()),
+                Note::Warning(warning) => self.warnings.push(warning.into()),
+                note @ Note::LibraryRepaired(_) => self.notes.push(note.to_string().into()),
             }
         }
     }
@@ -293,7 +293,7 @@ mod tests {
         for event in [
             WinetricksEvent::OutputLine("log line".into()),
             WinetricksEvent::Done(std::process::ExitStatus::from_raw(0)),
-            WinetricksEvent::Warning("warning".into()),
+            WinetricksEvent::Warning(wineo_core::text::Text::plain("warning").into()),
         ] {
             forward_winetricks(&sender, 7, Some("game"), &done, event);
         }
@@ -366,7 +366,7 @@ mod tests {
             attempted.push(environment.clone());
             if environment == "current" {
                 token.cancel();
-                anyhow::bail!(CoreError::Canceled("download"));
+                anyhow::bail!(CoreError::Canceled(wineo_core::error::Work::Download));
             }
             Ok(Vec::new())
         });

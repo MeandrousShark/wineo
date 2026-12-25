@@ -12,7 +12,7 @@ use super::appearance;
 use super::form::{Edits, EnvRow, Switch, env_problem};
 use super::load::{LibraryEdits, RunnerChoice};
 use super::tabs::Tab;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Field {
@@ -439,6 +439,7 @@ impl Form {
         }
         edited(Field::GogLanguage)
             .and_then(|value| wineo_core::gog::language::validate(value).err())
+            .map(|text| language::text(&text))
     }
     pub(crate) fn edits(&self) -> Edits {
         let (before, after) = (&self.loaded, &self.draft);

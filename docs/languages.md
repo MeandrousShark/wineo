@@ -173,7 +173,14 @@ Catalogs ship inside wineo; there's no folder to drop one into.
      scan allows (core's English, file names, ids, config keys) are listed
      with a reason in `compared_text.txt`, in
      `crates/wineo-gui/src/language/` for the app and
-     `crates/wineo-cli/src/language/` for the terminal.
+     `crates/wineo-cli/src/language/` for the terminal;
+   - no error or message of core's is made into a plain string on its way to
+     a screen, where it would stay English. The places that may, like logs and
+     `--json`, are listed with a reason in `plain_errors.txt`, beside
+     `compared_text.txt`. The scan goes by names, so an error in an oddly
+     named variable gets past it;
+   - core's messages are all in its catalogs, each with the arguments the code
+     gives it, and every error type is known to `text/layers.rs`.
 
    English (Pirate) has one more check: a message that reads the same as
    English must be a bare name listed in `same_as_english.txt`, beside

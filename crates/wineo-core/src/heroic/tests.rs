@@ -207,6 +207,13 @@ fn heroic_wine_and_native_scripts_become_quoted_hooks_and_review_rows() {
             .carried
             .contains(&review_item("after hook", after))
     );
+    // What a front end warns about by, which only finds what was written
+    // under the same names.
+    let scripts = [
+        (Phase::Before, before.to_owned()),
+        (Phase::After, "/scripts/after\\nline.sh".to_owned()),
+    ];
+    assert_eq!(wine.settings_review.hooks(), scripts);
     assert!(!wine.issues.iter().any(|issue| {
         matches!(
             issue.field.as_deref(),

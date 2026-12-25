@@ -1102,8 +1102,8 @@ fn title_rules() {
         assert_eq!(normalize_title(unicode).unwrap(), unicode);
     }
     let empty = "Invalid title: can't be empty.";
-    assert_eq!(normalize_title("").unwrap_err(), empty);
-    assert_eq!(normalize_title(" \t\n ").unwrap_err(), empty);
+    assert_eq!(normalize_title("").unwrap_err(), Text::plain(empty));
+    assert_eq!(normalize_title(" \t\n ").unwrap_err(), Text::plain(empty));
     for control in [
         "Dusk\nAscent",
         "Dusk\tAscent",
@@ -1113,7 +1113,7 @@ fn title_rules() {
     ] {
         assert_eq!(
             normalize_title(control).unwrap_err(),
-            "Invalid title: can't contain control characters.",
+            Text::plain("Invalid title: can't contain control characters."),
             "{control:?}"
         );
     }
@@ -1122,14 +1122,17 @@ fn title_rules() {
     assert_eq!(normalize_title(&wide).unwrap(), wide);
     assert_eq!(
         normalize_title(&format!("{wide}\u{30c0}")).unwrap_err(),
-        "Invalid title: can't be longer than 120 characters."
+        Text::plain("Invalid title: can't be longer than 120 characters.")
     );
     // Trimmed before it is counted.
     assert!(normalize_title(&format!("  {wide}  ")).is_ok());
 
     assert_eq!(title_problem("Dusk"), None);
     assert_eq!(
-        title_problem(" Dusk").as_deref(),
+        title_problem(" Dusk")
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("Invalid title: can't start or end with whitespace.")
     );
 }
@@ -1346,7 +1349,10 @@ fn load_or_default_matrix() {
         write_global(&paths, text);
         let loaded = GlobalConfig::load_or_default(&paths).unwrap();
         assert_eq!(loaded.config.stop_timeout, DEFAULT_STOP_TIMEOUT, "{text}");
-        let warning = loaded.warning.unwrap_or_default();
+        let warning = loaded
+            .warning
+            .map(|warning| warning.to_string())
+            .unwrap_or_default();
         assert!(
             warning.starts_with("using default settings: invalid config "),
             "{text}: {warning}"

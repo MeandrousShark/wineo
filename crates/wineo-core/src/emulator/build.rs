@@ -6,6 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::{Core, Emulator, Install};
 use crate::error::{Error, Result};
+use crate::text::Text;
 
 /// A target's `exe` and `args`, as a native `Target` holds them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,7 +16,7 @@ pub struct TargetCommand {
 }
 
 fn invalid(message: String) -> Error {
-    Error::Emulator(message)
+    Error::Emulator(Text::plain(message))
 }
 
 fn utf8(path: &Path) -> Result<&str> {

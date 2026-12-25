@@ -4,7 +4,7 @@ use iced::Task;
 use wineo_core::cancel::Token;
 use wineo_core::launch::StartOutcome;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::panel::PanelError;
 use crate::{App, Message, OperationKind};
 
@@ -107,7 +107,7 @@ impl App {
     pub(crate) fn stop_finished(
         &mut self,
         name: String,
-        result: Result<Vec<String>, PanelError>,
+        result: Result<Vec<Saying>, PanelError>,
     ) -> Task<Message> {
         if self.operation.as_ref().is_some_and(|operation| {
             operation.name == name && operation.kind == OperationKind::Stop
@@ -137,7 +137,8 @@ impl App {
         if self.selected.as_deref() == Some(&name) && (!from_tray || panel_shown) {
             match result {
                 Ok(messages) => {
-                    self.panel_note = (!messages.is_empty()).then(|| messages.join("\n"))
+                    self.panel_note =
+                        (!messages.is_empty()).then(|| Saying::lines(messages).whole())
                 }
                 Err(error) => self.panel_error = Some(error),
             }

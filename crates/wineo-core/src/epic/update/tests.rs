@@ -99,7 +99,7 @@ fn a_game_epic_doesnt_list_or_without_a_version_cant_be_compared() {
     assert_eq!(status.state, UpdateState::CantCompare);
     assert!(!status.applicable);
     assert_eq!(
-        status.reason.as_deref(),
+        status.reason.as_ref().map(ToString::to_string).as_deref(),
         Some("Epic doesn't list Gone among your games now.")
     );
     assert_eq!(states(&status), [(DLC_ONE, DlcState::CantCompare)]);
@@ -109,7 +109,7 @@ fn a_game_epic_doesnt_list_or_without_a_version_cant_be_compared() {
     let status = status_of("dlc-game", &record, &owned());
     assert_eq!(status.state, UpdateState::CantCompare);
     assert_eq!(
-        status.reason.as_deref(),
+        status.reason.as_ref().map(ToString::to_string).as_deref(),
         Some("wineo has no record of which version of Dlc Game is installed.")
     );
 }

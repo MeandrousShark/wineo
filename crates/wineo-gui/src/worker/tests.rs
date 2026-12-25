@@ -461,7 +461,8 @@ fn capture_load_failure_defers_to_launch() {
 fn a_launch_warning_and_a_missing_wayland_session_become_panel_notes() {
     assert_eq!(
         launch_note(&launch::LaunchEvent::Warning(
-            "Can't write RetroArch's quit file: denied.".to_owned()
+            wineo_core::text::Text::plain("Can't write RetroArch's quit file: denied.".to_owned())
+                .into()
         ))
         .as_deref(),
         Some("Warning: Can't write RetroArch's quit file: denied.")
@@ -473,11 +474,39 @@ fn a_launch_warning_and_a_missing_wayland_session_become_panel_notes() {
     assert_eq!(launch_note(&launch::LaunchEvent::Starting), None);
 }
 
+/// Only the after hook's, which the log had before the panel said it too, and
+/// in English, whatever game is picked by then.
+#[test]
+fn an_after_hook_that_fails_is_in_the_log_too() {
+    use launch::LaunchEvent;
+    let warning = || {
+        let error = wineo_core::Error::ExeNotFound("game.exe".into());
+        LaunchEvent::Warning(wineo_core::text::Message::of_error(&error))
+    };
+    let mut undoing = false;
+    let mut line = |event: &LaunchEvent| after_hook_warning(event, &mut undoing);
+    wineo_l10n::with_language("en-x-pseudo", || {
+        assert_eq!(line(&warning()), None);
+        assert_eq!(line(&LaunchEvent::AfterHook(Token::new())), None);
+        assert_eq!(
+            line(&warning()).unwrap(),
+            format!(
+                "warning: {}",
+                wineo_core::Error::ExeNotFound("game.exe".into())
+            )
+        );
+        assert_eq!(line(&LaunchEvent::Starting), None);
+    });
+}
+
 #[test]
 fn an_epic_game_starting_offline_says_so_in_the_panel() {
     let notice = "Epic didn't answer, so fowl starts offline. Online features may not work.";
     assert_eq!(
-        launch_note(&launch::LaunchEvent::Notice(notice.to_owned())).as_deref(),
+        launch_note(&launch::LaunchEvent::Notice(
+            wineo_core::text::Text::plain(notice.to_owned()).into()
+        ))
+        .as_deref(),
         Some(notice)
     );
 }
@@ -541,7 +570,9 @@ fn a_start_waits_for_the_let_go_before_it_launches() {
 
 #[test]
 fn launch_notes_wrap_core_warnings_in_pirate_english() {
-    let warning = launch::LaunchEvent::Warning("gamemode missing".to_owned());
+    let warning = launch::LaunchEvent::Warning(
+        wineo_core::text::Text::plain("gamemode missing".to_owned()).into(),
+    );
     let (pirate, wayland) = wineo_l10n::with_language("en-x-pirate", || {
         (
             launch_note(&warning),
@@ -566,14 +597,15 @@ fn only_the_other_crossover_error_needs_the_switch() {
     use wineo_core::Error;
     let needs = |error: anyhow::Error| start_failed(&error, PanelError::from_error(&error));
     let words = "use the other one";
-    let typed = anyhow::Error::from(Error::OtherCrossOver(words.into()));
+    let typed = anyhow::Error::from(Error::OtherCrossOver(wineo_core::text::Text::plain(words)));
     assert_eq!(
         needs(typed),
         (PanelError::from_error(&anyhow::anyhow!(words)), true)
     );
-    let wrapped = anyhow::Error::from(Error::OtherCrossOver(words.into())).context("starting");
+    let wrapped = anyhow::Error::from(Error::OtherCrossOver(wineo_core::text::Text::plain(words)))
+        .context("starting");
     assert!(needs(wrapped).1);
-    assert!(!needs(Error::CrossOver(words.into()).into()).1);
+    assert!(!needs(Error::CrossOver(wineo_core::text::Text::plain(words)).into()).1);
     assert!(!needs(Error::AlreadyRunning("game".into()).into()).1);
     assert!(!needs(anyhow::anyhow!(words)).1);
 }

@@ -18,8 +18,8 @@ fn fixture() -> (tempfile::TempDir, App) {
     (root, App::boot(paths).0)
 }
 
-fn cards(app: &App) -> Result<Vec<crate::library::Card>, String> {
-    load_library(&app.paths).map_err(|error| error.to_string())
+fn cards(app: &App) -> Result<Vec<crate::library::Card>, Saying> {
+    load_library(&app.paths).map_err(|error| Saying::top_of(&error))
 }
 
 /// An installed Steam game, in a Steam folder under the temporary home.
@@ -118,7 +118,7 @@ fn flow_returns(app: &mut App) {
 }
 
 /// Runs the write a dismissal started, and tells the app how it went.
-fn write_dismissal(app: &mut App, ids: &[String]) -> Result<(), String> {
+fn write_dismissal(app: &mut App, ids: &[String]) -> Result<(), Saying> {
     let result = dismiss(&app.paths, &app.shown, ids);
     let _ = app.update(Message::NudgeDismissed(ids.to_vec(), result.clone()));
     result
@@ -569,7 +569,7 @@ fn a_banner_coming_and_going_keeps_the_grids_scroll_position() {
 
     let (before, after) = scroll_after(&mut app, |app| {
         app.library_problem = Some(wineo_core::library::Problem {
-            reason: "bad".into(),
+            reason: wineo_core::text::Text::plain("bad"),
             line: Some(1),
             newer_version: false,
         });

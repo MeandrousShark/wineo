@@ -823,7 +823,7 @@ fn a_missing_folder_or_one_without_cores_says_why() {
     let _ = page.update(Event::Next, false);
     assert_eq!(
         page.error,
-        Some(format!("{} doesn't exist.", missing.display()))
+        Some(format!("{} doesn't exist.", missing.display())).map(Into::into)
     );
     let _ = page.update(Event::Folder(folder.display().to_string()), false);
     let _ = page.update(Event::Next, false);
@@ -848,6 +848,7 @@ fn a_missing_folder_or_one_without_cores_says_why() {
             "No installed RetroArch core plays the files in {}.",
             folder.display()
         ))
+        .map(Into::into)
     );
 }
 
@@ -951,8 +952,10 @@ fn every_step_sits_inside_the_dialog_padding() {
         rom: folder.join(files[0]),
         title: "The Legend of a Very Long Game Title".to_owned(),
         name: None,
-        reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
-            .to_owned(),
+        reason: wineo_core::text::Text::plain(
+            "The emulator's arguments have an unclosed quote or a trailing backslash.".to_owned(),
+        )
+        .into(),
     };
     review.already.push(Already {
         rom: folder.join(files[1]),
@@ -961,15 +964,23 @@ fn every_step_sits_inside_the_dialog_padding() {
     });
     review.failures.push(failure.clone());
     page.review = Some(review);
-    page.report = Some(BatchReport {
+    page.report = Some(work::Report {
         done: vec!["zelda".to_owned()],
         total: 3,
         already: vec!["metroid".to_owned()],
         failures: vec![failure],
-        warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+        warnings: vec![
+            "zelda: Artwork: SteamGridDB couldn't be reached"
+                .to_owned()
+                .into(),
+        ],
         canceled: true,
     });
-    page.error = Some("No installed RetroArch core plays the files in the folder.".to_owned());
+    page.error = Some(
+        "No installed RetroArch core plays the files in the folder."
+            .to_owned()
+            .into(),
+    );
     for (width, height) in [(280.0, 240.0), (360.0, 280.0), (900.0, 720.0)] {
         let inset = iced::Rectangle::new(
             iced::Point::new(24.0, 24.0),
@@ -1388,7 +1399,7 @@ fn the_custom_page_refuses_a_windows_program_as_the_import_does() {
         assert_eq!(page.step, Step::Custom);
         assert_eq!(
             page.error,
-            Some(format!("`{exe}` is a Windows program, not a native one.")),
+            Some(format!("`{exe}` is a Windows program, not a native one.")).map(Into::into),
         );
     }
 }
@@ -1765,8 +1776,11 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             rom: folder.join(files[0]),
             title: "The Legend of a Game 0".to_owned(),
             name: None,
-            reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
-                .to_owned(),
+            reason: wineo_core::text::Text::plain(
+                "The emulator's arguments have an unclosed quote or a trailing backslash."
+                    .to_owned(),
+            )
+            .into(),
         };
         review.already.push(Already {
             rom: folder.join(files[1]),
@@ -1775,12 +1789,16 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
         });
         review.failures.push(failure.clone());
         page.review = Some(review);
-        page.report = Some(BatchReport {
+        page.report = Some(work::Report {
             done: vec!["zelda".to_owned()],
             total: 3,
             already: vec!["metroid".to_owned()],
             failures: vec![failure],
-            warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+            warnings: vec![
+                "zelda: Artwork: SteamGridDB couldn't be reached"
+                    .to_owned()
+                    .into(),
+            ],
             canceled: true,
         });
         let mut sweep = Sweep::default();
@@ -1790,7 +1808,7 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             folder = shown_root.as_str()
         );
         for error in [None, Some(no_core)] {
-            page.error = error.clone();
+            page.error = error.clone().map(Into::into);
             for step in [
                 Step::Emulator,
                 Step::Other,

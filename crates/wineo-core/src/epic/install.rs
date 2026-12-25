@@ -38,6 +38,7 @@ use crate::environment::{Environment, EnvironmentIdentity};
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
 use crate::targets::{self, Batch, Spec, Written};
+use crate::text::{Message, Text};
 
 /// The target a new game's environment gets, as a GOG game's does.
 pub const TARGET: &str = "game";
@@ -194,7 +195,7 @@ pub struct Plan {
     download_size: Option<u64>,
     install_size: Option<u64>,
     dlc: Vec<PlannedDlc>,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     creation: Option<Creation>,
     images: Vec<Image>,
     desktop: bool,
@@ -246,7 +247,7 @@ impl Plan {
 
     /// What the review warns about: anti-cheat, an ownership token, an
     /// account at another launcher, prerequisites wineo doesn't run.
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         &self.warnings
     }
 
@@ -370,7 +371,7 @@ fn info(legendary: &Legendary, app: &str, token: &Token) -> Result<Info, Error> 
 }
 
 /// What the review warns about, from the owned list and `info`.
-fn warnings(game: &owned::Game, info: &Info) -> Vec<String> {
+fn warnings(game: &owned::Game, info: &Info) -> Vec<Message> {
     let title = &game.title;
     let mut warnings = Vec::new();
     let anti_cheat = info.prerequisite.as_ref().is_some_and(|prerequisite| {
@@ -386,14 +387,20 @@ fn warnings(game: &owned::Game, info: &Info) -> Vec<String> {
         .as_deref()
         .is_some_and(|exe| exe.to_ascii_lowercase().contains("easyanticheat"));
     if anti_cheat {
-        warnings.push(format!(
-            "{title} uses Easy Anti-Cheat, which may keep it from running under Wine or Proton."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} uses Easy Anti-Cheat, which may keep it from running under Wine or Proton."
+            ))
+            .into(),
+        );
     }
     if game.ownership_token {
-        warnings.push(format!(
-            "{title} checks an Epic ownership token, which usually means Denuvo."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} checks an Epic ownership token, which usually means Denuvo."
+            ))
+            .into(),
+        );
     }
     if let Some(prerequisite) = &info.prerequisite {
         let what = prerequisite
@@ -401,14 +408,20 @@ fn warnings(game: &owned::Game, info: &Info) -> Vec<String> {
             .clone()
             .or_else(|| prerequisite.name.clone())
             .unwrap_or_else(|| prerequisite.ids.join(", "));
-        warnings.push(format!(
-            "{title} ships a prerequisite installer that wineo doesn't run: {what}."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} ships a prerequisite installer that wineo doesn't run: {what}."
+            ))
+            .into(),
+        );
     }
     if !game.can_run_offline {
-        warnings.push(format!(
-            "{title} isn't marked to run offline, so it starts only while Epic answers."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} isn't marked to run offline, so it starts only while Epic answers."
+            ))
+            .into(),
+        );
     }
     warnings
 }
@@ -606,7 +619,7 @@ pub struct Installed {
     /// The DLC installed, by title.
     pub dlc: Vec<String>,
     /// Each DLC that didn't install, and why.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// The new environment's identity, for its art step to carry.
     pub identity: Option<EnvironmentIdentity>,
 }
@@ -748,10 +761,13 @@ pub fn apply(
             Err(_) if token.is_canceled() => return Err(canceled(true)),
             Err(error) if run.dlc => {
                 let reason = format!("{error:#}");
-                warnings.push(format!(
-                    "Couldn't install {}: {reason} The game installed without it.",
-                    run.title
-                ));
+                warnings.push(
+                    Text::plain(format!(
+                        "Couldn't install {}: {reason} The game installed without it.",
+                        run.title
+                    ))
+                    .into(),
+                );
                 events(Event::DlcFailed {
                     title: run.title.to_owned(),
                     reason,
@@ -792,12 +808,12 @@ pub fn apply(
     let entry = entries.get(app);
     match entry.and_then(|entry| entry.offline_start()) {
         Some(start) => add_target(paths, plan, folder, &start)?,
-        None => warnings.push(format!(
+        None => warnings.push(Text::plain(format!(
             "Legendary names no program inside {} to start, so {} has none yet. Pick one with: wineo setup {}",
             folder.display(),
             plan.environment,
             plan.environment
-        )),
+        )).into()),
     }
     record.installed_version = installed.get(app).and_then(|entry| entry.version.clone());
     record.can_run_offline = entry.is_some_and(|entry| entry.can_run_offline);
@@ -1277,7 +1293,7 @@ pub struct Local {
 
 /// Every game wineo has a record of, by app name, and a line for each record
 /// that can't be read.
-pub fn local(paths: &Paths) -> Result<(BTreeMap<String, Local>, Vec<String>)> {
+pub fn local(paths: &Paths) -> Result<(BTreeMap<String, Local>, Vec<Message>)> {
     let mut games = BTreeMap::new();
     let mut errors = Vec::new();
     if paths.portable_root().is_some() {
@@ -1287,7 +1303,7 @@ pub fn local(paths: &Paths) -> Result<(BTreeMap<String, Local>, Vec<String>)> {
         let record = match record {
             Ok(record) => record,
             Err(error) => {
-                errors.push(format!("{error:#}"));
+                errors.push(Message::of(&error));
                 continue;
             }
         };

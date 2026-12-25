@@ -13,7 +13,7 @@ use wineo_core::paths::Paths;
 use super::Args;
 use crate::commands::gog_support::{Account, dlc_json, error_json, reason_json, state_label, warn};
 use crate::commands::table::render_columns;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -65,7 +65,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let mut warnings: Vec<(String, String)> = owned
         .warning
         .iter()
-        .map(|warning| (warning.clone(), warning.clone()))
+        .map(|warning| (warning.to_string(), language::message(warning).whole()))
         .collect();
     // GOG games live in the host library, so a portable folder has none to
     // check.
@@ -79,7 +79,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             status
                 .warnings
                 .iter()
-                .map(|warning| (warning.clone(), warning.clone())),
+                .map(|warning| (warning.to_string(), language::message(warning).whole())),
         );
     }
     let in_heroic = heroic_ids(paths, &mut warnings);
@@ -150,11 +150,11 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         for error in &batch.errors {
             eprintln!(
                 "{}",
-                tr!(
+                language::message(&error.message).within(|reason| tr!(
                     "update-failed",
                     name = error.subject(),
-                    reason = error.message.as_str()
-                )
+                    reason = reason
+                ))
             );
         }
     }
@@ -172,10 +172,10 @@ fn heroic_ids(paths: &Paths, warnings: &mut Vec<(String, String)>) -> BTreeSet<S
     let sources = match heroic_import::sources(paths, None) {
         Ok(sources) => sources,
         Err(error) => {
-            let error = format!("{error:#}");
             warnings.push((
-                format!("Couldn't read Heroic's games: {error}"),
-                tr!("gog-list-heroic-unreadable", error = error.as_str()),
+                format!("Couldn't read Heroic's games: {error:#}"),
+                language::top(&error)
+                    .within(|error| tr!("gog-list-heroic-unreadable", error = error)),
             ));
             return ids;
         }
@@ -184,10 +184,10 @@ fn heroic_ids(paths: &Paths, warnings: &mut Vec<(String, String)>) -> BTreeSet<S
         match source.gog_installed() {
             Ok(listing) => ids.extend(listing.games.into_iter().map(|game| game.id)),
             Err(error) => {
-                let error = format!("{error:#}");
                 warnings.push((
-                    format!("Couldn't read Heroic's GOG games: {error}"),
-                    tr!("gog-list-heroic-gog-unreadable", error = error.as_str()),
+                    format!("Couldn't read Heroic's GOG games: {error:#}"),
+                    language::top(&error)
+                        .within(|error| tr!("gog-list-heroic-gog-unreadable", error = error)),
                 ));
             }
         }

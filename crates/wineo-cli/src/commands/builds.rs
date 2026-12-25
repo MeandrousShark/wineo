@@ -7,7 +7,7 @@ use wineo_core::config::GlobalConfig;
 use wineo_core::download::Provider;
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text;
 
 #[derive(clap::Args)]
@@ -96,7 +96,10 @@ pub fn run(
         rows.extend(listing.skipped.iter().map(|(name, reason)| {
             (
                 name.clone(),
-                tr!("builds-skipped", reason = reason.describe(component)),
+                tr!(
+                    "builds-skipped",
+                    reason = language::text(&reason.describe(component))
+                ),
             )
         }));
     }

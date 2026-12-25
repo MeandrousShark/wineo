@@ -3,7 +3,9 @@
 //! finds, so `--help` speaks it and the supervisor and completion stay
 //! English, and again after parsing when clap read a different folder.
 
+use crate::commands::FinishHint;
 use std::sync::Once;
+use wineo_core::text::Text;
 
 use wineo_core::paths::Paths;
 use wineo_core::text::{Message, Worded};
@@ -106,9 +108,23 @@ pub(crate) fn message(message: &Message) -> Worded {
     message.worded(wineo_l10n::active())
 }
 
+/// One sentence of core's, in the language in effect.
+pub(crate) fn text(text: &Text) -> String {
+    message(&text.clone().into()).whole()
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
+    if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
+        return unfinished.worded();
+    }
     message(&Message::of(error))
+}
+
+/// Only the outermost thing `error` says, like `{error}`, in the language in
+/// effect.
+pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
+    message(&Message::top_error(error))
 }
 
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then

@@ -393,12 +393,21 @@ fn check_links(entries: &BTreeMap<String, Entry>) -> Result<(), PackageError> {
         .values()
         .filter_map(|entry| Some((entry.path.as_str(), entry.target.as_deref()?)))
         .collect();
-    check_link_targets(&links)
+    check_link_targets(&links).map_err(|bad| bad.error)
+}
+
+/// A refused link, by its path in the game, and why.
+#[derive(Debug)]
+pub(crate) struct BadLink<'a> {
+    pub(crate) path: &'a str,
+    pub(crate) error: PackageError,
 }
 
 /// Every link, by its path in the game, must resolve inside the game,
 /// following the others the way the kernel would.
-pub(crate) fn check_link_targets(links: &BTreeMap<&str, &str>) -> Result<(), PackageError> {
+pub(crate) fn check_link_targets<'a>(
+    links: &BTreeMap<&'a str, &'a str>,
+) -> Result<(), BadLink<'a>> {
     for (&path, &target) in links {
         let mut resolver = Resolver {
             links,
@@ -409,7 +418,9 @@ pub(crate) fn check_link_targets(links: &BTreeMap<&str, &str>) -> Result<(), Pac
         let base = parent_of(path)
             .map(|parent| parent.split('/').collect())
             .unwrap_or_default();
-        resolver.walk(base, target)?;
+        resolver
+            .walk(base, target)
+            .map_err(|error| BadLink { path, error })?;
     }
     Ok(())
 }

@@ -8,10 +8,11 @@ use wineo_core::gog::account::Session;
 use wineo_core::gog::extras::{self, Request};
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
+use wineo_core::text::Message;
 
 use crate::commands::art::{self, KeyCheck};
-use crate::commands::gog_support::{Account, warn};
-use crate::language::tr;
+use crate::commands::gog_support::{Account, warn, warn_core};
+use crate::language::{self, tr};
 
 /// What a run of imports shares: the login session, GOG's artwork client and
 /// the HTTPS client, each built when the first game needs it. A bulk migrate
@@ -22,7 +23,7 @@ pub(super) struct Batch<'a> {
     account: &'a Account,
     /// The first game's attempt to open the login. A failure is kept as the
     /// text each game warns with.
-    session: Option<Result<Option<Session<'a>>, String>>,
+    session: Option<Result<Option<Session<'a>>, Message>>,
     gog: Option<Result<wineo_core::gog::api::Client, wineo_core::gog::api::Error>>,
     https: Lazy<Https>,
 }
@@ -59,18 +60,24 @@ impl<'a> Batch<'a> {
         }
         let session = self
             .session
-            .get_or_insert_with(|| account.open(paths).map_err(|error| format!("{error:#}")));
+            .get_or_insert_with(|| account.open(paths).map_err(|error| Message::of(&error)));
         let session = match session {
             Ok(session) => session.as_mut(),
             Err(error) => {
-                warn(tr!("gog-extras-skipped-playtime", error = error.as_str()));
+                warn(
+                    language::message(error)
+                        .within(|error| tr!("gog-extras-skipped-playtime", error = error)),
+                );
                 None
             }
         };
         let transport = match self.https.https() {
             Ok(transport) => transport,
             Err(error) => {
-                warn(tr!("gog-extras-skipped-both", error = format!("{error:#}")));
+                warn(
+                    language::error(&error)
+                        .within(|error| tr!("gog-extras-skipped-both", error = error)),
+                );
                 return false;
             }
         };
@@ -106,12 +113,14 @@ impl<'a> Batch<'a> {
                     println!("{line}");
                 }
                 for note in &report.notes {
-                    warn(note);
+                    warn_core(note);
                 }
                 report.art.iter().any(|filled| filled.kind == Kind::Icon)
             }
             Err(error) => {
-                warn(tr!("gog-extras-failed", error = format!("{error:#}")));
+                warn(
+                    language::error(&error).within(|error| tr!("gog-extras-failed", error = error)),
+                );
                 false
             }
         }

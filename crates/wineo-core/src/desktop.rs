@@ -32,7 +32,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::steam;
-use crate::text::Text;
+use crate::text::{Message, Text};
 use crate::winpath;
 
 const ENVIRONMENT_KEY: &str = "X-Wineo-Environment";
@@ -67,11 +67,11 @@ pub enum Change {
     /// of a different one. `wineo set` refuses it up front instead.
     Skipped {
         target: String,
-        reason: String,
+        reason: Message,
     },
     /// Something the caller should say, not an entry that changed: the global
     /// config was passed over for defaults, which the entries were built from.
-    Warning(String),
+    Warning(Message),
 }
 
 /// Writes the entries a config now asks for. Run after the write, so an entry
@@ -236,7 +236,7 @@ fn reconcile_with(
             .into_iter()
             .map(|target| Change::Skipped {
                 target,
-                reason: err.to_string(),
+                reason: Message::top_error(&err),
             })
             .collect());
     }
@@ -254,9 +254,9 @@ fn reconcile_with(
                 None => Vec::new(),
             };
             changes.extend(drafted.art_warning.map(|error| {
-                Change::Warning(format!(
+                Change::Warning(Text::plain(format!(
                     "art for {target_name} could not be read, so its icon was left as it is: {error}"
-                ))
+                )).into())
             }));
             Ok(changes)
         });
@@ -264,7 +264,7 @@ fn reconcile_with(
             Ok(written) => changes.extend(written),
             Err(reason) => changes.push(Change::Skipped {
                 target: target_name,
-                reason: reason.to_string(),
+                reason: Message::top_error(&reason),
             }),
         }
     }
@@ -482,7 +482,7 @@ struct Drafted {
     draft: Option<Draft>,
     /// Why the target's art couldn't be read. The entry's icon is left as it
     /// is, and the caller says so.
-    art_warning: Option<String>,
+    art_warning: Option<Message>,
 }
 
 impl Drafted {
@@ -804,14 +804,14 @@ enum IconLookup {
     None,
     /// `art.toml` couldn't be read, with why. That isn't "no art": the icon
     /// the entry has is left alone rather than replaced from guesswork.
-    Unreadable(String),
+    Unreadable(Message),
 }
 
 fn icon_art(paths: &Paths, environment: &str, target: &str) -> Result<IconLookup> {
     let art_dir = paths.art_dir(environment);
     let config = match ArtConfig::load(&art_dir) {
         Ok(config) => config,
-        Err(error) => return Ok(IconLookup::Unreadable(crate::error::chain(&error))),
+        Err(error) => return Ok(IconLookup::Unreadable(Message::of_error(&error))),
     };
     let Some(resolved) = art::resolve(&art_dir, &config, Some(target), art::Kind::Icon)? else {
         return Ok(IconLookup::None);

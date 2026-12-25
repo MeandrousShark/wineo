@@ -1,5 +1,6 @@
 use crate::ui::text_input;
 use std::path::{Path, PathBuf};
+use wineo_core::text::Message as CoreMessage;
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
@@ -12,26 +13,26 @@ use wineo_core::portable::{self, CopyEvent, CopyInspection, NativeCopyInspection
 use wineo_core::runners::Runners;
 
 use crate::chips::input_style;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    SourceLoaded(Result<bool, String>),
+    SourceLoaded(Result<bool, Saying>),
     Folder(String),
     Browse,
-    Picked(u64, Result<Option<PathBuf>, String>),
+    Picked(u64, Result<Option<PathBuf>, Saying>),
     Review,
     Submit,
-    ReviewLoaded(u64, Result<Box<Review>, String>),
+    ReviewLoaded(u64, Result<Box<Review>, Saying>),
     Progress(u64, String),
     Publishing(u64),
     /// The copy fell back to default settings and says why.
-    Warning(u64, String),
+    Warning(u64, CoreMessage),
     Copy,
-    CopyFinished(u64, Result<(), String>),
+    CopyFinished(u64, Result<(), Saying>),
     CopyAnother,
     Cancel,
     Back,
@@ -86,19 +87,19 @@ pub(crate) struct Page {
     source: String,
     folder: String,
     native: Option<bool>,
-    source_error: Option<String>,
+    source_error: Option<Saying>,
     review: Option<Review>,
     step: Step,
     generation: u64,
     token: Option<Token>,
     status: String,
-    error: Option<String>,
+    error: Option<Saying>,
     dirty: bool,
     discard_prompt: bool,
     finishing: bool,
     action: Option<Action>,
     outcome: Option<String>,
-    warnings: Vec<String>,
+    warnings: Vec<Saying>,
 }
 
 impl Page {
@@ -130,11 +131,11 @@ impl Page {
         let load = task::blocking(
             move || {
                 Environment::load(&paths, &name)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| Saying::top(&error))
                     .and_then(|environment| match &environment.config.kind {
                         Kind::Wine(_) => Ok(false),
                         Kind::Native => Ok(true),
-                        Kind::Proxied(_) => Err(environment.config.no_prefix(&name).to_string()),
+                        Kind::Proxied(_) => Err(Saying::top(&environment.config.no_prefix(&name))),
                     })
             },
             Event::SourceLoaded,
@@ -220,7 +221,7 @@ impl Page {
             }
             Event::Warning(generation, warning) => {
                 if generation == self.generation && self.step == Step::Copying {
-                    self.warnings.push(warning);
+                    self.warnings.push(Saying::from(warning).one_line());
                 }
                 Task::none()
             }
@@ -307,10 +308,10 @@ impl Page {
         .spacing(18)
         .max_width(820);
         if let Some(error) = &self.source_error {
-            content = content.push(text(error.as_str()).size(13).color(palette.danger));
+            content = content.push(text(error.whole()).size(13).color(palette.danger));
         }
         if let Some(error) = &self.error {
-            content = content.push(text(error.as_str()).size(13).color(palette.danger));
+            content = content.push(text(error.whole()).size(13).color(palette.danger));
         }
         let base: Element<'_, Event> =
             container(scrollable(content).wineo_style(palette).height(Fill))
@@ -487,13 +488,10 @@ impl Page {
             content = push_warnings(content, review, palette);
         }
         for warning in &self.warnings {
-            content = content.push(
-                text(tr!(
-                    "portable-warning",
-                    warning = wineo_core::error::one_line(warning)
-                ))
-                .color(palette.warning),
-            );
+            let warning = warning
+                .worded()
+                .within(|warning| tr!("portable-warning", warning = warning));
+            content = content.push(text(warning).color(palette.warning));
         }
         content = content.push(
             row![
@@ -510,11 +508,11 @@ impl Page {
             return Task::none();
         }
         if self.source_error.is_some() || self.native.is_none() {
-            self.error = Some(tr!("portable-source-failed"));
+            self.error = Some(tr!("portable-source-failed").into());
             return Task::none();
         }
         if self.folder.trim().is_empty() {
-            self.error = Some(tr!("portable-choose-error"));
+            self.error = Some(tr!("portable-choose-error").into());
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
@@ -542,7 +540,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::ReviewLoaded(generation, result.map(Box::new)),
         );
@@ -617,7 +615,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::CopyFinished(generation, result),
         );
@@ -684,7 +682,7 @@ fn send_progress(
         ImportProgress::Finished { entries } => {
             Some(tr!("portable-progress-checked", count = entries))
         }
-        ImportProgress::Warning(warning) => Some(warning),
+        ImportProgress::Warning(warning) => Some(language::message(&warning).whole()),
     };
     if let Some(status) = status {
         let _ = sender.unbounded_send(Event::Progress(generation, status));
@@ -999,10 +997,23 @@ fn discard_prompt(palette: Palette) -> Element<'static, Event> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::ffi::OsString;
 
     use super::*;
+
+    /// What the page shows of `warning` once the copy it came from is done.
+    pub(crate) fn finished_with(paths: &Paths, warning: CoreMessage) -> String {
+        let (mut page, _) = Page::new(paths.clone(), "origin".into());
+        page.step = Step::Copying;
+        let _ = page.update(Event::Warning(page.generation, warning));
+        page.step = Step::Finished;
+        let size = iced::Size::new(900.0, 720.0);
+        crate::layout_probe::texts(page.finished_view(Palette::DARK), size)
+            .into_iter()
+            .find(|text| text.contains("last"))
+            .unwrap()
+    }
 
     fn paths(root: &Path) -> Paths {
         let home = root.to_owned();
@@ -1260,7 +1271,10 @@ mod language_tests {
             let mut copying = page(Step::Copying);
             let line = status(ImportProgress::Started { entries: 2 }).unwrap();
             let _ = copying.update(Event::Progress(1, line));
-            let _ = copying.update(Event::Warning(1, "disk full".into()));
+            let _ = copying.update(Event::Warning(
+                1,
+                wineo_core::text::Text::plain("disk full").into(),
+            ));
             sweep.look("copying", copying.view(Palette::DARK, true), size, &data);
             let _ = copying.update(Event::Publishing(1));
             sweep.look("finishing", copying.view(Palette::DARK, true), size, &data);

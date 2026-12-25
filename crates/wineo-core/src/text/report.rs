@@ -60,7 +60,7 @@ impl Arg {
         match self {
             Self::Text(text) => text.0.is_known(),
             Self::Message(message) => message.is_known(),
-            Self::List(items) => items.iter().all(Self::is_known),
+            Self::List(items) | Self::Lines(items) => items.iter().all(Self::is_known),
             Self::Word(_) | Self::Path(_) | Self::Count(_) => true,
         }
     }

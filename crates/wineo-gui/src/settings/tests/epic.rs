@@ -24,7 +24,9 @@ fn an_epic_games_main_program_cant_be_saved_but_its_arguments_can() {
             &edits("targets.game.exe", "/games/Other.exe")
         )
         .err(),
-        Some("game's main program comes from Epic and can't be changed.".to_owned())
+        Some(Into::into(
+            "game's main program comes from Epic and can't be changed.".to_owned()
+        ))
     );
     assert_eq!(fs::read_to_string(&config).unwrap(), EPIC);
     assert!(load::save(&paths, "game", &edits("targets.game.args", "[\"-x\"]")).is_ok());

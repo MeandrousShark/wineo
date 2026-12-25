@@ -1,5 +1,6 @@
 //! Which wineo runner a Heroic game should use.
 
+use crate::text::Message;
 use std::fs;
 use std::path::PathBuf;
 
@@ -51,7 +52,7 @@ pub enum RunnerSuggestion {
     /// why Heroic's own copy can't be used, when it has one.
     Choose {
         proton: bool,
-        copy_blocked: Option<String>,
+        copy_blocked: Option<Message>,
     },
 }
 
@@ -139,7 +140,7 @@ pub fn suggest_runner(
 ) -> crate::Result<RunnerSuggestion> {
     let proton = imported.runner.kind == HeroicRunnerKind::Proton;
     let runners = Runners::new(paths, global)?;
-    let copy_offer = |copy_blocked: &mut Option<String>| {
+    let copy_offer = |copy_blocked: &mut Option<Message>| {
         let source = imported.runner.source.as_deref()?;
         match inspect_copyable_runner(imported) {
             Ok(inspection) => Some(RunnerCopy {
@@ -148,7 +149,7 @@ pub fn suggest_runner(
                 source: source.to_owned(),
             }),
             Err(error) => {
-                *copy_blocked = Some(format!("{error:#}"));
+                *copy_blocked = Some(Message::of(&error));
                 None
             }
         }

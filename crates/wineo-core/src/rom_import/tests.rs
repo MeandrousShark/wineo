@@ -1425,7 +1425,9 @@ fn a_retroarch_import_writes_its_target_and_the_quit_file() {
     assert_eq!(report.done, ["blocked"]);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(
-        report.warnings[0].starts_with("Can't write RetroArch's quit file: "),
+        report.warnings[0]
+            .to_string()
+            .starts_with("Can't write RetroArch's quit file: "),
         "{:?}",
         report.warnings
     );

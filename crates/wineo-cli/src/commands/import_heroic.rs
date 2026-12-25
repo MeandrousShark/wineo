@@ -16,7 +16,7 @@ use super::external_runners;
 use super::import::{ReturnToSourceMenu, finish_guided};
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -303,7 +303,7 @@ fn run_with_access(
         };
         report_playtime(&registered.playtime);
         for warning in &registered.warnings {
-            eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+            eprintln!("{}", language::warning_line(warning));
         }
         let environment = &registered.environment;
         let mut prompt = (art.enabled && prompt::interactive())
@@ -353,10 +353,10 @@ fn run_with_access(
         if imported.runner.source.is_some()
             && let Err(error) = inspect_copyable_runner(&imported)
         {
-            bail!(tr!(
-                "import-heroic-runner-not-copyable",
-                error = format!("{error:#}")
-            ));
+            bail!(
+                language::error(&error)
+                    .within(|error| tr!("import-heroic-runner-not-copyable", error = error))
+            );
         }
     }
     anyhow::ensure!(
@@ -629,7 +629,7 @@ fn guided<I: Input, W: Write>(
     let registered = apply_plan(paths, global, &source, &plan)?;
     report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let environment = &registered.environment;
     let fetched = fetch_art(
@@ -690,17 +690,13 @@ pub(super) fn report_playtime(playtime: &Playtime) {
     match playtime {
         Playtime::None | Playtime::Imported => {}
         Playtime::Unreadable(reason) => {
-            let message = tr!(
-                "import-heroic-playtime-unreadable",
-                reason = reason.to_string()
-            );
+            let message = language::message(reason)
+                .within(|reason| tr!("import-heroic-playtime-unreadable", reason = reason));
             eprintln!("{}", tr!("warning-line", message = message));
         }
         Playtime::NotRecorded(reason) => {
-            let message = tr!(
-                "import-heroic-playtime-not-recorded",
-                reason = reason.to_string()
-            );
+            let message = language::message(reason)
+                .within(|reason| tr!("import-heroic-playtime-not-recorded", reason = reason));
             eprintln!("{}", tr!("warning-line", message = message));
         }
     }
@@ -759,7 +755,8 @@ fn print_log_path(paths: &Paths, name: &str, body: &str) {
             "{}",
             tr!(
                 "warning-line",
-                message = tr!("import-heroic-log-failed", error = format!("{error:#}"))
+                message = language::error(&error)
+                    .within(|error| tr!("import-heroic-log-failed", error = error))
             )
         ),
     }

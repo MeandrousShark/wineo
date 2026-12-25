@@ -1086,7 +1086,7 @@ pub(super) fn pending_game_wanting(
         plan_for(root, imported),
         component,
         version.map(str::to_owned),
-        reason.to_owned(),
+        wineo_core::text::Text::plain(reason).into(),
     ))
 }
 

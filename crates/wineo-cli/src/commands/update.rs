@@ -2,6 +2,9 @@
 //! applying it.
 
 use std::process::ExitCode;
+use wineo_core::text::Message;
+use wineo_core::text::Text;
+use wineo_core::text::Worded;
 
 use clap_complete::ArgValueCompleter;
 use serde_json::json;
@@ -12,10 +15,10 @@ use wineo_core::paths::Paths;
 use super::galaxy::GogTrack;
 use super::gog_support::{
     Account, LOGGED_OUT, dlc_json, dlc_notes, error_json, logged_out_message, reason_json,
-    state_label, usage_error, warn,
+    state_label, usage_error, warn, warn_core,
 };
 use super::table::render_columns;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 mod apply;
 mod builds;
@@ -160,14 +163,14 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         },
         None => update::check_all(&mut session, args.refresh)?,
     };
-    let warnings: Vec<&String> = batch
+    let warnings: Vec<&Message> = batch
         .statuses
         .iter()
         .flat_map(|status| &status.warnings)
         .collect();
     // On stderr in both modes, and in the JSON for scripts.
     for warning in &warnings {
-        warn(warning);
+        warn_core(warning);
     }
     if args.json {
         super::json::print(&json!({
@@ -180,11 +183,11 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         for error in &batch.errors {
             eprintln!(
                 "{}",
-                tr!(
+                language::message(&error.message).within(|reason| tr!(
                     "update-failed",
                     name = error.subject(),
-                    reason = error.message.as_str()
-                )
+                    reason = reason
+                ))
             );
         }
         if batch.statuses.is_empty() && batch.errors.is_empty() {
@@ -209,37 +212,37 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let (offered, epic_warnings) = epic::offered(paths, args.refresh)?;
     let epic = epic::check_all(paths, &offered)?;
     // Each warning as `--json` says it, in English, and as stderr says it.
-    let mut warnings: Vec<(&String, &String)> = gog
+    let mut warnings: Vec<(String, String)> = gog
         .statuses
         .iter()
         .flat_map(|status| &status.warnings)
-        .map(|warning| (warning, warning))
+        .map(|warning| (warning.to_string(), language::message(warning).whole()))
         .collect();
-    warnings.extend(epic_warnings.iter().map(|(json, shown)| (json, shown)));
+    warnings.extend(epic_warnings);
     for (_, shown) in &warnings {
         warn(shown);
     }
-    let warnings: Vec<&String> = warnings.into_iter().map(|(json, _)| json).collect();
+    let warnings: Vec<String> = warnings.into_iter().map(|(json, _)| json).collect();
     let mut rows: Vec<Row> = gog.statuses.iter().map(Row::Gog).collect();
     rows.extend(epic.statuses.iter().map(Row::Epic));
     rows.sort_by(|a, b| a.name().cmp(b.name()));
     // Each error's JSON, which stays English, beside its reason as stderr says it.
-    let mut errors: Vec<(Option<&str>, serde_json::Value, String, String)> = gog
+    let mut errors: Vec<(Option<&str>, serde_json::Value, String, Worded)> = gog
         .errors
         .iter()
         .map(|error| {
             let json = error_json(error);
             let shown = if gog_logged_out {
-                logged_out_message()
+                logged_out_message().into()
             } else {
-                error.message.clone()
+                language::message(&error.message)
             };
             (error.environment.as_deref(), json, error.subject(), shown)
         })
         .collect();
     errors.extend(epic.errors.iter().map(|error| {
         let json = epic::error_json(error);
-        let shown = json["message"].as_str().unwrap_or_default().to_owned();
+        let shown = language::message(&error.message);
         (
             Some(error.environment.as_str()),
             json,
@@ -257,14 +260,10 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&rows);
         for (_, _, subject, shown) in &errors {
-            eprintln!(
-                "{}",
-                tr!(
-                    "update-failed",
-                    name = subject.as_str(),
-                    reason = shown.as_str()
-                )
-            );
+            let line = shown
+                .clone()
+                .within(|reason| tr!("update-failed", name = subject.as_str(), reason = reason));
+            eprintln!("{line}");
         }
     }
     Ok(if errors.is_empty() {
@@ -283,7 +282,7 @@ fn logged_out_of_gog(paths: &Paths) -> anyhow::Result<Batch> {
             batch.errors.push(GameError {
                 environment: Some(name),
                 id: id.parse().ok(),
-                message: LOGGED_OUT.to_owned(),
+                message: Text::plain(LOGGED_OUT).into(),
             });
         }
     }
@@ -369,10 +368,10 @@ fn print_table(rows: &[Row]) {
             }
         };
         if let Some(reason) = &status.reason {
-            println!("  {}", reason.note());
+            println!("  {}", language::message(&reason.note()).whole());
         } else if let Some(note) = status.pin_note() {
             // Nothing newer, but the pin stays visible.
-            println!("  {note}");
+            println!("  {}", language::message(&note).whole());
         }
         if status.galaxy_install {
             println!(

@@ -17,12 +17,13 @@ use super::{
 };
 use crate::paths::Paths;
 use crate::source::{Platform, Store};
+use crate::text::Text;
 use crate::themes::{self, CUSTOM_PREFIX, ThemeKind, Themes};
 
 /// The file as a whole can't be used.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Unreadable {
-    pub(crate) message: String,
+    pub(crate) message: Text,
     /// A newer wineo wrote it, so repairing would throw its data away.
     pub(crate) newer: bool,
 }
@@ -39,7 +40,7 @@ pub(crate) enum FindingKind {
 pub(crate) struct Finding {
     pub(crate) kind: FindingKind,
     pub(crate) environment: Option<String>,
-    pub(crate) message: String,
+    pub(crate) message: Text,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -114,12 +115,12 @@ fn conflict_findings(document: &DocumentMut) -> impl Iterator<Item = Finding> {
             Finding {
                 kind: FindingKind::FieldInvalid,
                 environment: None,
-                message: format!(
+                message: Text::plain(format!(
                     "library.toml: input.buttons: {} can't use {}, which {} uses; {outcome}",
                     conflict.action.as_str(),
                     conflict.wanted.as_str(),
                     conflict.taken_by.as_str(),
-                ),
+                )),
             }
         })
 }
@@ -734,7 +735,7 @@ fn invalid_found(
     Finding {
         kind: FindingKind::FieldInvalid,
         environment,
-        message: format!("library.toml: {path}: {expected}, found {found}"),
+        message: Text::plain(format!("library.toml: {path}: {expected}, found {found}")),
     }
 }
 
@@ -742,7 +743,7 @@ fn unknown(environment: Option<String>, path: &str) -> Finding {
     Finding {
         kind: FindingKind::KeyUnknown,
         environment,
-        message: format!("library.toml: {path}: unknown key, ignored"),
+        message: Text::plain(format!("library.toml: {path}: unknown key, ignored")),
     }
 }
 

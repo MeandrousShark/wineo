@@ -299,7 +299,7 @@ fn a_saving_page_and_an_environment_page_ignore_the_gamecube_event() {
     write(&paths, GAME);
     let mut env = page(&paths);
     // A handled edit clears the notes, so they show the event was dropped.
-    env.notes = vec!["Installed DXVK 2.4".to_owned()];
+    env.notes = vec!["Installed DXVK 2.4".to_owned().into()];
     let _ = env.update(&paths, Event::GlobalGamecubeAdapter(true));
     assert!(!env.is_dirty());
     assert_eq!(env.notes, ["Installed DXVK 2.4"]);
@@ -311,8 +311,8 @@ fn the_gamecube_event_does_nothing_while_the_draft_controller_switch_is_off() {
     let mut page = controller_tab(&paths);
     let _ = page.update(&paths, Event::GlobalController(false));
     // A handled edit clears these, so they show the event was dropped.
-    page.notes = vec!["Installed DXVK 2.4".to_owned()];
-    page.error = Some("earlier".to_owned());
+    page.notes = vec!["Installed DXVK 2.4".to_owned().into()];
+    page.error = Some("earlier".to_owned().into());
     let _ = page.update(&paths, Event::GlobalGamecubeAdapter(true));
     assert!(!gamecube(&page));
     assert_eq!(page.notes, ["Installed DXVK 2.4"]);
@@ -527,8 +527,8 @@ fn the_hint_event_does_nothing_while_the_draft_controller_switch_is_off() {
     let mut page = controller_tab(&paths);
     let _ = page.update(&paths, Event::GlobalController(false));
     // A handled edit clears these, so they show the event was dropped.
-    page.notes = vec!["Installed DXVK 2.4".to_owned()];
-    page.error = Some("earlier".to_owned());
+    page.notes = vec!["Installed DXVK 2.4".to_owned().into()];
+    page.error = Some("earlier".to_owned().into());
     let _ = page.update(&paths, Event::GlobalHintBar(false));
     assert!(hint_bar(&page));
     assert_eq!(page.notes, ["Installed DXVK 2.4"]);
@@ -552,7 +552,7 @@ fn a_saving_page_and_an_environment_page_ignore_the_hint_event() {
 
     write(&paths, GAME);
     let mut env = page(&paths);
-    env.notes = vec!["Installed DXVK 2.4".to_owned()];
+    env.notes = vec!["Installed DXVK 2.4".to_owned().into()];
     let _ = env.update(&paths, Event::GlobalHintBar(false));
     assert!(!env.is_dirty());
     assert_eq!(env.notes, ["Installed DXVK 2.4"]);

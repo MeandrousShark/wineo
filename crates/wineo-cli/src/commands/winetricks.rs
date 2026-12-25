@@ -9,7 +9,7 @@ use wineo_core::winetricks::{self, WinetricksEvent};
 
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 pub fn print_event(event: WinetricksEvent) {
     match event {
@@ -21,7 +21,7 @@ pub fn print_event(event: WinetricksEvent) {
         }
         WinetricksEvent::Killing => eprintln!("{}", tr!("winetricks-killing")),
         WinetricksEvent::Warning(warning) => {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(&warning));
         }
         WinetricksEvent::OutputLine(_)
         | WinetricksEvent::Progress(_)

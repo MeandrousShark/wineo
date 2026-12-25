@@ -5,7 +5,9 @@ use std::path::{Path, PathBuf};
 
 use super::each;
 use crate::config::{Arch, GlobalConfig, Launcher};
-use crate::error::{Error, NoPrefix, PrefixOwner, chain, one_line};
+use crate::error::{
+    ArtOutcome, Before, Error, NoPrefix, PrefixOwner, Subject, Work, chain, one_line,
+};
 use crate::external_runners::Source;
 use crate::hooks::Phase;
 use crate::operation::Operation;
@@ -98,13 +100,18 @@ fn a_missing_build_or_template_lists_what_is_installed() {
 
 #[test]
 fn a_busy_environment_says_what_is_being_done() {
-    let busy = |subject: &str, holder: Option<Operation>, holder_label: &'static str| Error::Busy {
-        subject: subject.into(),
+    let busy = |subject: Subject, holder: Option<Operation>, holder_label: Text| Error::Busy {
+        subject,
         holder,
         holder_label,
     };
-    let held =
-        |operation: Operation| busy("environment `game`", Some(operation), operation.describe());
+    let held = |operation: Operation| {
+        busy(
+            Subject::Environment("game".into()),
+            Some(operation),
+            operation.describe(),
+        )
+    };
     each([
         (
             held(Operation::Create),
@@ -164,14 +171,18 @@ fn a_busy_environment_says_what_is_being_done() {
         ),
         (
             busy(
-                "prefix /p/game",
+                Subject::Prefix("/p/game".into()),
                 Some(Operation::Hook(Phase::Before)),
                 Operation::Hook(Phase::Before).describe(),
             ),
             "prefix /p/game is busy running its before hook",
         ),
         (
-            busy("prefix /p/game", None, "another command is using it"),
+            busy(
+                Subject::Prefix("/p/game".into()),
+                None,
+                Text::plain("another command is using it"),
+            ),
             "prefix /p/game is busy: another command is using it",
         ),
     ]);
@@ -181,7 +192,10 @@ fn a_busy_environment_says_what_is_being_done() {
 fn unreadable_configs_are_counted_and_listed_a_line_each() {
     let kept = |errors: &[&str]| Error::UnreadableConfigs {
         name: "GE-Proton9-20".into(),
-        errors: errors.iter().map(|error| (*error).into()).collect(),
+        errors: errors
+            .iter()
+            .map(|error| Text::plain(*error).into())
+            .collect(),
     };
     each([
         (
@@ -199,7 +213,7 @@ fn unreadable_configs_are_counted_and_listed_a_line_each() {
     ]);
     let many = Error::UnreadableConfigs {
         name: "wine".into(),
-        errors: (0..1000).map(|_| "x".into()).collect(),
+        errors: (0..1000).map(|_| Text::plain("x").into()).collect(),
     };
     assert_eq!(
         many.to_string(),
@@ -322,11 +336,11 @@ fn braces_and_backticks_in_a_value_stay_as_written() {
             "`/g/{ $exe }.exe` does not exist",
         ),
         (
-            Error::Emulator("  { leading and trailing }  \n".into()),
+            Error::Emulator(Text::plain("  { leading and trailing }  \n")),
             "  { leading and trailing }  \n",
         ),
         (
-            Error::InvalidEnv("one\ntwo {three}\n\nfour".into()),
+            Error::InvalidEnv(Text::plain("one\ntwo {three}\n\nfour")),
             "one\ntwo {three}\n\nfour",
         ),
     ]);
@@ -378,7 +392,7 @@ fn the_plain_sentences() {
         (
             Error::ConfigInvalid {
                 path: path(),
-                message: "Duplicate tag \"a\".".into(),
+                message: Text::plain("Duplicate tag \"a\".").into(),
             },
             "invalid config /p/a: Duplicate tag \"a\".",
         ),
@@ -400,7 +414,7 @@ fn the_plain_sentences() {
             },
             "/p/a is already b's prefix. Pick another directory.",
         ),
-        (Error::Canceled("winetricks"), "winetricks canceled"),
+        (Error::Canceled(Work::Winetricks), "winetricks canceled"),
         (Error::AlreadyRunning("a".into()), "a is already running"),
         (
             Error::BeforeHookFailed(3),
@@ -417,7 +431,7 @@ fn the_plain_sentences() {
         (
             Error::ArtLibraryUnreadable {
                 env: "a".into(),
-                outcome: "stored",
+                outcome: ArtOutcome::Stored,
             },
             "library.toml can't be read. Artwork for `a` wasn't stored.",
         ),
@@ -452,14 +466,15 @@ fn the_plain_sentences() {
         (
             Error::RunnerAlias {
                 name: "newest".into(),
-                reason: "nothing matches".into(),
+                reason: Text::plain("nothing matches"),
+                not_installed: false,
             },
             "cannot resolve runner alias `newest`: nothing matches",
         ),
         (
             Error::NotARunner {
                 name: "a".into(),
-                reason: "no bin/wine",
+                reason: Text::plain("no bin/wine"),
             },
             "`a` is not a wine build: no bin/wine",
         ),
@@ -474,7 +489,7 @@ fn the_plain_sentences() {
             Error::NotABuild {
                 component: "dxvk",
                 name: "a".into(),
-                reason: "no x64/d3d11.dll".into(),
+                reason: Text::plain("no x64/d3d11.dll"),
             },
             "`a` is not a dxvk build: no x64/d3d11.dll",
         ),
@@ -512,7 +527,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
         (
             Error::ArtFormat {
                 path: path(),
-                accepted: "PNG or JPEG".into(),
+                accepted: Text::plain("PNG or JPEG"),
             },
             "/p/a is not a PNG or JPEG image",
         ),
@@ -528,7 +543,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
             "no SteamGridDB key, run `wineo art key` or set WINEO_STEAMGRIDDB_KEY",
         ),
         (
-            Error::Keyring("locked".into()),
+            Error::Keyring(Text::plain("locked")),
             "the keyring failed: locked",
         ),
         (
@@ -594,8 +609,8 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
             Error::PrefixLayout {
                 path: path(),
                 runner: "wine".into(),
-                found: "Proton prefix",
-                needed: "Wine prefix",
+                found: Text::plain("Proton prefix"),
+                needed: Text::plain("Wine prefix"),
             },
             "/p/a holds a Proton prefix, but runner wine needs a Wine prefix",
         ),
@@ -625,7 +640,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
         (
             Error::Running {
                 name: "a".into(),
-                action: "before removing it",
+                before: Before::Removing,
             },
             "a is running, stop it before removing it",
         ),
@@ -704,14 +719,14 @@ fn a_refused_edit_says_why() {
         (
             EditError::InvalidValue {
                 key: "gamemode".into(),
-                reason: "expected true or false".into(),
+                reason: Text::plain("expected true or false"),
             },
             "invalid value for `gamemode`: expected true or false",
         ),
         (
             EditError::ReadOnly {
                 key: "kind".into(),
-                reason: "it is fixed".into(),
+                reason: Text::plain("it is fixed"),
             },
             "`kind` can't be changed: it is fixed",
         ),

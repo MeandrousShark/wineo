@@ -471,11 +471,11 @@ fn staged_pages(root: &std::path::Path) -> Vec<(&'static str, Page)> {
         vec![
             (
                 "grand-theft-auto-iv-the-complete-edition".to_owned(),
-                Ok(vec!["Desktop entry: the menu folder couldn't be written".to_owned()]),
+                Ok(vec!["Desktop entry: the menu folder couldn't be written".into()]),
             ),
             (
                 "noon".to_owned(),
-                Err("Heroic no longer lists the install folder for this game, so it can't be imported".to_owned()),
+                Err("Heroic no longer lists the install folder for this game, so it can't be imported".into()),
             ),
         ]
     };
@@ -681,7 +681,7 @@ fn short_dialogs_pin_every_steps_actions_below_the_scroll() {
     ];
     let artwork_retry: Tweak = |page| {
         page.registered = Some(registered());
-        page.error = Some("Artwork failed: the server said no.".to_owned());
+        page.error = Some("Artwork failed: the server said no.".to_owned().into());
         page.token = None;
     };
     let registered_done: Tweak = |page| page.registered = Some(registered());
@@ -969,7 +969,7 @@ fn a_finished_plan_opens_review_with_a_scroll_to_the_top() {
 
     let stale = page.update(Event::Planned(
         page.generation.wrapping_sub(1),
-        Err("old".to_owned()),
+        Err("old".to_owned().into()),
     ));
     assert_eq!(stale.units(), 0);
 }
@@ -1068,7 +1068,9 @@ fn skip_reasons_read_as_sentences() {
         "needs a Proton runner"
     );
     assert_eq!(
-        skip_reason(&SkipReason::Blocked("its prefix doesn't exist".to_owned())),
+        skip_reason(&SkipReason::Blocked(
+            wineo_core::text::Text::plain("its prefix doesn't exist".to_owned()).into()
+        )),
         "its prefix doesn't exist"
     );
 }
@@ -2489,7 +2491,7 @@ fn a_canceled_batch_art_fetch_says_so_plainly() {
     assert_eq!(art_notes(Ok(notes.clone()), &token), notes);
     assert_eq!(
         art_notes(
-            Err(artwork::FetchError::Other("offline".to_owned())),
+            Err(artwork::FetchError::Other("offline".to_owned().into())),
             &token
         ),
         ["Artwork: offline"]
@@ -2497,7 +2499,9 @@ fn a_canceled_batch_art_fetch_says_so_plainly() {
     token.cancel();
     assert_eq!(
         art_notes(
-            Err(artwork::FetchError::Other("artwork canceled".to_owned())),
+            Err(artwork::FetchError::Other(
+                "artwork canceled".to_owned().into()
+            )),
             &token
         ),
         ["Artwork canceled"]
@@ -2755,9 +2759,12 @@ fn an_unreadable_library_before_the_entries_says_so_and_writes_none() {
     }
     assert_eq!(entry_count(&page.paths), 0);
     assert!(
-        page.notes.contains(&format!(
-            "library.toml can't be read. The desktop entries for `{name}` weren't updated."
-        )),
+        page.notes.contains(
+            &format!(
+                "library.toml can't be read. The desktop entries for `{name}` weren't updated."
+            )
+            .into()
+        ),
         "{:?}",
         page.notes
     );
@@ -2778,6 +2785,7 @@ fn an_unreadable_library_for_the_art_says_so_and_offers_retry() {
             "library.toml can't be read. Artwork for `{name}` wasn't stored. \
              The environment is registered. Retry or skip artwork."
         ))
+        .map(Into::into)
     );
     assert!(shown(&page).contains(&"Retry artwork".to_owned()));
 }
@@ -2797,7 +2805,7 @@ fn a_change_on_the_fingerprint_fallback_offers_only_skip_in_heroic() {
     drive_all(&mut page, task);
     assert_eq!(
         page.error,
-        Some(format!("`{name}` changed. Artwork wasn't stored."))
+        Some(format!("`{name}` changed. Artwork wasn't stored.")).map(Into::into)
     );
     assert!(!shown(&page).contains(&"Retry artwork".to_owned()));
 }

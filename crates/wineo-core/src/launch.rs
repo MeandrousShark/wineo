@@ -193,7 +193,7 @@ impl Host {
             },
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a reaper watch".to_owned(),
+                Text::plain("Steam runs require a reaper watch").into(),
             )),
         }
     }
@@ -207,7 +207,7 @@ impl Host {
             Host::Wine { runner, prefix } => runner.wait_settled_live(prefix, identity, unbounded),
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a reaper watch".to_owned(),
+                Text::plain("Steam runs require a reaper watch").into(),
             )),
         }
     }
@@ -222,7 +222,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.end_session_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a tree stop".to_owned(),
+                Text::plain("Steam runs require a tree stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::TERM, tracked)
@@ -240,7 +240,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.kill_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a tree stop".to_owned(),
+                Text::plain("Steam runs require a tree stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::KILL, tracked)
@@ -1035,7 +1035,9 @@ fn check_override(wine: bool, key: &str, value: &str) -> Result<()> {
 }
 
 fn managed(key: &str) -> Error {
-    Error::InvalidEnv(format!("{key} is managed by wineo and can't be overridden"))
+    Error::InvalidEnv(Text::plain(format!(
+        "{key} is managed by wineo and can't be overridden"
+    )))
 }
 
 fn open(
@@ -1308,7 +1310,7 @@ fn steam_target(
             ));
         }
         crate::steam::AppState::Unknown(reason) => {
-            return Err(Error::StartFailed(Text::plain(reason).into()));
+            return Err(Error::StartFailed(reason.into()));
         }
     }
     let install = install.expect("an installed game has an install");

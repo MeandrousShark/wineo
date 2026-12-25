@@ -212,7 +212,7 @@ fn a_portable_environment_never_touches_host_entries() {
         changes,
         [Change::Skipped {
             target: "other".to_owned(),
-            reason: Error::PortableDesktop.to_string(),
+            reason: Text::plain(Error::PortableDesktop.to_string()).into(),
         }]
     );
     assert!(remove_all(&portable, "hades").unwrap().is_empty());
@@ -402,7 +402,7 @@ fn skips_a_target_whose_exe_is_not_there() {
             },
             Change::Skipped {
                 target: "typo".to_owned(),
-                reason: r"`C:\Hades\Typo.exe` does not exist".to_owned(),
+                reason: Text::plain(r"`C:\Hades\Typo.exe` does not exist".to_owned()).into(),
             },
         ],
         "{changes:?}"
@@ -808,7 +808,7 @@ fn a_bad_art_toml_adds_no_icon_and_says_so() {
         matches!(
             changes.as_slice(),
             [Change::Wrote { icon: false, .. }, Change::Warning(warning)]
-                if warning.starts_with("art for hades could not be read, so its icon was left as it is: ")
+                if warning.to_string().starts_with("art for hades could not be read, so its icon was left as it is: ")
         ),
         "{changes:?}"
     );
@@ -841,7 +841,7 @@ fn an_unreadable_art_toml_leaves_the_art_icon_alone() {
         let changes = fixture.reconcile(&environment);
         assert!(
             matches!(changes.as_slice(), [Change::Warning(warning)]
-                if warning.starts_with("art for hades could not be read, so its icon was left as it is: ")),
+                if warning.to_string().starts_with("art for hades could not be read, so its icon was left as it is: ")),
             "{broken}: {changes:?}"
         );
         assert_eq!(fixture.entry("hades").unwrap(), entry, "{broken}");
@@ -877,9 +877,12 @@ fn an_unknown_key_in_art_toml_carries_the_hint() {
     let [Change::Warning(warning)] = changes.as_slice() else {
         panic!("{changes:?}");
     };
-    assert!(warning.contains("unknown field `color`"), "{warning}");
     assert!(
-        warning.ends_with(
+        warning.to_string().contains("unknown field `color`"),
+        "{warning}"
+    );
+    assert!(
+        warning.to_string().ends_with(
             "A newer version of wineo may have written it; update wineo or remove the key."
         ),
         "{warning}"
@@ -1063,7 +1066,7 @@ fn proxied_entry_does_not_replace_or_remove_a_native_name_collision() {
         reconcile_proxied(&fixture.paths, &GlobalConfig::default(), &proxied).unwrap(),
         [Change::Skipped {
             target: "steam".to_owned(),
-            reason: Error::DesktopEntryConflict(path.clone()).to_string(),
+            reason: Text::plain(Error::DesktopEntryConflict(path.clone()).to_string()).into(),
         }]
     );
     assert_eq!(fs::read(&path).unwrap(), native_entry);
@@ -1095,7 +1098,7 @@ fn proxied_entry_does_not_replace_an_unowned_file() {
         fixture.reconcile_proxied(&environment),
         [Change::Skipped {
             target: "steam".to_owned(),
-            reason: Error::DesktopEntryConflict(path.clone()).to_string(),
+            reason: Text::plain(Error::DesktopEntryConflict(path.clone()).to_string()).into(),
         }]
     );
     assert_eq!(fs::read(&path).unwrap(), b"unowned shortcut\n");
@@ -1227,7 +1230,7 @@ fn proxied_entries_are_skipped_in_portable_mode() {
         reconcile_proxied(&paths, &GlobalConfig::default(), &environment).unwrap(),
         [Change::Skipped {
             target: "steam".to_owned(),
-            reason: Error::PortableDesktop.to_string(),
+            reason: Text::plain(Error::PortableDesktop.to_string()).into(),
         }]
     );
     assert!(!entry_path(&paths, "hades", "steam").exists());
@@ -1242,7 +1245,7 @@ fn apply_says_when_the_global_config_fell_back_to_defaults() {
     fs::write(f.paths.global_config(), "stop_timeout = [\n").unwrap();
     let changes = apply(&f.paths, "hades", true).unwrap();
     assert!(
-        matches!(changes.as_slice(), [Change::Warning(warning)] if warning.starts_with("using default settings: ")),
+        matches!(changes.as_slice(), [Change::Warning(warning)] if warning.to_string().starts_with("using default settings: ")),
         "{changes:?}"
     );
 

@@ -422,7 +422,10 @@ fn broken_library_does_not_block_windows_gog_install() {
     .unwrap();
     assert!(fx.paths.environment_config("rimworld").exists());
     assert!(warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -754,7 +757,11 @@ fn a_dlc_with_no_windows_installer_is_unavailable() {
     let plan = fx.plan_windows(&request()).unwrap();
     assert_eq!(plan.products()[1].status, ProductStatus::Unavailable);
     assert_eq!(
-        plan.products()[1].note.as_deref(),
+        plan.products()[1]
+            .note
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some(format!("Royalty ({DLC}) has no Windows installer.").as_str())
     );
     install::apply(&fx.paths, &mut fx.session(), &plan, &Token::new(), |_| {}).unwrap();

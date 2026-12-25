@@ -34,7 +34,7 @@ pub enum KeyringError {
     Unavailable,
     /// The keyring is there but failed, which is reported rather than
     /// quietly falling back to plain text.
-    Failed(String),
+    Failed(Text),
 }
 
 /// Where the key is kept when a keyring service is running. Behind a trait so
@@ -748,7 +748,7 @@ mod tests {
         let source = |variable: Option<&'static str>, keyring: Unread| {
             find_source(&SPEC, &paths, |_| variable.map(OsString::from), &keyring)
         };
-        let locked = || Unread(Err(KeyringError::Failed("locked".to_owned())));
+        let locked = || Unread(Err(KeyringError::Failed(Text::plain("locked"))));
 
         assert_eq!(source(None, Unread(Ok(false))).unwrap(), None);
         write_private(&key_file(&SPEC, &paths), "in-file").unwrap();
@@ -760,7 +760,7 @@ mod tests {
             Some(KeySource::Keyring)
         );
         let err = source(None, locked()).unwrap_err();
-        assert!(matches!(&err, Error::Keyring(reason) if reason == "locked"));
+        assert!(matches!(&err, Error::Keyring(reason) if reason.to_string() == "locked"));
         // The variable wins without the keyring being asked anything.
         assert_eq!(
             source(Some("k"), locked()).unwrap(),
@@ -795,7 +795,7 @@ mod tests {
             Ok(Some(" \n".to_owned())),
             Ok(None),
             Err(KeyringError::Unavailable),
-            Err(KeyringError::Failed("locked".to_owned())),
+            Err(KeyringError::Failed(Text::plain("locked"))),
         ] {
             let keyring = Reads(read.clone());
             let found = find_key(&SPEC, &paths, |_| None, &keyring);
@@ -819,15 +819,15 @@ mod tests {
         }
 
         fn exists(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("exists".to_owned()))
+            Err(KeyringError::Failed(Text::plain("exists")))
         }
 
         fn set(&self, key: &str) -> Result<(), KeyringError> {
-            Err(KeyringError::Failed(format!("set {key}")))
+            Err(KeyringError::Failed(Text::plain(format!("set {key}"))))
         }
 
         fn delete(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("delete".to_owned()))
+            Err(KeyringError::Failed(Text::plain("delete")))
         }
 
         fn get_branch(
@@ -846,15 +846,15 @@ mod tests {
             branch: &str,
             password: &str,
         ) -> Result<(), KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "set_branch {user} {game} {branch} {password}"
-            )))
+            ))))
         }
 
         fn delete_branch(&self, user: &str, game: u64, branch: &str) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "delete_branch {user} {game} {branch}"
-            )))
+            ))))
         }
 
         fn list_branches(
@@ -866,13 +866,13 @@ mod tests {
         }
 
         fn delete_all_branches(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("delete_all_branches".to_owned()))
+            Err(KeyringError::Failed(Text::plain("delete_all_branches")))
         }
 
         fn delete_branches_not_of(&self, user: &str) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "delete_branches_not_of {user}"
-            )))
+            ))))
         }
     }
 
@@ -881,7 +881,7 @@ mod tests {
     #[test]
     fn the_system_keyring_passes_every_call_through() {
         let keyring = SystemKeyring(Box::new(Marked));
-        let failed = |text: &str| KeyringError::Failed(text.to_owned());
+        let failed = |text: &str| KeyringError::Failed(Text::plain(text));
         assert_eq!(keyring.get(), Ok(Some("get".to_owned())));
         assert_eq!(keyring.exists(), Err(failed("exists")));
         assert_eq!(keyring.set("k"), Err(failed("set k")));

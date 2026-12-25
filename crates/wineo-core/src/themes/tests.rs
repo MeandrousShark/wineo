@@ -253,10 +253,16 @@ fn list_sorts_by_name_then_id_and_keeps_unparseable_files_apart() {
     let found = list(&fixture.paths);
     let ids: Vec<&str> = found.themes.iter().map(|theme| theme.id.as_str()).collect();
     assert_eq!(ids, ["a", "c", "z", "b"]);
+    let errors: Vec<String> = found
+        .invalid
+        .iter()
+        .map(|theme| theme.error.to_string())
+        .collect();
     let invalid: Vec<(&str, &str)> = found
         .invalid
         .iter()
-        .map(|theme| (theme.id.as_str(), theme.error.as_str()))
+        .zip(&errors)
+        .map(|(theme, error)| (theme.id.as_str(), error.as_str()))
         .collect();
     assert_eq!(invalid.len(), 3, "{invalid:?}");
     assert_eq!(invalid[0].0, "broken");

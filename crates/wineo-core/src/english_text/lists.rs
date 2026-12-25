@@ -4,6 +4,7 @@ use std::path::Path;
 
 use super::each;
 use crate::config::{normalize_title, title_problem, validate_tags, validate_winetricks};
+use crate::text::Text;
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -289,7 +290,7 @@ fn a_steam_games_install_state_reads_in_words() {
             "unavailable: Steam's library at /s {1} isn't available",
         ),
         (
-            shown(AppState::Unknown("Steam isn't found".into())),
+            shown(AppState::Unknown(Text::plain("Steam isn't found"))),
             "unknown: Steam isn't found",
         ),
     ]);

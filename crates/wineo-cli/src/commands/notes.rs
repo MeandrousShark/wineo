@@ -5,6 +5,7 @@ use std::path::Path;
 use std::process::{Command as Process, ExitCode, ExitStatus};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use wineo_core::text::Message;
 
 use anyhow::Context;
 use clap::Subcommand;
@@ -16,7 +17,7 @@ use wineo_core::paths::Paths;
 use wineo_core::view::{CollectionError, NotesClearOutput, NotesOutput, NotesSavedOutput};
 
 use super::{json, library_state};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 #[derive(clap::Args)]
@@ -196,7 +197,7 @@ fn clear(paths: &Paths, args: &Clear) -> anyhow::Result<ExitCode> {
             Ok(false) => output.unchanged.push(name),
             Err(error) => output.errors.push(CollectionError {
                 name: name.clone(),
-                message: format!("{error:#}"),
+                message: Message::of(&error),
             }),
         }
     }
@@ -283,7 +284,8 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Err(error) => {
             return kept(
                 &path,
-                &tr!("notes-editor-did-not-start", error = error.to_string()),
+                &language::top(&error)
+                    .within(|error| tr!("notes-editor-did-not-start", error = error)),
                 Some(&written),
             );
         }
@@ -300,7 +302,11 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         }
         Err(error) => {
             let message = tr!("notes-file-unreadable", path = path.display().to_string());
-            return kept(&path, &format!("{message}: {error}"), None);
+            return kept(
+                &path,
+                &language::top(&error).within(|error| format!("{message}: {error}")),
+                None,
+            );
         }
     };
     if bytes == written {
@@ -309,7 +315,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         // that can't be read now can't say, so the file is kept.
         let now = match library_state::strict(paths) {
             Ok(now) => now,
-            Err(error) => return kept(&path, &format!("{error:#}"), None),
+            Err(error) => return kept(&path, &language::error(&error).whole(), None),
         };
         remove(&path);
         say_saved(name, notes(&now, name), false);
@@ -329,7 +335,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         }
         Ok(NotesSaved::Gone) => library_state::shown(&gone(name)),
         Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name),
-        Err(error) => format!("{:#}", anyhow::Error::from(error)),
+        Err(error) => language::error(&error.into()).whole(),
     };
     kept(&path, &reason, None)
 }
@@ -394,11 +400,11 @@ fn remove(path: &Path) {
             "{}",
             style::warning_stderr(tr!(
                 "warning-line",
-                message = tr!(
+                message = language::top(&error).within(|error| tr!(
                     "notes-file-not-removed",
                     path = path.display().to_string(),
-                    error = error.to_string()
-                )
+                    error = error
+                ))
             ))
         );
     }

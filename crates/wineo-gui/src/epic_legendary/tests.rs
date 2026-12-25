@@ -150,10 +150,10 @@ fn a_finished_download_is_ready_and_a_failure_says_why() {
         offer
             .update(
                 &epic.paths,
-                Event::Done(1, Err(Failure::Failed(message.clone())))
+                Event::Done(1, Err(Failure::Failed(message.clone().into())))
             )
             .1,
-        Outcome::Failed(message)
+        Outcome::Failed(message.into())
     );
 }
 

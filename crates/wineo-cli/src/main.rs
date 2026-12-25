@@ -315,7 +315,7 @@ fn warn_deprecated(paths: &Paths) {
     if let Some(line) = deprecated::summary(deprecated::count_configs(paths)) {
         eprintln!(
             "{}",
-            style::warning_stderr(tr!("warning-line", message = line))
+            style::warning_stderr(language::warning_line(&line.into()))
         );
     }
 }

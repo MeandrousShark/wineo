@@ -12,7 +12,7 @@ use wineo_core::library::{self, GroupBy, Library, Preset, ViewLayout};
 use wineo_core::paths::Paths;
 
 use crate::grid::{ACTION_MENU_PADDING, ACTION_MENU_WIDTH, context_menu_style};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library_menu::menu_row;
 use crate::order::{Filters, Query};
 use crate::sort_control::Field;
@@ -104,17 +104,17 @@ pub(crate) enum Write {
 }
 
 impl Write {
-    /// The notice when this write fails with `error`, from core, in
-    /// English.
-    fn failed(&self, error: impl std::fmt::Display) -> String {
-        let error = error.to_string();
-        match self {
+    /// The notice when this write fails with `error`.
+    fn failed(&self, error: &Saying) -> String {
+        error.within(|error| match self {
             Self::Create(name, _) | Self::Save(name, _) => {
                 tr!("preset-save-failed", name = name.as_str(), error = error)
             }
-            Self::Rename(old, _) => tr!("preset-rename-failed", name = old.as_str(), error = error),
+            Self::Rename(old, _) => {
+                tr!("preset-rename-failed", name = old.as_str(), error = error)
+            }
             Self::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
-        }
+        })
     }
 
     /// Whether it writes the name typed in the field.
@@ -289,9 +289,7 @@ pub(crate) fn write(
     };
     let presets = watch.refresh_library_presets(paths);
     let result = result.map(|_| ()).map_err(|error| Failure {
-        text: write.failed(wineo_core::error::one_line(
-            crate::sort_control::error_text(paths, &error),
-        )),
+        text: write.failed(&crate::sort_control::error_text(paths, &error).one_line()),
         checkup: repairable(&error),
         taken: matches!(error, Error::PresetNameTaken(_)),
         typed: write.typed(),
@@ -538,7 +536,7 @@ impl App {
             source: problem.message().into(),
         };
         self.presets.failure = Some(Failure {
-            text: write.failed(wineo_core::error::one_line(error.to_string())),
+            text: write.failed(&Saying::top(&error).one_line()),
             checkup: repairable(&error),
             taken: false,
             typed: write.typed(),
@@ -566,7 +564,7 @@ impl App {
                     Ok((result, presets)) => (result, presets),
                     Err(error) => (
                         Err(Failure {
-                            text: write.failed(error),
+                            text: write.failed(&error),
                             checkup: false,
                             taken: false,
                             typed: write.typed(),
@@ -850,7 +848,7 @@ impl App {
         if !draft.is_empty()
             && let Err(problem) = library::normalize_preset_name(draft)
         {
-            items.push(danger_line(problem, palette));
+            items.push(danger_line(language::text(&problem), palette));
         }
         if let Some(taken) = taken {
             items.push(danger_line(tr!("preset-name-taken", name = taken), palette));

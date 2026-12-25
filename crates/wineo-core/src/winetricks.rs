@@ -19,7 +19,7 @@ use crate::build_lock;
 use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::environment::Environment;
-use crate::error::Error;
+use crate::error::{Before, Error, Work};
 use crate::files;
 use crate::install::{self, Wanted};
 use crate::installer::Output;
@@ -31,6 +31,7 @@ use crate::process::{self, Escalation};
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
+use crate::text::{Message, Text};
 
 const MANAGED: [&str; 3] = ["WINEPREFIX", "WINE", "WINESERVER"];
 const MANAGED_PROTON: [&str; 1] = ["WINEPREFIX"];
@@ -51,7 +52,7 @@ pub enum WinetricksEvent {
     LogStarted,
     Stopping,
     Killing,
-    Warning(String),
+    Warning(Message),
     Done(ExitStatus),
 }
 
@@ -223,7 +224,7 @@ pub fn ensure(
     if runtime.is_running()? {
         return Err(Error::Running {
             name: name.to_owned(),
-            action: "before running winetricks",
+            before: Before::Winetricks,
         }
         .into());
     }
@@ -339,7 +340,7 @@ fn ensure_idle(runtime: &Runtime, name: &str, validate_style: bool) -> anyhow::R
     if runtime.is_running()? {
         return Err(Error::Running {
             name: name.to_owned(),
-            action: "before running winetricks",
+            before: Before::Winetricks,
         }
         .into());
     }
@@ -701,7 +702,7 @@ fn run_with_output(
     }
     if ended == process::Ended::Unconfirmed {
         let _ = child.wait();
-        return Err(Error::Unsettled(UNCONFIRMED.to_owned()).into());
+        return Err(Error::Unsettled(Text::plain(UNCONFIRMED).into()).into());
     }
     if let Some(tail) = &mut tail {
         tail.pump(&mut events);
@@ -718,7 +719,7 @@ fn run_with_output(
     let status = child.wait().context("failed to wait for winetricks")?;
     events(WinetricksEvent::Done(status));
     if token.is_canceled() {
-        return Err(Error::Canceled("winetricks").into());
+        return Err(Error::Canceled(Work::Winetricks).into());
     }
     Ok(status)
 }
@@ -856,7 +857,7 @@ fn settle(
             match receiver.try_recv() {
                 Ok(Ok(())) | Err(mpsc::TryRecvError::Disconnected) => ending = None,
                 Ok(Err(err)) => {
-                    events(WinetricksEvent::Warning(err.to_string()));
+                    events(WinetricksEvent::Warning(Message::top_error(&err)));
                     ending = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}

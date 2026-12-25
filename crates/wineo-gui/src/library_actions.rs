@@ -11,7 +11,7 @@ use wineo_core::library;
 use wineo_core::paths::Paths;
 
 use crate::bulk_tags::Change;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::library_menu::icon;
 use crate::slot::SlotId;
@@ -89,16 +89,15 @@ impl Flag {
     }
 
     /// The notice when setting the flag to `value` fails with `error`.
-    fn failure(self, value: bool, title: &str, error: impl std::fmt::Display) -> String {
-        let error = error.to_string();
-        match (self, value) {
+    fn failure(self, value: bool, title: &str, error: &Saying) -> String {
+        error.within(|error| match (self, value) {
             (Self::Favorite, true) => tr!("notice-favorite-failed", title = title, error = error),
             (Self::Favorite, false) => {
                 tr!("notice-unfavorite-failed", title = title, error = error)
             }
             (Self::Hidden, true) => tr!("notice-hide-failed", title = title, error = error),
             (Self::Hidden, false) => tr!("notice-unhide-failed", title = title, error = error),
-        }
+        })
     }
 }
 
@@ -129,7 +128,7 @@ pub(crate) struct Saved {
     pub(crate) flag: Flag,
     /// The value written.
     pub(crate) value: bool,
-    pub(crate) result: Result<library::Guarded, String>,
+    pub(crate) result: Result<library::Guarded, Saying>,
     /// The flag as the file has it once the write is over, or None when the
     /// worker died before it could look.
     pub(crate) on_disk: Option<bool>,
@@ -144,7 +143,7 @@ pub(crate) fn save(
     added: Option<Timestamp>,
     flag: Flag,
     value: bool,
-) -> (Result<library::Guarded, String>, bool) {
+) -> (Result<library::Guarded, Saying>, bool) {
     let result = match flag {
         Flag::Favorite => library::set_favorite_for(paths, name, added, value),
         Flag::Hidden => library::set_hidden_for(paths, name, added, value),
@@ -197,7 +196,7 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let notice = flag.failure(value, &card.display_title, refused);
+            let notice = flag.failure(value, &card.display_title, &Saying::top(&refused));
             self.flag_notice(notice);
             return Task::none();
         }
@@ -291,7 +290,7 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = saved.flag.failure(saved.value, title, error);
+                let notice = saved.flag.failure(saved.value, title, &error);
                 self.flag_notice(notice);
                 match saved.on_disk {
                     Some(on_disk) => self.set_flag(&saved.name, saved.flag, on_disk),

@@ -1,3 +1,4 @@
+use crate::text::Text;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -134,7 +135,7 @@ fn lookup_tries_the_variable_then_the_keyring_then_the_file() {
     let err = find_key(
         &paths,
         vars(&[]),
-        &FakeKeyring::failing(KeyringError::Failed("locked".into())),
+        &FakeKeyring::failing(KeyringError::Failed(Text::plain("locked"))),
     )
     .unwrap_err();
     assert!(matches!(err, Error::Keyring(_)), "{err}");
@@ -167,7 +168,7 @@ fn saving_prefers_the_keyring_and_drops_a_stale_file() {
 
     let err = save_key(
         &paths,
-        &FakeKeyring::failing(KeyringError::Failed("denied".into())),
+        &FakeKeyring::failing(KeyringError::Failed(Text::plain("denied"))),
         "new",
     )
     .unwrap_err();
@@ -612,7 +613,7 @@ fn canceled_before_the_first_chunk_does_not_read_the_body() {
         .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
     assert_eq!(read_count.get(), 0);
 }
@@ -692,7 +693,7 @@ fn cancellation_during_the_eof_read_is_reported() {
         .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
 }
 
@@ -734,7 +735,7 @@ fn downloads_report_progress_and_cancel_between_chunks() {
     assert_eq!(canceled_progress, [(5, None)]);
     assert!(matches!(
         error.downcast_ref::<crate::error::Error>(),
-        Some(crate::error::Error::Canceled("download"))
+        Some(crate::error::Error::Canceled(crate::error::Work::Download))
     ));
 }
 

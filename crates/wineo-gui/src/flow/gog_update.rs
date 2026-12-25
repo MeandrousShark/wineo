@@ -7,6 +7,7 @@
 use crate::ui::text_input;
 use std::cell::RefCell;
 use std::time::Duration;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::widget::{column, row, text};
@@ -30,7 +31,7 @@ use wineo_core::supervisor::{Notice, Watched};
 use super::Action;
 use super::frame;
 use super::review_card::ReviewCard;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -64,7 +65,7 @@ enum Step {
 pub(crate) enum Planned {
     UpToDate,
     /// A pinned game, with what to say instead of updating it.
-    Pinned(String),
+    Pinned(CoreMessage),
     Update(Box<Pending>),
     Galaxy(Box<core_galaxy::update::Plan>),
     /// Only the branch or pin changes.
@@ -79,7 +80,7 @@ pub(crate) enum Planned {
     Refused {
         title: String,
         branch: String,
-        message: String,
+        message: Saying,
     },
 }
 
@@ -177,7 +178,7 @@ impl Ready {
         }
     }
 
-    fn warnings(&self) -> &[String] {
+    fn warnings(&self) -> &[CoreMessage] {
         match self {
             Self::Installer(pending) => pending.warnings(),
             Self::Galaxy(plan) => plan.warnings(),
@@ -218,9 +219,9 @@ pub(crate) enum Failure {
     /// what happened, for when that's declined.
     NotStarted {
         label: String,
-        message: String,
+        message: Saying,
     },
-    Failed(String),
+    Failed(Saying),
 }
 
 impl Failure {
@@ -245,7 +246,7 @@ impl Failure {
                 )
             }
             Self::Canceled { journal: false } => canceled(),
-            Self::NotStarted { message, .. } | Self::Failed(message) => message.clone(),
+            Self::NotStarted { message, .. } | Self::Failed(message) => message.whole(),
         }
     }
 }
@@ -253,7 +254,7 @@ impl Failure {
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Back,
-    Planned(u64, Result<Planned, String>),
+    Planned(u64, Result<Planned, Saying>),
     Update,
     /// The answer to the setup window question.
     SetupWindow(bool),
@@ -280,8 +281,8 @@ pub(crate) struct Page {
     done: Option<String>,
     token: Option<Token>,
     status: String,
-    error: Option<String>,
-    note: Option<String>,
+    error: Option<Saying>,
+    note: Option<Saying>,
     /// The installer the setup window question is about.
     question: Option<Failure>,
     /// Set while planning again to run the setup window, which then starts
@@ -466,13 +467,13 @@ impl Page {
             task::join(
                 move || {
                     let client = wineo_core::gog::client_from_env()
-                        .map_err(|error| Failure::Failed(error.to_string()))?;
+                        .map_err(|error| Failure::Failed(Saying::top(&error)))?;
                     apply_ready(&paths, &keyring(), client, &ready, &token, |line| {
                         let _ = sender.unbounded_send(Event::Progress(generation, line));
                     })
                     .map(Box::new)
                 },
-                |error| Failure::Failed(error.to_string()),
+                |error| Failure::Failed(Saying::top(&error)),
             ),
             move |result| Event::Finished(generation, result),
         );
@@ -488,12 +489,12 @@ impl Page {
                 self.asked = None;
                 match result {
                     Ok(Planned::UpToDate) => {
-                        self.note = Some(tr!("store-up-to-date"));
+                        self.note = Some(tr!("store-up-to-date").into());
                         self.done = Some(self.name.clone());
                         self.step = Step::Finished;
                     }
                     Ok(Planned::Pinned(message)) => {
-                        self.note = Some(message);
+                        self.note = Some(message.into());
                         self.done = Some(self.name.clone());
                         self.step = Step::Finished;
                     }
@@ -539,7 +540,7 @@ impl Page {
                     return self.plan();
                 }
                 let install = self.installs();
-                self.error = Some(question.message_for(&self.name, install));
+                self.error = Some(question.message_for(&self.name, install).into());
                 self.step = Step::Finished;
                 Task::none()
             }
@@ -583,7 +584,7 @@ impl Page {
                     }
                     Err(failure) => {
                         let install = self.installs();
-                        self.error = Some(failure.message_for(&self.name, install));
+                        self.error = Some(failure.message_for(&self.name, install).into());
                     }
                 }
                 Task::none()
@@ -667,7 +668,11 @@ impl Page {
                     }
                 }
                 for warning in ready.warnings() {
-                    body = body.push(text(warning).size(13).color(palette.warning));
+                    body = body.push(
+                        text(language::message(warning).whole())
+                            .size(13)
+                            .color(palette.warning),
+                    );
                 }
             }
             (Step::Finished, Some(ready), Some(updated)) => {
@@ -686,7 +691,11 @@ impl Page {
                 }
                 // The plan's warnings came first, and the review showed them.
                 for warning in updated.warnings.iter().skip(ready.warnings().len()) {
-                    body = body.push(text(warning).size(13).color(palette.warning));
+                    body = body.push(
+                        text(language::message(warning).whole())
+                            .size(13)
+                            .color(palette.warning),
+                    );
                 }
             }
             _ => {}
@@ -736,7 +745,7 @@ pub(crate) struct PlanJob {
 }
 
 impl PlanJob {
-    pub(crate) fn run(self, keyring: &dyn Keyring, client: Client) -> Result<Planned, String> {
+    pub(crate) fn run(self, keyring: &dyn Keyring, client: Client) -> Result<Planned, Saying> {
         plan_with_options(
             &self.paths,
             keyring,
@@ -752,7 +761,7 @@ impl PlanJob {
         task::blocking(
             move || {
                 let client =
-                    wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
+                    wineo_core::gog::client_from_env().map_err(|error| Saying::top(&error))?;
                 self.run(&keyring(), client)
             },
             move |result| Event::Planned(generation, result),
@@ -796,7 +805,7 @@ pub(crate) fn plan_with(
     client: Client,
     name: &str,
     token: &Token,
-) -> Result<Planned, String> {
+) -> Result<Planned, Saying> {
     plan_with_options(paths, keyring, client, name, Options::default(), token)
 }
 
@@ -810,13 +819,13 @@ pub(crate) fn plan_with_options(
     name: &str,
     options: Options,
     token: &Token,
-) -> Result<Planned, String> {
-    let mut session = Session::open(paths, keyring, client).map_err(|error| error.to_string())?;
+) -> Result<Planned, Saying> {
+    let mut session = Session::open(paths, keyring, client).map_err(|error| Saying::top(&error))?;
     let logged_out = session.is_none();
     let typed = options.password.is_some();
     let planned = core_galaxy::plan_update(paths, session.as_mut(), name, options, token);
     if token.is_canceled() {
-        return Err(canceled_message(paths, name));
+        return Err(canceled_message(paths, name).into());
     }
     if let Err(error) = &planned
         && let Some(GalaxyError::NeedsPassword { title, branch, .. }) =
@@ -835,7 +844,7 @@ pub(crate) fn plan_with_options(
         return Ok(Planned::Refused {
             title: title.clone(),
             branch: branch.clone(),
-            message: refused.to_string(),
+            message: Saying::top(refused),
         });
     }
     match planned {
@@ -863,7 +872,7 @@ pub(crate) fn plan_with_options(
                     Some(AccountError::LoggedOut)
                 ) =>
         {
-            Err(self::logged_out())
+            Err(self::logged_out().into())
         }
         Err(error) => Err(planning_failed(paths, name, &error)),
     }
@@ -883,24 +892,15 @@ fn canceled_message(paths: &Paths, name: &str) -> String {
 /// operation when the folder has a journal. A Galaxy install's journal can't
 /// be finished here, so it says to use the library instead of core's
 /// refusal.
-fn planning_failed(paths: &Paths, name: &str, error: &anyhow::Error) -> String {
-    let message = format!("{error:#}");
+fn planning_failed(paths: &Paths, name: &str, error: &anyhow::Error) -> Saying {
+    let message = Saying::of(error);
     let Some(journal) = update::journal_of(paths, name) else {
         return message;
     };
     if journal.kind == JournalKind::Install && journal.target.track == Track::Galaxy {
-        return tr!("gog-install-didnt-finish", name = name);
+        return tr!("gog-install-didnt-finish", name = name).into();
     }
-    with_hint(&message, &finish_hint(journal.kind, name))
-}
-
-/// `message` ending with `hint`, once.
-fn with_hint(message: &str, hint: &str) -> String {
-    if message.contains(hint) {
-        return message.to_owned();
-    }
-    let sep = if message.ends_with('.') { "" } else { "." };
-    format!("{message}{sep} {hint}")
+    message.with_hint(finish_hint(journal.kind, name))
 }
 
 /// Applies `pending`, sending a status line for each step and about ten a
@@ -914,7 +914,7 @@ pub(crate) fn apply_with(
     mut say: impl FnMut(String),
 ) -> Result<Updated, Failure> {
     let mut session = Session::open(paths, keyring, client)
-        .map_err(|error| Failure::Failed(error.to_string()))?;
+        .map_err(|error| Failure::Failed(Saying::top(&error)))?;
     let logged_out = session.is_none();
     let mut reporter = Reporter::new(pending.product_labels(), PROGRESS_INTERVAL);
     update::apply(paths, session.as_mut(), pending, token, |step| {
@@ -935,9 +935,9 @@ pub(crate) fn apply_with(
                 Some(AccountError::LoggedOut)
             )
         {
-            return Failure::Failed(self::logged_out());
+            return Failure::Failed(self::logged_out().into());
         }
-        Failure::Failed(format!("{error:#}"))
+        Failure::Failed(Saying::of(&error))
     })
     .map_err(|failure| hinted(paths, pending.environment(), failure))
 }
@@ -968,7 +968,7 @@ pub(crate) fn apply_follow(
         if let Some(UpdateError::Canceled { journal }) = error.downcast_ref::<UpdateError>() {
             return Failure::Canceled { journal: *journal };
         }
-        Failure::Failed(format!("{error:#}"))
+        Failure::Failed(Saying::of(&error))
     })
 }
 
@@ -983,10 +983,10 @@ pub(crate) fn apply_galaxy_with(
     say: impl FnMut(String),
 ) -> Result<Updated, Failure> {
     let mut session = Session::open(paths, keyring, client)
-        .map_err(|error| Failure::Failed(error.to_string()))?;
+        .map_err(|error| Failure::Failed(Saying::top(&error)))?;
     // A Galaxy update fetches from GOG whatever it finishes.
     let Some(session) = session.as_mut() else {
-        return Err(Failure::Failed(self::logged_out()));
+        return Err(Failure::Failed(self::logged_out().into()));
     };
     let say = RefCell::new(say);
     let mut reporter = GalaxyReporter::new(PROGRESS_INTERVAL);
@@ -1008,9 +1008,10 @@ pub(crate) fn apply_galaxy_with(
                 WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
                     Some(tr!("gog-update-setup-killing"))
                 }
-                WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
-                    Some(tr!("gog-update-setup-warning", error = error.to_string()))
-                }
+                WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => Some(
+                    language::top(&error)
+                        .within(|error| tr!("gog-update-setup-warning", error = error)),
+                ),
                 _ => None,
             };
             if let Some(line) = line {
@@ -1028,14 +1029,17 @@ pub(crate) fn apply_galaxy_with(
             detail,
         }) = error.downcast_ref::<GalaxyError>()
         {
-            return Failure::Failed(tr!(
-                "gog-setup-step-failed",
-                title = title.as_str(),
-                label = label.as_str(),
-                detail = detail.as_str()
-            ));
+            return Failure::Failed(
+                tr!(
+                    "gog-setup-step-failed",
+                    title = title.as_str(),
+                    label = label.as_str(),
+                    detail = detail.as_str()
+                )
+                .into(),
+            );
         }
-        Failure::Failed(format!("{error:#}"))
+        Failure::Failed(Saying::of(&error))
     })
     .map_err(|failure| hinted(paths, plan.environment(), failure))
 }
@@ -1060,7 +1064,7 @@ fn hinted(paths: &Paths, name: &str, failure: Failure) -> Failure {
     let Some(journal) = update::journal_of(paths, name) else {
         return Failure::Failed(message);
     };
-    Failure::Failed(with_hint(&message, &finish_hint(journal.kind, name)))
+    Failure::Failed(message.with_hint(finish_hint(journal.kind, name)))
 }
 
 /// How a Windows installer that stopped on its own left things, like
@@ -1097,19 +1101,22 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
             Some(if *wizard {
                 Failure::NotStarted {
                     label: label.clone(),
-                    message,
+                    message: message.into(),
                 }
             } else {
-                Failure::Failed(message)
+                Failure::Failed(message.into())
             })
         }
         // Its own message names the CLI's way to finish it.
-        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(tr!(
-            "gog-installer-partway",
-            label = label.as_str(),
-            detail = detail.as_str(),
-            hint = finish
-        ))),
+        SetupError::Partway { label, detail, .. } => Some(Failure::Failed(
+            tr!(
+                "gog-installer-partway",
+                label = label.as_str(),
+                detail = detail.as_str(),
+                hint = finish
+            )
+            .into(),
+        )),
         _ => None,
     }
 }

@@ -402,7 +402,7 @@ fn run_parts(
                 settle(&record, GIVE_UP)
             }
             Ok(process::GroupOwnership::Unknown) => Err(Error::Unsettled(
-                "installer process ownership could not be confirmed".to_owned(),
+                Text::plain("installer process ownership could not be confirmed").into(),
             )),
             Err(cleanup) => Err(cleanup),
         };
@@ -418,9 +418,12 @@ fn run_parts(
             Err(cleanup) => Ok(Outcome::Unresolved {
                 exit_code,
                 canceled: false,
-                error: Error::Unsettled(format!(
-                    "failed to save installer process identity: {err}; {cleanup}"
-                )),
+                error: Error::Unsettled(
+                    Text::plain(format!(
+                        "failed to save installer process identity: {err}; {cleanup}"
+                    ))
+                    .into(),
+                ),
             }),
         };
     }
@@ -667,12 +670,12 @@ pub fn clean_up_timeout(global: &GlobalConfig) -> Duration {
 }
 
 /// What to tell someone when cleanup after an installer could not be confirmed.
-pub fn unresolved_message(paths: &Paths, name: &str) -> String {
+pub fn unresolved_message(paths: &Paths, name: &str) -> Text {
     let record = Runtime::new(paths, name).operation_path();
-    format!(
+    Text::plain(format!(
         "wineo could not confirm cleanup after {name}'s last installer. Check the prefix, then remove {} only after confirming nothing it started is still running",
         record.display()
-    )
+    ))
 }
 
 /// The record cleanup acts on. An unreadable record cannot identify what is

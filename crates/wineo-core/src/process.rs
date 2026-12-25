@@ -1048,10 +1048,13 @@ pub(crate) fn failed_stop(
     if settled {
         return err;
     }
-    crate::error::Error::Unsettled(format!(
-        "{unconfirmed} after: {}",
-        crate::error::chain(&err)
-    ))
+    crate::error::Error::Unsettled(
+        Text::plain(format!(
+            "{unconfirmed} after: {}",
+            crate::error::chain(&err)
+        ))
+        .into(),
+    )
 }
 
 /// Reaps `leader` through `reap` once it can be, for up to `bound`.

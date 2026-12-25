@@ -24,7 +24,7 @@ fn installs() -> Vec<InstallReport> {
         AppState::InstallQueued,
         AppState::Uninstalling,
         AppState::Unavailable(PathBuf::from("/mnt/games")),
-        AppState::Unknown("unreadable".to_owned()),
+        AppState::Unknown(wineo_core::text::Text::plain("unreadable".to_owned())),
     ]
     .into_iter()
     .map(InstallReport::from)
@@ -101,19 +101,16 @@ fn an_install_state_with_no_message_shows_as_core_names_it() {
 #[test]
 fn only_cores_empty_path_refusal_gets_the_apps_words() {
     assert_eq!(
-        target_path_error("Enter the path to the program".to_owned()),
+        target_path_error(&ExeProblem::Empty),
         "Enter the path to the program."
     );
     assert_eq!(target_path_empty(), "Enter the path to the program.");
     assert_eq!(
-        target_path_error("`game.exe` does not exist".to_owned()),
+        target_path_error(&ExeProblem::Missing("game.exe".into())),
         "`game.exe` does not exist"
     );
     wineo_l10n::with_language("en-x-pirate", || {
-        assert_eq!(
-            target_path_error("Enter the path to the program".to_owned()),
-            target_path_empty()
-        );
+        assert_eq!(target_path_error(&ExeProblem::Empty), target_path_empty());
         assert_ne!(target_path_empty(), "Enter the path to the program.");
     });
 }

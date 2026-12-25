@@ -247,11 +247,11 @@ fn dlc_state(status: &Status, id: u64) -> DlcState {
     status.dlc.iter().find(|dlc| dlc.id == id).unwrap().state
 }
 
-fn cant_compare(status: &Status) -> &str {
+fn cant_compare(status: &Status) -> String {
     assert_eq!(status.state, UpdateState::CantCompare);
     assert!(!status.applicable);
     match status.reason.as_ref().unwrap() {
-        Reason::CantCompare(why) => why,
+        Reason::CantCompare(why) => why.to_string(),
         other => panic!("expected a reason to give, got {other:?}"),
     }
 }
@@ -1088,6 +1088,7 @@ fn a_batch_reports_an_owner_whose_config_cant_be_parsed() {
     assert!(
         batch.errors[0]
             .message
+            .to_string()
             .starts_with("rimworld can't be checked: its config can't be read ("),
         "{:?}",
         batch.errors[0]
@@ -1119,7 +1120,9 @@ fn old_details_stand_in_with_their_warning() {
     assert_eq!(status.state, UpdateState::UpToDate);
     assert_eq!(status.warnings.len(), 1);
     assert!(
-        status.warnings[0].starts_with("Couldn't refresh GOG product details: "),
+        status.warnings[0]
+            .to_string()
+            .starts_with("Couldn't refresh GOG product details: "),
         "{:?}",
         status.warnings
     );
@@ -1188,6 +1191,7 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
     assert!(
         batch.errors[0]
             .message
+            .to_string()
             .contains(&file.display().to_string()),
         "{:?}",
         batch.errors[0]
@@ -1197,6 +1201,7 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
     assert!(
         batch.errors[1]
             .message
+            .to_string()
             .starts_with("Couldn't get GOG product details: ")
     );
     // The same answers `check` gives for them.
@@ -1208,7 +1213,10 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
         assert_eq!(error.id, Some(id));
         assert_eq!(error.message, fx.check(name).unwrap_err().to_string());
         // With an unreadable state file about, any of them could be theirs.
-        assert!(error.message.contains("can't be checked"), "{error:?}");
+        assert!(
+            error.message.to_string().contains("can't be checked"),
+            "{error:?}"
+        );
     }
     assert_eq!(fx.state(&rimworld), rimworld);
     assert_eq!(fx.state(&disco), disco);
@@ -1254,7 +1262,12 @@ fn a_batch_reports_a_lost_state_once() {
     let elsewhere = &batch.errors[1];
     assert_eq!(elsewhere.environment.as_deref(), Some("elsewhere"));
     assert_eq!(elsewhere.id, Some(9));
-    assert!(elsewhere.message.contains("GOG state is missing"));
+    assert!(
+        elsewhere
+            .message
+            .to_string()
+            .contains("GOG state is missing")
+    );
     assert_eq!(
         elsewhere.message,
         fx.check("elsewhere").unwrap_err().to_string()

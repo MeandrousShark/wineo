@@ -147,7 +147,11 @@ fn the_background_check_asks_only_when_logged_in_and_marks_cards() {
     checked_since(&mut app, &asked, Ok(Some(batch)));
     assert!(app.epic_update_action("offline-game"));
     // A failure only goes to the terminal.
-    checked_since(&mut app, &HashMap::new(), Err("no network".to_owned()));
+    checked_since(
+        &mut app,
+        &HashMap::new(),
+        Err("no network".to_owned().into()),
+    );
     assert!(app.error.is_none());
     assert!(epic.sweep().is_empty());
 

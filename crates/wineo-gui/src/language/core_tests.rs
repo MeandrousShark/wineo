@@ -147,6 +147,88 @@ fn the_toast_ends_with_notes_that_couldnt_be_saved() {
     assert_eq!(text.matches("last").count(), 1, "{text}");
 }
 
+/// However a warning is put together with the app's own words, its notes come
+/// once, after all of them, and its words are in the language it's drawn in.
+#[test]
+fn a_saying_keeps_notes_that_couldnt_be_saved_last() {
+    let warning = || Saying::from(restore_warning().remove(0));
+    let other = || Saying::from("Own words".to_owned());
+    let sayings = [
+        warning().with_hint("Do this.".to_owned()),
+        Saying::Stopped(Box::new(warning())),
+        Saying::lines(vec![warning(), other()]),
+        Saying::lines(vec![warning(), other()]).with_hint("Do this.".to_owned()),
+    ];
+    for saying in sayings {
+        for saying in [saying.clone(), saying.one_line()] {
+            let english = saying.whole();
+            assert_eq!(english, saying.english());
+            assert_eq!(english.matches("last").count(), 1, "{english}");
+            with_language(PSEUDO, || {
+                let text = saying.whole();
+                ends_with_notes(&text, "");
+                assert!(!text.contains("couldn't be saved"), "{text}");
+                let text = saying.within(|text| format!("<{text}>"));
+                ends_with_notes(&text, ">");
+            });
+        }
+    }
+    let lines = Saying::lines(vec![warning(), other()]).one_line();
+    with_language(PSEUDO, || {
+        let text = lines.whole();
+        let sentence = text.strip_suffix(NOTES).unwrap();
+        assert_eq!(sentence.matches('\n').count(), 1, "{text}");
+        assert!(sentence.ends_with("Own words\n"), "{text}");
+    });
+}
+
+/// Art that failed with its desktop entries is one sentence around two.
+#[test]
+fn two_failures_in_one_sentence_keep_their_notes_last() {
+    use crate::flow::artwork::{EntriesError, FetchError};
+    let [art, entry] = [restore_warning, replaced_warning].map(|made| made().remove(0));
+    let error = FetchError::Other(art.into()).with_entries(&EntriesError::Failed(entry.into()));
+    // It's one string from here on, made in English in this test.
+    let text = error.saying().whole();
+    assert_eq!(text.matches("last").count(), 2, "{text}");
+    let text = with_language(PSEUDO, || {
+        let art = Saying::from(restore_warning().remove(0));
+        let entry = Saying::from(replaced_warning().remove(0));
+        let error = FetchError::Other(art).with_entries(&EntriesError::Failed(entry));
+        error.saying().whole()
+    });
+    assert!(text.ends_with(&format!("]\n{NOTES}\n{NOTES}")), "{text}");
+}
+
+/// The log is English whatever the app speaks.
+#[test]
+fn the_logs_lines_stay_english() {
+    use crate::gog_library::unchecked;
+    let error = wineo_core::Error::ExeNotFound("game.exe".into());
+    let saying = Saying::top(&error);
+    with_language(PSEUDO, || {
+        assert_ne!(saying.whole(), error.to_string());
+        assert_eq!(
+            unchecked("GOG", Some("a"), &saying),
+            format!("wineo-gui: couldn't check a for GOG updates: {error}")
+        );
+        assert_eq!(
+            unchecked("Epic", None, &saying),
+            format!("wineo-gui: couldn't check for Epic updates: {error}")
+        );
+    });
+}
+
+/// The finished copy says its own sentence around each warning.
+#[test]
+fn a_finished_copys_warning_ends_with_its_notes() {
+    use crate::portable_page::tests::finished_with;
+    let home = Home::new();
+    let warning = restore_warning().remove(0);
+    let text = with_language(PSEUDO, || finished_with(&home.paths, warning));
+    ends_with_notes(&text, "]");
+}
+
 /// Two warnings in one toast keep their notes apart, after every sentence.
 #[test]
 fn a_toast_puts_every_sentence_before_any_notes() {

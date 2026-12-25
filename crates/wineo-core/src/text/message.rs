@@ -78,6 +78,17 @@ pub struct Worded {
     pub(super) held: Option<String>,
 }
 
+/// A front end's own words, where core's go too.
+impl From<String> for Worded {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            excerpt: None,
+            held: None,
+        }
+    }
+}
+
 impl Worded {
     /// The message on its own, with any excerpt after it.
     pub fn whole(self) -> String {
@@ -108,6 +119,46 @@ impl Worded {
         excerpts.extend(self.excerpt);
         said
     }
+
+    /// `within` for a sentence that goes on into another, with what must come
+    /// last still apart from it.
+    pub fn inside(self, sentence: impl FnOnce(String) -> String) -> Self {
+        let held = self.held.clone();
+        let mut excerpts = Vec::new();
+        let text = self.within_apart(&mut excerpts, sentence);
+        // Left out of the sentence, it's the excerpt from here on.
+        let held = held.filter(|held| !excerpts.contains(held));
+        Self {
+            text,
+            excerpt: joined(excerpts),
+            held,
+        }
+    }
+
+    /// On one line, all but what comes last.
+    pub fn one_line(mut self) -> Self {
+        self.text = crate::error::one_line(self.text);
+        self
+    }
+
+    /// Each on a line of its own, with every excerpt after them all.
+    pub fn lines(lines: impl IntoIterator<Item = Self>) -> Self {
+        let (mut texts, mut excerpts, mut held) = (Vec::new(), Vec::new(), Vec::new());
+        for line in lines {
+            texts.push(line.text);
+            excerpts.extend(line.excerpt);
+            held.extend(line.held);
+        }
+        Self {
+            text: texts.join("\n"),
+            excerpt: joined(excerpts),
+            held: joined(held),
+        }
+    }
+}
+
+fn joined(excerpts: Vec<String>) -> Option<String> {
+    (!excerpts.is_empty()).then(|| excerpts.join("\n"))
 }
 
 impl Message {
@@ -186,6 +237,12 @@ impl Message {
         self.0.english = touch.apply(&self.0.english);
         self.0.touches.push(touch);
         self
+    }
+
+    /// The finished English, borrowed.
+    #[cfg(test)]
+    pub(crate) fn english(&self) -> &str {
+        &self.0.english
     }
 
     /// The message in `language`, or all of it in English when any part of it
@@ -271,7 +328,9 @@ impl Arg {
         match self {
             Self::Text(text) => text.0.excerpts(found),
             Self::Message(message) => message.excerpts(found),
-            Self::List(items) => items.iter().for_each(|item| item.excerpts(found)),
+            Self::List(items) | Self::Lines(items) => {
+                items.iter().for_each(|item| item.excerpts(found))
+            }
             Self::Word(_) | Self::Path(_) | Self::Count(_) => {}
         }
     }
@@ -322,9 +381,15 @@ impl PartialEq<&str> for Message {
     }
 }
 
+impl PartialEq<String> for Message {
+    fn eq(&self, other: &String) -> bool {
+        self.0.english == *other
+    }
+}
+
 impl From<Text> for Message {
     fn from(text: Text) -> Self {
-        Self::new(text.to_string(), vec![Layer::Text(text.0)])
+        Self::new(text.to_string(), vec![Layer::Text(*text.0)])
     }
 }
 

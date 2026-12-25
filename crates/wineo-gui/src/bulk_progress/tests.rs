@@ -431,7 +431,7 @@ fn a_batch_that_fails_puts_each_game_back_to_its_own_value() {
 
 #[test]
 fn a_notice_names_three_counts_the_rest_and_gives_the_first_reason() {
-    let failed: Vec<(String, String)> = [
+    let failed: Vec<(String, crate::language::Saying)> = [
         ("Hades", "disk full"),
         ("Celeste", "permission denied"),
         ("Tunic", "disk full"),
@@ -439,7 +439,7 @@ fn a_notice_names_three_counts_the_rest_and_gives_the_first_reason() {
         ("Limbo", "no space"),
     ]
     .into_iter()
-    .map(|(title, reason)| (title.to_owned(), reason.to_owned()))
+    .map(|(title, reason)| (title.to_owned(), reason.into()))
     .collect();
     assert_eq!(
         failure_notice(&failed, 6),

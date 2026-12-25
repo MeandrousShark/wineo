@@ -16,6 +16,7 @@ use crate::files;
 use crate::name;
 use crate::operation::{Locks, Operation};
 use crate::paths::Paths;
+use crate::text::Message;
 
 use super::ImportedSettings;
 
@@ -148,7 +149,7 @@ pub fn register_native(
     paths: &Paths,
     name: &str,
     settings: &ImportedSettings,
-    mut warnings: impl FnMut(String),
+    warnings: impl FnMut(Message),
 ) -> Result<(Environment, Option<EnvironmentIdentity>)> {
     if !name::is_valid(name) {
         bail!("invalid environment name `{name}`");
@@ -160,9 +161,7 @@ pub fn register_native(
     let text = native_config_text(&stored_settings(paths, settings)?)?;
     let _operation = Locks::new(paths).acquire(Operation::Create, name, &[])?;
     let environment = write_native_config(paths, name, &text)?;
-    let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
-        warnings(warning.to_string())
-    });
+    let stamped = crate::library_lifecycle::fresh_warning(paths, name, warnings);
     Ok((
         environment,
         EnvironmentIdentity::created(paths, name, stamped),

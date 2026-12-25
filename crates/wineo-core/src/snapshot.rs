@@ -166,7 +166,10 @@ pub fn check_recovery_marker(paths: &Paths, name: &str) -> crate::Result<()> {
     if exists {
         return Err(crate::Error::ConfigInvalid {
             path: paths.environment_config(name),
-            message: format!("interrupted snapshot restore; run `wineo snapshot recover {name}`"),
+            message: Text::plain(format!(
+                "interrupted snapshot restore; run `wineo snapshot recover {name}`"
+            ))
+            .into(),
         });
     }
     Ok(())

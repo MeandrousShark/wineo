@@ -1,5 +1,6 @@
 use crate::ui::text_input;
 use std::path::PathBuf;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::widget::{column, container, row, text};
 use iced::{Element, Fill, Task, border};
@@ -13,24 +14,24 @@ use wineo_core::runners::Runners;
 
 use super::frame;
 use crate::chips::input_style;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    SourceLoaded(Result<bool, String>),
+    SourceLoaded(Result<bool, Saying>),
     Name(String),
     Destination(String),
     PickDestination,
-    DestinationPicked(u64, Result<Option<PathBuf>, String>),
+    DestinationPicked(u64, Result<Option<PathBuf>, Saying>),
     Review,
-    ReviewLoaded(u64, Result<Box<Review>, String>),
+    ReviewLoaded(u64, Result<Box<Review>, Saying>),
     Progress(u64, String),
-    Warning(u64, String),
+    Warning(u64, CoreMessage),
     Clone,
-    CloneFinished(u64, Result<String, String>),
+    CloneFinished(u64, Result<String, Saying>),
     Dependencies(bool),
     KeepEditing,
     Discard,
@@ -62,8 +63,8 @@ pub(crate) struct Page {
     native: Option<bool>,
     review: Option<Review>,
     step: Step,
-    error: Option<String>,
-    warning: Option<String>,
+    error: Option<Saying>,
+    warning: Option<Saying>,
     status: String,
     show_dependencies: bool,
     dirty: bool,
@@ -107,7 +108,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Saying::top_of(&error))
             },
             Event::SourceLoaded,
         );
@@ -190,7 +191,7 @@ impl Page {
             }
             Event::Warning(generation, warning) => {
                 if generation == self.generation {
-                    self.warning = Some(warning);
+                    self.warning = Some(warning.into());
                 }
                 Task::none()
             }
@@ -283,10 +284,10 @@ impl Page {
         ]
         .spacing(18);
         if let Some(error) = &self.error {
-            content = content.push(text(error.as_str()).size(13).color(palette.danger));
+            content = content.push(text(error.whole()).size(13).color(palette.danger));
         }
         if let Some(warning) = &self.warning {
-            content = content.push(text(warning.as_str()).size(13).color(palette.warning));
+            content = content.push(text(warning.whole()).size(13).color(palette.warning));
         }
         // Back goes with the forward action, so neither shows while a review is
         // still being prepared.
@@ -522,7 +523,7 @@ impl Page {
             return Task::none();
         }
         if self.name.trim().is_empty() {
-            self.error = Some(tr!("flow-clone-name-needed"));
+            self.error = Some(tr!("flow-clone-name-needed").into());
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
@@ -543,7 +544,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::ReviewLoaded(generation, result.map(Box::new)),
         )
@@ -613,7 +614,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| Saying::top_of(&error))
             },
             move |result| Event::CloneFinished(generation, result),
         );

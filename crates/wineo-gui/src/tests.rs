@@ -1328,8 +1328,10 @@ fn steam_install_changes_swap_the_card_between_color_and_grayscale() {
     assert_eq!(app.images.shown(&key, true), Some(&gray));
     assert!(!app.images.contains(&key, false));
 
-    card.steam.as_mut().unwrap().install =
-        wineo_core::steam::AppState::Unknown("Missing Steam".to_owned()).into();
+    card.steam.as_mut().unwrap().install = wineo_core::steam::AppState::Unknown(
+        wineo_core::text::Text::plain("Missing Steam".to_owned()),
+    )
+    .into();
     app.merge(vec![card]);
     assert_eq!(app.images.shown(&key, false), Some(&gray));
     let _ = app.load_visible_art();
@@ -1583,7 +1585,10 @@ fn uninstall_is_offered_only_for_installed_steam_games() {
         steam_card("queued", AppState::InstallQueued),
         steam_card("installing", AppState::Installing(Some(5))),
         steam_card("uninstalling", AppState::Uninstalling),
-        steam_card("missing", AppState::Unknown("Steam isn't found".into())),
+        steam_card(
+            "missing",
+            AppState::Unknown(wineo_core::text::Text::plain("Steam isn't found")),
+        ),
         broken,
         wine,
         native,
@@ -2718,7 +2723,7 @@ fn gui_cancel_interrupts_a_real_before_hook() {
         .expect("before hook should be canceled");
     assert!(matches!(
         error.downcast_ref::<wineo_core::Error>(),
-        Some(wineo_core::Error::Canceled("launch"))
+        Some(wineo_core::Error::Canceled(wineo_core::error::Work::Launch))
     ));
     assert!(locks.busy_with("game").unwrap().is_none());
 }
@@ -2747,7 +2752,7 @@ fn after_cleanup_preserves_canceled_launch_error_suppression() {
     let _ = app.update(Message::CancelStart);
     let _ = app.update(Message::AfterHookPhase("game".into(), Token::new()));
     assert!(app.operation.as_ref().unwrap().cancelled);
-    let error = anyhow::Error::new(wineo_core::Error::Canceled("launch"));
+    let error = anyhow::Error::new(wineo_core::Error::Canceled(wineo_core::error::Work::Launch));
     let _ = app.update(Message::StartFinished(
         "game".into(),
         Err(PanelError::from_error(&error)),

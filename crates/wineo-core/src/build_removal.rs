@@ -15,18 +15,95 @@ use crate::environment::{self, Environment};
 use crate::error::{Error, IoContext, Result};
 use crate::files;
 use crate::paths::Paths;
-use crate::report::OverviewError;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Templates;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 /// Listing skips and reports unreadable configs, like an environment overview.
 /// Removal refuses on them instead, see `refuse_unreadable`.
 #[derive(Debug, Default)]
 pub struct Uses {
-    pub labels: Vec<String>,
-    pub errors: Vec<OverviewError>,
+    /// In the order of their English labels.
+    pub users: Vec<User>,
+    pub errors: Vec<Unreadable>,
+}
+
+#[cfg(test)]
+impl Uses {
+    fn labels(&self) -> Vec<String> {
+        self.users.iter().map(User::to_string).collect()
+    }
+}
+
+/// Who uses a build.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct User {
+    pub who: Who,
+    /// What its config asks for, like `latest`, when that isn't the build's
+    /// own name.
+    pub asked: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Who {
+    Environment(String),
+    Template(String),
+    GlobalDefault,
+    /// A run going on, or lost, of this environment.
+    Run(String),
+    /// An installer that never confirmed it was done with this environment.
+    Installer(String),
+}
+
+impl User {
+    pub fn text(&self) -> Text {
+        let user = match &self.who {
+            Who::Environment(name) => Text::plain(name),
+            Who::Template(name) => text!("core-build-user-template", name),
+            Who::GlobalDefault => text!("core-build-user-default"),
+            Who::Run(name) => text!("core-build-user-run", name),
+            Who::Installer(name) => text!("core-build-user-installer", name),
+        };
+        match &self.asked {
+            Some(asked) => text!("core-build-user-asked", user, asked),
+            None => user,
+        }
+    }
+}
+
+impl From<Who> for User {
+    fn from(who: Who) -> Self {
+        Self { who, asked: None }
+    }
+}
+
+impl std::fmt::Display for User {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+/// A config that can't be read, so whether it uses a build isn't known.
+#[derive(Debug, Clone)]
+pub struct Unreadable {
+    pub config: Config,
+    pub error: Message,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Config {
+    Environment(String),
+    Template(String),
+}
+
+impl Config {
+    pub fn path(&self, paths: &Paths) -> PathBuf {
+        match self {
+            Self::Environment(name) => paths.environment_config(name),
+            Self::Template(name) => paths.templates_dir().join(format!("{name}.toml")),
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -78,8 +155,8 @@ pub fn uses_all(paths: &Paths) -> Result<HashMap<(Kind, String), Uses>> {
 
 #[derive(Default)]
 struct UsesIndex {
-    labels: HashMap<(Kind, String), Vec<String>>,
-    errors: Vec<OverviewError>,
+    users: HashMap<(Kind, String), Vec<User>>,
+    errors: Vec<Unreadable>,
 }
 
 impl UsesIndex {
@@ -93,7 +170,7 @@ impl UsesIndex {
         }
         let mut resolved = HashMap::new();
         let mut result = Self::default();
-        let mut reference = |kind: Kind, subject: &str, asked: &str, selected: &str| {
+        let mut reference = |kind: Kind, who: Who, asked: &str, selected: &str| {
             let concrete =
                 resolved
                     .entry((kind, selected.to_owned()))
@@ -106,16 +183,16 @@ impl UsesIndex {
                     });
             // An explicit reference counts even when its build is currently unusable.
             result
-                .labels
+                .users
                 .entry((kind, selected.to_owned()))
                 .or_default()
-                .push(reference_label(subject, asked, selected));
+                .push(user(who.clone(), asked, selected));
             if let Some(concrete) = concrete.as_deref().filter(|name| *name != selected) {
                 result
-                    .labels
+                    .users
                     .entry((kind, concrete.to_owned()))
                     .or_default()
-                    .push(reference_label(subject, asked, concrete));
+                    .push(user(who, asked, concrete));
             }
         };
         for name in environment::names(paths)? {
@@ -129,14 +206,14 @@ impl UsesIndex {
                                 Kind::Vkd3d => wine.vkd3d.as_deref(),
                             };
                             if let Some(asked) = asked {
-                                reference(*kind, &name, asked, asked);
+                                reference(*kind, Who::Environment(name.clone()), asked, asked);
                             }
                         }
                     }
                 }
-                Err(err) => result.errors.push(OverviewError {
-                    name,
-                    message: format!("{:#}", anyhow::Error::from(err)),
+                Err(err) => result.errors.push(Unreadable {
+                    config: Config::Environment(name),
+                    error: Message::of_error(&err),
                 }),
             }
         }
@@ -146,9 +223,9 @@ impl UsesIndex {
             let template = match templates.resolve(&row.name) {
                 Ok(template) => template,
                 Err(err) => {
-                    result.errors.push(OverviewError {
-                        name: format!("template {}", row.name),
-                        message: format!("{:#}", anyhow::Error::from(err)),
+                    result.errors.push(Unreadable {
+                        config: Config::Template(row.name),
+                        error: Message::of_error(&err),
                     });
                     continue;
                 }
@@ -172,14 +249,14 @@ impl UsesIndex {
                         } else {
                             asked
                         };
-                    reference(*kind, &format!("template {}", row.name), asked, selected);
+                    reference(*kind, Who::Template(row.name.clone()), asked, selected);
                 }
             }
         }
         if kinds.contains(&Kind::Runner) {
             reference(
                 Kind::Runner,
-                "global default runner",
+                Who::GlobalDefault,
                 &global.defaults.runner,
                 &global.defaults.runner,
             );
@@ -190,33 +267,33 @@ impl UsesIndex {
                     && let Some(runner) = status.run.as_ref().and_then(|r| r.runner.as_ref())
                 {
                     result
-                        .labels
+                        .users
                         .entry((Kind::Runner, runner.name().to_owned()))
                         .or_default()
-                        .push(format!("active run {name}"));
+                        .push(Who::Run(name).into());
                 }
             }
             for (name, kind, recorded) in crate::installer::unresolved_builds(paths)? {
                 if kind == Kind::Runner {
                     result
-                        .labels
+                        .users
                         .entry((kind, recorded))
                         .or_default()
-                        .push(format!("installer {name}"));
+                        .push(Who::Installer(name).into());
                 }
             }
         }
-        for labels in result.labels.values_mut() {
-            labels.sort();
-            labels.dedup();
+        for users in result.users.values_mut() {
+            users.sort_by_cached_key(User::to_string);
+            users.dedup();
         }
         Ok(result)
     }
 
     fn take(&mut self, kind: Kind, name: &str) -> Uses {
         Uses {
-            labels: self
-                .labels
+            users: self
+                .users
                 .remove(&(kind, name.to_owned()))
                 .unwrap_or_default(),
             errors: self.errors.clone(),
@@ -224,11 +301,10 @@ impl UsesIndex {
     }
 }
 
-fn reference_label(subject: &str, asked: &str, concrete: &str) -> String {
-    if asked == concrete {
-        subject.to_owned()
-    } else {
-        format!("{subject} ({asked})")
+fn user(who: Who, asked: &str, build: &str) -> User {
+    User {
+        who,
+        asked: (asked != build).then(|| asked.to_owned()),
     }
 }
 
@@ -255,40 +331,43 @@ fn runtime_names(paths: &Paths) -> Result<Vec<String>> {
     Ok(names)
 }
 
-/// The config file behind an error name from the uses index.
-pub fn config_path(paths: &Paths, error: &OverviewError) -> PathBuf {
-    match error.name.strip_prefix("template ") {
-        Some(name) => paths.templates_dir().join(format!("{name}.toml")),
-        None => paths.environment_config(&error.name),
-    }
-}
-
 /// A config this wineo can't read may select the build, so removal can't tell
 /// the build is unused.
-pub fn refuse_unreadable(name: &str, errors: &[OverviewError]) -> Result<()> {
+pub fn refuse_unreadable(name: &str, errors: &[Unreadable]) -> Result<()> {
     if errors.is_empty() {
         return Ok(());
     }
     Err(Error::UnreadableConfigs {
         name: name.to_owned(),
-        errors: errors.iter().map(|error| error.message.clone()).collect(),
+        errors: errors.iter().map(|error| error.error.clone()).collect(),
     })
 }
 
-fn in_use(name: &str, labels: &[String]) -> Error {
-    let users = match labels {
-        [] => "another operation".to_owned(),
-        [one] => one.clone(),
-        [one, two] => format!("{one} and {two}"),
-        many => format!(
-            "{}, and {}",
-            many[..many.len() - 1].join(", "),
-            many.last().unwrap()
-        ),
-    };
+fn in_use(name: &str, users: Vec<User>) -> Error {
     Error::BuildInUse {
         name: name.to_owned(),
         users,
+    }
+}
+
+/// `Error::BuildInUse`. With no users, only another operation's lock is in
+/// the way.
+pub(crate) fn in_use_text(name: &str, users: &[User]) -> Text {
+    match users {
+        [] => text!("core-build-in-use-busy", name),
+        [user] => text!("core-build-in-use", name, user = user.text()),
+        [first, second] => text!(
+            "core-build-in-use-two",
+            name,
+            first = first.text(),
+            second = second.text()
+        ),
+        [users @ .., last] => text!(
+            "core-build-in-use-many",
+            name,
+            users = users.iter().map(User::text).collect::<Vec<_>>(),
+            last = last.text()
+        ),
     }
 }
 
@@ -333,18 +412,26 @@ fn remove_after_check(
 ) -> Result<Removed> {
     let root = directory.parent().expect("a build has a parent");
     let first = uses(paths, build)?;
-    if !first.labels.is_empty() {
-        return Err(in_use(build.name(), &first.labels));
+    if !first.users.is_empty() {
+        return Err(in_use(build.name(), first.users));
     }
     after_check();
     let Some(_guard) = build.try_exclusive()? else {
-        return Err(in_use(build.name(), &uses(paths, build)?.labels));
+        return Err(in_use(build.name(), uses(paths, build)?.users));
     };
-    let _install = InstallLock::acquire(directory)
-        .map_err(|err| Error::Unsettled(format!("{}: {err:#}", build.name())))?;
+    let _install = InstallLock::acquire(directory).map_err(|err| {
+        Error::Unsettled(
+            text!(
+                "core-build-install-lock",
+                name = build.name(),
+                error = Message::of(&err)
+            )
+            .into(),
+        )
+    })?;
     let current = uses(paths, build)?;
-    if !current.labels.is_empty() {
-        return Err(in_use(build.name(), &current.labels));
+    if !current.users.is_empty() {
+        return Err(in_use(build.name(), current.users));
     }
     // References, then held locks, then unreadable configs, so a build another
     // operation holds reports that, not an unrelated config.
@@ -355,8 +442,8 @@ fn remove_after_check(
     // Sizing can take long enough for a config to change, so check once more
     // right before the move.
     let last = uses(paths, build)?;
-    if !last.labels.is_empty() {
-        return Err(in_use(build.name(), &last.labels));
+    if !last.users.is_empty() {
+        return Err(in_use(build.name(), last.users));
     }
     refuse_unreadable(build.name(), &last.errors)?;
     let staged = move_out(directory)?;

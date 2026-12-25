@@ -16,7 +16,7 @@ use super::{
     setup,
 };
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, Input, NoInput, Prompt, Reply, Terminal, numbered};
 
@@ -369,12 +369,12 @@ fn guided_prefix<I: Input, W: Write>(
                 match prompt.text(&tr!("import-prefix-label"), Some(&source), |text| {
                     let path = paths
                         .absolute(&picker::clean_path(text))
-                        .map_err(|err| err.to_string())?;
+                        .map_err(|err| language::top(&err).whole())?;
                     if !path.is_dir() {
                         return Err(tr!("import-prefix-not-a-directory"));
                     }
                     check_bottle(paths, global, &path, runner.as_deref(), arch)
-                        .map_err(|err| format!("{err:#}"))?;
+                        .map_err(|err| language::error(&err).whole())?;
                     Ok(path.display().to_string())
                 })? {
                     Reply::Value(value) => {
@@ -466,7 +466,7 @@ fn guided_prefix<I: Input, W: Write>(
                         paths
                             .absolute(&picker::clean_path(text))
                             .map(|p| p.display().to_string())
-                            .map_err(|e| e.to_string())
+                            .map_err(|err| language::top(&err).whole())
                     },
                 )? {
                     Reply::Value(value) => {
@@ -518,8 +518,11 @@ fn guided_prefix<I: Input, W: Write>(
                 let inspection = match import::inspect(&request.source, Some(&resolved), arch) {
                     Ok(value) => value,
                     Err(error) => {
-                        prompt.say(tr!("import-cant", error = format!("{error:#}")))?;
-                        if error.to_string().contains("#arch") {
+                        prompt.say(
+                            language::error(&error)
+                                .within(|error| tr!("import-cant", error = error)),
+                        )?;
+                        if error.downcast_ref::<import::ArchUnknown>().is_some() {
                             match prompt.choose(
                                 &tr!("import-arch-question"),
                                 &tr!("import-arch-label"),
@@ -590,10 +593,10 @@ fn guided_prefix<I: Input, W: Write>(
                             }
                             Err(error) if cancel::prompted(&error) => return Err(error),
                             Err(error) => {
-                                prompt.say(tr!(
-                                    "import-failed-error",
-                                    error = format!("{error:#}")
-                                ))?;
+                                prompt
+                                    .say(language::error(&error).within(|error| {
+                                        tr!("import-failed-error", error = error)
+                                    }))?;
                                 step = Step::Source;
                             }
                         }

@@ -188,8 +188,8 @@ fn wine_clone_replaces_stale_library_entry_and_warns_when_broken() {
         events
             .iter()
             .any(|event| matches!(event, ImportProgress::Warning(warning)
-        if warning.starts_with("Can't update library.toml: ")
-        && warning.contains("it can't be read")))
+        if warning.to_string().starts_with("Can't update library.toml: ")
+        && warning.to_string().contains("it can't be read")))
     );
     assert_eq!(fs::read(&library).unwrap(), broken);
 }

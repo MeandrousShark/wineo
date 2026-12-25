@@ -25,13 +25,13 @@ use crate::cancel;
 use crate::commands::galaxy::{self, GogTrack};
 use crate::commands::gog_support::{
     Account, Reporter, ask_password, ask_wizard, finish_command, needs_password, offers_wizard,
-    password_from_stdin, usage_error, warn, with_finish_hint,
+    password_from_stdin, usage_error, warn, warn_core, with_finish_hint,
 };
 use crate::commands::setup::{self, watched_message};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker::{self, Place};
 use crate::prompt::{self, Ask, Reply, terminal};
 use crate::style;
@@ -525,10 +525,10 @@ fn print_review(paths: &Paths, plan: &Plan) {
         println!("{line}");
     }
     for warning in plan.warnings() {
-        warn(warning);
+        warn_core(warning);
     }
     for note in plan.notes() {
-        warn(note);
+        warn_core(&note.clone().into());
     }
 }
 
@@ -603,7 +603,7 @@ fn apply(
 pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
     match event {
         CreateEvent::Warning(warning) => {
-            eprintln!("{}", tr!("warning-line", message = warning.as_str()))
+            eprintln!("{}", language::warning_line(&warning))
         }
         CreateEvent::Fetching { build } => eprintln!(
             "{}",
@@ -707,7 +707,9 @@ fn stopped(
         _ if update::journal_for(paths, name, Some(plan.gog_id())).is_some() => {
             eprintln!(
                 "{}",
-                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                style::error_stderr(
+                    language::error(&error).within(|message| tr!("error-line", message = message))
+                )
             );
             finish();
             Ok(ExitCode::FAILURE)
@@ -770,13 +772,13 @@ fn report(paths: &Paths, plan: &Plan, installed: &Installed) -> anyhow::Result<(
     }
     // The plan's warnings came first, and the review already showed them.
     for warning in installed.warnings.iter().skip(plan.warnings().len()) {
-        warn(warning);
+        warn_core(warning);
     }
     let global = GlobalConfig::load(paths)?;
     let title = plan.title();
     super::extras::import(paths, &global, name, installed.gog_id, title);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
     }
     // A plan carried on after the wizard question is still the same install.
     if plan.resumes() {

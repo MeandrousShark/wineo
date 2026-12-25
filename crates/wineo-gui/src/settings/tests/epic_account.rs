@@ -86,7 +86,7 @@ fn a_legendary_download_keeps_going_when_the_page_is_left() {
         OfferEvent::Done(
             1,
             Err(Failure::Failed(
-                "the download is no longer there".to_owned(),
+                "the download is no longer there".to_owned().into(),
             )),
         ),
     ))));

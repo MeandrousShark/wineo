@@ -9,7 +9,7 @@ use wineo_core::gog::update::galaxy::listing::{self, Listing};
 use wineo_core::paths::Paths;
 
 use super::Args;
-use crate::commands::gog_support::{Account, warn};
+use crate::commands::gog_support::{Account, warn_core};
 use crate::commands::table::render_columns;
 use crate::language::tr;
 
@@ -23,7 +23,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let mut session = account.session(paths)?;
     let listing = listing::list(paths, &mut session, name, None, args.refresh, false)?;
     for warning in &listing.warnings {
-        warn(warning);
+        warn_core(warning);
     }
     if args.json {
         crate::commands::json::print(&listing_json(&listing))?;

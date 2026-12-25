@@ -5,31 +5,52 @@
 
 use toml_edit::{DocumentMut, Entry, Item, Table, Value};
 
+use crate::text::{Text, text};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Global,
     Environment,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum EditError {
-    #[error("expected KEY=VALUE, got `{0}`")]
     MissingEquals(String),
-    #[error("`{0}` is not a known setting")]
     UnknownKey(String),
-    #[error("invalid value for `{key}`: {reason}")]
-    InvalidValue { key: String, reason: String },
-    #[error("`{key}` can't be changed: {reason}")]
-    ReadOnly { key: String, reason: String },
+    InvalidValue {
+        key: String,
+        reason: Text,
+    },
+    ReadOnly {
+        key: String,
+        reason: Text,
+    },
     /// A key another command owns, with the whole refusal as its message.
-    #[error("{0}")]
-    Managed(String),
-    #[error("{0}")]
-    InvalidList(String),
+    Managed(Text),
+    InvalidList(Text),
     /// A refused value, with the whole refusal as its message.
-    #[error("{0}")]
-    Refused(String),
+    Refused(Text),
 }
+
+impl EditError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::MissingEquals(text) => text!("core-error-env-assignment", text),
+            Self::UnknownKey(key) => text!("core-error-setting-unknown", key),
+            Self::InvalidValue { key, reason } => text!("core-error-setting-invalid", key, reason),
+            Self::ReadOnly { key, reason } => text!("core-error-setting-read-only", key, reason),
+            Self::Managed(text) | Self::InvalidList(text) | Self::Refused(text) => text.clone(),
+        }
+    }
+}
+
+impl std::fmt::Display for EditError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for EditError {}
 
 /// Splits `key=value` at the first `=`.
 pub fn parse_assignment(s: &str) -> Result<(&str, &str), EditError> {
@@ -63,10 +84,10 @@ pub fn check_new_emulation(doc: &DocumentMut, set: &[(&str, &str)]) -> Result<()
     if missing.is_empty() {
         return Ok(());
     }
-    Err(EditError::Refused(format!(
+    Err(EditError::Refused(Text::plain(format!(
         "{first} needs {} in the same set.",
         missing.join(" and ")
-    )))
+    ))))
 }
 
 /// Removes `key`. Returns Ok(false) if the key is valid but wasn't present.
@@ -182,7 +203,7 @@ fn set_global(root: &mut Table, key: &str, raw: &str) -> Result<(), EditError> {
             if !matches!(raw, "native" | "flatpak") {
                 return Err(EditError::InvalidValue {
                     key: key.to_owned(),
-                    reason: format!("expected `native` or `flatpak`, got `{raw}`"),
+                    reason: Text::plain(format!("expected `native` or `flatpak`, got `{raw}`")),
                 });
             }
             if root.get(key).and_then(Item::as_str) != Some(raw) {
@@ -210,7 +231,7 @@ fn set_global(root: &mut Table, key: &str, raw: &str) -> Result<(), EditError> {
         "gog.language" => {
             crate::gog::language::validate(raw).map_err(|_| EditError::InvalidValue {
                 key: key.to_owned(),
-                reason: crate::gog::language::FORM_HINT.to_owned(),
+                reason: Text::plain(crate::gog::language::FORM_HINT),
             })?;
             let table = ensure_table(root, "gog", "gog", false)?;
             store_value(table, "language", Value::from(raw));
@@ -285,13 +306,13 @@ fn set_target(root: &mut Table, key: &str, rest: &str, raw: &str) -> Result<(), 
     if !crate::name::is_valid(name) {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("`{name}` is not a valid target name"),
+            reason: Text::plain(format!("`{name}` is not a valid target name")),
         });
     }
     let Some(field) = field else {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("set a field such as `targets.{name}.exe`"),
+            reason: Text::plain(format!("set a field such as `targets.{name}.exe`")),
         });
     };
 
@@ -392,9 +413,9 @@ fn parse_hooks_whole(key: &str, raw: &str) -> Result<Whole, EditError> {
         Err(EditError::InvalidValue {
             key: key.to_owned(),
             reason: if raw == "true" {
-                "hooks takes a [hooks] table or false, not true".to_owned()
+                Text::plain("hooks takes a [hooks] table or false, not true")
             } else {
-                "hooks takes a [hooks] table or false".to_owned()
+                Text::plain("hooks takes a [hooks] table or false")
             },
         })
     }
@@ -454,7 +475,7 @@ fn parse_hooks_field(key: &str, field: &str, raw: &str) -> Result<Value, EditErr
     if raw.trim().is_empty() {
         return Err(EditError::InvalidValue {
             key: key.to_owned(),
-            reason: "empty command".to_owned(),
+            reason: Text::plain("empty command"),
         });
     }
     parse_string_value(key, raw)
@@ -481,9 +502,9 @@ fn parse_gamescope_whole(key: &str, raw: &str) -> Result<Whole, EditError> {
         Err(EditError::InvalidValue {
             key: key.to_owned(),
             reason: if raw == "true" {
-                "gamescope takes a [gamescope] table or false, not true".to_owned()
+                Text::plain("gamescope takes a [gamescope] table or false, not true")
             } else {
-                "gamescope takes a [gamescope] table or false".to_owned()
+                Text::plain("gamescope takes a [gamescope] table or false")
             },
         })
     }
@@ -531,7 +552,7 @@ fn parse_gamescope_field(key: &str, field: &str, raw: &str) -> Result<Value, Edi
             if !allowed {
                 return Err(EditError::InvalidValue {
                     key: key.to_owned(),
-                    reason: format!("unknown {field} `{raw}`"),
+                    reason: Text::plain(format!("unknown {field} `{raw}`")),
                 });
             }
             parse_string_value(key, raw)
@@ -577,9 +598,9 @@ fn unset_environment(root: &mut Table, key: &str) -> Result<bool, EditError> {
         | "gameid" | "tags" | "winetricks" | "store" | "dxvk" | "vkd3d" | "title" | "desktop"
         | "gog_id" | "emulation" => Ok(root.remove(key).is_some()),
         "emulation.system" => unset_field(root, "emulation", "emulation", "system"),
-        "emulation.emulator" | "emulation.rom" => Err(EditError::Refused(format!(
+        "emulation.emulator" | "emulation.rom" => Err(EditError::Refused(Text::plain(format!(
             "{key} can't be unset on its own, since [emulation] needs it. Unset emulation to remove the table."
-        ))),
+        )))),
         "arch" => Err(read_only_arch()),
         "epic_id" => Err(read_only_epic_id()),
         _ => {
@@ -649,7 +670,7 @@ fn unset_target(root: &mut Table, key: &str, rest: &str) -> Result<bool, EditErr
     if !crate::name::is_valid(name) {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("`{name}` is not a valid target name"),
+            reason: Text::plain(format!("`{name}` is not a valid target name")),
         });
     }
     if let Some(field) = field
@@ -713,20 +734,20 @@ fn unset_target(root: &mut Table, key: &str, rest: &str) -> Result<bool, EditErr
 /// `gog_id` names the game folder an environment owns, so only the GOG
 /// import sets it. Unsetting it stays allowed.
 pub fn read_only_gog_id() -> EditError {
-    EditError::Managed("gog_id is set by wineo import gog.".to_owned())
+    EditError::Managed(Text::plain("gog_id is set by wineo import gog."))
 }
 
 /// `epic_id` names the Epic game an environment owns. Unlike `gog_id` it
 /// can't be unset either, since only the Epic import keeps the game's record
 /// in step with it.
 pub fn read_only_epic_id() -> EditError {
-    EditError::Managed("epic_id is set by wineo import epic.".to_owned())
+    EditError::Managed(Text::plain("epic_id is set by wineo import epic."))
 }
 
 fn read_only_arch() -> EditError {
     EditError::ReadOnly {
         key: "arch".to_string(),
-        reason: "arch is fixed when the prefix is created".to_string(),
+        reason: Text::plain("arch is fixed when the prefix is created"),
     }
 }
 
@@ -812,7 +833,7 @@ pub(crate) fn existing_table<'a>(
 fn not_a_table(key: &str) -> EditError {
     EditError::InvalidValue {
         key: key.to_string(),
-        reason: format!("`{key}` exists but isn't a table"),
+        reason: Text::plain(format!("`{key}` exists but isn't a table")),
     }
 }
 
@@ -820,7 +841,7 @@ fn validate_env_var<'a>(key: &str, var: &'a str) -> Result<&'a str, EditError> {
     if var.is_empty() || var.contains('=') || var.contains('\0') {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("`{var}` is not a valid environment variable name"),
+            reason: Text::plain(format!("`{var}` is not a valid environment variable name")),
         });
     }
     Ok(var)
@@ -830,7 +851,7 @@ fn parse_string_value(key: &str, raw: &str) -> Result<Value, EditError> {
     if raw.contains('\0') {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: "value contains a NUL byte".to_string(),
+            reason: Text::plain("value contains a NUL byte"),
         });
     }
     Ok(Value::from(raw.to_string()))
@@ -842,7 +863,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, EditError> {
         "false" => Ok(false),
         _ => Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("expected `true` or `false`, got `{raw}`"),
+            reason: Text::plain(format!("expected `true` or `false`, got `{raw}`")),
         }),
     }
 }
@@ -850,7 +871,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, EditError> {
 fn parse_count_value(key: &str, raw: &str) -> Result<Value, EditError> {
     let seconds: u32 = raw.parse().map_err(|_| EditError::InvalidValue {
         key: key.to_string(),
-        reason: format!("expected a non-negative integer, got `{raw}`"),
+        reason: Text::plain(format!("expected a non-negative integer, got `{raw}`")),
     })?;
     Ok(Value::from(i64::from(seconds)))
 }
@@ -859,7 +880,7 @@ fn parse_arch_value(key: &str, raw: &str) -> Result<Value, EditError> {
     if raw != "win64" && raw != "win32" {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("expected `win64` or `win32`, got `{raw}`"),
+            reason: Text::plain(format!("expected `win64` or `win32`, got `{raw}`")),
         });
     }
     Ok(Value::from(raw.to_string()))
@@ -869,19 +890,25 @@ fn parse_args_value(key: &str, raw: &str) -> Result<Value, EditError> {
     // The TOML parser's own message ("invalid float" and such) doesn't help here.
     let value: Value = raw.parse().map_err(|_| EditError::InvalidValue {
         key: key.to_string(),
-        reason: r#"expected a list like ["-a", "-b"]"#.to_string(),
+        reason: Text::plain(r#"expected a list like ["-a", "-b"]"#),
     })?;
     let Value::Array(array) = value else {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: format!("expected an array of strings, got a {}", value.type_name()),
+            reason: Text::plain(format!(
+                "expected an array of strings, got a {}",
+                value.type_name()
+            )),
         });
     };
     for item in array.iter() {
         if item.as_str().is_none() {
             return Err(EditError::InvalidValue {
                 key: key.to_string(),
-                reason: format!("array items must be strings, got a {}", item.type_name()),
+                reason: Text::plain(format!(
+                    "array items must be strings, got a {}",
+                    item.type_name()
+                )),
             });
         }
     }

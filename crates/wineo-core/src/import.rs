@@ -27,6 +27,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::stage::PrefixCopy;
+use crate::text::{Message, Text};
 
 mod config_text;
 mod copy;
@@ -130,7 +131,7 @@ pub struct ImportedSettings {
 /// Events emitted while checking and copying a prefix or runner tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportProgress {
-    Warning(String),
+    Warning(Message),
     /// Entries walked so far by the current source check. Each check starts
     /// counting from zero again.
     Checking {
@@ -150,6 +151,21 @@ pub enum ImportProgress {
 #[derive(Debug, thiserror::Error)]
 #[error("import cancelled")]
 pub struct Cancelled;
+
+/// The prefix's registry names no architecture, and nobody gave one.
+#[derive(Debug, thiserror::Error)]
+#[error("{} has no #arch marker; pass --arch win32 or --arch win64", .0.display())]
+pub struct ArchUnknown(PathBuf);
+
+/// The prefix is in place, but its environment couldn't be written.
+#[derive(Debug, thiserror::Error)]
+#[error("{message}")]
+pub struct Unregistered {
+    pub(crate) message: Text,
+    /// Whether importing it again where it is finishes the job. A copied
+    /// bottle outside the prefix root has to be removed first.
+    pub adopt: bool,
+}
 
 /// A record written beside a copied runner. Download receipts can use this
 /// same small JSON envelope and add provider-specific fields later.
@@ -301,12 +317,9 @@ fn inspect_impl(
     }
 
     let detected = registry_arch(&wine_prefix)?;
-    let detected_arch = detected.or(arch).ok_or_else(|| {
-        anyhow!(
-            "{} has no #arch marker; pass --arch win32 or --arch win64",
-            wine_prefix.display()
-        )
-    })?;
+    let detected_arch = detected
+        .or(arch)
+        .ok_or_else(|| anyhow::Error::new(ArchUnknown(wine_prefix.clone())))?;
     if layout == ImportLayout::Proton && detected_arch == Arch::Win32 {
         bail!("Proton prefixes must be win64: {}", wine_prefix.display());
     }
@@ -357,7 +370,7 @@ pub fn preflight(
     // the prefix root is where a copy left by a failed registration sits.
     // Before the path check, which says less in a portable folder.
     if request.adopt && bottle && !inside_prefix_root(paths, global, source)? {
-        bail!(crate::crossover::text::ADOPT_OUTSIDE_ROOT);
+        bail!(crate::crossover::text::adopt_outside_root());
     }
     paths.check_prefix(&destination)?;
     if !request.adopt {
@@ -556,29 +569,34 @@ pub fn execute_reviewed(
     let config_path = paths.environment_config(&request.name);
     // `--adopt` takes a bottle only inside the prefix root, so a copy
     // elsewhere has to go before the import can run again.
-    let retry = if bottle && !inside_prefix_root(paths, global, &destination)? {
-        format!("remove {} and retry the import", destination.display())
-    } else {
+    let adopt = !bottle || inside_prefix_root(paths, global, &destination)?;
+    let retry = if adopt {
         format!("retry this import with {}", retry_flags(settings.as_ref()))
+    } else {
+        format!("remove {} and retry the import", destination.display())
+    };
+    let unregistered = |message: String| Unregistered {
+        message: Text::plain(message),
+        adopt,
     };
     let _config_lock = lock.config(&config_path).map_err(|err| {
         if published {
-            anyhow!(
+            anyhow::Error::new(unregistered(format!(
                 "prefix {} is ready but registration could not lock {}: {err}; {retry}",
                 destination.display(),
                 config_path.display()
-            )
+            )))
         } else {
             anyhow!(err)
         }
     })?;
     if config_path.exists() {
         if published {
-            bail!(
+            bail!(unregistered(format!(
                 "prefix {} is ready, but config {} appeared after publication; {retry}",
                 destination.display(),
                 config_path.display(),
-            );
+            )));
         }
         return Err(Error::EnvironmentExists(request.name.clone()).into());
     }
@@ -592,16 +610,16 @@ pub fn execute_reviewed(
         &runner,
         &Wanted::from_config(&config),
     ) {
-        bail!(
+        bail!(unregistered(format!(
             "prefix {} is ready, but registration failed: {err}\nThen {retry}.",
             destination.display(),
-        );
+        )));
     }
     if let Err(err) = write_config_once(&config_path, &config_text) {
-        bail!(
+        bail!(unregistered(format!(
             "prefix {} is ready but registration failed: {err}; {retry}",
             destination.display(),
-        );
+        )));
     }
     if let Err(err) = operation.relabel(Operation::Configure) {
         bail!(
@@ -618,7 +636,7 @@ pub fn execute_reviewed(
         )
     })?;
     let stamped = crate::library_lifecycle::fresh_warning(paths, &request.name, |warning| {
-        progress(ImportProgress::Warning(warning.to_string()));
+        progress(ImportProgress::Warning(warning));
     });
     let identity = EnvironmentIdentity::created(paths, &request.name, stamped);
     Ok((environment, identity))
@@ -810,7 +828,7 @@ fn registry_arch(dir: &Path) -> Result<Option<Arch>> {
     for line in BufReader::new(file).lines().take(10) {
         let line = line.with_context(|| format!("failed to read {}", path.display()))?;
         if let Some(value) = line.strip_prefix("#arch=") {
-            return value.trim().parse().map(Some).map_err(|message: String| {
+            return value.trim().parse().map(Some).map_err(|message: Text| {
                 anyhow!(
                     "invalid architecture marker in {}: {message}",
                     path.display()

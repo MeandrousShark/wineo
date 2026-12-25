@@ -26,7 +26,7 @@ use wineo_core::components::Component;
 use wineo_core::config::{Arch, ArtFetch};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::{App, Message, theme};
 use choice::{Menu, MenuEvent};
 pub(crate) use editor::{Editor, NewTarget};
@@ -131,23 +131,23 @@ pub(crate) enum Event {
     /// Opens a folder picker for the Games folder.
     BrowseGamesRoot,
     /// The page's generation, the field when the picker opened, and the pick.
-    PickedGamesRoot(u64, String, Result<Option<std::path::PathBuf>, String>),
+    PickedGamesRoot(u64, String, Result<Option<std::path::PathBuf>, Saying>),
     SteamGridDbKeySetOpen,
     SteamGridDbKeySetCancel,
     SteamGridDbKeyText(steamgriddb::Secret),
     SteamGridDbKeySet,
     SteamGridDbKeyRemove,
-    SteamGridDbKeyStatusLoaded(u64, u64, Result<steamgriddb::Status, String>),
-    SteamGridDbKeySaved(u64, u64, Option<u64>, Result<steamgriddb::Saved, String>),
-    SteamGridDbKeyRemoved(u64, u64, Option<u64>, Result<steamgriddb::Removed, String>),
+    SteamGridDbKeyStatusLoaded(u64, u64, Result<steamgriddb::Status, Saying>),
+    SteamGridDbKeySaved(u64, u64, Option<u64>, Result<steamgriddb::Saved, Saying>),
+    SteamGridDbKeyRemoved(u64, u64, Option<u64>, Result<steamgriddb::Removed, Saying>),
     SteamKeySetOpen,
     SteamKeySetCancel,
     SteamKeyText(steamgriddb::Secret),
     SteamKeySet,
     SteamKeyRemove,
-    SteamKeyStatusLoaded(u64, u64, Result<steam_key::Status, String>),
-    SteamKeySaved(u64, u64, Option<u64>, Result<steam_key::Saved, String>),
-    SteamKeyRemoved(u64, u64, Option<u64>, Result<steam_key::Removed, String>),
+    SteamKeyStatusLoaded(u64, u64, Result<steam_key::Status, Saying>),
+    SteamKeySaved(u64, u64, Option<u64>, Result<steam_key::Saved, Saying>),
+    SteamKeyRemoved(u64, u64, Option<u64>, Result<steam_key::Removed, Saying>),
     /// Where the Steam key row is, to scroll it into view.
     SteamKeyLocated(u64, crate::grid_motion::CardBounds),
     /// Where the SteamGridDB key row is, to scroll it into view.
@@ -183,21 +183,21 @@ pub(crate) enum Event {
         Option<String>,
         bool,
         String,
-        Result<Option<std::path::PathBuf>, String>,
+        Result<Option<std::path::PathBuf>, Saying>,
     ),
     TargetAdd,
     /// The page's generation, the check's sequence, and the typed exe as a
     /// target holds it.
-    Resolved(u64, u64, Result<String, String>),
+    Resolved(u64, u64, Result<String, Saying>),
     /// A dropdown's list opening, moving its highlight, or closing.
     Menu(MenuEvent),
     OpenConfig,
-    Opened(Result<(), String>),
+    Opened(Result<(), Saying>),
     Loaded(u64, Snapshot),
     /// The page's generation and the check's sequence number.
     Checked(u64, u64, Texts),
     CheckFailed(u64, u64),
-    Saved(u64, Result<Report, String>),
+    Saved(u64, Result<Report, Saying>),
 }
 
 /// An edit to one target.
@@ -411,7 +411,7 @@ pub(crate) enum View {
     Loading,
     Form(Box<Editor>),
     Global(Box<global::Editor>),
-    Error(String),
+    Error(Saying),
 }
 
 /// How a finished load lands on the page.
@@ -501,8 +501,8 @@ pub(crate) struct Page {
     /// Appearance form holds with its search.
     menu: Option<Menu>,
     /// What the last save did.
-    pub(crate) notes: Vec<String>,
-    pub(crate) error: Option<String>,
+    pub(crate) notes: Vec<Saying>,
+    pub(crate) error: Option<Saying>,
     /// The error is `library.toml` refusing a write that Checkup can
     /// repair, so the bar offers Open Checkup beside it.
     pub(crate) error_checkup: bool,

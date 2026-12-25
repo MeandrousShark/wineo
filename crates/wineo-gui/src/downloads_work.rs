@@ -3,39 +3,49 @@ use std::time::Duration;
 use iced::Task;
 use iced::futures::channel::mpsc::unbounded;
 use wineo_core::build_lock::Kind;
-use wineo_core::build_removal::{self, Removed};
+use wineo_core::build_removal::{self, Removed, Unreadable};
 use wineo_core::build_update::{self, Family, Outcome, Report, Status, Step};
 use wineo_core::cancel::Token;
 use wineo_core::components::{self, Builds, Component};
 use wineo_core::config::GlobalConfig;
 use wineo_core::download::{Client, Progress, Provider, Release, Transport};
 use wineo_core::paths::Paths;
-use wineo_core::report::OverviewError;
 use wineo_core::runners::{self, Runners};
 
 use crate::download_progress::{Throttle, download_line};
 use crate::downloads_page::{Applied, Build, Checked, Event, Offer, ReleasePage, Snapshot};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::{Message, runner_label};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(100);
 
-pub(crate) fn warnings(paths: &Paths, errors: &[OverviewError]) -> Vec<String> {
+/// A warning's English, which sorts it and tells a repeat in any language,
+/// and then its words.
+type Warned = (String, String);
+
+fn warnings(paths: &Paths, errors: &[Unreadable]) -> Vec<Warned> {
     errors
         .iter()
         .map(|error| {
-            let path = build_removal::config_path(paths, error);
-            paths.contract_text(&tr!(
-                "downloads-warning-skipped",
-                path = path.display().to_string(),
-                message = wineo_core::error::one_line(&error.message)
-            ))
+            let path = error.config.path(paths).display().to_string();
+            let error = error.error.clone().one_line();
+            let english = format!("{path}: {error}");
+            let warning = language::message(&error)
+                .within(|message| tr!("downloads-warning-skipped", path = path, message = message));
+            (paths.contract_text(&english), paths.contract_text(&warning))
         })
         .collect()
 }
 
-pub(crate) fn read(paths: &Paths) -> Result<Snapshot, String> {
+/// Each build reads every config, so each warning comes once a build.
+fn said_once(mut warnings: Vec<Warned>) -> Vec<String> {
+    warnings.sort_by(|(one, _), (other, _)| one.cmp(other));
+    warnings.dedup_by(|(one, _), (other, _)| one == other);
+    warnings.into_iter().map(|(_, words)| words).collect()
+}
+
+pub(crate) fn read(paths: &Paths) -> Result<Snapshot, Saying> {
     let run = || -> anyhow::Result<Snapshot> {
         let global = GlobalConfig::load(paths)?;
         let runners = Runners::new(paths, &global)?;
@@ -52,7 +62,7 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, String> {
             snapshot.skipped.push(tr!(
                 "downloads-skipped-runner",
                 name = name.as_str(),
-                reason = reason.as_str()
+                reason = language::text(&reason.text())
             ));
         }
         for skipped in listing.external_skipped {
@@ -64,7 +74,7 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, String> {
                 "downloads-skipped-external",
                 source = skipped.source.to_string(),
                 folder = folder,
-                reason = skipped.reason.as_str()
+                reason = language::text(&skipped.reason.text())
             ));
         }
         for component in Component::ALL {
@@ -81,28 +91,28 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, String> {
                     "downloads-skipped-component",
                     component = crate::settings::component_label(component),
                     name = name.as_str(),
-                    reason = reason.describe(component)
+                    reason = language::text(&reason.describe(component))
                 ));
             }
         }
         let mut uses = build_removal::uses_all(paths);
+        let mut warned = Vec::new();
         for build in &mut snapshot.builds {
             match &mut uses {
                 Ok(uses) => {
                     let uses = uses
                         .remove(&(build.kind, build.name.clone()))
                         .unwrap_or_default();
-                    build.users = uses.labels;
-                    snapshot.warnings.extend(warnings(paths, &uses.errors));
+                    build.users = uses.users.iter().map(|user| user.text().into()).collect();
+                    warned.extend(warnings(paths, &uses.errors));
                 }
-                Err(error) => build.error = Some(paths.contract_text(&format!("{error:#}"))),
+                Err(error) => build.error = Some(Saying::top(&*error).contracted(paths)),
             }
         }
-        snapshot.warnings.sort();
-        snapshot.warnings.dedup();
+        snapshot.warnings = said_once(warned);
         Ok(snapshot)
     };
-    run().map_err(|error| paths.contract_text(&format!("{error:#}")))
+    run().map_err(|error| Saying::of(&error).contracted(paths))
 }
 
 pub(crate) fn load(generation: u64, paths: Paths) -> Task<Message> {
@@ -114,25 +124,24 @@ pub(crate) fn load(generation: u64, paths: Paths) -> Task<Message> {
 
 /// Core refuses these too, but a row that slipped through must not even
 /// start measuring or moving another launcher's files.
-fn refuse_external(build: &Build) -> Result<(), String> {
+fn refuse_external(build: &Build) -> Result<(), Saying> {
     match build.launcher {
-        Some(launcher) => Err(wineo_core::Error::ExternalBuild {
+        Some(launcher) => Err(Saying::top(&wineo_core::Error::ExternalBuild {
             name: build.name.clone(),
             launcher,
-        }
-        .to_string()),
+        })),
         None => Ok(()),
     }
 }
 
-pub(crate) fn size(paths: &Paths, build: &Build) -> Result<u64, String> {
+pub(crate) fn size(paths: &Paths, build: &Build) -> Result<u64, Saying> {
     refuse_external(build)?;
     let result = match build.kind {
         Kind::Runner => runners::size(paths, &build.name),
         Kind::Dxvk => components::size(paths, Component::Dxvk, &build.name),
         Kind::Vkd3d => components::size(paths, Component::Vkd3d, &build.name),
     };
-    result.map_err(|error| paths.contract_text(&format!("{error:#}")))
+    result.map_err(|error| Saying::top(&error).contracted(paths))
 }
 
 pub(crate) fn measure(generation: u64, paths: Paths, build: Build) -> Task<Message> {
@@ -142,14 +151,14 @@ pub(crate) fn measure(generation: u64, paths: Paths, build: Build) -> Task<Messa
     )
 }
 
-pub(crate) fn remove(paths: &Paths, build: &Build) -> Result<Removed, String> {
+pub(crate) fn remove(paths: &Paths, build: &Build) -> Result<Removed, Saying> {
     refuse_external(build)?;
     let result = match build.kind {
         Kind::Runner => runners::remove(paths, &build.name),
         Kind::Dxvk => components::remove(paths, Component::Dxvk, &build.name),
         Kind::Vkd3d => components::remove(paths, Component::Vkd3d, &build.name),
     };
-    result.map_err(|error| paths.contract_text(&format!("{error:#}")))
+    result.map_err(|error| Saying::top(&error).contracted(paths))
 }
 
 pub(crate) fn delete(generation: u64, paths: Paths, build: Build) -> Task<Message> {
@@ -163,21 +172,21 @@ pub(crate) fn list<T: Transport>(
     client: &Client<T>,
     provider: Provider,
     page: u32,
-) -> Result<ReleasePage, String> {
+) -> Result<ReleasePage, Saying> {
     client
         .list(provider, page)
         .map(|catalog| ReleasePage {
             releases: catalog.releases,
             has_more: catalog.has_more,
         })
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
 }
 
 pub(crate) fn releases(generation: u64, provider: Provider, page: u32) -> Task<Message> {
     work(
         move || {
             list(
-                &Client::new().map_err(|error| format!("{error:#}"))?,
+                &Client::new().map_err(|error| Saying::of(&error))?,
                 provider,
                 page,
             )
@@ -192,8 +201,8 @@ pub(crate) fn install<T: Transport>(
     release: &Release,
     token: &Token,
     mut progress: impl FnMut(String),
-) -> Result<Option<String>, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| format!("{error:#}"))?;
+) -> Result<Option<String>, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let mut throttle = Throttle::new(PROGRESS_INTERVAL);
     let mut already = false;
     client
@@ -215,7 +224,7 @@ pub(crate) fn install<T: Transport>(
             if canceled(&error) {
                 Ok(None)
             } else {
-                Err(paths.contract_text(&format!("{error:#}")))
+                Err(Saying::of(&error).contracted(paths))
             }
         })
 }
@@ -237,7 +246,7 @@ pub(crate) fn download(
     let task = work(
         move || {
             install(
-                &Client::new().map_err(|error| format!("{error:#}"))?,
+                &Client::new().map_err(|error| Saying::of(&error))?,
                 &paths,
                 &release,
                 &token,
@@ -261,7 +270,7 @@ pub(crate) fn check_builds<T: Transport>(
 ) -> Checked {
     let global = match GlobalConfig::load(paths) {
         Ok(global) => global,
-        Err(error) => return Checked::failed(paths.contract_text(&format!("{error:#}"))),
+        Err(error) => return Checked::failed(Saying::top(&error).contracted(paths)),
     };
     let report = build_update::check(client, paths, &global, &[], token);
     let mut checked = Checked {
@@ -277,11 +286,16 @@ pub(crate) fn check_builds<T: Transport>(
                 release,
             }),
             Status::Failed(error) if checked.canceled && canceled(&error) => {}
-            Status::Failed(error) => checked.errors.push(paths.contract_text(&tr!(
-                "downloads-check-failed",
-                provider = family.provider.label(),
-                error = format!("{error:#}")
-            ))),
+            Status::Failed(error) => checked.errors.push(
+                Saying::from(language::error(&error).within(|error| {
+                    tr!(
+                        "downloads-check-failed",
+                        provider = family.provider.label(),
+                        error = error
+                    )
+                }))
+                .contracted(paths),
+            ),
         }
     }
     checked
@@ -290,7 +304,7 @@ pub(crate) fn check_builds<T: Transport>(
 pub(crate) fn check(generation: u64, paths: Paths, token: Token) -> Task<Message> {
     task::blocking(
         move || {
-            let client = Client::new().map_err(|error| format!("{error:#}"))?;
+            let client = Client::new().map_err(|error| Saying::of(&error))?;
             Ok(check_builds(&client, &paths, &token))
         },
         move |result| {
@@ -332,7 +346,7 @@ pub(crate) fn update_builds<T: Transport>(
 ) -> Applied {
     let global = match GlobalConfig::load(paths) {
         Ok(global) => global,
-        Err(error) => return Applied::failed(paths.contract_text(&format!("{error:#}"))),
+        Err(error) => return Applied::failed(Saying::top(&error).contracted(paths)),
     };
     let report = Report {
         families: offers
@@ -362,11 +376,16 @@ pub(crate) fn update_builds<T: Transport>(
             Outcome::AlreadyThere(_) => applied.already.push(name),
             // A stopped batch says so once, not once per build it skipped.
             Outcome::Failed(error) if applied.canceled && canceled(&error) => {}
-            Outcome::Failed(error) => applied.errors.push(paths.contract_text(&tr!(
-                "downloads-download-failed",
-                name = name.as_str(),
-                error = format!("{error:#}")
-            ))),
+            Outcome::Failed(error) => applied.errors.push(
+                Saying::from(language::error(&error).within(|error| {
+                    tr!(
+                        "downloads-download-failed",
+                        name = name.as_str(),
+                        error = error
+                    )
+                }))
+                .contracted(paths),
+            ),
         }
     }
     applied
@@ -381,7 +400,7 @@ pub(crate) fn update(
     let (sender, receiver) = unbounded();
     let task = task::blocking(
         move || {
-            let client = Client::new().map_err(|error| format!("{error:#}"))?;
+            let client = Client::new().map_err(|error| Saying::of(&error))?;
             Ok(update_builds(
                 &client,
                 &paths,
@@ -404,11 +423,13 @@ pub(crate) fn update(
 }
 
 fn work<T: Send + 'static>(
-    run: impl FnOnce() -> Result<T, String> + Send + 'static,
-    done: impl Fn(Result<T, String>) -> Event + Send + 'static,
+    run: impl FnOnce() -> Result<T, Saying> + Send + 'static,
+    done: impl Fn(Result<T, Saying>) -> Event + Send + 'static,
 ) -> Task<Message> {
     task::blocking(run, move |result| Message::Downloads(done(result)))
 }
 
 #[cfg(test)]
 mod english_text;
+#[cfg(test)]
+mod tests;

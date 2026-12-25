@@ -969,7 +969,7 @@ fn open_checkup_beside_an_error_tells_a_click_from_a_key() {
     for keyboard in [true, false] {
         let mut window = prompted(|window| {
             let page = window.app.settings.as_mut().unwrap();
-            page.error = Some("library.toml".to_owned());
+            page.error = Some("library.toml".to_owned().into());
             page.error_checkup = true;
             if keyboard {
                 window.focus(view::CHECKUP_ID);

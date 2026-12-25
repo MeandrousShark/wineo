@@ -10,6 +10,7 @@ use wineo_gog::{Client, Product};
 
 use crate::files::write_unique;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// How long fetched details are used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -19,7 +20,7 @@ pub struct Details {
     pub product: Product,
     /// `Couldn't refresh GOG product details: REASON` when old details stand
     /// in, or a note that the new ones couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 /// A failed fetch with nothing cached to fall back on.
@@ -104,9 +105,9 @@ fn load_at(
                 product,
             };
             let warning = if save {
-                write_cache(&path, &cache)
-                    .err()
-                    .map(|reason| format!("Couldn't save GOG product details: {reason}"))
+                write_cache(&path, &cache).err().map(|reason| {
+                    Text::plain(format!("Couldn't save GOG product details: {reason}")).into()
+                })
             } else {
                 None
             };
@@ -123,7 +124,9 @@ fn fallback(cached: Option<Cache>, error: wineo_gog::Error) -> Result<Details, L
     match cached {
         Some(cache) => Ok(Details {
             product: cache.product,
-            warning: Some(format!("Couldn't refresh GOG product details: {error}")),
+            warning: Some(
+                Text::plain(format!("Couldn't refresh GOG product details: {error}")).into(),
+            ),
         }),
         None => Err(LoadError(error)),
     }

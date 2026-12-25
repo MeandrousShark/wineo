@@ -5,6 +5,7 @@
 //! prefix that lets `LinkTargetIDList` be stepped over, and `LinkInfo`'s local
 //! base path. The format is MS-SHLLINK.
 
+use crate::text::Text;
 use std::fmt;
 
 /// Why a `.lnk` yielded no usable target.
@@ -28,6 +29,12 @@ impl Unreadable {
             Unreadable::DriveOnly => "the shortcut runs a command rather than a program",
             Unreadable::NotAProgram => "the shortcut doesn't point at a program",
         }
+    }
+}
+
+impl Unreadable {
+    pub fn text(self) -> Text {
+        Text::plain(self.as_str())
     }
 }
 

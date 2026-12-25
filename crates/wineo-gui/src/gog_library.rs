@@ -8,7 +8,7 @@ use wineo_core::gog::folder::{self, FolderState, JournalKind};
 use wineo_core::gog::update::{self, Reason, Status, UpdateState};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
 /// What a card knows about GOG without asking GOG.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -258,7 +258,7 @@ pub(crate) fn check_task(
     crate::task::blocking(
         move || {
             let keyring = wineo_core::key_store::SystemKeyring::gog();
-            let client = wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
+            let client = wineo_core::gog::client_from_env().map_err(|error| Saying::top(&error))?;
             check_with(&paths, &keyring, client)
         },
         move |result| crate::Message::GogChecked(asked, result),
@@ -270,15 +270,15 @@ pub(crate) fn check_with(
     paths: &Paths,
     keyring: &dyn wineo_core::key_store::Keyring,
     client: wineo_core::gog::api::Client,
-) -> Result<Option<wineo_core::gog::update::Batch>, String> {
+) -> Result<Option<wineo_core::gog::update::Batch>, Saying> {
     let Some(mut session) = wineo_core::gog::account::Session::open(paths, keyring, client)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
     else {
         return Ok(None);
     };
     wineo_core::gog::update::check_all(&mut session, false)
         .map(Some)
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
 }
 
 /// What the app knows from GOG about each game: the checks' statuses and
@@ -472,7 +472,7 @@ pub(crate) fn recheck(app: &mut crate::App, name: String) -> iced::Task<crate::M
     crate::task::blocking(
         move || {
             let keyring = wineo_core::key_store::SystemKeyring::gog();
-            let client = wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
+            let client = wineo_core::gog::client_from_env().map_err(|error| Saying::top(&error))?;
             recheck_with(&paths, &keyring, client, &checked)
         },
         move |result| crate::Message::GogRechecked(name, generation, result),
@@ -485,15 +485,15 @@ pub(crate) fn recheck_with(
     keyring: &dyn wineo_core::key_store::Keyring,
     client: wineo_core::gog::api::Client,
     name: &str,
-) -> Result<Option<Box<Status>>, String> {
+) -> Result<Option<Box<Status>>, Saying> {
     let Some(mut session) = wineo_core::gog::account::Session::open(paths, keyring, client)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
     else {
         return Ok(None);
     };
     update::check(&mut session, name, false)
         .map(|status| Some(Box::new(status)))
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
 }
 
 /// Lands a check of one game asked at `generation`, like the background
@@ -502,14 +502,14 @@ pub(crate) fn rechecked(
     app: &mut crate::App,
     name: String,
     generation: u64,
-    result: Result<Option<Box<Status>>, String>,
+    result: Result<Option<Box<Status>>, Saying>,
 ) {
     match result {
         Ok(Some(status)) => {
             app.gog_updates.accept_status(&name, generation, *status);
         }
         Ok(None) => {}
-        Err(error) => eprintln!("wineo-gui: couldn't check {name} for GOG updates: {error}"),
+        Err(error) => eprintln!("{}", unchecked("GOG", Some(&name), &error)),
     }
 }
 
@@ -518,7 +518,7 @@ pub(crate) fn rechecked(
 #[cfg(test)]
 pub(crate) fn checked(
     app: &mut crate::App,
-    result: Result<Option<wineo_core::gog::update::Batch>, String>,
+    result: Result<Option<wineo_core::gog::update::Batch>, Saying>,
 ) {
     let asked = app.gog_updates.asked_all();
     checked_since(app, &asked, result);
@@ -528,7 +528,7 @@ pub(crate) fn checked(
 pub(crate) fn checked_since(
     app: &mut crate::App,
     asked: &std::collections::HashMap<String, u64>,
-    result: Result<Option<wineo_core::gog::update::Batch>, String>,
+    result: Result<Option<wineo_core::gog::update::Batch>, Saying>,
 ) {
     match result {
         Ok(Some(batch)) => {
@@ -542,7 +542,17 @@ pub(crate) fn checked_since(
             app.gog_updates.accept_batch(asked, batch.statuses);
         }
         Ok(None) => {}
-        Err(error) => eprintln!("wineo-gui: couldn't check for GOG updates: {error}"),
+        Err(error) => eprintln!("{}", unchecked("GOG", None, &error)),
+    }
+}
+
+/// The log's line for a check that failed, of one game or of them all, in
+/// English like the rest of the log.
+pub(crate) fn unchecked(store: &str, name: Option<&str>, error: &Saying) -> String {
+    let error = error.english();
+    match name {
+        Some(name) => format!("wineo-gui: couldn't check {name} for {store} updates: {error}"),
+        None => format!("wineo-gui: couldn't check for {store} updates: {error}"),
     }
 }
 
@@ -841,7 +851,10 @@ pub(crate) mod tests {
         assert!(!updatable(&level));
         assert_eq!(status_label(&level), "Up to date");
         assert_eq!(
-            level.pin_note_for(Wording::App).as_deref(),
+            level
+                .pin_note_for(Wording::App)
+                .map(|note| note.to_string())
+                .as_deref(),
             Some("Pinned to build 100 (1.2.76). Use Change to follow its branch again.")
         );
     }
@@ -1315,7 +1328,7 @@ pub(crate) mod tests {
             }
             Err(error) => checked(&mut app, Err(error)),
         }
-        checked(&mut app, Err("no network".to_owned()));
+        checked(&mut app, Err("no network".to_owned().into()));
         assert!(app.gog_updates.is_empty());
         assert!(app.error.is_none());
         assert!(app.panel_error.is_none());

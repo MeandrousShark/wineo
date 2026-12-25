@@ -687,7 +687,13 @@ fn bad_names_are_refused_before_anything_is_written() {
         assert!(matches!(error, Error::InvalidPresetName(_)), "{name:?}");
         assert_eq!(error.to_string(), message, "{name:?}");
         assert!(!fixture.paths.library_file().exists(), "{name:?}");
-        assert_eq!(preset_name_problem(name).as_deref(), Some(message));
+        assert_eq!(
+            preset_name_problem(name)
+                .as_ref()
+                .map(ToString::to_string)
+                .as_deref(),
+            Some(message)
+        );
     }
     let fixture = Fixture::new();
     assert!(set_preset(&fixture.paths, &fine, &couch()).unwrap());
@@ -703,11 +709,11 @@ fn a_typed_name_is_trimmed_then_checked() {
     );
     assert_eq!(
         normalize_preset_name("   ").unwrap_err(),
-        "Invalid preset name: can't be empty."
+        Text::plain("Invalid preset name: can't be empty.")
     );
     assert_eq!(
         normalize_preset_name("").unwrap_err(),
-        "Invalid preset name: can't be empty."
+        Text::plain("Invalid preset name: can't be empty.")
     );
     assert!(normalize_preset_name(&"y".repeat(61)).is_err());
 }

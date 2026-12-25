@@ -9,7 +9,7 @@ use rustix::process::Signal;
 
 use crate::cancel::Token;
 use crate::config::Arch;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
@@ -58,12 +58,12 @@ impl Layout {
         }
     }
 
-    pub fn describe(self) -> &'static str {
-        match self {
+    pub fn describe(self) -> Text {
+        Text::plain(match self {
             Self::Wine => "Wine prefix",
             Self::Proton => "Proton prefix",
             Self::Bottle => "CrossOver bottle",
-        }
+        })
     }
 }
 
@@ -106,7 +106,9 @@ pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
 pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
     let crossover = crate::crossover::names_crossover(runner);
     let (found, needed) = match layout(dir) {
-        Some(Layout::Bottle) if !crossover => (Layout::Bottle, "Wine or Proton prefix"),
+        Some(Layout::Bottle) if !crossover => {
+            (Layout::Bottle, Text::plain("Wine or Proton prefix"))
+        }
         Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
         _ => return Ok(()),
     };
@@ -123,8 +125,8 @@ pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
 pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: Layout) -> Error {
     let needed = match (found, needed) {
         (Layout::Bottle, _) | (_, Layout::Bottle) => needed.describe(),
-        (_, Layout::Wine) => "Wine one",
-        (_, Layout::Proton) => "Proton one",
+        (_, Layout::Wine) => Text::plain("Wine one"),
+        (_, Layout::Proton) => Text::plain("Proton one"),
     };
     Error::PrefixLayout {
         path: dir.to_owned(),
@@ -307,7 +309,7 @@ pub fn create(
     mut events: impl FnMut(PrefixEvent),
 ) -> Result<()> {
     if token.is_canceled() {
-        return Err(Error::Canceled("prefix creation"));
+        return Err(Error::Canceled(Work::PrefixCreation));
     }
     let error_log = match output {
         Output::Inherit => log,
@@ -366,7 +368,7 @@ pub fn create(
         crate::process::quiet_core_dumps(&child);
         let status = wait_for_child(child, token, || Ok(()))?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
         // Success is cxbottle's exit status. Its template writes the
         // settings checked here, and already ignores menus.
@@ -405,7 +407,7 @@ pub fn create(
         // Wine only writes the registry files once wineserver shuts down.
         runner.wait_idle_cancellable(dir, token)?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
 
         if menu_builder_disabled && is_prefix(&runner.wine_prefix(dir)) {
@@ -474,16 +476,17 @@ pub(crate) fn wait_for_child(
         .context(|| Text::plain("failed to wait for wineboot"))?;
     match ended {
         Ended::Exited => Ok(status),
-        Ended::Stopped => Err(Error::Canceled("prefix creation")),
+        Ended::Stopped => Err(Error::Canceled(Work::PrefixCreation)),
         // Without `/proc`, wait for the group number itself to go, which needs
         // none, as this always did.
         Ended::Unconfirmed => loop {
             match crate::process::group_exists(group) {
-                Some(false) => return Err(Error::Canceled("prefix creation")),
+                Some(false) => return Err(Error::Canceled(Work::PrefixCreation)),
                 Some(true) => token.wait_timeout(CHILD_POLL),
                 None => {
                     return Err(Error::Unsettled(
-                        "the canceled prefix process group could not be inspected".to_owned(),
+                        Text::plain("the canceled prefix process group could not be inspected")
+                            .into(),
                     ));
                 }
             }

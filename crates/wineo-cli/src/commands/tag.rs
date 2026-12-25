@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use wineo_core::text::Message;
 
 use clap::Subcommand;
 use clap_complete::ArgValueCompleter;
@@ -7,7 +8,7 @@ use wineo_core::settings::{self, TagChange, Tagged};
 use wineo_core::view::{CollectionError, TagOutput};
 
 use super::json;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 #[derive(clap::Args)]
@@ -81,12 +82,12 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 }
 
 /// Worded the way `list` and `stats` word theirs.
-fn message(error: wineo_core::Error) -> String {
-    format!("{:#}", anyhow::Error::from(error))
+fn message(error: wineo_core::Error) -> Message {
+    Message::of(&error.into())
 }
 
 /// One line for `name` as soon as it's done, so a long list shows progress.
-fn report(result: &Result<Tagged, String>, change: TagChange, name: &str) {
+fn report(result: &Result<Tagged, Message>, change: TagChange, name: &str) {
     let tag = change.tag();
     match (result, change) {
         (Ok(Tagged::Changed), TagChange::Add(_)) => {
@@ -103,7 +104,9 @@ fn report(result: &Result<Tagged, String>, change: TagChange, name: &str) {
         }
         (Err(message), _) => eprintln!(
             "{}",
-            style::error_stderr(tr!("error-line", message = message.as_str()))
+            style::error_stderr(
+                language::message(message).within(|message| tr!("error-line", message = message))
+            )
         ),
     }
 }

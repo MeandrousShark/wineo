@@ -142,6 +142,7 @@ mod worker;
 mod zoom;
 mod zoom_control;
 
+use crate::language::Saying;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -398,7 +399,7 @@ pub(crate) struct App {
     thumbnails: Arc<Mutex<art_picker::ThumbnailCache>>,
     failed_images: HashSet<ArtKey>,
     current_art: HashMap<PathBuf, ArtIdentity>,
-    error: Option<String>,
+    error: Option<Saying>,
     /// Why `library.toml` couldn't be used, as of the last read.
     library_problem: Option<wineo_core::library::Problem>,
     /// Writes of the Steam game record, which run after a scan.
@@ -429,7 +430,7 @@ pub(crate) struct App {
     pub(crate) force_stop_at: Option<(String, Instant)>,
     pub(crate) panel_note: Option<String>,
     pub(crate) log_view: bool,
-    log_error: Option<String>,
+    log_error: Option<Saying>,
     checkup_log_scope: Option<checkup::Scope>,
     pub(crate) log_buffer: LogBuffer,
     log_token: Option<Token>,
@@ -592,7 +593,7 @@ pub(crate) enum Message {
     /// A start that failed because the environment's CrossOver isn't usable
     /// while the other one is.
     StartNeedsSwitch(String, PanelError),
-    StopFinished(String, Result<Vec<String>, PanelError>),
+    StopFinished(String, Result<Vec<Saying>, PanelError>),
     Install,
     Uninstall(String),
     SteamRequested(String, Result<String, PanelError>),
@@ -602,7 +603,7 @@ pub(crate) enum Message {
     OpenLog,
     CloseLog,
     LogChunk(u64, String),
-    LogFinished(u64, Result<(), String>),
+    LogFinished(u64, Result<(), Saying>),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(scrollable::Viewport),
     LogFollow,
@@ -620,34 +621,34 @@ pub(crate) enum Message {
     Pressed,
     /// The mouse's Back button.
     MouseBack,
-    Loaded(Result<Vec<Card>, String>),
-    LibraryReloaded(u64, Result<Vec<Card>, String>),
+    Loaded(Result<Vec<Card>, Saying>),
+    LibraryReloaded(u64, Result<Vec<Card>, Saying>),
     /// An explicit reload's cards with `library.toml`'s problem from the
     /// same read.
     LibraryRead(
         u64,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
     /// `LibraryRead` with what's new in Steam from the same read.
     LibraryScanned(
         u64,
         Box<wineo_core::steam::Discovery>,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
     /// A write of what a scan proposed for the Steam game record finished.
-    SteamRecorded(Result<(), String>),
+    SteamRecorded(Result<(), Saying>),
     /// The banner's Import, with the app ids it showed.
     NudgeImport(Vec<String>),
     /// The banner's Dismiss, with the app ids it showed.
     NudgeDismiss(Vec<String>),
-    NudgeDismissed(Vec<String>, Result<(), String>),
+    NudgeDismissed(Vec<String>, Result<(), Saying>),
     /// An auto-import pass finished.
-    AutoImported(Result<wineo_core::steam_import::auto::Report, String>),
+    AutoImported(Result<wineo_core::steam_import::auto::Report, wineo_core::text::Message>),
     /// A retry of claims a pass couldn't take back finished, with the ids it
     /// got through.
-    ClaimsReleased(Result<Vec<String>, String>),
+    ClaimsReleased(Result<Vec<String>, Saying>),
     TrashReloaded(u64, sidebar::TrashBadge),
     Section(sidebar::Section),
     /// A sidebar row was clicked, as opposed to a keyboard shortcut.
@@ -661,7 +662,7 @@ pub(crate) enum Message {
     /// What macOS's numbered read of the switch gave.
     SystemMotionRead(u64, bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
-    ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
+    ArtLoaded(ArtKey, bool, Result<image::Handle, Saying>),
     /// A tilt of the art, gray or not, warped off the UI thread.
     ArtWarped(ArtKey, bool, art_cache::Tilt, Option<image::Handle>),
     Scrolled(scrollable::Viewport),
@@ -707,24 +708,24 @@ pub(crate) enum Message {
     GogUpdate(String),
     GogChecked(
         HashMap<String, u64>,
-        Result<Option<wineo_core::gog::update::Batch>, String>,
+        Result<Option<wineo_core::gog::update::Batch>, Saying>,
     ),
     /// One game checked again after an update changed it.
     GogRechecked(
         String,
         u64,
-        Result<Option<Box<wineo_core::gog::update::Status>>, String>,
+        Result<Option<Box<wineo_core::gog::update::Status>>, Saying>,
     ),
     /// Updates an Epic game, or finishes its interrupted work.
     EpicUpdate(String),
     EpicChecked(
         HashMap<String, u64>,
-        Result<Option<wineo_core::epic::update::Batch>, String>,
+        Result<Option<wineo_core::epic::update::Batch>, Saying>,
     ),
     EpicRechecked(
         String,
         u64,
-        Result<Option<Box<wineo_core::epic::update::Status>>, String>,
+        Result<Option<Box<wineo_core::epic::update::Status>>, Saying>,
     ),
     /// The Version picker in a GOG game's panel.
     Version(version_picker::Event),
@@ -738,20 +739,20 @@ pub(crate) enum Message {
     ContextSettings(String),
     CloseMenu,
     Flow(u64, flow::Event),
-    FlowReturned(u64, flow::Action, Result<Vec<Card>, String>),
+    FlowReturned(u64, flow::Action, Result<Vec<Card>, Saying>),
     /// `FlowReturned` with what's new in Steam from the same read.
     FlowRead(
         u64,
         flow::Action,
         Box<wineo_core::steam::Discovery>,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
     ),
     KeepWorking,
     CancelAndClose,
     ForceCloseWork,
     Remove(String),
     RemovePrefix(bool),
-    RemoveSize(u64, Result<u64, String>),
+    RemoveSize(u64, Result<u64, Saying>),
     ConfirmRemove,
     CancelRemove,
     RemoveProgress(u64, wineo_core::trash::RemoveEvent),
@@ -845,7 +846,7 @@ pub(crate) enum Message {
     /// The runner-not-found error's button.
     SwitchRunner,
     /// What moving to the other CrossOver did.
-    RunnerSwitched(Result<runner_switch::Done, String>),
+    RunnerSwitched(Result<runner_switch::Done, Saying>),
 }
 
 /// The capability list the app runs on. Tests stay on the Linux list on
@@ -2843,6 +2844,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            // The log, which is English like the rest of it.
             eprintln!("{error:#}");
             ExitCode::FAILURE
         }

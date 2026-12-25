@@ -1,0 +1,34 @@
+# Errors and core messages made into plain strings that the scan allows, one
+# site a line: file: `code`: why, or file: `code` x2: why for code the file
+# has twice. Everything else is worded in the language in effect, by
+# `language`, where it's shown.
+
+# Only the log on stderr, which no screen shows.
+dock.rs: `{error}`: the log, and AppKit's error
+epic_library.rs: `{error.message}`: the log
+gog_library.rs: `{error.message}`: the log
+gog_library.rs: `{error}` x2: the log, both a saying's English
+main.rs: `{error:#}`: the log
+worker.rs: `{warning}`: the log
+picker.rs: `{error}`: the log
+
+# In the language in effect already.
+main.rs: `{note}`: the panel's note, worded by whoever sent it
+flow/epic_install.rs: `{error}`: inside `within`, which gives it worded
+flow/heroic/view.rs: `{note}`: the app's own note on a shared prefix
+flow/heroic/view.rs: `{warning}`: the app's own review warnings
+runner_label.rs: `{note}` x2: the app's own note on a runner
+
+# The words of `Saying`, which keeps the app's own apart from core's.
+language.rs: `wineo_core::error::one_line` x2: the app's own words, and the English a saying is compared or logged by
+
+# Not a sentence for the screen.
+downloads_work.rs: `{error}`: sorts the warnings and tells repeats
+flow/emulated.rs: `{work::install_detail(*emulator, install)}`: a path or an id
+settings/load.rs: `{err}`: stands for a file's text, to tell it changed
+settings/choice.rs: `ToString::to_string`: a choice's label
+remove_work.rs: `{error}` x5: the system's words, inside the app's own
+
+# A repair's report, which core still writes as plain text.
+checkup_work.rs: `note.to_string()`: only the library's repair, a list of lines
+trash_work.rs: `note.to_string()`: only the library's repair, a list of lines

@@ -1,4 +1,5 @@
 use std::process::ExitCode;
+use wineo_core::text::Message;
 
 use clap::Subcommand;
 use clap_complete::ArgValueCompleter;
@@ -74,7 +75,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             Ok(false) => output.unchanged.push(name),
             Err(error) => output.errors.push(CollectionError {
                 name: name.clone(),
-                message: format!("{error:#}"),
+                message: Message::of(&error),
             }),
         }
     }

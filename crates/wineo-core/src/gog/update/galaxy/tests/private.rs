@@ -497,7 +497,7 @@ fn a_check_of_a_followed_private_branch_uses_the_saved_password_or_cannot_compar
     assert_eq!(
         reason,
         Reason::Password(
-            "Enter its password again with: wineo update game --branch beta".to_owned()
+            Text::plain("Enter its password again with: wineo update game --branch beta").into()
         )
     );
     // The JSON value is the sentence, as for any other can't-compare reason.
@@ -660,7 +660,7 @@ fn a_check_finding_the_saved_password_refused_says_so_and_removes_it() {
     assert_eq!(
         status.reason,
         Some(Reason::Password(
-            "GOG lists no branch beta for Fake Game, or refused its password.".to_owned()
+            Text::plain("GOG lists no branch beta for Fake Game, or refused its password.").into()
         ))
     );
     assert_eq!(fx.saved_password("beta"), None);
@@ -670,7 +670,7 @@ fn a_check_finding_the_saved_password_refused_says_so_and_removes_it() {
     assert_eq!(
         status.reason,
         Some(Reason::Password(
-            "Enter its password again with: wineo update game --branch beta".to_owned()
+            Text::plain("Enter its password again with: wineo update game --branch beta").into()
         ))
     );
 }
@@ -720,7 +720,7 @@ fn after_a_switch_whose_wipe_failed_the_new_account_never_sends_or_lists_the_old
     assert_eq!(
         status.reason,
         Some(Reason::Password(
-            "Enter its password again with: wineo update game --branch beta".to_owned()
+            Text::plain("Enter its password again with: wineo update game --branch beta").into()
         ))
     );
     // An update asks for the password.

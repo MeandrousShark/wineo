@@ -1,5 +1,6 @@
 use std::io::{self, Write};
 use std::process::ExitCode;
+use wineo_core::text::Message;
 
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
@@ -21,7 +22,7 @@ use super::import::ReturnToSourceMenu;
 use super::table::render_columns;
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
 use crate::text;
@@ -161,7 +162,9 @@ impl Notes for Data {
     /// to the import, which says a game isn't installed.
     fn require(&self) -> anyhow::Result<()> {
         match (self, self.problem()) {
-            (Data::KeyFailed(_) | Data::Failed(_), Some(problem)) => anyhow::bail!("{problem}"),
+            (Data::KeyFailed(_) | Data::Failed(_), Some(problem)) => {
+                anyhow::bail!(language::message(&problem).whole())
+            }
             _ => Ok(()),
         }
     }
@@ -172,7 +175,10 @@ impl Notes for Data {
         if hint && matches!(self, Data::NoKey) {
             eprintln!("{}", tr!("import-steam-no-key"));
         } else if let Some(problem) = self.problem() {
-            eprintln!("{}", style::warning_stderr(problem));
+            eprintln!(
+                "{}",
+                style::warning_stderr(language::message(&problem).whole())
+            );
         }
     }
 
@@ -253,12 +259,12 @@ fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<Exi
         |key| {
             let install = steam::active_for(paths, global)
                 .ok_or_else(|| anyhow::anyhow!(tr!("import-steam-not-found")))?;
-            let api = SteamApi::from_env().map_err(|error| anyhow::anyhow!("{error}"))?;
+            let api = SteamApi::from_env().map_err(|error| Message::top_error(&error))?;
             owned::check_key(&api, &install, key).map_err(|error| {
-                anyhow::anyhow!(tr!(
-                    "import-steam-key-check-failed",
-                    error = error.to_string()
-                ))
+                anyhow::anyhow!(
+                    language::top(&error)
+                        .within(|error| tr!("import-steam-key-check-failed", error = error))
+                )
             })
         },
         |key| Ok(steam::key::save_key(paths, &*keyring(), key)?),
@@ -358,7 +364,7 @@ fn imported(
     cancel: &Token,
 ) -> anyhow::Result<()> {
     for warning in &applied.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     println!(
         "{}",
@@ -403,7 +409,7 @@ fn fetch_art(
         Ok::<(), anyhow::Error>(())
     })();
     if let Err(error) = result {
-        eprintln!("{}", steamgriddb_failed(&error));
+        eprintln!("{}", steamgriddb_failed(&Message::of(&error)));
     }
     if cancel.is_canceled() {
         return Err(Canceled.into());
@@ -428,7 +434,7 @@ fn store_art(
         match identity.map_or_else(|| EnvironmentIdentity::acquire_existing(paths, name), Ok) {
             Ok(identity) => identity,
             Err(error) => {
-                let _ = writeln!(err, "{}", steamgriddb_failed(&error));
+                let _ = writeln!(err, "{}", steamgriddb_failed(&Message::top_error(&error)));
                 return;
             }
         };
@@ -444,11 +450,11 @@ fn store_art(
                     Err(error) => {
                         let line = tr!(
                             "warning-line",
-                            message = tr!(
+                            message = language::error(&error).within(|error| tr!(
                                 "import-steam-kind-art-failed",
                                 kind = kind.to_string(),
-                                error = format!("{error:#}")
-                            )
+                                error = error
+                            ))
                         );
                         let _ = writeln!(err, "{line}");
                     }
@@ -458,7 +464,7 @@ fn store_art(
         }
         Err(error) if art::environment_changed(&error) => changed = true,
         Err(error) => {
-            let _ = writeln!(err, "{}", steamgriddb_failed(&error));
+            let _ = writeln!(err, "{}", steamgriddb_failed(&Message::of(&error)));
         }
     }
     if changed {
@@ -470,10 +476,11 @@ fn store_art(
 }
 
 /// The unstyled warning for art that couldn't be fetched at all.
-fn steamgriddb_failed(error: &dyn std::fmt::Display) -> String {
+fn steamgriddb_failed(error: &Message) -> String {
     tr!(
         "warning-line",
-        message = tr!("import-steam-art-failed", error = format!("{error:#}"))
+        message =
+            language::message(error).within(|error| tr!("import-steam-art-failed", error = error))
     )
 }
 
@@ -560,11 +567,11 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
     for failure in &report.failures {
         eprintln!(
             "{}",
-            tr!(
+            language::message(&failure.reason).within(|reason| tr!(
                 "import-failed",
                 name = failure.app_id.as_str(),
-                reason = failure.reason.as_str()
-            )
+                reason = reason
+            ))
         );
     }
     if !args.dry_run {
@@ -679,7 +686,7 @@ fn guided<I: Input, W: Write>(
                     |value| {
                         steam_import::plan(paths, global, games, &game, Some(value))
                             .map(|_| value.to_owned())
-                            .map_err(|error| error.to_string())
+                            .map_err(|error| language::message(&Message::top(&error)).whole())
                     },
                 )? {
                     Reply::Value(value) => {

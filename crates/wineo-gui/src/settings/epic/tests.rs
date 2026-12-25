@@ -74,11 +74,11 @@ fn without_legendary_the_status_says_what_log_in_offers_and_logout_still_works()
         "A login is saved, but no Legendary can read it."
     );
     let python = wineo_core::epic::Error::Python.to_string();
-    let status = status_from(&epic.paths, Found::Unusable(python.clone()), &token).unwrap();
+    let status = status_from(&epic.paths, Found::Unusable(python.clone().into()), &token).unwrap();
     assert_eq!(status.legendary_label(), python);
     // No Legendary runs: wineo removes the saved login itself.
     assert_eq!(
-        logout_from(&epic.paths, Found::Unusable(python), &token).unwrap(),
+        logout_from(&epic.paths, Found::Unusable(python.into()), &token).unwrap(),
         "Removed the Epic login."
     );
     assert!(!epic.logged_in());
@@ -117,7 +117,7 @@ fn opening_asks_the_browser_only_when_legendary_is_there() {
     let mut opened = Vec::new();
     let ready = ready_from(Found::Offer(missing()), |url| opened.push(url.to_owned())).unwrap();
     assert!(matches!(ready, Ready::Offer(_)));
-    let error = ready_from(Found::Unusable("no python".to_owned()), |url| {
+    let error = ready_from(Found::Unusable("no python".to_owned().into()), |url| {
         opened.push(url.to_owned())
     })
     .unwrap_err();
@@ -171,7 +171,11 @@ fn the_form_takes_the_code_and_forgets_it() {
             1,
             sequence,
             Some(session),
-            Err("Epic didn't accept that login. Log in again and paste the new code.".to_owned()),
+            Err(
+                "Epic didn't accept that login. Log in again and paste the new code."
+                    .to_owned()
+                    .into(),
+            ),
         ),
     );
     // A failed login keeps the form for another try, empty.
@@ -333,7 +337,7 @@ fn a_failed_download_shows_why_and_a_canceled_one_shows_nothing() {
         context(),
         Event::Offer(
             sequence,
-            OfferEvent::Done(1, Err(Failure::Failed(message.clone()))),
+            OfferEvent::Done(1, Err(Failure::Failed(message.clone().into()))),
         ),
     );
     assert!(row.offer.is_none());
@@ -360,7 +364,7 @@ fn a_download_left_behind_lands_its_result_without_an_offer() {
         context(),
         Event::Offer(
             7,
-            OfferEvent::Done(3, Err(Failure::Failed("gone".to_owned()))),
+            OfferEvent::Done(3, Err(Failure::Failed("gone".to_owned().into()))),
         ),
     );
     assert_eq!(row.busy, None);
@@ -471,7 +475,7 @@ fn the_epic_row_in_each_state_is_all_from_catalogs() {
             for legendary in [
                 Program::InUse(in_use.clone()),
                 Program::Missing,
-                Program::Unusable(python.clone()),
+                Program::Unusable(python.clone().into()),
             ] {
                 row.status = Some(Status {
                     account: account.clone(),

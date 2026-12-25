@@ -18,11 +18,11 @@ use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Subject};
 use crate::hooks::Phase;
 use crate::paths::{self, Paths, fnv1a, label};
 use crate::process::Identity;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 /// A probe holds a shared lock for a moment, so taking one retries for about
 /// this long before deciding another command really holds it.
@@ -141,23 +141,8 @@ impl Operation {
     }
 
     /// How a message names this operation while it blocks another command.
-    pub fn describe(self) -> &'static str {
-        match self {
-            Operation::Create => "it is being created",
-            Operation::Remove => "it is being removed",
-            Operation::Winetricks => "winetricks is running",
-            Operation::Configure => "its prefix is being changed",
-            Operation::Launch => "a program is running in it",
-            Operation::Install => "an installer is running in it",
-            Operation::Cleanup => "what an installer left running is being stopped",
-            Operation::Snapshot => "a snapshot operation is running",
-            Operation::Copy => "it is being copied to a portable folder",
-            Operation::Trash => "its trash entry is being changed",
-            Operation::Migrate => "a GOG game is being migrated to it",
-            Operation::Update => "its GOG game is being updated",
-            Operation::Hook(Phase::Before) => "running its before hook",
-            Operation::Hook(Phase::After) => "running its after hook",
-        }
+    pub fn describe(self) -> Text {
+        text!("core-operation-doing", operation = self.as_str())
     }
 }
 
@@ -315,10 +300,10 @@ impl Guard {
 
     pub(crate) fn record_hook(&self, phase: Phase, running: Option<&Identity>) -> Result<()> {
         if self.operation != Operation::Hook(phase) {
-            return Err(Error::Unsettled(format!(
-                "{} hook requires its matching operation guard",
-                phase.as_str()
-            )));
+            return Err(Error::Unsettled(match phase {
+                Phase::Before => text!("core-operation-guard-before").into(),
+                Phase::After => text!("core-operation-guard-after").into(),
+            }));
         }
         for (file, path) in &self.files {
             let mut line = format!("{} {}", self.operation.as_str(), std::process::id());
@@ -398,7 +383,7 @@ impl LaunchReservation {
 /// One lock to take, and how a message would name what it protects.
 struct Target {
     path: PathBuf,
-    subject: String,
+    subject: Subject,
 }
 
 impl Locks {
@@ -411,7 +396,7 @@ impl Locks {
         if !take(&file, &path, false, LOCK_ATTEMPTS)? {
             if let Some(holder) = self.busy_with(name)? {
                 return Err(Error::Busy {
-                    subject: format!("environment `{name}`"),
+                    subject: Subject::Environment(name.to_owned()),
                     holder: Some(holder),
                     holder_label: holder.describe(),
                 });
@@ -501,7 +486,7 @@ impl Locks {
             if !take(&file, &path, !exclusive, LOCK_ATTEMPTS)? {
                 return Err(self.busy(&Target {
                     path,
-                    subject: format!("environment `{name}`"),
+                    subject: Subject::Environment(name.to_owned()),
                 })?);
             }
             // In the guard before recording, so a failed record still unlocks it.
@@ -565,7 +550,7 @@ impl Locks {
             if !take(&file, &path, true, LOCK_ATTEMPTS)? {
                 let holder = self.busy_with(name)?.unwrap_or(Operation::Launch);
                 return Err(Error::Busy {
-                    subject: format!("environment `{name}`"),
+                    subject: Subject::Environment(name.to_owned()),
                     holder: Some(holder),
                     holder_label: holder.describe(),
                 });
@@ -585,12 +570,12 @@ impl Locks {
     fn acquire_inner(&self, operation: Operation, name: &str, prefixes: &[&Path]) -> Result<Guard> {
         let mut targets = vec![Target {
             path: self.name_path(name),
-            subject: format!("environment `{name}`"),
+            subject: Subject::Environment(name.to_owned()),
         }];
         for prefix in prefixes {
             targets.push(Target {
                 path: self.prefix_path(prefix),
-                subject: format!("prefix {}", prefix.display()),
+                subject: Subject::Prefix(prefix.to_path_buf()),
             });
         }
         targets.sort_by(|left, right| left.path.cmp(&right.path));
@@ -624,9 +609,9 @@ impl Locks {
             match marker.symlink_metadata() {
                 Ok(_) => {
                     return Err(Error::Busy {
-                        subject: format!("environment `{name}`"),
+                        subject: Subject::Environment(name.to_owned()),
                         holder: None,
-                        holder_label: "an interrupted snapshot restore needs recovery",
+                        holder_label: text!("core-operation-restore-interrupted"),
                     });
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
@@ -641,7 +626,7 @@ impl Locks {
             && let Some(paths) = &self.paths
         {
             crate::trash::check_pending(paths, name, prefixes)
-                .map_err(|err| Error::Unsettled(err.to_string()))?;
+                .map_err(|err| Error::Unsettled(Message::top(&err)))?;
         }
         Ok(guard)
     }
@@ -657,7 +642,7 @@ impl Locks {
             && path.parent() == Some(paths.environments_dir().as_path())
         {
             crate::trash::check_pending(paths, name, &[])
-                .map_err(|err| Error::Unsettled(err.to_string()))?;
+                .map_err(|err| Error::Unsettled(Message::top(&err)))?;
         }
         Ok(guard)
     }
@@ -674,7 +659,7 @@ impl Locks {
         let target = paths::resolve(path);
         let mut guard = self.write_lock(
             &self.config_path(&target),
-            format!("config {}", path.display()),
+            Subject::Config(path.to_owned()),
             attempts,
         )?;
         guard.target = Some(target);
@@ -686,7 +671,7 @@ impl Locks {
     pub(crate) fn steam_app(&self, app_id: &str) -> Result<ConfigGuard> {
         self.write_lock(
             &self.dir.join(format!("steam-{}.lock", label(app_id))),
-            format!("Steam app {app_id}"),
+            Subject::SteamApp(app_id.to_owned()),
             CONFIG_ATTEMPTS,
         )
     }
@@ -698,10 +683,10 @@ impl Locks {
             Some(paths) => paths.emulated_rom_lock(),
             None => self.dir.join("emulated-roms.lock"),
         };
-        self.write_lock(&lock, "emulated game imports".to_owned(), CONFIG_ATTEMPTS)
+        self.write_lock(&lock, Subject::EmulatedImports, CONFIG_ATTEMPTS)
     }
 
-    fn write_lock(&self, lock: &Path, subject: String, attempts: u32) -> Result<ConfigGuard> {
+    fn write_lock(&self, lock: &Path, subject: Subject, attempts: u32) -> Result<ConfigGuard> {
         let dir = lock.parent().unwrap_or(&self.dir);
         fs::create_dir_all(dir)
             .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
@@ -710,7 +695,7 @@ impl Locks {
             return Err(Error::Busy {
                 subject,
                 holder: None,
-                holder_label: "another wineo command is changing it",
+                holder_label: text!("core-operation-changing"),
             });
         }
         Ok(ConfigGuard { file, target: None })
@@ -767,7 +752,7 @@ impl Locks {
         Ok(Error::Busy {
             subject: target.subject.clone(),
             holder,
-            holder_label: holder.map_or("another wineo command is using it", Operation::describe),
+            holder_label: holder.map_or_else(|| text!("core-operation-using"), Operation::describe),
         })
     }
 

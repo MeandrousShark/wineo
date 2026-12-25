@@ -7,7 +7,7 @@ use wineo_core::view::{CollectionError, CollectionOutput, StatusOutput};
 
 use wineo_core::time::{Zone, clock};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text;
 use crate::words::{self, relative};
 
@@ -76,7 +76,11 @@ impl Gathered {
 
     pub fn print_errors(&self) {
         for error in &self.errors {
-            eprintln!("{}", tr!("error-line", message = error.message.as_str()));
+            eprintln!(
+                "{}",
+                language::message(&error.message)
+                    .within(|message| tr!("error-line", message = message))
+            );
         }
     }
 

@@ -301,7 +301,8 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<Template> {
         if table.contains_key(key) {
             return Err(Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: format!("`{key}` belongs to an environment, not a template"),
+                message: Text::plain(format!("`{key}` belongs to an environment, not a template"))
+                    .into(),
             });
         }
     }
@@ -313,11 +314,11 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<Template> {
     template.deprecated = deprecated;
     config::validate_tags(&template.tags).map_err(|message| Error::ConfigInvalid {
         path: path.to_owned(),
-        message,
+        message: message.into(),
     })?;
     config::validate_winetricks(&template.winetricks).map_err(|message| Error::ConfigInvalid {
         path: path.to_owned(),
-        message,
+        message: message.into(),
     })?;
     Ok(template)
 }

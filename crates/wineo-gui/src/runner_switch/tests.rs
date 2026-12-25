@@ -246,7 +246,10 @@ fn a_stale_click_says_nothing_moved_and_keeps_the_error() {
 
 #[test]
 fn the_result_waits_for_the_card_that_started_it() {
-    for result in [Ok(Done::Moved("moved".into())), Err("no runner".to_owned())] {
+    for result in [
+        Ok(Done::Moved("moved".into())),
+        Err(Saying::from("no runner")),
+    ] {
         let shows = |app: &App| match &result {
             Ok(_) => app.panel_note.as_deref() == Some("moved"),
             Err(text) => app.panel_error == Some(error(text)),

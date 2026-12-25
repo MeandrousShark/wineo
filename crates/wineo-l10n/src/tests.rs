@@ -1282,3 +1282,229 @@ mod tests { #[derive(Error)] struct Test; }
         ]
     );
 }
+
+#[test]
+fn an_error_made_into_a_plain_string_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let source = r#####"
+fn a(error: E) { let _ = error.to_string(); }
+fn b(error: E) { let _ = tr!("id", error = error.to_string()); }
+fn c(error: E) { eprintln!("{error}"); }
+fn d(failed: E) { bail!("no: {failed:#}"); }
+fn e(event: E) { println!("{}: {}", event.name, event.warning); }
+fn f(plan: P) { let _ = plan.pin_note().clone().to_string(); }
+fn g() { let _ = GalaxyError::Unfinished { name: x }.to_string(); }
+fn h(error: E) { let _ = wineo_core::error::chain(&error); }
+fn i(notes: V) { let _ = notes.iter().map(ToString::to_string); }
+fn j(last_error: E) { let _ = column![text(format!("{why}", why = last_error))]; }
+fn k(error: E) { let _ = tr!("id", inner = tr!("id", error = format!("{error:#}"))); }
+fn l(error: E) { let _ = match error { error => &error }.kind.to_string(); }
+use wineo_core::error::{one_line, Error};
+fn m(error: E) { let _ = tr!("id", error = "{error}"); }
+fn n(size: u64, error: E) { let _ = (size.to_string(), format!("{size} {error:?} {{error}}")); }
+fn o(x: X) { let _ = serde_json::to_string(&x); }
+#[cfg(test)]
+fn p(error: E) { let _ = error.to_string(); }
+fn q(reason: R) { let _ = reason.to_string(); }
+fn r(done: D) { let _ = format!("{0} {name}", done.reason, name = done.name); }
+fn s(err: E) -> R { err.to_string(); (*failure()?.reason?).to_string() }
+"#####;
+    std::fs::write(src.join("view.rs"), source).unwrap();
+    let allowed = "# a comment\n\nview.rs: `reason.to_string()`: for `--json`\nview.rs: `gone.to_string()`: was here once\nview.rs: `{error}`:\n";
+    let view = src.join("view.rs");
+    let at = |line: usize, code: &str| {
+        format!(
+            "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        check::flattened(&[&src], allowed),
+        [
+            "allowlist: view.rs: `{error}`: needs a site and a reason".to_owned(),
+            at(2, "error.to_string()"),
+            at(3, "error.to_string()"),
+            at(4, "{error}"),
+            at(5, "{failed:#}"),
+            at(6, "{event.warning}"),
+            at(7, "plan.pin_note().clone().to_string()"),
+            at(8, "GalaxyError::Unfinished{name:x}.to_string()"),
+            at(9, "wineo_core::error::chain"),
+            at(10, "ToString::to_string"),
+            at(11, "{last_error}"),
+            at(12, "{error:#}"),
+            at(14, "error::one_line"),
+            at(21, "{done.reason}"),
+            at(22, "err.to_string()"),
+            at(22, "(*failure()?.reason?).to_string()"),
+            "allowlist: view.rs: `gone.to_string()` isn't in the source any more".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_sentence_gets_a_full_stop_unless_its_language_ended_it() {
+    // English counts only a full stop, as it always has.
+    for text in ["a", "a?", "a!", "a >w<", "a :3"] {
+        assert_eq!(stopped(text), format!("{text}."));
+    }
+    assert_eq!(stopped("a."), "a.");
+    with_language("en-x-pseudo", || {
+        for text in ["a.", "a?", "a!", "a >w<", "a :3", "a! UwU", "uwu"] {
+            assert_eq!(stopped(text), text);
+        }
+        // Not a face of its own, but the end of a path or a name.
+        for text in ["a", "/b:3", "suwu", "a >w< b", ""] {
+            assert_eq!(stopped(text), format!("{text}."));
+        }
+    });
+}
+
+#[test]
+fn an_error_in_an_unusual_place_is_found_too() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = [
+        // Macros with syntax of their own.
+        (
+            r#"json!({ "error": e.to_string(), "n": 1 })"#,
+            "e.to_string()",
+        ),
+        (
+            r#"json!([{ "a": { "b": err.to_string() } }])"#,
+            "err.to_string()",
+        ),
+        ("vec![error.to_string(); 2]", "error.to_string()"),
+        ("vec![0; error.to_string().len()]", "error.to_string()"),
+        // Values with an error in them.
+        ("warnings[0].to_string()", "warnings[0].to_string()"),
+        (
+            "report.errors()[n].to_string()",
+            "report.errors()[n].to_string()",
+        ),
+        ("format!(\"{}\", errors[0])", "{errors[0]}"),
+        (
+            "(if a { b } else { error }).to_string()",
+            "(if a{ b} else{ error}).to_string()",
+        ),
+        (
+            "(if a { why } else { b }).to_string()",
+            "(if a{ why} else{ b}).to_string()",
+        ),
+        (
+            "(match a { _ => error }).to_string()",
+            "(match a{ _ => error}).to_string()",
+        ),
+        ("{ a(); error }.to_string()", "{ a(); error}.to_string()"),
+        // Functions named for what they give.
+        (
+            "key_message(name).to_string()",
+            "key_message(name).to_string()",
+        ),
+        (
+            "bail!(\"{}\", text::key_message(name))",
+            "{text::key_message(name)}",
+        ),
+        (
+            "errors.iter().map(Display::to_string)",
+            "Display::to_string",
+        ),
+        // Names an error goes by.
+        ("format!(\"{msg}\")", "{msg}"),
+        ("detail.to_string()", "detail.to_string()"),
+        ("format!(\"{}\", check.issue)", "{check.issue}"),
+        ("list.map(|m| m.to_string())", "m.to_string()"),
+        ("list.map(|s| s.to_string())", "s.to_string()"),
+    ];
+    for (source, code) in cases {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        let problems = check::flattened(&[root.path()], "");
+        assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+        let squeezed = |text: &str| text.replace(' ', "");
+        assert!(
+            squeezed(&problems[0]).contains(&squeezed(&format!(":1: `{code}` makes"))),
+            "{source}: {problems:?}"
+        );
+    }
+    for source in [
+        r#"json!({ "size": size.to_string(), "a": b::c(d) })"#,
+        "names[0].to_string()",
+        "(if error { a } else { b }).to_string()",
+        "{ error; }.to_string()",
+        "size_of(name).to_string()",
+        "line.to_string()",
+    ] {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        assert_eq!(
+            check::flattened(&[root.path()], ""),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+/// A listed expression says how often it's there, so a copy of it isn't let
+/// through with the first.
+#[test]
+fn a_new_copy_of_a_listed_error_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |times: usize| {
+        let source = "fn a() { error.to_string(); }\n".repeat(times);
+        std::fs::write(root.path().join("a.rs"), source).unwrap();
+    };
+    let check = |allowed: &str| check::flattened(&[root.path()], allowed);
+    let once = "a.rs: `error.to_string()`: for `--json`: a value";
+    let twice = "a.rs: `error.to_string()` x2: for `--json`";
+    write(1);
+    assert_eq!(check(once), Vec::<String>::new());
+    assert_eq!(
+        check(twice),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 2 and the source has 1; look at each one"
+        ]
+    );
+    write(2);
+    assert_eq!(check(twice), Vec::<String>::new());
+    assert_eq!(
+        check(once),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 1 and the source has 2; look at each one"
+        ]
+    );
+    for bad in [
+        "a.rs: `error.to_string()` x1: why",
+        "a.rs: `error.to_string()` 2: why",
+        "a.rs: `error.to_string()` x2:",
+    ] {
+        let problems = check(bad);
+        assert!(
+            problems.contains(&format!("allowlist: {bad} needs a site and a reason")),
+            "{problems:?}"
+        );
+    }
+}
+
+#[test]
+fn a_message_made_outside_its_macros_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let source = r#"
+macro_rules! text { ($id:literal) => { $crate::text::Text::new($id, Vec::new()) }; }
+fn a() { let _ = text!("core-plain"); }
+fn b() { let _ = Text::new("core-plain", Vec::new()); }
+fn c() { let _ = vec![crate::text::Text::new("core-plain", Vec::new())]; }
+fn d() { let _ = ids.map(Text::new); }
+fn e() { let _ = Text::plain("fine"); }
+#[cfg(test)]
+fn f() { let _ = Text::new("core-plain", Vec::new()); }
+"#;
+    let file = root.path().join("lib.rs");
+    std::fs::write(&file, source).unwrap();
+    let at = |line: usize| {
+        format!(
+            "{}:{line}: calls Text::new; use text!, which the checks read",
+            file.display()
+        )
+    };
+    assert_eq!(check::untold_texts(&[root.path()]), [at(4), at(5), at(6)]);
+}

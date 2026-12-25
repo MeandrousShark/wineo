@@ -21,6 +21,7 @@ use crate::paths::Paths;
 use crate::steam::api::{ApiError, SteamApi};
 use crate::steam::owned::{self, LoadError, Loaded, Owned, OwnedError, OwnedGame};
 use crate::steam::{self, AppState, Install, InstallState};
+use crate::text::{Message, Text};
 
 pub mod auto;
 
@@ -58,7 +59,7 @@ pub enum OwnedData {
     /// There is no Steam Web API key.
     NoKey,
     /// The key couldn't be looked up, like a dismissed keyring prompt.
-    KeyFailed(String),
+    KeyFailed(Message),
     Failed(LoadError),
     Loaded(Owned),
 }
@@ -100,7 +101,7 @@ impl OwnedData {
         let key = match steam::key::find_key(paths, lookup, keyring) {
             Ok(Some(key)) => key,
             Ok(None) => return Ok(Self::NoKey),
-            Err(error) => return Ok(Self::KeyFailed(error.to_string())),
+            Err(error) => return Ok(Self::KeyFailed(Message::top_error(&error))),
         };
         let Some(install) = steam::active_for(paths, global) else {
             return Ok(Self::Unloaded);
@@ -135,10 +136,12 @@ impl OwnedData {
     /// What is wrong with the list, for listings that go on without it or
     /// with an old one. A missing key isn't a problem here; see
     /// `NO_KEY_HINT`.
-    pub fn problem(&self) -> Option<String> {
+    pub fn problem(&self) -> Option<Message> {
         match self {
-            Self::KeyFailed(reason) => Some(format!("Couldn't get owned games: {reason}")),
-            Self::Failed(error) => Some(error.to_string()),
+            Self::KeyFailed(reason) => {
+                Some(Text::plain(format!("Couldn't get owned games: {reason}")).into())
+            }
+            Self::Failed(error) => Some(Message::top_error(error)),
             Self::Loaded(Owned {
                 warning: Some(warning),
                 ..
@@ -158,7 +161,7 @@ pub enum EntryState {
     Uninstalling,
     /// Owned, with nothing on disk.
     NotInstalled,
-    Unreadable(String),
+    Unreadable(Message),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,7 +220,7 @@ pub struct Applied {
     /// held. Art fetched afterwards is stored only while it is still current.
     pub identity: Option<EnvironmentIdentity>,
     pub art: Vec<Kind>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 #[derive(Debug)]
@@ -280,7 +283,7 @@ pub fn listing(
                 app_id: item.app_id,
                 title: None,
                 size_on_disk: None,
-                state: EntryState::Unreadable(error),
+                state: EntryState::Unreadable(error.into()),
                 install_progress: None,
                 imported_as,
             }),
@@ -479,15 +482,18 @@ pub fn apply(
     // Stamped before the cached art is stored, so the art is checked
     // against the new id rather than a fingerprint.
     let stamped = crate::library_lifecycle::fresh_warning(paths, &plan.name, |warning| {
-        warnings.push(warning.to_string())
+        warnings.push(warning)
     });
     let identity = EnvironmentIdentity::created(paths, &plan.name, stamped);
     if let Err(error) = crate::library::finish_import(paths, &plan.app_id) {
-        warnings.push(format!(
-            "Can't update library.toml: {}. {} may be offered as a new game if it's removed.",
-            crate::library_lifecycle::cause(&error),
-            plan.name
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Can't update library.toml: {}. {} may be offered as a new game if it's removed.",
+                crate::library_lifecycle::cause(&error),
+                plan.name
+            ))
+            .into(),
+        );
     }
     for (kind, source) in steam::art_files(&install, &plan.app_id) {
         if cancel.is_canceled() {
@@ -500,7 +506,8 @@ pub fn apply(
         };
         match stored {
             Ok(()) => art.push(kind),
-            Err(error) => warnings.push(format!("Could not import {} art: {error:#}.", kind)),
+            Err(error) => warnings
+                .push(Text::plain(format!("Could not import {} art: {error:#}.", kind)).into()),
         }
     }
     Ok(ApplyOutcome::Imported(Applied {
@@ -516,7 +523,7 @@ pub fn apply(
 pub struct Failure {
     pub app_id: String,
     pub name: String,
-    pub reason: String,
+    pub reason: Message,
 }
 
 /// One game asked for in a batch.
@@ -570,7 +577,8 @@ pub fn plan_batch(
             }
             Ok(PlanOutcome::Ready(plan)) => batch.failures.push(Failure {
                 app_id: game.app_id,
-                reason: crate::Error::EnvironmentExists(plan.name.clone()).to_string(),
+                reason: Text::plain(crate::Error::EnvironmentExists(plan.name.clone()).to_string())
+                    .into(),
                 name: plan.name,
             }),
             Ok(PlanOutcome::AlreadyImported(existing)) => {
@@ -586,7 +594,7 @@ pub fn plan_batch(
                 batch.failures.push(Failure {
                     app_id: game.app_id,
                     name,
-                    reason: format!("{error:#}"),
+                    reason: Text::plain(format!("{error:#}")).into(),
                 });
             }
         }
@@ -610,7 +618,7 @@ pub struct BatchReport {
     pub total: usize,
     pub already: Vec<String>,
     pub failures: Vec<Failure>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     pub canceled: bool,
 }
 
@@ -665,7 +673,7 @@ pub fn apply_batch(
             Err(error) => report.failures.push(Failure {
                 app_id: plan.app_id,
                 name: plan.name,
-                reason: format!("{error:#}"),
+                reason: Text::plain(format!("{error:#}")).into(),
             }),
         }
     }

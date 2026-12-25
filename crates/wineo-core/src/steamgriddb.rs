@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::art::{Format, Kind, MAX_BYTES};
 use crate::cancel::Token;
 use crate::download::Transport;
-use crate::error::{Error, Result};
+use crate::error::{Error, Result, Work};
 use crate::key_store::{self, KeySpec};
 use crate::paths::Paths;
 
@@ -355,7 +355,7 @@ pub(crate) fn download_image(
 
 fn check_download_cancel(cancel: &Token) -> anyhow::Result<()> {
     if cancel.is_canceled() {
-        return Err(crate::error::Error::Canceled("download").into());
+        return Err(crate::error::Error::Canceled(Work::Download).into());
     }
     Ok(())
 }

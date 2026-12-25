@@ -117,7 +117,11 @@ fn install_admission_follows_the_state() {
                 );
             }
             (note, Ok(outcome)) => {
-                assert_eq!(outcome.note().as_deref(), Some(note), "{flags:?}");
+                assert_eq!(
+                    outcome.note().map(|note| note.to_string()).as_deref(),
+                    Some(note),
+                    "{flags:?}"
+                );
                 assert!(recorded.borrow().is_empty(), "{flags:?}");
             }
             (reason, Err(error)) => {
@@ -205,7 +209,10 @@ fn uninstall_admission_follows_the_state() {
             assert_eq!(url(&recorded), ["steam://uninstall/42"], "{flags:?}");
         } else {
             assert_eq!(outcome, Outcome::NotInstalled, "{flags:?}");
-            assert_eq!(outcome.note().as_deref(), Some("Not installed."));
+            assert_eq!(
+                outcome.note().map(|note| note.to_string()).as_deref(),
+                Some("Not installed.")
+            );
             assert!(recorded.borrow().is_empty(), "{flags:?}");
         }
     }

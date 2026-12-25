@@ -288,7 +288,9 @@ fn a_newer_file_has_no_checkup_button() {
 #[test]
 fn a_newer_file_points_to_an_update_not_a_repair() {
     let problem = wineo_core::library::Problem {
-        reason: "library.toml was written by a newer wineo; update wineo to use it.".into(),
+        reason: wineo_core::text::Text::plain(
+            "library.toml was written by a newer wineo; update wineo to use it.",
+        ),
         line: None,
         newer_version: true,
     };
@@ -351,7 +353,7 @@ fn an_explicit_reload_shows_and_clears_the_banner() {
 fn a_stale_reload_leaves_the_banner_alone() {
     let (_root, mut app) = loaded();
     let problem = wineo_core::library::Problem {
-        reason: "expected `=`".into(),
+        reason: wineo_core::text::Text::plain("expected `=`"),
         line: Some(2),
         newer_version: false,
     };
@@ -366,7 +368,8 @@ fn a_rescan_shows_and_clears_the_banner() {
     let (_root, mut app) = fixture();
     native(&app.paths, "game");
     let _ = app.update(Message::Loaded(
-        crate::library::load_library(&app.paths).map_err(|error| error.to_string()),
+        crate::library::load_library(&app.paths)
+            .map_err(|error| crate::language::Saying::top_of(&error)),
     ));
     assert!(app.library_banner().is_none());
 
@@ -491,7 +494,7 @@ fn the_librarys_banners_are_all_from_catalogs() {
             let app = App::boot(paths).0;
             // Core's word on the file, which stays English like its errors.
             let problem = app.library_problem.clone().expect("boot read the problem");
-            let message = problem.message();
+            let message = problem.message().to_string();
             let banner = app.library_banner().expect("the banner shows");
             sweep.look(
                 place,

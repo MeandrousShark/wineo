@@ -13,6 +13,14 @@ struct Fixture {
     paths: Paths,
 }
 
+/// How a removal's refusal used to name a config.
+fn config_label(config: &Config) -> String {
+    match config {
+        Config::Environment(name) => name.clone(),
+        Config::Template(name) => format!("template {name}"),
+    }
+}
+
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
@@ -103,7 +111,7 @@ fn runner_references_cover_concrete_environment_template_and_global() {
     f.template("custom", "runner = 'build'");
     f.global("[defaults]\nrunner = 'build'\n");
     assert_eq!(
-        f.uses(Kind::Runner, "build").labels,
+        f.uses(Kind::Runner, "build").labels(),
         ["global default runner", "hades", "template custom"]
     );
     let error = crate::runners::remove(&f.paths, "build").unwrap_err();
@@ -112,6 +120,55 @@ fn runner_references_cover_concrete_environment_template_and_global() {
         "build is used by global default runner, hades, and template custom."
     );
     assert!(f.paths.default_runner_root().join("build").is_dir());
+}
+
+/// The words can change with the language, and the order of the rows can't:
+/// it's by these labels, which `--json` had before the screen worded them.
+#[test]
+fn users_keep_their_english_labels_and_their_order() {
+    let f = Fixture::new();
+    f.runner("build");
+    for name in ["hades", "zelda", "active"] {
+        f.environment(name, "runner = 'build'");
+    }
+    f.template("custom", "runner = 'build'");
+    f.global("[defaults]\nrunner = 'build'\n");
+    let users = f.uses(Kind::Runner, "build").users;
+    let who: Vec<Who> = users.into_iter().map(|user| user.who).collect();
+    assert_eq!(
+        who,
+        [
+            Who::Environment("active".into()),
+            Who::GlobalDefault,
+            Who::Environment("hades".into()),
+            Who::Template("custom".into()),
+            // Built in, and follows the default.
+            Who::Template("gaming".into()),
+            Who::Environment("zelda".into()),
+        ]
+    );
+
+    let label = |who: Who| User::from(who).to_string();
+    assert_eq!(label(Who::Environment("hades".into())), "hades");
+    assert_eq!(label(Who::Template("custom".into())), "template custom");
+    assert_eq!(label(Who::GlobalDefault), "global default runner");
+    assert_eq!(label(Who::Run("hades".into())), "active run hades");
+    assert_eq!(label(Who::Installer("hades".into())), "installer hades");
+    let asked = User {
+        who: Who::Template("custom".into()),
+        asked: Some("latest".into()),
+    };
+    assert_eq!(asked.to_string(), "template custom (latest)");
+
+    // The file isn't found by the label.
+    assert_eq!(
+        Config::Template("custom".into()).path(&f.paths),
+        f.paths.templates_dir().join("custom.toml")
+    );
+    assert_eq!(
+        Config::Environment("hades".into()).path(&f.paths),
+        f.paths.environment_config("hades")
+    );
 }
 
 // Runner and graphics tool downloads are only supported on Linux x86_64.
@@ -132,7 +189,7 @@ fn runner_aliases_and_template_proton_follow_existing_resolution() {
         f.environment("alias", &format!("runner = '{alias}'"));
         f.environment("not-an-alias", "runner = 'proton'");
         f.global(&format!("[defaults]\nrunner = '{alias}'\n"));
-        let references = f.uses(Kind::Runner, current).labels;
+        let references = f.uses(Kind::Runner, current).labels();
         assert_eq!(
             references,
             [
@@ -141,7 +198,7 @@ fn runner_aliases_and_template_proton_follow_existing_resolution() {
                 "template gaming (proton)".to_owned()
             ]
         );
-        assert!(f.uses(Kind::Runner, old).labels.is_empty());
+        assert!(f.uses(Kind::Runner, old).labels().is_empty());
         assert!(crate::runners::remove(&f.paths, current).is_err());
         assert!(crate::runners::remove(&f.paths, old).is_ok());
     }
@@ -153,7 +210,7 @@ fn template_proton_falls_back_to_the_global_runner() {
     f.runner("plain");
     f.global("[defaults]\nrunner = 'plain'\n");
     assert_eq!(
-        f.uses(Kind::Runner, "plain").labels,
+        f.uses(Kind::Runner, "plain").labels(),
         ["global default runner", "template gaming (proton)"]
     );
 }
@@ -168,7 +225,7 @@ fn component_references_cover_concrete_and_latest_in_environments_and_templates(
         f.environment("alias", &format!("runner = 'wine'\n{component} = 'latest'"));
         f.template("custom", &format!("{component} = '2.0'\n"));
         assert_eq!(
-            f.uses(component.into(), "2.0").labels,
+            f.uses(component.into(), "2.0").labels(),
             [
                 "alias (latest)",
                 "direct",
@@ -176,7 +233,7 @@ fn component_references_cover_concrete_and_latest_in_environments_and_templates(
                 "template gaming (latest)"
             ]
         );
-        assert!(f.uses(component.into(), "1.0").labels.is_empty());
+        assert!(f.uses(component.into(), "1.0").labels().is_empty());
         assert!(crate::components::remove(&f.paths, component, "2.0").is_err());
         assert!(current.is_dir());
         assert!(crate::components::remove(&f.paths, component, "1.0").is_ok());
@@ -190,11 +247,11 @@ fn unreadable_configs_are_listed_but_block_removal() {
     f.environment("broken", "runner = [invalid");
     f.template("broken", "not valid TOML");
     let uses = f.uses(Kind::Runner, "unused");
-    assert!(uses.labels.is_empty());
+    assert!(uses.labels().is_empty());
     assert_eq!(
         uses.errors
             .iter()
-            .map(|e| e.name.as_str())
+            .map(|e| config_label(&e.config))
             .collect::<Vec<_>>(),
         ["broken", "template broken"]
     );
@@ -316,20 +373,20 @@ fn active_runs_and_installer_records_survive_changed_or_removed_configs() {
         .write_operation(&record)
         .unwrap();
     assert_eq!(
-        f.uses(Kind::Runner, "old").labels,
+        f.uses(Kind::Runner, "old").labels(),
         ["active run changed", "installer removed"]
     );
     assert!(crate::runners::remove(&f.paths, "old").is_err());
     drop(held);
     assert!(
         f.uses(Kind::Runner, "old")
-            .labels
+            .labels()
             .contains(&"active run changed".to_owned())
     );
     state.finish(crate::runtime::RunStatus::Exited);
     runtime.write_state(&state).unwrap();
     Runtime::new(&f.paths, "removed").clear_operation().unwrap();
-    assert!(f.uses(Kind::Runner, "old").labels.is_empty());
+    assert!(f.uses(Kind::Runner, "old").labels().is_empty());
     crate::runners::remove(&f.paths, "old").unwrap();
 }
 
@@ -573,7 +630,7 @@ fn configured_roots_are_used_and_reading_references_does_not_rewrite_configs() {
         "[defaults]\nrunner_root = '{}'\n",
         custom.display()
     ));
-    assert_eq!(f.uses(Kind::Runner, "build").labels, ["hades"]);
+    assert_eq!(f.uses(Kind::Runner, "build").labels(), ["hades"]);
     assert!(crate::runners::remove(&f.paths, "build").is_err());
     assert_eq!(fs::read(&config).unwrap(), before);
     assert_eq!(fs::metadata(&config).unwrap().modified().unwrap(), modified);
@@ -848,24 +905,24 @@ fn batch_uses_matches_single_build_checks_in_a_mixed_fixture() {
     assert_eq!(batch.len(), 10);
     for ((kind, name), actual) in &batch {
         let expected = f.uses(*kind, name);
-        assert_eq!(actual.labels, expected.labels, "{kind:?} / {name}");
+        assert_eq!(actual.labels(), expected.labels(), "{kind:?} / {name}");
         assert_eq!(
             actual
                 .errors
                 .iter()
-                .map(|e| (&e.name, &e.message))
+                .map(|e| (&e.config, &e.error))
                 .collect::<Vec<_>>(),
             expected
                 .errors
                 .iter()
-                .map(|e| (&e.name, &e.message))
+                .map(|e| (&e.config, &e.error))
                 .collect::<Vec<_>>(),
             "{kind:?} / {name}",
         );
         assert_eq!(actual.errors.len(), 2);
     }
     assert_eq!(
-        batch[&(Kind::Runner, "plain".to_owned())].labels,
+        batch[&(Kind::Runner, "plain".to_owned())].labels(),
         [
             "active run active",
             "active run lost",
@@ -875,11 +932,11 @@ fn batch_uses_matches_single_build_checks_in_a_mixed_fixture() {
     );
     assert!(
         batch[&(Kind::Runner, "unused".to_owned())]
-            .labels
+            .labels()
             .is_empty()
     );
     assert_eq!(
-        batch[&(Kind::Dxvk, "2.0".to_owned())].labels,
+        batch[&(Kind::Dxvk, "2.0".to_owned())].labels(),
         ["alias (latest)", "direct", "template gaming (latest)"]
     );
 }

@@ -60,7 +60,7 @@ fn a_library_cause_drops_the_refusals_own_sentence_and_its_full_stop() {
         ),
         // Every full stop and blank at the end goes, not only one.
         (
-            Error::Keyring("why... \n".into()),
+            Error::Keyring(Text::plain("why... \n")),
             "the keyring failed: why",
         ),
     ] {
@@ -217,7 +217,7 @@ fn a_new_environment_in_a_broken_library_may_show_old_values() {
 fn an_unreadable_library_says_so_in_three_ways() {
     use crate::library::{Problem, unreadable_message};
     let problem = |newer_version, line| Problem {
-        reason: "\n  why \n".into(),
+        reason: Text::plain("\n  why \n"),
         line,
         newer_version,
     };
@@ -467,7 +467,7 @@ fn crossover_says_why_an_app_or_bottle_cant_be_used() {
             "runner `crossover`: CrossOver.app isn't installed with its arm64 loader, but `crossover-preview` (CrossOver Preview.app) is. Move environments to it with `wineo runners switch crossover crossover-preview`.",
         ),
         (
-            other(Unusable::Other("why")),
+            other(Unusable::Other(Text::plain("why"))),
             "CrossOver.app can't be used (why), but `crossover-preview` (CrossOver Preview.app) is. Move environments to it with `wineo runners switch crossover crossover-preview`.",
         ),
         (

@@ -5,6 +5,7 @@
 //! honest.
 
 use std::collections::HashSet;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::Task;
 use wineo_core::cancel::Token;
@@ -14,7 +15,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::{Discovery, PendingGame};
 use wineo_core::steam_import::auto::{self, Report};
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::{App, Message, rescan, task};
 
 #[derive(Debug, Default)]
@@ -91,8 +92,9 @@ impl App {
         let token = Token::new();
         self.steam_auto.running = Some(token.clone());
         let (paths, watch) = (self.paths.clone(), self.shown.clone());
-        task::blocking_value(
-            move || run_pass(&paths, &watch, &games, &token),
+        task::blocking_or(
+            move || Ok(run_pass(&paths, &watch, &games, &token)),
+            task::unfinished,
             Message::AutoImported,
         )
     }
@@ -114,7 +116,7 @@ impl App {
     /// that shows it offers it if it failed and passes it on if it didn't.
     /// What's left has nothing to bring it back to a scan but this, and a
     /// failure stays quiet: the record's trouble has been said already.
-    pub(crate) fn claims_released(&mut self, result: Result<Vec<String>, String>) -> Task<Message> {
+    pub(crate) fn claims_released(&mut self, result: Result<Vec<String>, Saying>) -> Task<Message> {
         self.steam_auto.running = None;
         if self.closing || self.exiting {
             return Task::none();
@@ -139,7 +141,7 @@ impl App {
     /// fresh one shows the new cards and starts on anything found meanwhile.
     /// A pass that got nowhere doesn't read again, since that read would only
     /// start the same pass: the next scan to reach the app tries it.
-    pub(crate) fn auto_imported(&mut self, result: Result<Report, String>) -> Task<Message> {
+    pub(crate) fn auto_imported(&mut self, result: Result<Report, CoreMessage>) -> Task<Message> {
         self.steam_auto.running = None;
         if self.closing || self.exiting {
             return Task::none();
@@ -159,7 +161,10 @@ impl App {
         }
         if let Some(error) = &report.stopped {
             if !self.steam_auto.stuck {
-                self.flag_notice(tr!("steam-import-failed", error = error.to_string()));
+                self.flag_notice(
+                    language::message(error)
+                        .within(|error| tr!("steam-import-failed", error = error)),
+                );
             }
             self.steam_auto.stuck = true;
             self.steam_nudge.hold(false);
@@ -187,7 +192,7 @@ pub(crate) fn run_pass(
     let report = match GlobalConfig::load(paths) {
         Ok(global) => auto::run(paths, &global, games, cancel, |_| {}),
         Err(error) => Report {
-            stopped: Some(error.to_string()),
+            stopped: Some(CoreMessage::top_error(&error)),
             ..Report::default()
         },
     };

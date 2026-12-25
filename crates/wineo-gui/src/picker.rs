@@ -7,10 +7,10 @@ use ashpd::desktop::ResponseError;
 use ashpd::desktop::file_chooser::SelectedFiles;
 use iced::Task;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
 /// The path chosen, None for a cancel, or what to show beside the path field.
-type Picked = Result<Option<PathBuf>, String>;
+type Picked = Result<Option<PathBuf>, Saying>;
 
 /// The app's one file panel: the number of the turn that has it, or 0.
 struct Panel {
@@ -124,18 +124,18 @@ async fn portal(title: String, directory: bool) -> Picked {
             .first()
             .map(|uri| {
                 uri.to_file_path()
-                    .map_err(|_| tr!("pages-picker-not-local"))
+                    .map_err(|_| tr!("pages-picker-not-local").into())
             })
             .transpose(),
         Err(ashpd::Error::Response(ResponseError::Cancelled | ResponseError::Other)) => Ok(None),
-        Err(error) => Err(unavailable(error)),
+        Err(error) => Err(unavailable(error).into()),
     }
 }
 
 /// The message every page shows beside its path field when no chooser opens.
 #[cfg(any(target_os = "linux", test))]
-fn unavailable(error: impl std::fmt::Display) -> String {
-    tr!("pages-picker-unavailable", error = error.to_string())
+fn unavailable(error: impl std::error::Error + 'static) -> String {
+    crate::language::top(&error).within(|error| tr!("pages-picker-unavailable", error = error))
 }
 
 /// Shows the native open panel for a file, or for a folder.
@@ -156,7 +156,7 @@ mod native {
 
     use iced::window::{self, Window};
 
-    use super::{PathBuf, Picked, Task, Turn, tr};
+    use super::{PathBuf, Picked, Saying, Task, Turn, tr};
 
     /// What a panel answers with, None for Cancel.
     pub(super) type Answer = Pin<Box<dyn Future<Output = Option<PathBuf>> + Send>>;
@@ -194,7 +194,7 @@ mod native {
                 return Task::none();
             };
             let Some(window) = window else {
-                return Task::done(Err(failed("no window")));
+                return Task::done(Err(failed("no window").into()));
             };
             window::run(window, move |window| {
                 // Asked for on a window that closed before this ran, so it
@@ -213,7 +213,7 @@ mod native {
 
     /// Opens the panel. rfd panics where it can't, which here would take the
     /// app's event loop down.
-    fn open<D: Dialog>(dialog: impl FnOnce() -> D, directory: bool) -> Result<Answer, String> {
+    fn open<D: Dialog>(dialog: impl FnOnce() -> D, directory: bool) -> Result<Answer, Saying> {
         catch_unwind(AssertUnwindSafe(|| {
             let dialog = dialog();
             if directory {
@@ -222,19 +222,19 @@ mod native {
                 dialog.file()
             }
         }))
-        .map_err(|_| failed("it panicked while opening"))
+        .map_err(|_| failed("it panicked while opening").into())
     }
 
     /// Waits for the answer in a task of its own, so a panic there also ends
     /// as the message and the page doesn't wait forever.
-    async fn answer(turn: Turn, opened: Result<Answer, String>) -> Picked {
+    async fn answer(turn: Turn, opened: Result<Answer, Saying>) -> Picked {
         let opened = opened?;
         tokio::spawn(async move {
             let _turn = turn;
             opened.await
         })
         .await
-        .map_err(failed)
+        .map_err(|error| failed(error).into())
     }
 
     /// The message a page shows beside its path field. What went wrong only

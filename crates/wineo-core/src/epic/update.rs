@@ -20,7 +20,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 
 use super::game::{self, GameError, OfflineStart, Record, RecordLock, Work};
 use super::install::{self, Event, How, InstallError};
@@ -29,6 +29,7 @@ use super::owned::Owned;
 use crate::cancel::Token;
 use crate::environment::Environment;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 pub use crate::gog::update::{DlcState, UpdateState};
 
@@ -57,7 +58,7 @@ pub struct Status {
     /// Whether `wineo update` would apply it.
     pub applicable: bool,
     /// Why the versions can't be compared, as a sentence.
-    pub reason: Option<String>,
+    pub reason: Option<Message>,
     /// Work on the game that didn't finish. The game won't start until it
     /// is finished.
     pub unfinished: Option<Work>,
@@ -88,7 +89,7 @@ pub struct CheckError {
     pub environment: String,
     /// None when the config that would name it can't be read.
     pub id: Option<String>,
-    pub message: String,
+    pub message: Message,
 }
 
 /// Every Epic game's status, and the ones that couldn't be checked, each by
@@ -142,10 +143,10 @@ pub enum UpdateError {
     Canceled { marked: bool },
 }
 
-fn needs_check_message(name: &str) -> String {
-    format!(
+fn needs_check_message(name: &str) -> Text {
+    Text::plain(format!(
         "Legendary wants to check {name}'s game files before it updates them. Repair it first with wineo update {name} --repair."
-    )
+    ))
 }
 
 /// Whether Legendary's records say `app` has to have its files checked
@@ -181,7 +182,7 @@ pub fn environments(paths: &Paths) -> Result<Vec<(String, Option<String>)>> {
 pub fn check(
     paths: &Paths,
     name: &str,
-    owned: std::result::Result<&Owned, &str>,
+    owned: std::result::Result<&Owned, &Message>,
 ) -> Result<Status> {
     if paths.portable_root().is_some() {
         return Err(InstallError::Portable(install::HOST_ONLY).into());
@@ -200,18 +201,18 @@ pub fn check(
         .into());
     };
     let record = read_record(paths, name, &app)?;
-    let owned = owned.map_err(|why| anyhow!("{why}"))?;
+    let owned = owned.map_err(|why| why.clone())?;
     let mut status = status_of(name, &record, owned);
     if needs_check(paths, &app) {
         status.applicable = false;
-        status.reason = Some(needs_check_message(name));
+        status.reason = Some(needs_check_message(name).into());
     }
     Ok(status)
 }
 
 /// `check` for every Epic game, the ones that can't be checked reported in
 /// `errors`.
-pub fn check_all(paths: &Paths, owned: std::result::Result<&Owned, &str>) -> Result<Batch> {
+pub fn check_all(paths: &Paths, owned: std::result::Result<&Owned, &Message>) -> Result<Batch> {
     let mut batch = Batch::default();
     for (name, app) in environments(paths)? {
         match check(paths, &name, owned) {
@@ -219,7 +220,7 @@ pub fn check_all(paths: &Paths, owned: std::result::Result<&Owned, &str>) -> Res
             Err(error) => batch.errors.push(CheckError {
                 environment: name,
                 id: app,
-                message: format!("{error:#}"),
+                message: Message::of(&error),
             }),
         }
     }
@@ -261,7 +262,8 @@ pub fn status_of(name: &str, record: &Record, owned: &Owned) -> Status {
     };
     let Some(listed) = listed else {
         status.state = UpdateState::CantCompare;
-        status.reason = Some(format!("Epic doesn't list {app} among your games now."));
+        status.reason =
+            Some(Text::plain(format!("Epic doesn't list {app} among your games now.")).into());
         status.dlc = record
             .dlc
             .iter()
@@ -319,17 +321,23 @@ pub fn status_of(name: &str, record: &Record, owned: &Owned) -> Status {
     match (&status.installed, &status.available) {
         (_, None) => {
             status.state = UpdateState::CantCompare;
-            status.reason = Some(format!(
-                "Epic has no Windows build of {} now.",
-                listed.title
-            ));
+            status.reason = Some(
+                Text::plain(format!(
+                    "Epic has no Windows build of {} now.",
+                    listed.title
+                ))
+                .into(),
+            );
         }
         (None, _) => {
             status.state = UpdateState::CantCompare;
-            status.reason = Some(format!(
-                "wineo has no record of which version of {} is installed.",
-                listed.title
-            ));
+            status.reason = Some(
+                Text::plain(format!(
+                    "wineo has no record of which version of {} is installed.",
+                    listed.title
+                ))
+                .into(),
+            );
         }
         (Some(installed), Some(available)) => {
             if installed != available || behind {
@@ -710,7 +718,7 @@ pub struct Updated {
     /// Each run that checked out.
     pub changes: Vec<Change>,
     /// Each DLC that didn't, and anything else to say.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// Whether the main target now runs another program.
     pub program_changed: bool,
 }
@@ -823,7 +831,9 @@ pub fn apply(
                     (false, true) => ("install", "The game was updated without it."),
                     (false, false) => ("update", "The game was updated without it."),
                 };
-                warnings.push(format!("Couldn't {verb} {}: {reason} {done}", run.title));
+                warnings.push(
+                    Text::plain(format!("Couldn't {verb} {}: {reason} {done}", run.title)).into(),
+                );
                 events(Event::DlcFailed {
                     title: run.title.clone(),
                     reason,
@@ -864,11 +874,11 @@ pub fn apply(
             )?
         }
         None => {
-            warnings.push(format!(
+            warnings.push(Text::plain(format!(
                 "Legendary names no program inside {} to start, so {}'s main target wasn't changed.",
                 folder.display(),
                 plan.environment
-            ));
+            )).into());
             false
         }
     };

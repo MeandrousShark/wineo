@@ -550,10 +550,12 @@ fn a_quit_file_that_cant_be_written_is_a_warning() {
     write(&crate::test_dirs::home_data_dir(f.home.path()), "");
     let warning = refresh_quit_file(&f.paths, true).unwrap();
     assert!(
-        warning.starts_with("Can't write RetroArch's quit file: "),
+        warning
+            .to_string()
+            .starts_with("Can't write RetroArch's quit file: "),
         "{warning}"
     );
-    assert!(warning.ends_with('.'), "{warning}");
+    assert!(warning.to_string().ends_with('.'), "{warning}");
 }
 
 #[test]

@@ -1,13 +1,16 @@
 //! Who uses a build that can't be removed, pinned before plan 0084 (see
 //! `crate::english_text`).
 
-use super::in_use;
+use super::{Who, in_use};
 
 #[test]
 fn a_builds_users_are_joined_by_count() {
     let text = |labels: &[&str]| {
-        let labels: Vec<_> = labels.iter().map(|label| (*label).into()).collect();
-        in_use("GE-Proton9-1", &labels).to_string()
+        let users = labels
+            .iter()
+            .map(|label| Who::Environment((*label).to_owned()).into())
+            .collect();
+        in_use("GE-Proton9-1", users).to_string()
     };
     assert_eq!(text(&[]), "GE-Proton9-1 is used by another operation.");
     assert_eq!(text(&["a"]), "GE-Proton9-1 is used by a.");

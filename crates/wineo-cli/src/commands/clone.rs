@@ -9,7 +9,7 @@ use wineo_core::paths::Paths;
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 
 #[derive(clap::Args)]
@@ -109,7 +109,7 @@ fn clone_native(paths: &Paths, source: &str, name: &str) -> anyhow::Result<ExitC
         );
     }
     let environment = clone::execute_native(paths, &reviewed, |warning| {
-        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+        eprintln!("{}", language::warning_line(&warning));
     })?;
     println!(
         "{}",

@@ -18,7 +18,7 @@ use wineo_core::steamgriddb::{self, Api, Game, KEY_VAR, Key, KeySource, Keyring,
 
 use crate::cancel;
 use crate::commands::desktop;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{Canceled, Input, Prompt, Reply, Terminal, numbered};
 use crate::text;
 use crate::{prompt, style};
@@ -512,7 +512,7 @@ impl<K> KeyCheck<K> {
             KeyCheck::Missing => Some(tr!("note-line", message = tr!("art-no-key"))),
             KeyCheck::Failed(err) => Some(tr!(
                 "warning-line",
-                message = tr!("art-key-failed", error = format!("{err:#}"))
+                message = language::error(err).within(|error| tr!("art-key-failed", error = error))
             )),
         }
     }
@@ -745,7 +745,7 @@ pub(crate) fn environment_changed(error: &anyhow::Error) -> bool {
 pub(crate) fn warn_failed(error: &anyhow::Error, err: &mut dyn Write) {
     let line = tr!(
         "warning-line",
-        message = tr!("art-fetch-failed", error = format!("{error:#}"))
+        message = language::error(error).within(|error| tr!("art-fetch-failed", error = error))
     );
     let _ = writeln!(err, "{}", style::warning_stderr(line));
 }

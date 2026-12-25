@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::path::Path;
 use std::process::ExitCode;
+use wineo_core::text::Worded;
 
 use wineo_core::config::GlobalConfig;
 use wineo_core::gog::folder::{self, Journal, Platform};
@@ -21,13 +22,13 @@ use wineo_core::runners::Runners;
 
 use super::Args;
 use super::extras::Batch;
-use crate::commands::gog_support::{Account, finish_command, usage_error, warn};
+use crate::commands::gog_support::{Account, finish_command, usage_error, warn, warn_core};
 use crate::commands::import::{ReturnToSourceMenu, check_review};
 use crate::commands::import_heroic::{
     ChosenRunner, ensure_components_available, finish_registered, pick_runner, report_playtime,
 };
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Ask, Canceled, Prompt, Reply, Terminal, numbered, terminal};
 use crate::style;
@@ -110,7 +111,7 @@ impl Heroic {
                     || "Heroic".to_owned(),
                     |id| tr!("gog-game", id = id.as_str()),
                 ),
-                message: problem.message,
+                message: language::message(&problem.message).whole(),
             })
             .collect();
         unreadable.extend(listing.conflicts.iter().map(|conflict| Unreadable {
@@ -331,7 +332,7 @@ fn report(
             if let Some(registered) = &migrated.registered {
                 report_playtime(&registered.playtime);
                 for warning in &registered.warnings {
-                    warn(warning);
+                    warn_core(warning);
                 }
             }
             // Before the desktop entries, so a new icon is in them.
@@ -345,7 +346,10 @@ fn report(
                     if let Err(error) =
                         crate::commands::art::apply_desktop(paths, &migrated.environment)
                     {
-                        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+                        warn(
+                            language::error(&error)
+                                .within(|error| tr!("update-desktop-failed", error = error)),
+                        );
                     }
                 }
                 None => {}
@@ -450,9 +454,9 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     // A record that can't be read is a game that can't be migrated.
-    let mut failures: Vec<(String, String)> = unreadable
+    let mut failures: Vec<(String, Worded)> = unreadable
         .into_iter()
-        .map(|entry| (entry.subject, entry.message))
+        .map(|entry| (entry.subject, entry.message.into()))
         .collect();
     if games.is_empty() && failures.is_empty() {
         println!("{}", tr!("gog-migrate-no-games"));
@@ -489,7 +493,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                 ready.push((entry, *migration));
             }
             Err(error) if super::canceled(&error) => return Err(error),
-            Err(error) => failures.push((entry.game.title, format!("{error:#}"))),
+            Err(error) => failures.push((entry.game.title, language::error(&error))),
         }
     }
 
@@ -497,14 +501,10 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     let mut done = 0;
     if args.dry_run {
         for (title, reason) in &failures {
-            eprintln!(
-                "{}",
-                tr!(
-                    "update-would-fail",
-                    name = title.as_str(),
-                    reason = reason.as_str()
-                )
-            );
+            let line = reason
+                .clone()
+                .within(|reason| tr!("update-would-fail", name = title.as_str(), reason = reason));
+            eprintln!("{line}");
         }
         println!("{}", tr!("gog-migrate-dry-run"));
         return Ok(if failures.is_empty() {
@@ -532,19 +532,17 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                     already.push(migration.environment().unwrap_or_default().to_owned());
                 }
                 Err(error) if super::canceled(&error) => return Err(error),
-                Err(error) => failures.push((migration.game().title.clone(), format!("{error:#}"))),
+                Err(error) => {
+                    failures.push((migration.game().title.clone(), language::error(&error)))
+                }
             }
         }
     }
     for (title, reason) in &failures {
-        eprintln!(
-            "{}",
-            tr!(
-                "update-failed",
-                name = title.as_str(),
-                reason = reason.as_str()
-            )
-        );
+        let line = reason
+            .clone()
+            .within(|reason| tr!("update-failed", name = title.as_str(), reason = reason));
+        eprintln!("{line}");
     }
     if total > 0 {
         println!("{}", tr!("gog-migrate-summary", done = done, total = total));
@@ -608,11 +606,13 @@ pub(super) fn guided(
         match plan_one(paths, entry.source, &entry.game.id) {
             Ok(Planned::Ready(migration)) => candidates.push((entry, *migration)),
             Ok(Planned::Already { .. }) => {}
-            Err(error) => warn(tr!(
-                "update-game-warning",
-                name = entry.game.title.as_str(),
-                warning = format!("{error:#}")
-            )),
+            Err(error) => warn(language::error(&error).within(|warning| {
+                tr!(
+                    "update-game-warning",
+                    name = entry.game.title.as_str(),
+                    warning = warning
+                )
+            })),
         }
     }
     anyhow::ensure!(!candidates.is_empty(), tr!("gog-migrate-none"));
@@ -667,7 +667,10 @@ pub(super) fn guided(
                     if super::canceled(&error) {
                         return Err(error);
                     }
-                    prompt.say(tr!("gog-migrate-cant", error = format!("{error:#}")))?;
+                    prompt.say(
+                        language::error(&error)
+                            .within(|error| tr!("gog-migrate-cant", error = error)),
+                    )?;
                     step = Step::Game;
                     continue;
                 }

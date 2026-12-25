@@ -9,7 +9,7 @@ use wineo_core::cancel::Token;
 use wineo_core::download::{Provider, Release};
 use wineo_core::external_runners::Source;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::ui::{
     PickListStyle, ScrollStyle, accent_button, page_title, secondary_button, section,
     section_heading,
@@ -23,8 +23,8 @@ const CONFIRM_ID: &str = "downloads-confirm";
 pub(crate) struct Build {
     pub(crate) kind: Kind,
     pub(crate) name: String,
-    pub(crate) users: Vec<String>,
-    pub(crate) error: Option<String>,
+    pub(crate) users: Vec<Saying>,
+    pub(crate) error: Option<Saying>,
     /// Set for another launcher's build, which wineo never deletes.
     pub(crate) launcher: Option<Source>,
     /// Lower priority sources with a different build under the same name.
@@ -61,7 +61,10 @@ impl Build {
         if self.users.is_empty() {
             tr!("downloads-unused")
         } else {
-            tr!("downloads-used-by", users = separated(&self.users))
+            tr!(
+                "downloads-used-by",
+                users = separated(&self.users.iter().map(Saying::whole).collect::<Vec<_>>())
+            )
         }
     }
 
@@ -135,7 +138,7 @@ pub(crate) struct Offer {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Checked {
     pub(crate) offers: Vec<Offer>,
-    pub(crate) errors: Vec<String>,
+    pub(crate) errors: Vec<Saying>,
     /// How many families were installed, to tell nothing installed from
     /// nothing newer.
     pub(crate) families: usize,
@@ -143,7 +146,7 @@ pub(crate) struct Checked {
 }
 
 impl Checked {
-    pub(crate) fn failed(error: String) -> Self {
+    pub(crate) fn failed(error: Saying) -> Self {
         Self {
             errors: vec![error],
             ..Self::default()
@@ -156,12 +159,12 @@ impl Checked {
 pub(crate) struct Applied {
     pub(crate) installed: Vec<String>,
     pub(crate) already: Vec<String>,
-    pub(crate) errors: Vec<String>,
+    pub(crate) errors: Vec<Saying>,
     pub(crate) canceled: bool,
 }
 
 impl Applied {
-    pub(crate) fn failed(error: String) -> Self {
+    pub(crate) fn failed(error: Saying) -> Self {
         Self {
             errors: vec![error],
             ..Self::default()
@@ -215,14 +218,14 @@ pub(crate) enum Review {
 
 #[derive(Default)]
 pub(crate) struct Page {
-    pub(crate) snapshot: Option<Result<Snapshot, String>>,
+    pub(crate) snapshot: Option<Result<Snapshot, Saying>>,
     pub(crate) loading: bool,
     generation: u64,
     review_generation: u64,
     review: Option<Review>,
-    row_errors: HashMap<String, String>,
+    row_errors: HashMap<String, Saying>,
     notice: Option<String>,
-    error: Option<String>,
+    error: Option<Saying>,
     choosing: bool,
     provider: Option<Provider>,
     releases: Vec<Release>,
@@ -247,10 +250,9 @@ impl Page {
                     .is_none_or(|snapshot| !snapshot.builds.iter().any(|build| &build.id() == *id))
             })
             .map(|(id, error)| {
-                (
-                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
-                    true,
-                )
+                let error =
+                    error.within(|error| tr!("pages-id-error", id = id.as_str(), error = error));
+                (error, true)
             })
             .collect()
     }
@@ -301,22 +303,22 @@ impl Change {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Loaded(u64, Result<Snapshot, String>),
+    Loaded(u64, Result<Snapshot, Saying>),
     Refresh,
     Review(String),
-    Measured(u64, Result<u64, String>),
+    Measured(u64, Result<u64, Saying>),
     Dismiss,
     Confirm,
-    Deleted(u64, Result<u64, String>),
+    Deleted(u64, Result<u64, Saying>),
     Choose,
     Provider(Provider),
-    Listed(u64, u32, Result<ReleasePage, String>),
+    Listed(u64, u32, Result<ReleasePage, Saying>),
     More,
     Select(String),
     Install,
     Progress(u64, String),
     Cancel,
-    Downloaded(u64, Result<Option<String>, String>),
+    Downloaded(u64, Result<Option<String>, Saying>),
     UpdateAll,
     Checked(u64, Checked),
     /// The build a batch is downloading now, and its status line.
@@ -511,7 +513,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         );
                     }
                     if page.releases.is_empty() && !page.has_more {
-                        page.error = Some(tr!("downloads-no-releases"));
+                        page.error = Some(tr!("downloads-no-releases").into());
                     }
                 }
                 Err(error) => page.error = Some(error),
@@ -630,8 +632,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             // Kept even when the page is hidden, so a failure isn't lost; it
             // shows when the user comes back.
-            if !checked.errors.is_empty() {
-                page.error = Some(checked.errors.join("\n"));
+            let failed = !checked.errors.is_empty();
+            if failed {
+                page.error = Some(Saying::lines(checked.errors));
             }
             // Nobody is looking at the page to answer a dialog or read a notice.
             if !app.downloads_showing() {
@@ -643,7 +646,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             if checked.offers.is_empty() {
-                if checked.errors.is_empty() {
+                if !failed {
                     page.notice = Some(if checked.families == 0 {
                         tr!("downloads-nothing-to-update")
                     } else {
@@ -687,7 +690,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             page.status = None;
             page.notice = applied.notice();
-            page.error = (!applied.errors.is_empty()).then(|| applied.errors.join("\n"));
+            page.error = (!applied.errors.is_empty()).then(|| Saying::lines(applied.errors));
             Task::batch([app.reload_after_change(), app.reload_downloads_page()])
         }
         _ => Task::none(),
