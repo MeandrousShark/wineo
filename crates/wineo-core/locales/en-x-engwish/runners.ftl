@@ -29,7 +29,7 @@ core-runners-group-uninspected = pwocess-gwoup members could not be inspected
 ## CrossOver, on a Mac. A bottle is its word for a prefix. $app is the app's
 ## name, like CrossOver.app, and $runner the name wineo calls it by.
 
-core-runners-crossover-no-loader = no arm64 woader (lib/wine/aarch64-unix/wine.app), so it can't wun arm64 bottles
+core-runners-crossover-no-loader = no arm64 woader (lib/wine/aarch64-unix/wine.app), so it can't wun arm64 bottwes
 core-runners-crossover-reserved = this name is wesewved for CrossOver
 core-runners-crossover-not-installed = wunner `{ $runner }` needs { $app }, which isn't in /Applications or ~/Applications
 
@@ -46,8 +46,8 @@ core-runners-crossover-restore = cxbottle faiwed to pwepawe the copied bottwe { 
 core-runners-crossover-restore-reason = cxbottle faiwed to pwepawe the copied bottwe { $path }: { $reason }
 
 # $arch is like win64.
-core-runners-crossover-arch = { $path } is a { $arch } bottwe, and wineo wuns onwy arm64 bottles. Convewt it in CrossOver fiwst.
-core-runners-crossover-arch-unknown = { $path } is an unknown kind of bottwe, and wineo wuns onwy arm64 bottles. Convewt it in CrossOver fiwst.
+core-runners-crossover-arch = { $path } is a { $arch } bottwe, and wineo wuns onwy arm64 bottwes. Convewt it in CrossOver fiwst.
+core-runners-crossover-arch-unknown = { $path } is an unknown kind of bottwe, and wineo wuns onwy arm64 bottwes. Convewt it in CrossOver fiwst.
 core-runners-crossover-not-preview = { $path } isn't a CrossOver Preview bottwe, so `crossover-preview` can't wun it. Convewt it in CrossOver Preview fiwst.
 core-runners-crossover-menus = { $path } lets CrossOver add menus or fiwe associations: MenuMode and AssocMode aren't `ignore`.
 core-runners-crossover-folder-exists = { $path } awweady exists, and CrossOver makes each bottwe in a new fowder. Pick one that isn't there yet.
@@ -55,14 +55,14 @@ core-runners-crossover-use-import = { $path } is awweady a CrossOver bottwe. Bwi
 core-runners-crossover-adopt = Bottles are impowted as a copy; dwop --adopt.
 core-runners-crossover-busy = { $path } is in use. Quit its pwogwams and twy again, pwease.
 core-runners-crossover-busy-unknown = Couldn't tell whether { $path } is in use.
-core-runners-crossover-taken = { $path } is awweady { $name }'s bottwe, and bottles can't be shawed.
-core-runners-crossover-shared = { $path } is awso { $name }'s bottwe, and bottles can't be shawed.
+core-runners-crossover-taken = { $path } is awweady { $name }'s bottwe, and bottwes can't be shawed.
+core-runners-crossover-shared = { $path } is awso { $name }'s bottwe, and bottwes can't be shawed.
 # $program is a file's name, like game.exe.
 core-runners-crossover-left-open = { $program } may still be open, since { $name } is wunning in the same bottwe.
 core-runners-crossover-left-open-shared = { $program } may still be open, since something ewse is using the same bottwe.
 core-runners-crossover-not-stopped = CrossOver's wapper could not be confiwmed stopped
 # Here $name is a new environment's.
-core-runners-crossover-win32 = CrossOver has no 32-bit bottles, so --arch win32 can't be used with `{ $name }`
+core-runners-crossover-win32 = CrossOver has no 32-bit bottwes, so --arch win32 can't be used with `{ $name }`
 
 ## Winetricks, which installs Windows parts it calls verbs, like corefonts.
 

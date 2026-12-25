@@ -20,7 +20,7 @@ core-supervisor-hook-no-boot-id = the wun has no boot id to check the hook again
 core-supervisor-hook-unrecorded = the stawted hook was stopped, since the wun state could not wecowd it: { $error }
 core-supervisor-folder-updating = { $path } is being updated
 core-supervisor-after-skipped = the after hook was skipped: { $error }
-core-supervisor-hook-output = faiwed to make a twin of hook output
+core-supervisor-hook-output = faiwed to copy hook output
 
 ## Asking Steam to start a game. "Steam" is the client.
 core-supervisor-steam-invalid = invawid Steam wequest

@@ -252,7 +252,7 @@ core-gog-review-environment =
 # builds.
 core-gog-track =
     { $track ->
-        [installer] instawwer
+        [installer] installer
        *[galaxy] galaxy
     }
 core-gog-version-unknown = dunno

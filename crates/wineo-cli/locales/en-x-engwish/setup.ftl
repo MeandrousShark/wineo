@@ -69,7 +69,7 @@ setup-running = Wunning it now. Ctrl+C asks it to cwose.
 setup-installer-finished = The instawwer finished and the pwefix is idwe ^w^
 setup-installer-canceled = The instawwer was cancewed.
 setup-installer-itself-finished = The instawwer itsewf finished.
-setup-installer-code-unknown = The instawwer's exit code could not be cowwected.
+setup-installer-code-unknown = The instawwer's exit code isn't known.
 setup-installer-output = Its output is in { $log }.
 
 ## What comes next, each label before the command that does it. The labels

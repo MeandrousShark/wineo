@@ -145,7 +145,7 @@ core-gog-galaxy-pinned-version = { $name } is pinned to buiwd { $build } ({ $ver
 
 ## A review's rows, each after a label like Track, Branch, Pin, or Download.
 
-core-gog-galaxy-track-change = instawwer -> Galaxy
+core-gog-galaxy-track-change = installer -> Galaxy
 # The desktop app's, which names the installer track as its Track picker does.
 core-gog-galaxy-track-change-app = Offline instawwer -> Galaxy
 core-gog-galaxy-branch-change = { $from } -> { $to }

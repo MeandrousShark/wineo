@@ -394,7 +394,7 @@ heroic-runner-another = Choose another wunner
 heroic-runner-not-copyable = Heroic wunner cannot be copied: { $reason }. Choose a compatibwe host wunner.
 heroic-runner-name = Wineo wunner name
 heroic-runner-name-invalid = wunner names may use wetters, digits, dots, dashes, and undewscowes
-heroic-runner-name-alias = watest awiases are managed by wineo; choose a concwete wunner name
+heroic-runner-name-alias = latest awiases are managed by wineo; choose a concwete wunner name
 heroic-runner-name-taken = wunner `{ $runner }` is awweady instawwed
 
 ## Heroic's --all. $count is how many games, and $component DXVK or

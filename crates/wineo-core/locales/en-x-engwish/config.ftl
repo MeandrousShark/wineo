@@ -61,7 +61,7 @@ core-config-emulation-wine = { $name } isn't a native enviwonment, so it can't s
 # $missing and $other are keys too.
 core-config-emulation-needs = { $key } needs { $missing } in the same set.
 core-config-emulation-needs-two = { $key } needs { $missing } and { $other } in the same set.
-core-config-emulation-unset = { $key } can't be unset on its own, since [emuwation] needs it. Unset emuwation to wemove the tabwe.
+core-config-emulation-unset = { $key } can't be unset on its own, since [emulation] needs it. Unset emulation to wemove the tabwe.
 
 # $reason is core-config-value-language, which says what to use instead.
 core-config-language-invalid = Invawid gog.language: { $reason }.

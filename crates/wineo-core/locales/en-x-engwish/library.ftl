@@ -38,11 +38,11 @@ core-library-value-added = added { $date }
 # $progress is where they were with the game.
 core-library-value-progress =
     { $progress ->
-        [playing] pwogwess pwaying
-        [on-hold] pwogwess on-howd
-        [plan-to-play] pwogwess pwan-to-pway
+        [playing] pwogwess playing
+        [on-hold] pwogwess on-hold
+        [plan-to-play] pwogwess plan-to-play
         [beaten] pwogwess beaten
-        [completed] pwogwess compweted
+        [completed] pwogwess completed
        *[abandoned] pwogwess abandoned
     }
 core-library-value-notes = notes
@@ -78,7 +78,7 @@ core-library-found-table = a tabwe
 core-library-found-tables = an awway of tabwes
 core-library-found-nothing = nothing
 
-core-library-expected-bool = expected twue or fawse
+core-library-expected-bool = expected true or false
 core-library-expected-table = expected a tabwe
 core-library-expected-text = expected text
 core-library-expected-date = expected a date and time with an offset, wike 2026-10-17T18:00:00Z

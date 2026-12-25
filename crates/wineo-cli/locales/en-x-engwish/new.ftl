@@ -25,7 +25,7 @@ new-created-native-target = Cweated native enviwonment { $name } with tawget { $
 ## The installer. $code is its exit code; $error is core's English.
 
 new-installer-exited-code = The instawwer exited with code { $code }.
-new-installer-code-unknown = The instawwer's exit code could not be cowwected
+new-installer-code-unknown = The instawwer's exit code isn't known
 new-installer-cleanup-unresolved = The instawwer finished, but cweanup is unwesowved.
 new-installer-canceled = Instawwer cancewed.
 new-installer-unconfirmed = couldn't confiwm the instawwer's pwocesses stopped: { $error }

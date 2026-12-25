@@ -168,6 +168,9 @@ heroic-label-copy-to
 heroic-label-desktop
 heroic-yes
 heroic-no
+import-heroic-kind-native
+import-heroic-kind-system
+import-heroic-origin-native
 steam-which-game
 steam-review-game
 steam-review-state

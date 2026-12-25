@@ -3,7 +3,7 @@
 
 ## Cloning an environment. $source and $name are environments, $path a folder, $runner a runner's name, $layout how its prefix is laid out, $targets a list of programs, $change a change core made, and $target and $path files.
 
-flow-clone-title = Make a twin enviwonment
+flow-clone-title = Make a twin
 flow-clone-review = Weview
 flow-clone-clone = Make a twin
 flow-clone-discard-title = Toss this twin?
