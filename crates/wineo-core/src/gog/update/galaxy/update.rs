@@ -224,7 +224,7 @@ impl Plan {
     /// The setup steps that run, by name: "script interpreter", "setup
     /// program", or a redistributable's id. A repair or reinstall runs them
     /// all; an update only the ones the record doesn't show done.
-    pub fn setup_steps(&self, paths: &Paths) -> Vec<String> {
+    pub fn setup_steps(&self, paths: &Paths) -> Vec<Text> {
         let steps = setup::planned_steps(
             paths,
             &self.folder,
@@ -949,7 +949,7 @@ fn repair_manifest(
                     .unwrap_or_else(|| build.to_owned()),
                 installed: true,
                 label: if product.id == gog_id {
-                    title.to_owned()
+                    Text::plain(title)
                 } else {
                     names::dlc_label(title, product.id, None)
                 },
@@ -1095,7 +1095,7 @@ fn select(
     let dlc_title = |id: u64| install::dlc_title(game, id);
     let label = |id: u64| {
         if id == committed.gog_id {
-            title.to_owned()
+            Text::plain(title)
         } else {
             let known = dlc_title(id).or_else(|| folder_names.get(&id).cloned());
             names::dlc_label(title, id, known.as_deref())
@@ -1403,7 +1403,7 @@ fn resumed(
                     .any(|depot| build::keeps(depot, product.id, &language, bits))
                 {
                     let label = if product.id == gog_id {
-                        title.clone()
+                        Text::plain(title.clone())
                     } else {
                         names::dlc_label(
                             &title,
@@ -2158,7 +2158,7 @@ fn run(
     // when the record's steps still count.
     let label = |id: u64| {
         if id == plan.gog_id {
-            return plan.title.clone();
+            return Text::plain(plan.title.clone());
         }
         let title = plan
             .products
@@ -2194,7 +2194,7 @@ fn run(
             (progress.borrow_mut())(Progress::Setup {
                 done,
                 total,
-                step: step.map(str::to_owned),
+                step: step.cloned(),
             })
         },
         events,

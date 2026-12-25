@@ -28,6 +28,7 @@ use wineo_core::heroic_import::{self, Policy, RunnerSuggestion};
 use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
+use wineo_core::text::Text as CoreText;
 
 use super::Action;
 use super::frame;
@@ -110,7 +111,7 @@ pub(crate) struct Candidate {
     standing: Standing,
     /// Which Heroic the game is read from, when another config that lists
     /// it was set aside.
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -154,7 +155,7 @@ enum Entry {
 #[derive(Debug, Clone)]
 pub(crate) struct Prepared {
     source: HeroicSource,
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
     migration: Box<Migration>,
     runners: Vec<Choice>,
     runner: String,
@@ -1030,7 +1031,7 @@ impl Page {
         };
         let mut card = ReviewCard::new(LABEL_WIDTH, palette);
         card.heading(&prepared.migration.game().title);
-        for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_deref()) {
+        for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_ref()) {
             card.shown(label, value);
         }
         if matches!(prepared.migration.target(), Target::Windows { .. }) {
@@ -1122,10 +1123,10 @@ fn windows_plan(migration: &Migration) -> Option<&heroic_import::GamePlan> {
 
 /// The review's rows, the same ones `wineo import gog` prints, except the
 /// runner, which the review picks below them.
-fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(String, String)> {
+fn review_rows(migration: &Migration, heroic: Option<&CoreText>) -> Vec<(String, String)> {
     let show = |path: &Path| path.display().to_string();
     migration
-        .review_rows(heroic.map(str::to_owned), show)
+        .review_rows(heroic.cloned(), show)
         .into_iter()
         .filter_map(|(label, value)| {
             let label = match label {
@@ -1143,7 +1144,7 @@ fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(String, Stri
                 ReviewLabel::Prefix => tr!("store-row-prefix"),
                 ReviewLabel::FolderState => tr!("store-row-folder-state"),
             };
-            Some((label, value))
+            Some((label, language::text(&value)))
         })
         .collect()
 }
@@ -1263,7 +1264,8 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
                 "gog-issue-conflict",
                 id = conflict.id.as_str(),
                 count = conflict.places.len(),
-                places = conflict.places_text(|folder| folder.display().to_string())
+                places =
+                    language::text(&conflict.places_text(|folder| folder.display().to_string()))
             )
         }));
     for entry in found.games {
@@ -1293,7 +1295,7 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
 fn prepare(
     paths: &Paths,
     source: HeroicSource,
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
     mut migration: Box<Migration>,
     runner: Option<String>,
 ) -> Result<Prepared, Saying> {

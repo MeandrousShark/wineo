@@ -60,8 +60,16 @@ impl Arg {
         match self {
             Self::Text(text) => text.0.is_known(),
             Self::Message(message) => message.is_known(),
-            Self::List { items, between } => {
-                between.0.is_known() && items.iter().all(Self::is_known)
+            Self::List {
+                items,
+                between,
+                ending,
+            } => {
+                between.0.is_known()
+                    && ending
+                        .as_ref()
+                        .is_none_or(|ending| ending.last.0.is_known() && ending.pair.0.is_known())
+                    && items.iter().all(Self::is_known)
             }
             Self::Lines(items) => items.iter().all(Self::is_known),
             Self::Word(_) | Self::Path(_) | Self::Count(_) => true,

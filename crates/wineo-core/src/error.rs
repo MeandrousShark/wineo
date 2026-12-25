@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::config::{Arch, Launcher};
 use crate::operation::Operation;
-use crate::text::{Message, Text, count, lines, list, text};
+use crate::text::{List, Message, Text, count, lines, list, text};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -339,7 +339,7 @@ pub enum Error {
 
     ArtFormat {
         path: PathBuf,
-        accepted: Text,
+        accepted: List,
     },
 
     IconDecode {

@@ -355,7 +355,7 @@ in the host root, needs no GOG login, and never edits Heroic's files.
   Windows environment needs a runner first, through `plan_runner`; its
   prefix is always adopted in place. `game_plan_mut` and `native_plan_mut`
   edit a new environment like a Heroic import. `dlc_labels()` gives each
-  DLC as `NAME (ID)`, named from the folder's info files.
+  DLC as `NAME (ID)`, named from the folder's info files, as a `Text`.
 - `apply(paths, global, &source, &migration, &token, progress) -> Outcome`
   checks everything again under the locks and writes `gog_id` into the
   config before the folder's state. It returns `AlreadyMigrated` or
@@ -464,8 +464,8 @@ through `gog::update::plan` and `apply`:
   one: GOG publishes no unpacked size). A folder with a journal is always
   `Update`, finishing the journal's own kind. `session` may be None only
   for recovery whose cached packages all verify. `dlc_label(id)` names a
-  DLC as `NAME (ID)`, from GOG's title or else the folder's name, so a
-  recovery from cached packages names DLC too.
+  DLC as a `Text`, `NAME (ID)`, from GOG's title or else the folder's
+  name, so a recovery from cached packages names DLC too.
 - `apply(paths, session, &pending, &token, progress) -> Updated` downloads
   and verifies every package holding no lock, so the game can be played
   meanwhile, then takes the owner's operation lock, the in-use lock, and
@@ -578,7 +578,7 @@ here works only in the host root and needs a session.
 - `galaxy::switch::apply(paths, &FollowPlan, &token) -> Updated` applies a
   `Follow` plan: a record write under the folder's state lock, no journal,
   refused with `Changed` when the follow changed since planning.
-  `FollowPlan::review_rows(show_path, wording)` and `action()` word it.
+  `FollowPlan::review_rows(show_path, wording)` and `heading()` word it.
 - `galaxy::listing::list(paths, &mut session, name, entered, refresh,
   read_only) -> Listing` lists the generation 2 builds GOG offers, what
   `--builds` prints and the app's picker shows. `Listing` has the
@@ -604,13 +604,14 @@ here works only in the host root and needs a session.
   `apply_with_events` forms, which pass on setup's `windows::Event`s)
   report `galaxy::Progress`: `Verify { files, files_total, bytes,
   bytes_total }` while hashing, `Download { done, total }`, and `Setup {
-  done, total, step }`, where `step` names the step starting. A failure or
-  cancel after the journal is written leaves it; `UpdateError::Canceled {
-  journal }` says whether one was left.
+  done, total, step }`, where `step` names the step starting, as a `Text`.
+  A failure or cancel after the journal is written leaves it;
+  `UpdateError::Canceled { journal }` says whether one was left.
 - `GalaxyError` names the refusals a frontend may tell apart: `NotWindows`,
   `NoBuild` (no generation 2 build), `NoLanguage`, `InstallerPending` (the
   environment's unfinished install is from offline installers),
-  `ProductGone { installed }`, `Setup` (a setup step failed; the journal
+  `ProductGone { installed }`, `Setup` (a setup step failed, with the
+  step's `label` as a `Text` and why as the `Message` `detail`; the journal
   stays and the next run carries on from that step), `BuildGone` and
   `BuildUnknown` (a repair can't find its build), `NoBranch`,
   `NeedsPassword { title, branch, command }` (a private branch with no
@@ -621,14 +622,15 @@ here works only in the host root and needs a session.
   builds), `BranchEmpty`, `PinGone`, `Unfinished` (a branch or pin change
   while an operation is unfinished), and `Layout`.
 - `gog::update::galaxy::present` holds the wording both frontends use:
-  `Plan::review_rows` (rows as a `Label` and a value, each frontend wording
+  `Plan::review_rows` (rows as a `Label` and a `Text`, each frontend wording
   the labels), `note_lines`, `changes`, `saved_heading`, the install plan's
   `review_rows`, `restart_lines`, and a `Reporter` that turns `Progress`
   into status lines at most once per interval. Review rows take a
   `Wording` (`Cli` or `App`): the CLI's pin row names `--latest`, and the
   app names the installer track `Offline installer`, as its Track picker
-  does. `Plan::action()` and
-  `finished()` name what's being done, as `Pending`'s do.
+  does. `Plan::heading()` is a review's first line and `finished()` says what
+  was done, as `Pending`'s do. All of these are `Text`s, for a frontend to
+  word where it shows them.
 - Each game's record of its installed manifest and setup steps lives
   beside its folder state as `<key>.galaxy.json`; support files under
   `Paths::gog_support_dir(key)`, and redistributables in the shared store
@@ -641,7 +643,7 @@ regular files up to 64 KiB, and skips anything else silently, since a name
 is never worth failing over. `dlc_label(base_title, id, name)` gives
 `NAME (ID)`, dropping a leading `Base - ` or `Base: `
 (`RimWorld - Royalty` becomes `Royalty (1233017772)`), or `DLC (ID)` with
-no name.
+no name. The label is a `Text`, since "DLC" is a word.
 
 A folder in use refuses an update or migration with `FolderError::InUse`,
 which names the environments running from it (`rimworld-copy is running

@@ -430,7 +430,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
         total: 7340032,
     };
     assert_eq!(
-        reporter.line(&download(0)),
+        reporter.line(&download(0)).map(|line| line.to_string()),
         Some(format!(
             "Downloading RimWorld: {} / {}",
             format_bytes(0),
@@ -443,6 +443,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
     assert_eq!(
         reporter
             .line(&Progress::Verify { product: RIMWORLD })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Verifying RimWorld")
     );
@@ -453,12 +454,14 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
                 done: 0,
                 total: 9
             })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Unpacking RimWorld")
     );
     assert_eq!(
         reporter
             .line(&Progress::Publish { done: 0, total: 12 })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Publishing 12 files")
     );
@@ -468,6 +471,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
                 product: RIMWORLD,
                 interactive: false
             })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Running RimWorld's installer")
     );
@@ -746,6 +750,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             done: 1 << 20,
             total: 7 << 20,
         })
+        .map(|line| crate::language::text(&line))
         .expect("the first download line");
         sweep.core_composed([progress.clone()]);
         sweep.core_composed(updated().warnings);

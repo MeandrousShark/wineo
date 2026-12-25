@@ -7,7 +7,7 @@
 use crate::ui::text_input;
 use std::cell::RefCell;
 use std::time::Duration;
-use wineo_core::text::Message as CoreMessage;
+use wineo_core::text::{Message as CoreMessage, Text as CoreText};
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::widget::{column, row, text};
@@ -664,7 +664,7 @@ impl Page {
                 body = body.push(card.view());
                 if let Ready::Galaxy(plan) = ready {
                     for note in plan.note_lines() {
-                        body = body.push(text(note).size(13).color(palette.muted));
+                        body = body.push(text(language::text(&note)).size(13).color(palette.muted));
                     }
                 }
                 for warning in ready.warnings() {
@@ -687,7 +687,7 @@ impl Page {
                     body = body.push(list);
                 }
                 for line in restart_lines(&updated.needs_restart) {
-                    body = body.push(text(line).size(13));
+                    body = body.push(text(language::text(&line)).size(13));
                 }
                 // The plan's warnings came first, and the review showed them.
                 for warning in updated.warnings.iter().skip(ready.warnings().len()) {
@@ -919,7 +919,7 @@ pub(crate) fn apply_with(
     let mut reporter = Reporter::new(pending.product_labels(), PROGRESS_INTERVAL);
     update::apply(paths, session.as_mut(), pending, token, |step| {
         if let Some(line) = reporter.line(&step) {
-            say(line);
+            say(language::text(&line));
         }
     })
     .map_err(|error| {
@@ -997,7 +997,7 @@ pub(crate) fn apply_galaxy_with(
         token,
         |step| {
             if let Some(line) = reporter.line(&step) {
-                (say.borrow_mut())(line);
+                (say.borrow_mut())(language::text(&line));
             }
         },
         |event| {
@@ -1033,8 +1033,8 @@ pub(crate) fn apply_galaxy_with(
                 tr!(
                     "gog-setup-step-failed",
                     title = title.as_str(),
-                    label = label.as_str(),
-                    detail = detail.as_str()
+                    label = language::text(label),
+                    detail = language::message(detail).whole()
                 )
                 .into(),
             );
@@ -1087,20 +1087,20 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
             let message = if recovery {
                 tr!(
                     "gog-installer-never-started-recovery",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string(),
                     hint = finish
                 )
             } else {
                 tr!(
                     "gog-installer-never-started",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string()
                 )
             };
             Some(if *wizard {
                 Failure::NotStarted {
-                    label: label.clone(),
+                    label: language::text(label),
                     message: message.into(),
                 }
             } else {
@@ -1111,8 +1111,8 @@ fn setup_failure(error: &anyhow::Error, pending: &Pending) -> Option<Failure> {
         SetupError::Partway { label, detail, .. } => Some(Failure::Failed(
             tr!(
                 "gog-installer-partway",
-                label = label.as_str(),
-                detail = detail.as_str(),
+                label = language::text(label),
+                detail = language::message(detail).whole(),
                 hint = finish
             )
             .into(),
@@ -1129,12 +1129,12 @@ pub(crate) fn review_rows(pending: &Pending) -> Vec<(String, String)> {
         .map(|(label, value)| {
             let label = match label {
                 ReviewLabel::Folder => tr!("store-row-folder"),
-                ReviewLabel::Product(label) => label,
+                ReviewLabel::Product(label) => language::text(&label),
                 ReviewLabel::Owner => tr!("store-row-owner"),
                 ReviewLabel::Download => tr!("store-row-download"),
                 ReviewLabel::Unpacked => tr!("store-row-unpacked"),
             };
-            (label, value)
+            (label, language::text(&value))
         })
         .collect();
     // A game moving off Galaxy says so, right after the folder, as the CLI's
@@ -1187,7 +1187,7 @@ pub(crate) fn galaxy_review_rows(
 
 /// A Galaxy row as the app shows it: its label in the app's words, and the
 /// track by the app's names for the tracks, moving from `from` if it does.
-fn galaxy_row((label, value): (Label, String), from: Option<Track>) -> (String, String) {
+fn galaxy_row((label, value): (Label, CoreText), from: Option<Track>) -> (String, String) {
     let value = match (&label, from) {
         (Label::Track, Some(from)) => tr!(
             "gog-track-move",
@@ -1195,7 +1195,7 @@ fn galaxy_row((label, value): (Label, String), from: Option<Track>) -> (String, 
             to = super::gog_install::track_name(Track::Galaxy)
         ),
         (Label::Track, None) => super::gog_install::track_name(Track::Galaxy),
-        _ => value,
+        _ => language::text(&value),
     };
     (galaxy_label(label), value)
 }
@@ -1208,7 +1208,7 @@ pub(crate) fn galaxy_label(label: Label) -> String {
         Label::Branch => tr!("store-row-branch"),
         Label::Pin => tr!("store-row-pin"),
         Label::Owner => tr!("store-row-owner"),
-        Label::Product(label) => label,
+        Label::Product(label) => language::text(&label),
         Label::Version => tr!("store-row-version"),
         Label::Dlc => tr!("store-row-dlc"),
         Label::Support => tr!("store-row-support"),
@@ -1247,7 +1247,13 @@ pub(crate) fn galaxy_result_lines(
     lines.extend(
         plan.changes(paths, updated)
             .into_iter()
-            .map(|(label, change)| tr!("store-label-value", label = label, change = change)),
+            .map(|(label, change)| {
+                tr!(
+                    "store-label-value",
+                    label = language::text(&label),
+                    change = language::text(&change)
+                )
+            }),
     );
     if updated.claimed {
         lines.push(now_owns(updated));
@@ -1287,12 +1293,13 @@ pub(crate) fn result_lines(pending: &Pending, updated: &Updated) -> Vec<String> 
         pending.is_recovery(),
         pending.environment(),
     )];
-    lines.extend(
-        pending
-            .changes(updated)
-            .into_iter()
-            .map(|(label, change)| tr!("store-label-value", label = label, change = change)),
-    );
+    lines.extend(pending.changes(updated).into_iter().map(|(label, change)| {
+        tr!(
+            "store-label-value",
+            label = language::text(&label),
+            change = language::text(&change)
+        )
+    }));
     if updated.claimed {
         lines.push(now_owns(updated));
     }

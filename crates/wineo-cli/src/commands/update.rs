@@ -185,7 +185,7 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 "{}",
                 language::message(&error.message).within(|reason| tr!(
                     "update-failed",
-                    name = error.subject(),
+                    name = language::text(&error.subject()),
                     reason = reason
                 ))
             );
@@ -237,7 +237,12 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             } else {
                 language::message(&error.message)
             };
-            (error.environment.as_deref(), json, error.subject(), shown)
+            (
+                error.environment.as_deref(),
+                json,
+                language::text(&error.subject()),
+                shown,
+            )
         })
         .collect();
     errors.extend(epic.errors.iter().map(|error| {

@@ -90,7 +90,7 @@ fn folder_refusals_keep_paths_and_long_ids_whole() {
         (
             FolderError::Overlap {
                 folder: "/g/a".into(),
-                other: "other".into(),
+                other: Text::plain("other"),
                 other_folder: "/g".into(),
             },
             "/g/a overlaps other's game folder /g.",
@@ -145,7 +145,7 @@ fn a_migration_says_what_matched_or_changed() {
             MigrateError::Unloadable {
                 name: "game".into(),
                 gog_id: "10".into(),
-                detail: "one\ntwo".into(),
+                detail: Text::plain("one\ntwo").into(),
             },
             "game records GOG game 10, but its config can't be read (one\ntwo).",
         ),
@@ -196,7 +196,7 @@ fn a_galaxy_refusal_lists_builds_and_points_at_them() {
     let gone = |installed| GalaxyError::ProductGone {
         title: "Game".into(),
         build: "1.1".into(),
-        label: "Extra (2)".into(),
+        label: Text::plain("Extra (2)"),
         installed,
     };
     each([
@@ -236,8 +236,8 @@ fn a_galaxy_refusal_lists_builds_and_points_at_them() {
         (
             GalaxyError::Setup {
                 title: "Game".into(),
-                label: "MSVC2017".into(),
-                detail: "exit code 1".into(),
+                label: Text::plain("MSVC2017"),
+                detail: Text::plain("exit code 1").into(),
             },
             "Setting up Game stopped: MSVC2017 failed (exit code 1). Install it again to finish.",
         ),
@@ -434,7 +434,10 @@ fn galaxys_counts_are_grouped_and_have_a_plural() {
     assert_eq!(support(1000).unwrap(), "1,000 files");
     let setup = |steps: &[&str], all| {
         present::setup_value(
-            &steps.iter().map(|step| (*step).into()).collect::<Vec<_>>(),
+            &steps
+                .iter()
+                .map(|step| Text::plain(*step))
+                .collect::<Vec<_>>(),
             all,
         )
         .map(|value| value.to_string())
@@ -489,7 +492,7 @@ fn galaxys_progress_lines() {
     let setup = |done, step: Option<&str>| Progress::Setup {
         done,
         total: 2,
-        step: step.map(Into::into),
+        step: step.map(Text::plain),
     };
     assert_eq!(
         line(setup(0, Some("script interpreter"))).unwrap(),
@@ -504,7 +507,7 @@ fn galaxys_progress_lines() {
 
 #[test]
 fn an_installers_progress_lines() {
-    let mut reporter = Reporter::new(HashMap::from([(1, "Game".into())]), Duration::ZERO);
+    let mut reporter = Reporter::new(HashMap::from([(1, Text::plain("Game"))]), Duration::ZERO);
     let mut line = |step: Progress| reporter.line(&step).map(|line| line.to_string());
     assert_eq!(
         line(Progress::Download {

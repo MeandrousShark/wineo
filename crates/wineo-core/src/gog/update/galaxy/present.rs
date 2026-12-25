@@ -13,6 +13,7 @@ use super::update::{Note, Plan};
 use crate::gog::folder::{JournalKind, ProductStatus};
 use crate::gog::update::{SavedAside, Updated};
 use crate::paths::Paths;
+use crate::text::{Text, list, text};
 use crate::units;
 
 const SPACE_UNCOUNTED: &str = "Setup's own writes in the prefix aren't counted in the space check.";
@@ -33,7 +34,7 @@ pub enum Label {
     Owner,
     /// A product of an update, by its label, which is the row's label as it
     /// is.
-    Product(String),
+    Product(Text),
     /// The base game of an install.
     Version,
     /// A DLC of an install. Every one has its own row.
@@ -78,21 +79,21 @@ pub fn version(name: Option<&str>, build: &str) -> String {
 }
 
 /// The setup steps as a row's value.
-pub fn setup_value(steps: &[String], all: bool) -> Option<String> {
+pub fn setup_value(steps: &[Text], all: bool) -> Option<Text> {
     if steps.is_empty() {
         return None;
     }
-    let list = steps.join(", ");
-    Some(if all {
-        format!("{list}, all run again")
+    let steps = list(steps, text!("core-list-comma"));
+    Some(Text::plain(if all {
+        format!("{steps}, all run again")
     } else {
-        list
-    })
+        steps.to_string()
+    }))
 }
 
 /// The support files as a row's value, when there are any.
-pub fn support_value(files: usize) -> Option<String> {
-    (files > 0).then(|| format!("{} {}", thousands(files), files_word(files)))
+pub fn support_value(files: usize) -> Option<Text> {
+    (files > 0).then(|| Text::plain(format!("{} {}", thousands(files), files_word(files))))
 }
 
 /// The paths a finished run moved aside, as `PATH -> SAVED_AS`.
@@ -104,27 +105,35 @@ pub fn saved_items(saved: &[SavedAside]) -> Vec<String> {
 }
 
 /// One line for each redistributable that asked for a restart.
-pub fn restart_lines(needs_restart: &[String]) -> Vec<String> {
+pub fn restart_lines(needs_restart: &[String]) -> Vec<Text> {
     needs_restart
         .iter()
-        .map(|step| format!("{step} asked for a restart, which Wine doesn't need."))
+        .map(|step| {
+            Text::plain(format!(
+                "{step} asked for a restart, which Wine doesn't need."
+            ))
+        })
         .collect()
 }
 
 /// The branch and pin rows of a review. With `from`, the game follows
 /// something already, and a row shows what changes; without, it's an
 /// install, and a row shows what it will follow.
-pub fn follow_rows(from: Option<&Follow>, to: &Follow, wording: Wording) -> Vec<(Label, String)> {
+pub fn follow_rows(from: Option<&Follow>, to: &Follow, wording: Wording) -> Vec<(Label, Text)> {
     let branch = |branch: &Option<String>| branch.as_deref().unwrap_or("default").to_owned();
     let mut rows = Vec::new();
     match from {
         Some(from) if from.branch != to.branch => rows.push((
             Label::Branch,
-            format!("{} -> {}", branch(&from.branch), branch(&to.branch)),
+            Text::plain(format!(
+                "{} -> {}",
+                branch(&from.branch),
+                branch(&to.branch)
+            )),
         )),
         _ => {
             if let Some(name) = &to.branch {
-                rows.push((Label::Branch, name.clone()));
+                rows.push((Label::Branch, Text::plain(name.clone())));
             }
         }
     }
@@ -132,12 +141,12 @@ pub fn follow_rows(from: Option<&Follow>, to: &Follow, wording: Wording) -> Vec<
         match &to.pinned {
             Some(build) => rows.push((
                 Label::Pin,
-                match wording {
+                Text::plain(match wording {
                     Wording::Cli => format!("build {build}, until --latest"),
                     Wording::App => format!("build {build}"),
-                },
+                }),
             )),
-            None if from.is_some() => rows.push((Label::Pin, "removed".to_owned())),
+            None if from.is_some() => rows.push((Label::Pin, Text::plain("removed"))),
             None => {}
         }
     }
@@ -156,18 +165,23 @@ impl FollowPlan {
         }
     }
 
+    /// A review's first line: what is being done, and to which environment.
+    pub fn heading(&self) -> Text {
+        Text::plain(format!("{} {}", self.action(), self.environment()))
+    }
+
     /// What a finished change says it did, without a full stop.
-    pub fn finished(&self) -> String {
+    pub fn finished(&self) -> Text {
         let name = self.environment();
         let to = self.to();
         if let (Some(build), true) = (&to.pinned, to.pinned != self.from().pinned) {
-            return format!("Pinned {name} to build {build}");
+            return Text::plain(format!("Pinned {name} to build {build}"));
         }
-        match (&to.branch, to.branch != self.from().branch) {
+        Text::plain(match (&to.branch, to.branch != self.from().branch) {
             (None, true) => format!("{name} now follows the default branch"),
             (Some(branch), true) => format!("{name} now follows branch {branch}"),
             _ => format!("{name} follows its branch again"),
-        }
+        })
     }
 
     /// The rows of the review: nothing but the folder, track, and what
@@ -176,16 +190,19 @@ impl FollowPlan {
         &self,
         show_path: impl Fn(&Path) -> String,
         wording: Wording,
-    ) -> Vec<(Label, String)> {
+    ) -> Vec<(Label, Text)> {
         let mut rows = vec![
-            (Label::Folder, show_path(self.folder())),
-            (Label::Track, "Galaxy".to_owned()),
+            (Label::Folder, Text::plain(show_path(self.folder()))),
+            (Label::Track, Text::plain("Galaxy")),
         ];
         rows.extend(follow_rows(Some(self.from()), self.to(), wording));
         if self.claims() {
             rows.push((
                 Label::Owner,
-                format!("none yet, {} takes this folder", self.environment()),
+                Text::plain(format!(
+                    "none yet, {} takes this folder",
+                    self.environment()
+                )),
             ));
         }
         rows
@@ -200,20 +217,23 @@ impl Plan {
         paths: &Paths,
         show_path: impl Fn(&Path) -> String,
         wording: Wording,
-    ) -> Vec<(Label, String)> {
-        let mut rows = vec![(Label::Folder, show_path(self.folder()))];
+    ) -> Vec<(Label, Text)> {
+        let mut rows = vec![(Label::Folder, Text::plain(show_path(self.folder())))];
         let track = match (self.moves_from().is_some(), wording) {
             (true, Wording::Cli) => "installer -> Galaxy",
             // The app names the installer track as its Track picker does.
             (true, Wording::App) => "Offline installer -> Galaxy",
             (false, _) => "Galaxy",
         };
-        rows.push((Label::Track, track.to_owned()));
+        rows.push((Label::Track, Text::plain(track)));
         rows.extend(follow_rows(Some(self.from()), self.to(), wording));
         if self.claims() {
             rows.push((
                 Label::Owner,
-                format!("none yet, {} takes this folder", self.environment()),
+                Text::plain(format!(
+                    "none yet, {} takes this folder",
+                    self.environment()
+                )),
             ));
         }
         let labels = self.product_labels();
@@ -222,7 +242,7 @@ impl Plan {
             let label = labels
                 .get(&product.id)
                 .cloned()
-                .unwrap_or_else(|| product.id.to_string());
+                .unwrap_or_else(|| Text::plain(product.id.to_string()));
             let value = if product.status != ProductStatus::Installed {
                 "unavailable".to_owned()
             } else if product.id != self.gog_id() {
@@ -230,7 +250,7 @@ impl Plan {
             } else {
                 self.base_change(&target)
             };
-            rows.push((Label::Product(label), value));
+            rows.push((Label::Product(label), Text::plain(value)));
         }
         if let Some(files) = support_value(self.support_files()) {
             rows.push((Label::Support, files));
@@ -239,12 +259,12 @@ impl Plan {
             let (files, bytes) = self.checked();
             rows.push((
                 Label::Check,
-                format!(
+                Text::plain(format!(
                     "every file, {} {} ({})",
                     thousands(files),
                     files_word(files),
                     units::size(bytes)
-                ),
+                )),
             ));
         }
         let steps = self.setup_steps(paths);
@@ -259,7 +279,7 @@ impl Plan {
             ),
             _ => units::size(self.download_size()),
         };
-        rows.push((Label::Download, download));
+        rows.push((Label::Download, Text::plain(download)));
         rows
     }
 
@@ -294,20 +314,22 @@ impl Plan {
     }
 
     /// The notes a review gives after its rows.
-    pub fn note_lines(&self) -> Vec<&'static str> {
+    pub fn note_lines(&self) -> Vec<Text> {
         self.notes()
             .iter()
-            .map(|note| match note {
-                Note::NothingDeleted if self.moves_from().is_some() => NOTHING_DELETED_MOVE,
-                Note::NothingDeleted => NOTHING_DELETED,
-                Note::SetupSpaceUncounted => SPACE_UNCOUNTED,
+            .map(|note| {
+                Text::plain(match note {
+                    Note::NothingDeleted if self.moves_from().is_some() => NOTHING_DELETED_MOVE,
+                    Note::NothingDeleted => NOTHING_DELETED,
+                    Note::SetupSpaceUncounted => SPACE_UNCOUNTED,
+                })
             })
             .collect()
     }
 
     /// The rows an update reports as changed: the products it installed, as
     /// the review showed them.
-    pub fn changes(&self, paths: &Paths, updated: &Updated) -> Vec<(String, String)> {
+    pub fn changes(&self, paths: &Paths, updated: &Updated) -> Vec<(Text, Text)> {
         // Only the product rows are read, which every wording shares.
         let rows = self.review_rows(paths, |path| path.display().to_string(), Wording::Cli);
         let labels = self.product_labels();
@@ -326,19 +348,21 @@ impl Plan {
     }
 
     /// What a finished run says before its list of files moved aside.
-    pub fn saved_heading(&self) -> &'static str {
-        if matches!(self.kind(), JournalKind::Repair | JournalKind::Reinstall) {
-            "Saved these files aside, since they didn't match GOG's:"
-        } else {
-            "Moved your files aside where the new version has files:"
-        }
+    pub fn saved_heading(&self) -> Text {
+        Text::plain(
+            if matches!(self.kind(), JournalKind::Repair | JournalKind::Reinstall) {
+                "Saved these files aside, since they didn't match GOG's:"
+            } else {
+                "Moved your files aside where the new version has files:"
+            },
+        )
     }
 }
 
 impl install::Plan {
     /// A Galaxy install's rows after its platform, language, and runner: the
     /// build, DLC, support files, setup, and size.
-    pub fn review_rows(&self, paths: &Paths, wording: Wording) -> Vec<(Label, String)> {
+    pub fn review_rows(&self, paths: &Paths, wording: Wording) -> Vec<(Label, Text)> {
         let mut rows = Vec::new();
         let target = version(self.version_name(), self.build());
         let labels = self.product_labels();
@@ -350,9 +374,9 @@ impl install::Plan {
                 "unavailable".to_owned()
             };
             if product.id == self.gog_id() {
-                rows.push((Label::Version, value));
+                rows.push((Label::Version, Text::plain(value)));
             } else if let Some(label) = labels.get(&product.id) {
-                rows.push((Label::Dlc, format!("{label} {value}")));
+                rows.push((Label::Dlc, Text::plain(format!("{label} {value}"))));
             }
         }
         if let Some(files) = support_value(self.support_files()) {
@@ -361,7 +385,10 @@ impl install::Plan {
         if let Some(value) = setup_value(&self.setup_steps(paths), false) {
             rows.push((Label::Setup, value));
         }
-        rows.push((Label::Download, units::size(self.installed_size())));
+        rows.push((
+            Label::Download,
+            Text::plain(units::size(self.installed_size())),
+        ));
         rows
     }
 }
@@ -390,13 +417,13 @@ impl Reporter {
         self.last.is_none_or(|last| last.elapsed() >= self.interval)
     }
 
-    fn said(&mut self, line: String) -> Option<String> {
+    fn said(&mut self, line: String) -> Option<Text> {
         self.last = Some(Instant::now());
-        Some(line)
+        Some(Text::plain(line))
     }
 
     /// The line for `step`, or None when it says nothing new yet.
-    pub fn line(&mut self, step: &Progress) -> Option<String> {
+    pub fn line(&mut self, step: &Progress) -> Option<Text> {
         match step {
             Progress::Verify {
                 files,
@@ -443,6 +470,10 @@ impl Reporter {
 mod tests {
     use super::*;
 
+    fn said(text: Text) -> String {
+        text.to_string()
+    }
+
     #[test]
     fn counts_get_thousands_separators() {
         assert_eq!(thousands(0), "0");
@@ -462,7 +493,10 @@ mod tests {
             bytes_total: 498 * 1024 * 1024,
         };
         assert_eq!(
-            reporter.line(&verify(640, 212 * 1024 * 1024)).as_deref(),
+            reporter
+                .line(&verify(640, 212 * 1024 * 1024))
+                .map(said)
+                .as_deref(),
             Some("Checking files: 640 / 1,421 (212 MiB / 498 MiB)")
         );
         assert_eq!(reporter.line(&verify(700, 230 * 1024 * 1024)), None);
@@ -473,7 +507,10 @@ mod tests {
             total: 412 * 1024 * 1024,
         };
         assert_eq!(
-            reporter.line(&download(3 * 1024 * 1024)).as_deref(),
+            reporter
+                .line(&download(3 * 1024 * 1024))
+                .map(said)
+                .as_deref(),
             Some("Downloading: 3 MiB / 412 MiB")
         );
         assert_eq!(reporter.line(&download(5 * 1024 * 1024)), None);
@@ -482,16 +519,20 @@ mod tests {
         let setup = |done, step: Option<&str>| Progress::Setup {
             done,
             total: 2,
-            step: step.map(str::to_owned),
+            step: step.map(Text::plain),
         };
         assert_eq!(
             reporter
                 .line(&setup(0, Some("script interpreter")))
+                .map(said)
                 .as_deref(),
             Some("Running setup 1 of 2: script interpreter")
         );
         assert_eq!(
-            reporter.line(&setup(1, Some("MSVC2017"))).as_deref(),
+            reporter
+                .line(&setup(1, Some("MSVC2017")))
+                .map(said)
+                .as_deref(),
             Some("Running setup 2 of 2: MSVC2017")
         );
         assert_eq!(reporter.line(&setup(2, None)), None);
@@ -499,25 +540,28 @@ mod tests {
 
     #[test]
     fn setup_rows_say_when_every_step_runs_again() {
-        let steps = vec!["script interpreter".to_owned(), "MSVC2017".to_owned()];
+        let steps = [Text::plain("script interpreter"), Text::plain("MSVC2017")];
         assert_eq!(
-            setup_value(&steps, false).as_deref(),
+            setup_value(&steps, false).map(said).as_deref(),
             Some("script interpreter, MSVC2017")
         );
         assert_eq!(
-            setup_value(&steps, true).as_deref(),
+            setup_value(&steps, true).map(said).as_deref(),
             Some("script interpreter, MSVC2017, all run again")
         );
         assert_eq!(setup_value(&[], true), None);
         assert_eq!(support_value(0), None);
-        assert_eq!(support_value(433).as_deref(), Some("433 files"));
-        assert_eq!(support_value(1).as_deref(), Some("1 file"));
+        assert_eq!(support_value(433).map(said).as_deref(), Some("433 files"));
+        assert_eq!(support_value(1).map(said).as_deref(), Some("1 file"));
     }
 
     #[test]
     fn restart_lines_say_wine_needs_no_restart() {
         assert_eq!(
-            restart_lines(&["MSVC2017".to_owned()]),
+            restart_lines(&["MSVC2017".to_owned()])
+                .into_iter()
+                .map(said)
+                .collect::<Vec<_>>(),
             ["MSVC2017 asked for a restart, which Wine doesn't need."]
         );
         assert!(restart_lines(&[]).is_empty());
@@ -539,17 +583,17 @@ mod tests {
         };
         assert_eq!(
             follow_rows(Some(&from), &to, Wording::Cli),
-            [(Label::Pin, "build 100, until --latest".to_owned())]
+            [(Label::Pin, Text::plain("build 100, until --latest"))]
         );
         assert_eq!(
             follow_rows(Some(&from), &to, Wording::App),
-            [(Label::Pin, "build 100".to_owned())]
+            [(Label::Pin, Text::plain("build 100"))]
         );
         // Unpinning reads the same in both.
         for wording in [Wording::Cli, Wording::App] {
             assert_eq!(
                 follow_rows(Some(&to), &from, wording),
-                [(Label::Pin, "removed".to_owned())]
+                [(Label::Pin, Text::plain("removed"))]
             );
         }
     }

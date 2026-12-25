@@ -32,6 +32,11 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "config.ftl"),
     catalog!("en-US", "error.ftl"),
     catalog!("en-US", "files.ftl"),
+    catalog!("en-US", "gog.ftl"),
+    catalog!("en-US", "gog-folder.ftl"),
+    catalog!("en-US", "gog-galaxy.ftl"),
+    catalog!("en-US", "gog-package.ftl"),
+    catalog!("en-US", "gog-update.ftl"),
     catalog!("en-US", "keys.ftl"),
     catalog!("en-US", "launch.ftl"),
     catalog!("en-US", "library.ftl"),
@@ -39,6 +44,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "operation.ftl"),
     catalog!("en-US", "prefix.ftl"),
     catalog!("en-US", "process.ftl"),
+    catalog!("en-US", "roms.ftl"),
     catalog!("en-US", "runners.ftl"),
     catalog!("en-US", "supervisor.ftl"),
     catalog!("en-US", "target.ftl"),
@@ -108,9 +114,23 @@ pub enum Arg {
         /// The message between every two, never one around them, so a long
         /// list stays as flat as a short one.
         between: Nested,
+        /// What goes there instead before the last item.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ending: Option<Box<Ending>>,
     },
     /// Each on a new line, so the message has them at its very end.
     Lines(Vec<Arg>),
+}
+
+/// How a list that says "and" or "or" once ends.
+#[doc(hidden)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ending {
+    /// Before the last of three or more.
+    last: Nested,
+    /// Between the only two.
+    pair: Nested,
 }
 
 /// A `Text` inside another.
@@ -126,13 +146,53 @@ pub struct Count(u64);
 
 /// `items` with a message between every two: `list(&names,
 /// text!("core-list-comma"))`.
-pub struct List<'a, T> {
-    items: &'a [T],
-    between: Text,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct List(Arg);
+
+pub(crate) fn list<T: ToArg>(items: &[T], between: Text) -> List {
+    List(Arg::List {
+        items: items.iter().map(ToArg::to_arg).collect(),
+        between: between.into(),
+        ending: None,
+    })
 }
 
-pub(crate) fn list<T: ToArg>(items: &[T], between: Text) -> List<'_, T> {
-    List { items, between }
+/// `a`, `a and b`, or `a, b, and c`.
+pub(crate) fn all_of<T: ToArg>(items: &[T]) -> List {
+    list(items, text!("core-list-comma"))
+        .ending(text!("core-list-last-and"), text!("core-list-and"))
+}
+
+/// `a`, `a or b`, or `a, b, or c`.
+pub(crate) fn any_of<T: ToArg>(items: &[T]) -> List {
+    list(items, text!("core-list-comma")).ending(text!("core-list-last-or"), text!("core-list-or"))
+}
+
+impl List {
+    /// With `last` before the last of three or more items, and `pair`
+    /// between the only two.
+    fn ending(mut self, last: Text, pair: Text) -> Self {
+        if let Arg::List { ending, .. } = &mut self.0 {
+            *ending = Some(Box::new(Ending {
+                last: last.into(),
+                pair: pair.into(),
+            }));
+        }
+        self
+    }
+}
+
+impl From<Text> for Nested {
+    fn from(text: Text) -> Self {
+        Self(*text.0)
+    }
+}
+
+/// As English, like a `Text`.
+impl fmt::Display for List {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.say(Voice::English).unwrap_or_default())
+    }
 }
 
 /// `items`, each on a line of its own after the sentence, which nothing
@@ -245,13 +305,24 @@ impl Arg {
             Self::Count(count) => Some(count.to_string()),
             Self::Text(text) => text.0.say(voice),
             Self::Message(message) => message.say(voice),
-            Self::List { items, between } => {
+            Self::List {
+                items,
+                between,
+                ending,
+            } => {
                 let items: Option<Vec<String>> = items.iter().map(|item| item.say(voice)).collect();
                 let items = items?;
-                if items.len() < 2 {
-                    return Some(items.concat());
+                match (items.as_slice(), ending) {
+                    ([] | [_], _) => Some(items.concat()),
+                    ([first, last], Some(ending)) => {
+                        Some([first, &*ending.pair.0.say(voice)?, last].concat())
+                    }
+                    ([rest @ .., last], Some(ending)) => {
+                        let rest = rest.join(&between.0.say(voice)?);
+                        Some([&*rest, &*ending.last.0.say(voice)?, last].concat())
+                    }
+                    (items, None) => Some(items.join(&between.0.say(voice)?)),
                 }
-                Some(items.join(&between.0.say(voice)?))
             }
             Self::Lines(items) => {
                 let mut lines = String::new();
@@ -334,12 +405,9 @@ impl ToArg for Message {
     }
 }
 
-impl<T: ToArg> ToArg for List<'_, T> {
+impl ToArg for List {
     fn to_arg(&self) -> Arg {
-        Arg::List {
-            items: self.items.iter().map(ToArg::to_arg).collect(),
-            between: Nested((*self.between.0).clone()),
-        }
+        self.0.clone()
     }
 }
 

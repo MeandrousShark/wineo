@@ -201,7 +201,7 @@ impl Planned {
     }
 
     /// Every product's label, by id.
-    pub fn product_labels(&self) -> HashMap<u64, String> {
+    pub fn product_labels(&self) -> HashMap<u64, Text> {
         match self {
             Self::Installer(plan) => plan.product_labels(),
             Self::Galaxy(plan) => plan.product_labels(),

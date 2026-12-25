@@ -13,7 +13,10 @@ use crate::gog::update::{SavedAside, galaxy::switch};
 
 fn rows<T: std::fmt::Display>(rows: Vec<(Label, T)>) -> Vec<String> {
     rows.into_iter()
-        .map(|(label, value)| format!("{label:?}: {value}"))
+        .map(|(label, value)| match label {
+            Label::Product(name) => format!("Product({:?}): {value}", name.to_string()),
+            label => format!("{label:?}: {value}"),
+        })
         .collect()
 }
 

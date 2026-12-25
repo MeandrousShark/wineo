@@ -300,7 +300,7 @@ fn in_use_message(label: &str, holders: &[String], work: Work) -> String {
     if holders.is_empty() {
         return format!("Something else is using {label}'s game folder. Try again once it's done.");
     }
-    gog_folder::in_use_message(label, holders, work.in_use_action())
+    gog_folder::in_use_message(label, holders, work.in_use_action()).to_string()
 }
 
 fn read_file(path: &Path) -> Result<Option<Record>> {

@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
+use crate::text::{Message, Text, all_of, count, text};
 
 mod holders;
 mod in_use;
@@ -315,12 +316,12 @@ impl FolderState {
     }
 
     /// How messages name the game: its owner, or its GOG id.
-    pub fn label(&self) -> String {
-        match (&self.owner, self.gog_id()) {
+    pub fn label(&self) -> Text {
+        Text::plain(match (&self.owner, self.gog_id()) {
             (Some(owner), _) => owner.clone(),
             (None, Some(id)) => format!("GOG game {id}"),
             (None, None) => format!("the GOG game in {}", self.folder.display()),
-        }
+        })
     }
 
     pub fn parse(text: &str) -> Result<Self> {
@@ -474,7 +475,7 @@ pub enum FolderError {
     #[error("{folder} overlaps {other}'s game folder {other_folder}.")]
     Overlap {
         folder: PathBuf,
-        other: String,
+        other: Text,
         other_folder: PathBuf,
     },
     /// A fresh install into a folder that already has files and isn't this
@@ -487,7 +488,7 @@ pub enum FolderError {
     #[error("No GOG state for {0}.")]
     NoState(PathBuf),
     #[error("{name}'s GOG state can't be checked: {detail}.")]
-    Unreadable { name: String, detail: String },
+    Unreadable { name: String, detail: Message },
     #[error("Canceled.")]
     Canceled,
     #[error(
@@ -497,7 +498,7 @@ pub enum FolderError {
     /// A launch found the folder's in-use lock held by an update or
     /// migration.
     #[error("{name}'s game folder is being updated.")]
-    Updating { name: String },
+    Updating { name: Text },
     #[error("{name}'s game folder is mid-update. Finish it with wineo update {name}.")]
     MidUpdate { name: String },
     /// `MidUpdate` for a Galaxy first install, which only installing again
@@ -543,7 +544,7 @@ pub enum FolderError {
     SeveralFolders { name: String, folders: Vec<PathBuf> },
     /// A state file that would cover a launched path can't be read.
     #[error("The GOG state for {folder} can't be checked: {detail}.")]
-    UnreadableFolder { folder: PathBuf, detail: String },
+    UnreadableFolder { folder: PathBuf, detail: Message },
 }
 
 /// What a refused in-use lock was for.
@@ -556,23 +557,32 @@ pub enum InUseAction {
     Repair,
 }
 
+impl InUseAction {
+    /// What `core-gog-folder-in-use` picks its words by.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Update => "update",
+            Self::Migrate => "migrate",
+            Self::Forget => "forget",
+            Self::Install => "install",
+            Self::Repair => "repair",
+        }
+    }
+}
+
 /// The refusal for an update or migration of `name`'s game folder while
 /// something runs from it.
-pub(crate) fn in_use_message(name: &str, holders: &[String], action: InUseAction) -> String {
-    let (who, verb, stop) = match holders {
-        [] => return format!("Something is running from {name}'s game folder. Stop it first."),
-        [one] => (one.clone(), "is", "it"),
-        [one, two] => (format!("{one} and {two}"), "are", "them"),
-        [rest @ .., last] => (format!("{}, and {last}", rest.join(", ")), "are", "them"),
-    };
-    let doing = match action {
-        InUseAction::Update => "updating",
-        InUseAction::Migrate => "migrating",
-        InUseAction::Forget => "forgetting",
-        InUseAction::Install => "installing",
-        InUseAction::Repair => "repairing",
-    };
-    format!("{who} {verb} running from this game folder. Stop {stop} before {doing} {name}.")
+pub(crate) fn in_use_message(name: &str, holders: &[String], action: InUseAction) -> Text {
+    if holders.is_empty() {
+        return text!("core-gog-folder-in-use-unknown", name);
+    }
+    text!(
+        "core-gog-folder-in-use",
+        name,
+        count = count(holders.len()),
+        holders = all_of(holders),
+        action = action.key()
+    )
 }
 
 /// Holds a folder's state lock until dropped.
@@ -951,7 +961,7 @@ pub fn owned_by(paths: &Paths, name: &str, strict: bool) -> Result<Vec<FolderSta
             Err(error) if strict => {
                 return Err(FolderError::Unreadable {
                     name: name.to_owned(),
-                    detail: format!("{error:#}"),
+                    detail: Message::of(&error),
                 }
                 .into());
             }

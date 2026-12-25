@@ -126,7 +126,7 @@ fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
     tr!(
         "gog-migrate-places",
         count = conflict.places.len(),
-        places = conflict.places_text(|folder| style::path(paths, folder))
+        places = language::text(&conflict.places_text(|folder| style::path(paths, folder)))
     )
 }
 
@@ -265,7 +265,7 @@ fn review_lines(paths: &Paths, migration: &Migration, entry: &HeroicGogEntry) ->
         migration
             .review_rows(migrate::heroic_note(entry, show), show)
             .into_iter()
-            .map(|(label, value)| (review_label(label), value))
+            .map(|(label, value)| (review_label(label), language::text(&value)))
             .collect(),
     ));
     lines

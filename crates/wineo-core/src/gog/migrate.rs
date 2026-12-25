@@ -26,15 +26,14 @@ use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
 use crate::environment::{self, Environment, GogIdRecord};
 use crate::files;
-use crate::heroic::{
-    HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicOrigin, HeroicSource, InputFingerprint,
-};
+use crate::heroic::{HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicSource, InputFingerprint};
 use crate::heroic_import::{self, GamePlan, NativePlan, Options, Registered, default_name};
 use crate::import::ImportProgress;
 use crate::launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runtime::Runtime;
+use crate::text::{Message, Text, list, text};
 
 /// Refusals a frontend may want to tell apart. Folder refusals (owned by
 /// another environment, overlapping another game, something running from
@@ -58,7 +57,7 @@ pub enum MigrateError {
     #[error("{info} names no game to launch.")]
     NoPlayTask { info: PathBuf },
     #[error("{info} has a play task wineo can't use: {detail}.")]
-    BadPlayTask { info: PathBuf, detail: String },
+    BadPlayTask { info: PathBuf, detail: Text },
     #[error("GOG game {gog_id} matches more than one environment: {}.", names.join(", "))]
     Ambiguous { gog_id: String, names: Vec<String> },
     #[error("{name} runs GOG game {other}, not {gog_id}.")]
@@ -72,7 +71,7 @@ pub enum MigrateError {
     Unloadable {
         name: String,
         gog_id: String,
-        detail: String,
+        detail: Message,
     },
     #[error("{folder} holds the state of GOG game {other}, not {gog_id}.")]
     StateOtherGame {
@@ -234,7 +233,7 @@ impl Migration {
 
     /// The DLC the folder records, each as `NAME (ID)`, in the order
     /// they were added.
-    pub fn dlc_labels(&self) -> Vec<String> {
+    pub fn dlc_labels(&self) -> Vec<Text> {
         self.committed
             .products
             .iter()
@@ -332,9 +331,9 @@ impl Migration {
     /// frontend writes paths.
     pub fn review_rows(
         &self,
-        heroic: Option<String>,
+        heroic: Option<Text>,
         show_path: impl Fn(&Path) -> String,
-    ) -> Vec<(ReviewLabel, String)> {
+    ) -> Vec<(ReviewLabel, Text)> {
         let committed = &self.committed;
         let kind = match &self.target {
             Target::Existing { .. } => "existing",
@@ -352,16 +351,22 @@ impl Migration {
             })
             .unwrap_or_else(|| "unknown".to_owned());
         let mut rows = vec![
-            (ReviewLabel::Environment, format!("{environment} ({kind})")),
-            (ReviewLabel::Folder, show_path(&self.folder)),
+            (
+                ReviewLabel::Environment,
+                Text::plain(format!("{environment} ({kind})")),
+            ),
+            (ReviewLabel::Folder, Text::plain(show_path(&self.folder))),
         ];
         if let Some(heroic) = heroic {
             rows.push((ReviewLabel::Heroic, heroic));
         }
         rows.extend([
-            (ReviewLabel::Track, committed.track.as_str().to_owned()),
-            (ReviewLabel::Version, version),
-            (ReviewLabel::Language, committed.language.clone()),
+            (ReviewLabel::Track, Text::plain(committed.track.as_str())),
+            (ReviewLabel::Version, Text::plain(version)),
+            (
+                ReviewLabel::Language,
+                Text::plain(committed.language.clone()),
+            ),
         ]);
         let mut dlc = self.dlc_labels().into_iter();
         if let Some(first) = dlc.next() {
@@ -372,24 +377,23 @@ impl Migration {
             plan: Some(plan), ..
         } = &self.target
         {
-            rows.push((ReviewLabel::Runner, plan.runner().name().to_owned()));
+            rows.push((ReviewLabel::Runner, Text::plain(plan.runner().name())));
             rows.push((
                 ReviewLabel::Prefix,
-                format!(
+                Text::plain(format!(
                     "{} (Heroic's, kept where it is)",
                     show_path(plan.destination())
-                ),
+                )),
             ));
         }
         if let StateChange::Reclaim { journal } = self.state {
             rows.push((
                 ReviewLabel::FolderState,
-                if journal {
+                Text::plain(if journal {
                     "kept from before, with an interrupted update"
                 } else {
                     "kept from before"
-                }
-                .to_owned(),
+                }),
             ));
         }
         rows
@@ -419,36 +423,33 @@ pub enum ReviewLabel {
 
 /// Which Heroic a migration reads from, when another config lists the same
 /// game and was set aside. None when only one does.
-pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<String> {
+pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<Text> {
     if entry.also_listed_by.is_empty() {
         return None;
     }
     let used = entry.source.origin();
-    let others: Vec<String> = entry
+    let others: Vec<Text> = entry
         .also_listed_by
         .iter()
         .map(|other| {
+            let origin = other.origin();
             // Two configs of one kind need the folder to tell them apart.
-            if other.origin() == used {
-                format!(
-                    "{} ({})",
-                    other.origin().label(),
-                    show_path(other.config_dir())
+            if origin == used {
+                text!(
+                    "core-gog-heroic-other-at",
+                    origin = origin.key(),
+                    folder = show_path(other.config_dir())
                 )
             } else {
-                other.origin().label().to_owned()
+                text!("core-gog-heroic-other", origin = origin.key())
             }
         })
         .collect();
-    let name = match used {
-        HeroicOrigin::Native => "native",
-        HeroicOrigin::Flatpak => "Flatpak",
-        HeroicOrigin::Explicit => "Heroic",
-    };
-    Some(format!(
-        "{name} ({}), also listed by {}",
-        show_path(entry.source.config_dir()),
-        others.join(" and ")
+    Some(text!(
+        "core-gog-heroic-note",
+        origin = used.key(),
+        folder = show_path(entry.source.config_dir()),
+        others = list(&others, text!("core-list-and"))
     ))
 }
 
@@ -1032,7 +1033,7 @@ pub(super) fn windows_launch(folder: &Path, info: PathBuf, root: &Value) -> Resu
         .ok_or_else(|| MigrateError::NoPlayTask { info: info.clone() })?;
     let bad = |detail: String| MigrateError::BadPlayTask {
         info: info.clone(),
-        detail,
+        detail: Text::plain(detail),
     };
     let path = task
         .get("path")
@@ -1144,7 +1145,7 @@ fn match_environment(
                     == Some(game.id.as_str())
                 {
                     by_id.push(name.clone());
-                    unloadable.push((name, error.to_string()));
+                    unloadable.push((name, Message::top_error(&error)));
                 }
                 continue;
             }

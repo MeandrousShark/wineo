@@ -14,7 +14,7 @@ use super::{
 };
 use crate::error::Result;
 use crate::gog::folder::Platform;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, all_of, text};
 
 /// A GOG game as Heroic recorded installing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -67,18 +67,19 @@ pub struct HeroicGogConflict<'a> {
 impl HeroicGogConflict<'_> {
     /// `PATH (native Heroic) and PATH (Flatpak Heroic)`, with `show` writing
     /// each folder so a caller can shorten it.
-    pub fn places_text(&self, show: impl Fn(&Path) -> String) -> String {
-        let mut parts: Vec<String> = self
+    pub fn places_text(&self, show: impl Fn(&Path) -> String) -> Text {
+        let places: Vec<Text> = self
             .places
             .iter()
-            .map(|(source, folder)| format!("{} ({})", show(folder), source.origin().label()))
+            .map(|(source, folder)| {
+                text!(
+                    "core-gog-heroic-place",
+                    folder = show(folder),
+                    origin = source.origin().key()
+                )
+            })
             .collect();
-        match parts.pop() {
-            Some(last) if parts.is_empty() => last,
-            Some(last) if parts.len() == 1 => format!("{} and {last}", parts[0]),
-            Some(last) => format!("{}, and {last}", parts.join(", ")),
-            None => String::new(),
-        }
+        text!("core-gog-heroic-places", places = all_of(&places))
     }
 }
 
@@ -108,12 +109,12 @@ pub enum HeroicGogLookup<'a> {
 }
 
 impl HeroicOrigin {
-    /// How a message names this kind of config.
-    pub fn label(self) -> &'static str {
+    /// What a message that names this kind of config picks its words by.
+    pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Native => "native Heroic",
-            Self::Flatpak => "Flatpak Heroic",
-            Self::Explicit => "Heroic",
+            Self::Native => "native",
+            Self::Flatpak => "flatpak",
+            Self::Explicit => "folder",
         }
     }
 }
@@ -672,7 +673,9 @@ mod tests {
         let conflict = &listing.conflicts[0];
         assert_eq!(conflict.id, "7");
         assert_eq!(
-            conflict.places_text(|path| path.display().to_string()),
+            conflict
+                .places_text(|path| path.display().to_string())
+                .to_string(),
             format!(
                 "{} (native Heroic) and {} (Flatpak Heroic)",
                 one.display(),

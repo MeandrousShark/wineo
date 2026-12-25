@@ -16,6 +16,7 @@ use zip::ZipArchive;
 
 use crate::gog::folder::EntryType;
 use crate::paths::Paths;
+use crate::text::Text;
 use crate::units;
 
 mod stage;
@@ -84,7 +85,7 @@ pub enum PackageError {
     #[error("This GOG package has a setup script wineo doesn't support.")]
     UnsupportedScript,
     #[error("This isn't a valid GOG package: {0}.")]
-    Invalid(String),
+    Invalid(Text),
     #[error(
         "Not enough space: needs {}, {} free on {place}.",
         units::size(*needed),
@@ -101,7 +102,7 @@ pub enum PackageError {
 }
 
 fn invalid(detail: impl Into<String>) -> PackageError {
-    PackageError::Invalid(detail.into())
+    PackageError::Invalid(Text::plain(detail))
 }
 
 /// A game entry in a package, relative to the game folder.

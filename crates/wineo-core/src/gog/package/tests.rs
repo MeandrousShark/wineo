@@ -100,7 +100,7 @@ fn refusal(bytes: Vec<u8>) -> String {
     let temp = tempfile::tempdir().unwrap();
     let error = open_bytes(temp.path(), &bytes).unwrap_err();
     match error.downcast_ref::<PackageError>() {
-        Some(PackageError::Invalid(detail)) => detail.clone(),
+        Some(PackageError::Invalid(detail)) => detail.to_string(),
         other => panic!("expected an invalid package, got {other:?}: {error:#}"),
     }
 }
@@ -493,7 +493,7 @@ fn lists_refusal(bytes: Vec<u8>) -> String {
     let temp = tempfile::tempdir().unwrap();
     let error = open_lists(temp.path(), &bytes).unwrap_err();
     match error.downcast_ref::<PackageError>() {
-        Some(PackageError::Invalid(detail)) => detail.clone(),
+        Some(PackageError::Invalid(detail)) => detail.to_string(),
         other => panic!("expected an invalid package, got {other:?}: {error:#}"),
     }
 }
@@ -872,7 +872,7 @@ fn sizes_that_lie_are_refused_when_staging() {
         .unwrap_err();
         match error.downcast_ref::<PackageError>() {
             Some(PackageError::Invalid(detail)) => {
-                assert!(detail.contains(expected), "{detail}")
+                assert!(detail.to_string().contains(expected), "{detail}")
             }
             other => panic!("expected a size mismatch, got {other:?}: {error:#}"),
         }
@@ -1181,7 +1181,7 @@ fn pieces_changed_before_assembly_are_refused() {
         match error.downcast_ref::<PackageError>() {
             Some(PackageError::Invalid(detail)) => {
                 assert!(
-                    detail.contains("changed while staging"),
+                    detail.to_string().contains("changed while staging"),
                     "{how:?}: {detail}"
                 )
             }

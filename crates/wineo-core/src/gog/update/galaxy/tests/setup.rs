@@ -9,6 +9,7 @@ use crate::gog::update::galaxy::setup;
 use crate::gog::update::windows::SetupError;
 use crate::gog::update::windows::tests::set_graphical;
 use crate::operation::{Locks, Operation};
+use crate::text::Text;
 
 pub(super) const ISI_EXE: &str = "__redist\\ISI\\scriptinterpreter.exe";
 pub(super) const VC_EXE: &str = "__redist\\MSVC2017\\VC_redist.x86.exe";
@@ -153,7 +154,7 @@ fn heroic(fx: &Fixture, product: u64, build: &str) -> String {
 
 fn setup_failure(error: &anyhow::Error) -> String {
     match error.downcast_ref::<GalaxyError>() {
-        Some(GalaxyError::Setup { detail, .. }) => detail.clone(),
+        Some(GalaxyError::Setup { detail, .. }) => detail.to_string(),
         _ => panic!("not a setup failure: {error:#}"),
     }
 }
@@ -171,7 +172,7 @@ fn progress_names_each_setup_step() {
         }
     })
     .unwrap();
-    let step = |name: &str| Some(name.to_owned());
+    let step = |name: &str| Some(Text::plain(name));
     assert_eq!(
         seen,
         [
@@ -182,6 +183,10 @@ fn progress_names_each_setup_step() {
     );
 }
 
+fn said(steps: Vec<Text>) -> Vec<String> {
+    steps.iter().map(ToString::to_string).collect()
+}
+
 #[test]
 fn a_plan_lists_the_setup_steps_that_will_run() {
     let fx = Fixture::new();
@@ -189,7 +194,7 @@ fn a_plan_lists_the_setup_steps_that_will_run() {
     with_setup(&fx, None, None);
     let plan = fx.plan();
     assert_eq!(
-        plan.setup_steps(&fx.paths),
+        said(plan.setup_steps(&fx.paths)),
         ["script interpreter", "MSVC2017"]
     );
     fx.apply(&plan).unwrap();
@@ -200,7 +205,7 @@ fn a_plan_lists_the_setup_steps_that_will_run() {
     let update = fx.update_plan();
     assert_eq!(update.installed_version(), Some("v100"));
     assert_eq!(update.version_name(), Some("v200"));
-    assert_eq!(update.setup_steps(&fx.paths), ["script interpreter"]);
+    assert_eq!(said(update.setup_steps(&fx.paths)), ["script interpreter"]);
     assert_eq!(update.moves_from(), None);
 
     // A reinstall runs them all again.
@@ -219,7 +224,7 @@ fn a_plan_lists_the_setup_steps_that_will_run() {
         panic!("a reinstall always runs");
     };
     assert_eq!(
-        reinstall.setup_steps(&fx.paths),
+        said(reinstall.setup_steps(&fx.paths)),
         ["script interpreter", "MSVC2017"]
     );
 }
@@ -581,7 +586,7 @@ fn a_changed_version_script_or_interpreter_reruns_only_its_step() {
         products: state.committed.as_ref().unwrap().products.clone(),
     };
     let support = fx.support(GAME, "");
-    let label = |_: u64| "Fake Game".to_owned();
+    let label = |_: u64| Text::plain("Fake Game");
     let to_run = |manifest: &record::Manifest| {
         let (steps, _) = setup::steps(&setup::Sources {
             paths: &fx.paths,

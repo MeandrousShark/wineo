@@ -231,7 +231,7 @@ impl Plan {
     }
 
     /// A DLC as `NAME (ID)`.
-    pub fn dlc_label(&self, id: u64) -> String {
+    pub fn dlc_label(&self, id: u64) -> Text {
         let title = self
             .products
             .iter()
@@ -510,7 +510,7 @@ pub fn plan(
     let shown = os_name(platform);
     let mut products = Vec::new();
     let mut files = Vec::new();
-    let base = match pick(&game, &title, &code, platform) {
+    let base = match pick(&game, &Text::plain(title.clone()), &code, platform) {
         Ok(picked) => picked,
         Err(why) => return Err(InstallError::NoInstaller { title, why }.into()),
     };
@@ -531,7 +531,7 @@ pub fn plan(
         .unwrap_or_else(|| language.clone());
     base.add(
         game.id,
-        (Some(title.clone()), title.clone()),
+        (Some(title.clone()), Text::plain(title.clone())),
         None,
         &mut products,
         &mut files,
@@ -865,7 +865,7 @@ impl Picked<'_> {
     fn add(
         self,
         id: u64,
-        (title, label): (Option<String>, String),
+        (title, label): (Option<String>, Text),
         note: Option<Text>,
         products: &mut Vec<Planned>,
         files: &mut Vec<PlannedFile>,
@@ -897,7 +897,7 @@ impl Picked<'_> {
 /// English, or why there is none it can use.
 pub(super) fn pick<'a>(
     entry: &'a wineo_gog::Product,
-    label: &str,
+    label: &Text,
     code: &str,
     platform: Platform,
 ) -> Result<Picked<'a>, Text> {
@@ -1235,7 +1235,7 @@ fn run(
         drop(adoption);
         let label = |id: u64| {
             if id == plan.gog_id {
-                plan.title.clone()
+                Text::plain(plan.title.clone())
             } else {
                 plan.dlc_label(id)
             }

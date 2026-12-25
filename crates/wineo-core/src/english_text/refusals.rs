@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::each;
 use crate::error::{Error, chain};
-use crate::gog::folder::FolderError;
+use crate::gog::folder::{FolderError, JournalKind};
 use crate::gog::migrate::MigrateError;
 use crate::gog::package::PackageError;
 use crate::gog::update::UpdateError;
@@ -218,7 +218,9 @@ fn gog_folder_refusals() {
         ),
         (FolderError::NoState(folder()), "No GOG state for /g/a."),
         (
-            FolderError::Updating { name: name() },
+            FolderError::Updating {
+                name: Text::plain("game"),
+            },
             "game's game folder is being updated.",
         ),
         (
@@ -243,7 +245,7 @@ fn gog_folder_refusals() {
         (
             FolderError::UnreadableFolder {
                 folder: folder(),
-                detail: "one\ntwo".into(),
+                detail: Text::plain("one\ntwo").into(),
             },
             "The GOG state for /g/a can't be checked: one\ntwo.",
         ),
@@ -284,7 +286,7 @@ fn gog_migration_refusals() {
         (
             MigrateError::BadPlayTask {
                 info: folder(),
-                detail: "why".into(),
+                detail: Text::plain("why"),
             },
             "/g/a has a play task wineo can't use: why.",
         ),
@@ -324,7 +326,7 @@ fn gog_update_and_install_refusals() {
         (
             UpdateError::LaterRelease {
                 name: name(),
-                kind: "repair",
+                kind: JournalKind::Repair,
             },
             "game has an unfinished GOG repair, which galaxy::plan_update finishes.",
         ),
@@ -377,7 +379,7 @@ fn gog_update_and_install_refusals() {
         ),
         (
             SetupError::NoSetupProgram {
-                label: "Game".into(),
+                label: Text::plain("Game"),
                 count: 1000,
             },
             "Game's Windows installer has 1000 setup programs, so wineo can't tell which to run.",
@@ -393,7 +395,7 @@ fn gog_update_and_install_refusals() {
         (
             SetupError::NotStarted {
                 product: 1,
-                label: "Game".into(),
+                label: Text::plain("Game"),
                 code: -1,
                 wizard: true,
             },
@@ -402,9 +404,9 @@ fn gog_update_and_install_refusals() {
         (
             SetupError::Partway {
                 product: 1,
-                label: "Game".into(),
+                label: Text::plain("Game"),
                 name: name(),
-                detail: "exit code 3".into(),
+                detail: Text::plain("exit code 3").into(),
             },
             "Game's installer stopped partway (exit code 3). Finish it with wineo update game.",
         ),

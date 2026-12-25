@@ -63,6 +63,9 @@ core-config-emulation-needs = { $key } needs { $missing } in the same set.
 core-config-emulation-needs-two = { $key } needs { $missing } and { $other } in the same set.
 core-config-emulation-unset = { $key } can't be unset on its own, since [emulation] needs it. Unset emulation to remove the table.
 
+# $reason is core-config-value-language, which says what to use instead.
+core-config-language-invalid = Invalid gog.language: { $reason }.
+
 ## Why a new value for a setting is refused. Each comes after the setting's
 ## name. $text is what was given.
 

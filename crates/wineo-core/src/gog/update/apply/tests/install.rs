@@ -236,7 +236,7 @@ fn a_clean_install_with_dlc_creates_the_environment_and_commits_every_product() 
             (IDEOLOGY, ProductStatus::Installed, Some("1.0")),
         ]
     );
-    assert_eq!(plan.dlc_label(ROYALTY), "Royalty (1233017772)");
+    assert_eq!(plan.dlc_label(ROYALTY).to_string(), "Royalty (1233017772)");
     // Planning changes nothing.
     fx.nothing_created();
 
