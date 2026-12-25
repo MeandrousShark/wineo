@@ -77,16 +77,26 @@ or `within(..)` to put a sentence around it. Those keep text that must
 survive, like notes no file could hold, on its own lines at the end.
 `Message::of(&error)` is everything an error says, as `{error:#}` is, and
 `Message::top(&error)` only its outermost sentence. A language that lacks any
-part of a message shows all of it in English. Not every sentence is converted
-yet; one that isn't is `Text::plain`.
+part of a message shows all of it in English. `Text::plain` is only for words
+that aren't wineo's, like a file's name or what another program said.
 
 In core, `text!("core-id", name = value)` makes a sentence, `fail!` returns
 one as an error, and `.say(|| text!(..))` puts one around an error, where
 anyhow's `context` would keep only its English. A number that picks a plural
 is `count(n)`, written in the call, and the digits shown are an argument of
 their own. A list is `list(&items, text!("core-list-comma"))`, whose separator
-is a message too. A new error type needs a line in `text/layers.rs`, which a
-test checks; a `Text` inside an `io::Error` is read without one.
+is a message too. For words a frontend has already translated,
+`text::listed(&words)` joins them with commas, and `text::listed_phrases` with
+semicolons, for phrases that may hold commas. A new error type needs a line in `text/layers.rs`, which a
+test checks; a `Text` inside an `io::Error` is read without one. Another test
+fails on an error or `Text::plain` made from an English string.
+
+Values that hold core's words give them the same way: `Fix::label()`,
+`RepairReport::text()`, and `library::Problem::message()` are a `Text`, a
+`HeroicIssue`'s `message` and a `ReviewItem`'s `detail` are messages, and
+clone's and portable's `changed_settings` is a list of `Text`. The ones saved
+to disk are saved in English. An issue's `field` isn't for show: it's a saved
+key, like `heroic::EXTERNAL_FILES_FIELD`, so a frontend words it itself.
 
 | Variant | Meaning |
 |---|---|

@@ -284,8 +284,9 @@ wineo manpages ~/.local/share/man/man1
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
 - **Languages.** The app and the terminal speak English, English (Pirate),
-  and English (Shakespearean), picked in Settings, with
-  `wineo set --global language=`, or from the system's locale. See [Languages](docs/languages.md).
+  English (Shakespearean), and English (Engwish), picked in Settings, with
+  `wineo set --global language=`, or from the system's locale. See
+  [Languages](docs/languages.md).
 - **Scripting friendly.** `--json` output for `status` and `list`, and live
   shell completion for environment and target names.
 
