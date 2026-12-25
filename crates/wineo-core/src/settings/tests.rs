@@ -1825,3 +1825,21 @@ fn written_is_set_only_when_the_file_changed() {
     assert!(applied.failed.is_none(), "{:?}", applied.failed);
     assert!(!applied.written);
 }
+
+/// The refusals keep the sentence itself, which another language words.
+#[test]
+fn refused_keys_hold_their_sentence() {
+    let (_root, paths) = setup();
+    let refused = |config: &str, key: &str| {
+        write_env(&paths, config);
+        let file = ConfigFile::Environment("notepad");
+        let error = apply(&paths, file, &[(key, "true")], &[]).unwrap_err();
+        assert!(error.is::<Text>(), "{error:#}");
+    };
+    refused(NOTEPAD, "emulation.fullscreen");
+    refused("kind = 'native'\n", "runner");
+    refused(
+        "kind = 'proxied'\nlauncher = 'steam'\napp_id = '1'\n",
+        "runner",
+    );
+}

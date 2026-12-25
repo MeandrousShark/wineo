@@ -66,10 +66,11 @@ fn refuse_proxied(environment: &Environment) -> anyhow::Result<()> {
                 wineo_core::capabilities::Capabilities::current(),
                 &environment.config,
             )?;
-            bail!(
-                "{}",
-                proxied_key_message(&environment.name, proxied.launcher, "targets")
-            )
+            bail!(proxied_key_message(
+                &environment.name,
+                proxied.launcher,
+                "targets"
+            ))
         }
     }
 }
@@ -803,4 +804,29 @@ fn next_steps<I: Input, W: Write>(
 
 fn file_name(path: &str) -> &str {
     path.rsplit(['\\', '/']).next().unwrap_or(path)
+}
+
+#[cfg(test)]
+mod tests {
+    use wineo_core::text::Text;
+
+    use super::*;
+
+    /// Core's sentence stays the error, for `main` to word.
+    #[test]
+    fn a_proxied_environments_refusal_holds_its_sentence() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().as_os_str().to_owned();
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| home.clone())).unwrap();
+        let config = paths.environment_config("game");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            &config,
+            "kind = 'proxied'\nlauncher = 'steam'\napp_id = '1'\n",
+        )
+        .unwrap();
+        let environment = Environment::load(&paths, "game").unwrap();
+        let error = refuse_proxied(&environment).unwrap_err();
+        assert!(error.is::<Text>(), "{error:#}");
+    }
 }

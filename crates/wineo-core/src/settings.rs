@@ -610,7 +610,7 @@ fn check_native(
                 .iter()
                 .any(|(key, _)| key.split('.').next() == Some("emulation"))
             {
-                bail!("{}", wine_emulation_message(name));
+                bail!(wine_emulation_message(name));
             }
             return Ok(());
         }
@@ -618,7 +618,7 @@ fn check_native(
         Kind::Native => {}
     }
     if let Some((key, _)) = pairs.iter().find(|(key, _)| WINE_ONLY_KEYS.contains(key)) {
-        bail!("{}", native_key_message(name, key));
+        bail!(native_key_message(name, key));
     }
     let mut targets: Vec<String> = pairs
         .iter()
@@ -647,7 +647,7 @@ fn check_proxied(name: &str, launcher: Launcher, pairs: &[(&str, &str)]) -> anyh
     for (key, _) in pairs {
         let top = key.split('.').next().unwrap_or(key);
         if !PROXIED_SETTABLE.contains(&top) {
-            bail!("{}", proxied_key_message(name, launcher, top));
+            bail!(proxied_key_message(name, launcher, top));
         }
     }
     Ok(())
