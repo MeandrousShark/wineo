@@ -140,7 +140,7 @@ fn listed(flags: &[&str]) -> String {
         [] => String::new(),
         [one] => (*one).to_owned(),
         [one, two] => format!("{one} {} {two}", tr!("join-and")),
-        [rest @ .., last] => format!("{}, {} {last}", language::list(rest), tr!("join-and")),
+        [rest @ .., last] => language::ending_in(rest, &tr!("join-and"), last),
     }
 }
 

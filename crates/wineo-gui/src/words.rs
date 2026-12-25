@@ -5,6 +5,7 @@
 
 use wineo_core::emulator::Emulator;
 use wineo_core::hooks::Phase;
+use wineo_core::import::ImportLayout;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
@@ -117,6 +118,14 @@ pub(crate) fn platform(platform: Platform) -> String {
         // Core's word for an unnamed emulator is English, not a name.
         Platform::Emulated(Emulator::Other) => tr!("platform-emulated"),
         Platform::Emulated(emulator) => emulator.name().to_owned(),
+    }
+}
+
+/// How a prefix is laid out, named after what makes it that way.
+pub(crate) fn prefix_layout(layout: ImportLayout) -> String {
+    match layout {
+        ImportLayout::Wine => tr!("prefix-layout-wine"),
+        ImportLayout::Proton => tr!("prefix-layout-proton"),
     }
 }
 

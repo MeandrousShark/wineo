@@ -10,6 +10,8 @@ review-source = { "  " }source: { $path }
 review-copy-to = { "  " }copy it across to: { $path }
 review-runner = { "  " }runner: { $runner }
 review-layout = { "  " }layout: { $layout }
+prefix-layout-wine = Wine
+prefix-layout-proton = Proton
 review-targets = { "  " }targets: { $targets }
 review-targets-none = { "  " }targets: (nary a one)
 

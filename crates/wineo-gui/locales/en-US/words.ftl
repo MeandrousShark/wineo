@@ -29,6 +29,11 @@ platform-native = Native
 platform-windows = Windows
 platform-emulated = Emulated
 
+## How an existing prefix is laid out.
+
+prefix-layout-wine = Wine
+prefix-layout-proton = Proton
+
 ## A program's path, when none was typed.
 
 target-path-empty = Enter the path to the program.

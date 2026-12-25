@@ -775,7 +775,7 @@ fn push_review<'a>(
                     tr!(
                         "portable-runner-layout",
                         runner = review.runner.as_str(),
-                        layout = format!("{:?}", review.layout)
+                        layout = crate::words::prefix_layout(review.layout)
                     ),
                     palette,
                 ))

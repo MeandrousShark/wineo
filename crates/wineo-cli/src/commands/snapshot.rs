@@ -13,6 +13,7 @@ use super::transfer::{self, Cancellation};
 use crate::cancel;
 use crate::language::tr;
 use crate::prompt;
+use crate::words;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -231,7 +232,10 @@ fn print_create_review(reviewed: &CreateInspection, verbose: bool) {
             path = reviewed.snapshot.display().to_string()
         ),
         tr!("review-runner", runner = reviewed.runner.to_string()),
-        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        tr!(
+            "review-layout",
+            layout = words::prefix_layout(reviewed.layout)
+        ),
     ] {
         println!("{line}");
     }
@@ -271,7 +275,10 @@ fn print_restore_review(paths: &Paths, reviewed: &RestoreInspection) {
                 .display()
                 .to_string()
         ),
-        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        tr!(
+            "review-layout",
+            layout = words::prefix_layout(reviewed.layout)
+        ),
         tr!(
             "snapshot-review-current-runner",
             runner = reviewed.current_runner.to_string()

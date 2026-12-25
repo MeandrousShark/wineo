@@ -458,7 +458,7 @@ impl Page {
                         text(tr!(
                             "flow-clone-runner",
                             runner = review.runner.to_string(),
-                            layout = format!("{:?}", review.layout)
+                            layout = crate::words::prefix_layout(review.layout)
                         ))
                         .color(palette.foreground),
                     )

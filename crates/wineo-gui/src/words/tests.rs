@@ -129,3 +129,14 @@ fn the_state_columns_words_come_from_every_state_and_install_state() {
     assert!(!words.contains(&"installed".to_owned()));
     assert!(!words.contains(&"installing 0%".to_owned()));
 }
+
+#[test]
+fn a_prefix_layout_reads_from_the_catalog() {
+    let named = || [ImportLayout::Wine, ImportLayout::Proton].map(prefix_layout);
+    assert_eq!(named(), ["Wine", "Proton"]);
+    wineo_l10n::with_language("en-x-pseudo", || {
+        for shown in named() {
+            assert!(shown.starts_with('['), "{shown}");
+        }
+    });
+}

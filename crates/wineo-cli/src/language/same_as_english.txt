@@ -64,6 +64,8 @@ review-prefix
 review-source
 review-runner
 review-layout
+prefix-layout-wine
+prefix-layout-proton
 review-targets
 snapshot-review-snapshot
 snapshot-review-config

@@ -19,6 +19,7 @@ use crate::cancel;
 use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, Input, NoInput, Prompt, Reply, Terminal, numbered};
+use crate::words;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -724,9 +725,9 @@ fn print_review<I: Input, W: Write>(
         destination.display().to_string(),
     );
     let runner = external_runners::with_owner(paths, &runner, runner.name().to_owned());
-    // The layout and arch are core's names for them, like win64.
+    // The arch is core's name for it, like win64.
     let (layout, arch) = (
-        format!("{:?}", inspection.layout),
+        words::prefix_layout(inspection.layout),
         inspection.arch.to_string(),
     );
     let (name, selection, kind) = (

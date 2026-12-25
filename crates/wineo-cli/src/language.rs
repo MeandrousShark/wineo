@@ -119,6 +119,14 @@ pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
     text(&wineo_core::text::listed(&items))
 }
 
+/// `rest` and then `last` behind the joining `word`, like `a, b, and c`.
+pub(crate) fn ending_in(rest: &[&str], word: &str, last: &str) -> String {
+    let last = format!("{word} {last}");
+    let mut items = rest.to_vec();
+    items.push(&last);
+    list(&items)
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
     if let Some(around) = error.downcast_ref::<Around>() {

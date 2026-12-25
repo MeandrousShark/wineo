@@ -971,7 +971,7 @@ impl Page {
             .color(palette.foreground),
             text(tr!(
                 "flow-prefix-layout-line",
-                layout = format!("{:?}", review.inspection.layout),
+                layout = crate::words::prefix_layout(review.inspection.layout),
                 arch = review.inspection.arch.to_string()
             ))
             .color(palette.foreground),

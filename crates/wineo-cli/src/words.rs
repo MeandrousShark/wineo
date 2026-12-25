@@ -4,6 +4,7 @@
 //! here. Sizes, times, days, and durations come from `wineo_l10n::shared`.
 
 use wineo_core::hooks::Phase;
+use wineo_core::import::ImportLayout;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
@@ -28,6 +29,14 @@ pub fn state(state: State) -> String {
         State::Failed => tr!("state-failed"),
         State::Stopped => tr!("state-stopped"),
         State::Inactive => tr!("state-inactive"),
+    }
+}
+
+/// How a prefix is laid out, named after what makes it that way.
+pub(crate) fn prefix_layout(layout: ImportLayout) -> String {
+    match layout {
+        ImportLayout::Wine => tr!("prefix-layout-wine"),
+        ImportLayout::Proton => tr!("prefix-layout-proton"),
     }
 }
 
@@ -100,5 +109,21 @@ pub fn busy(operation: Operation) -> String {
         Operation::Migrate => tr!("busy-migrate"),
         Operation::Update => tr!("busy-update"),
         Operation::Hook(phase) => hook(phase),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_prefix_layout_reads_from_the_catalog() {
+        let named = || [ImportLayout::Wine, ImportLayout::Proton].map(prefix_layout);
+        assert_eq!(named(), ["Wine", "Proton"]);
+        wineo_l10n::with_language("en-x-pseudo", || {
+            for shown in named() {
+                assert!(shown.starts_with('['), "{shown}");
+            }
+        });
     }
 }

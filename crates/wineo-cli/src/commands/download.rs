@@ -123,7 +123,7 @@ pub fn run_deprecated(paths: &Paths, args: Args, verbose: bool) -> anyhow::Resul
                 }
             }
             let (last, rest) = all.split_last().expect("there are providers");
-            format!("{}, {} {last}", language::list(rest), tr!("join-or"))
+            language::ending_in(rest, &tr!("join-or"), last)
         }
     };
     eprintln!(
