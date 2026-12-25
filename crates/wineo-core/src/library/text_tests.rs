@@ -2,6 +2,7 @@
 //! with what it holds, and the English of the forms no other test shows.
 
 use super::check::inspect;
+use super::repair::back_up;
 use super::{
     Problem, RepairReport, ViewRecovery, load, normalize_preset_name, repair, set_favorite,
 };
@@ -311,8 +312,13 @@ core-library-back-up = { $path } TO { $copy }
 "#;
     let (_root, paths) = fixture("[broken\n");
     let file = paths.library_file();
-    let backed_up = repair(&paths).unwrap().unwrap().backup;
-    assert!(backed_up.starts_with(file.parent().unwrap()));
+    let lost = file.with_file_name("gone").join("library.toml");
+    let error = back_up(&lost, "now", b"").unwrap_err();
+    let lost = lost.display();
+    assert_eq!(
+        said_in(OWN, Message::of_error(&error)),
+        format!("{lost} TO {lost}.broken-now: No such file or directory (os error 2)")
+    );
 
     std::fs::remove_file(&file).unwrap();
     std::fs::create_dir(&file).unwrap();

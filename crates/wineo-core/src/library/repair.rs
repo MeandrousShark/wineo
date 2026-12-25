@@ -234,7 +234,7 @@ pub(super) fn declares_newer_version(bytes: &[u8]) -> bool {
 }
 
 /// Copies the file beside itself, never replacing an existing file.
-fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
+pub(super) fn back_up(path: &Path, stamp: &str, bytes: &[u8]) -> Result<PathBuf> {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
