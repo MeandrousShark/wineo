@@ -17,7 +17,7 @@ use crate::prefix;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
-use crate::text::Text;
+use crate::text::text;
 use crate::winpath;
 
 mod exec;
@@ -193,7 +193,7 @@ impl Host {
             },
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                Text::plain("Steam runs require a reaper watch").into(),
+                text!("core-launch-steam-needs-watch").into(),
             )),
         }
     }
@@ -207,7 +207,7 @@ impl Host {
             Host::Wine { runner, prefix } => runner.wait_settled_live(prefix, identity, unbounded),
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                Text::plain("Steam runs require a reaper watch").into(),
+                text!("core-launch-steam-needs-watch").into(),
             )),
         }
     }
@@ -222,7 +222,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.end_session_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                Text::plain("Steam runs require a tree stop").into(),
+                text!("core-launch-steam-needs-stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::TERM, tracked)
@@ -240,7 +240,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.kill_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                Text::plain("Steam runs require a tree stop").into(),
+                text!("core-launch-steam-needs-stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::KILL, tracked)
@@ -1035,9 +1035,7 @@ fn check_override(wine: bool, key: &str, value: &str) -> Result<()> {
 }
 
 fn managed(key: &str) -> Error {
-    Error::InvalidEnv(Text::plain(format!(
-        "{key} is managed by wineo and can't be overridden"
-    )))
+    Error::InvalidEnv(text!("core-launch-env-managed", name = key))
 }
 
 fn open(
@@ -1257,11 +1255,7 @@ pub(crate) fn check_steam_overrides(
     resolve_target(environment, overrides.target.as_deref())?;
     if !overrides.env.is_empty() || !environment.config.env.is_empty() {
         return Err(Error::StartFailed(
-            Text::plain(format!(
-                "{} is a Steam game, so set environment variables in its Steam launch options.",
-                environment.name
-            ))
-            .into(),
+            text!("core-launch-steam-env", name = environment.name).into(),
         ));
     }
     Ok(())
@@ -1283,30 +1277,22 @@ fn steam_target(
         // A queued install has nothing to play yet, so it reads as not installed.
         crate::steam::AppState::NotInstalled | crate::steam::AppState::InstallQueued => {
             return Err(Error::StartFailed(
-                Text::plain(format!(
-                    "Steam lists {} as not installed.",
-                    environment.name
-                ))
-                .into(),
+                text!("core-launch-steam-not-installed", name = environment.name).into(),
             ));
         }
         crate::steam::AppState::Installing(_) => {
             return Err(Error::StartFailed(
-                Text::plain(format!("Steam is still installing {}.", environment.name)).into(),
+                text!("core-launch-steam-installing", name = environment.name).into(),
             ));
         }
         crate::steam::AppState::Uninstalling => {
             return Err(Error::StartFailed(
-                Text::plain(format!("Steam is uninstalling {}.", environment.name)).into(),
+                text!("core-launch-steam-uninstalling", name = environment.name).into(),
             ));
         }
         crate::steam::AppState::Unavailable(path) => {
             return Err(Error::StartFailed(
-                Text::plain(format!(
-                    "Steam's library at {} isn't available.",
-                    path.display()
-                ))
-                .into(),
+                text!("core-launch-steam-library", path).into(),
             ));
         }
         crate::steam::AppState::Unknown(reason) => {

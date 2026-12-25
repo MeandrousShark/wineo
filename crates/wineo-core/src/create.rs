@@ -3,8 +3,6 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::bail;
-
 use crate::build_lock;
 use crate::cancel::Token;
 use crate::components::Component;
@@ -24,7 +22,7 @@ use crate::runtime::Runtime;
 use crate::supervisor::Watched;
 use crate::targets::{self, Batch, Spec, Written};
 use crate::templates::{Template, Templates};
-use crate::text::Message;
+use crate::text::{Message, fail};
 
 #[derive(Debug, Default)]
 pub struct CreateRequest {
@@ -221,7 +219,7 @@ pub fn plan(paths: &Paths, request: CreateRequest) -> anyhow::Result<CreatePlan>
         (Some(template), None) => Some(template),
         (None, Some(name)) => Some(Templates::new(paths).resolve(&name)?),
         (None, None) => None,
-        (Some(_), Some(_)) => bail!("a template and template name cannot both be supplied"),
+        (Some(_), Some(_)) => fail!("core-prefix-new-template-twice"),
     };
     let arch = request
         .arch
@@ -393,7 +391,7 @@ fn apply_with(
         || runner.directory() != planned_runner.directory()
         || runner.source() != planned_runner.source()
     {
-        bail!("runner changed since review; review the creation choices again");
+        fail!("core-prefix-new-runner-changed");
     }
     if template_components_omitted {
         events(CreateEvent::TemplateComponentsOmitted {
@@ -423,7 +421,7 @@ fn apply_with(
     if current_adopted != adopted
         || expected_adopted.is_some_and(|expected| current_adopted != expected)
     {
-        bail!("prefix changed since review; review the creation choices again");
+        fail!("core-prefix-new-prefix-changed");
     }
     let log = paths.runtime_dir(&new.name).join("create.log");
     let mut created_prefix = false;
@@ -819,10 +817,7 @@ fn add_default_target(
     batch.set_default(Some(&environment.name));
     match targets::write(paths, &environment.name, &batch)? {
         Written::Saved => Ok(true),
-        Written::Changed(_) => bail!(
-            "{}'s config changed while its target was being added",
-            environment.name
-        ),
+        Written::Changed(_) => fail!("core-prefix-new-config-changed", name = environment.name),
     }
 }
 

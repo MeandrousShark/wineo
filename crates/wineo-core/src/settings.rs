@@ -29,7 +29,7 @@ use crate::prefix;
 use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, fail, text};
 
 mod tags;
 pub use tags::{TagChange, Tagged, change_tags, check_tag};
@@ -43,15 +43,30 @@ pub enum ConfigFile<'a> {
 }
 
 /// Validation failure that the caller may render with its own recovery hint.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum CheckError {
-    #[error("runner layouts are not compatible")]
     RunnerKindMismatch {
         current: String,
         changed: String,
         kind: String,
     },
 }
+
+impl CheckError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::RunnerKindMismatch { .. } => text!("core-config-runner-layouts"),
+        }
+    }
+}
+
+impl std::fmt::Display for CheckError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for CheckError {}
 
 /// What `apply` did, in the order it happened.
 #[derive(Debug, Default)]
@@ -81,9 +96,22 @@ pub struct Applied {
 
 /// What `apply_expecting` returns when the environment's runner was no longer
 /// the one expected once its lock was held, so nothing was written.
-#[derive(Debug, thiserror::Error)]
-#[error("its runner changed")]
+#[derive(Debug)]
 pub struct RunnerChanged;
+
+impl RunnerChanged {
+    pub(crate) fn text(&self) -> Text {
+        text!("core-config-runner-changed")
+    }
+}
+
+impl std::fmt::Display for RunnerChanged {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for RunnerChanged {}
 
 /// Locks, checks, writes, and reconciles desktop entries for one settings
 /// change, the whole of what `wineo set` does once its arguments are parsed.
@@ -119,7 +147,7 @@ pub(crate) fn apply_expecting(
     if let ConfigFile::Environment(name) = file
         && (pairs.iter().any(|(key, _)| *key == "kind") || unset.contains(&"kind"))
     {
-        bail!("{name}'s kind can't be changed, make a new environment instead");
+        fail!("core-config-kind-fixed", name);
     }
     if let ConfigFile::Environment(_) = file
         && pairs.iter().any(|(key, _)| *key == "gog_id")
@@ -767,9 +795,11 @@ fn check_runner(
             .iter()
             .find_map(|(key, _)| PROTON_ONLY.contains(key).then_some(*key))
             .expect("checked above");
-        bail!(
-            "`{key}` only means something to Proton, and `{name}` runs on {}",
-            runner.0.name()
+        fail!(
+            "core-config-key-proton",
+            key,
+            name,
+            runner = runner.0.name()
         );
     }
     Ok(Some(runner))
@@ -853,8 +883,7 @@ fn update_with_target(
     // Read under the lock, so a change or a removal that lands in the meantime
     // is built on or refused rather than overwritten.
     let guard = Locks::new(paths).config(&path)?;
-    let text = files::read_to_string_optional(&path)
-        .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+    let text = files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?;
     if text.is_none()
         && let ConfigFile::Environment(env) = file
     {
@@ -904,9 +933,7 @@ fn update_with_target(
             (Scope::Global, "epic.legendary") if value.is_empty() => {
                 return Err(crate::edit::EditError::InvalidValue {
                     key: "epic.legendary".to_owned(),
-                    reason: Text::plain(
-                        "give the path to legendary, or remove the setting with --unset",
-                    ),
+                    reason: text!("core-config-value-legendary"),
                 }
                 .into());
             }

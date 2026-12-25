@@ -32,7 +32,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::steam;
-use crate::text::{Message, Text};
+use crate::text::{Message, text};
 use crate::winpath;
 
 const ENVIRONMENT_KEY: &str = "X-Wineo-Environment";
@@ -254,9 +254,7 @@ fn reconcile_with(
                 None => Vec::new(),
             };
             changes.extend(drafted.art_warning.map(|error| {
-                Change::Warning(Text::plain(format!(
-                    "art for {target_name} could not be read, so its icon was left as it is: {error}"
-                )).into())
+                Change::Warning(text!("core-app-desktop-art", target = target_name, error).into())
             }));
             Ok(changes)
         });
@@ -817,8 +815,7 @@ fn icon_art(paths: &Paths, environment: &str, target: &str) -> Result<IconLookup
         return Ok(IconLookup::None);
     };
     let path = resolved.found.path;
-    let bytes =
-        fs::read(&path).context(|| Text::plain(format!("failed to read {}", path.display())))?;
+    let bytes = fs::read(&path).context(|| text!("core-app-read", path))?;
     let mut hash = format!("{:x}", Sha256::digest(&bytes));
     hash.truncate(16);
     Ok(IconLookup::Art(IconArt {
@@ -989,7 +986,7 @@ fn icon_name(environment: &str, target: &str) -> String {
 fn remove_file(path: &Path) -> Result<()> {
     files::remove_if_present(path)
         .map(drop)
-        .context(|| Text::plain(format!("failed to remove {}", path.display())))
+        .context(|| text!("core-app-remove", path))
 }
 
 /// The icon theme directories wineo may have put an icon in. Which sizes exist
@@ -1124,8 +1121,7 @@ impl Scratch {
             .icon_scratch_dir()
             .join(std::process::id().to_string());
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(&dir).context(|| text!("core-app-create", path = dir))?;
         Ok(Self(dir))
     }
 

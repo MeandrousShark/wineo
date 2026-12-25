@@ -518,7 +518,7 @@ pub(crate) fn save<I: Input, W: Write>(
                 review_before_save = true;
                 prompt.say(tr!("setup-changed-meanwhile"))?;
                 for note in dropped {
-                    prompt.say(note)?;
+                    prompt.say(language::text(&note))?;
                 }
                 if batch.is_empty() {
                     prompt.say(tr!("setup-nothing-left"))?;

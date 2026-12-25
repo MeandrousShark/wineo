@@ -15,7 +15,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::files;
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// Which kind of config file a key lives in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -228,10 +228,11 @@ fn find<N: Node + ?Sized>(file: FileKind, path: &Path, root: &N) -> Result<Vec<F
                 let moved = at.moved();
                 return Err(Error::ConfigInvalid {
                     path: path.to_owned(),
-                    message: Text::plain(format!(
-                        "both `{}` and `{}` are set; `{}` is the deprecated name, so remove it",
-                        moved.old, moved.new, moved.old
-                    ))
+                    message: text!(
+                        "core-config-deprecated-both",
+                        old = moved.old,
+                        new = moved.new
+                    )
                     .into(),
                 });
             }
@@ -448,8 +449,8 @@ pub fn rename_in_place(paths: &Paths, config: &Config) -> Result<bool> {
     }
     let path = config.path(paths);
     let guard = Locks::new(paths).config(&path)?;
-    let Some(text) = files::read_to_string_optional(&path)
-        .context(|| Text::plain(format!("failed to read {}", path.display())))?
+    let Some(text) =
+        files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
     else {
         return Ok(false);
     };
@@ -507,15 +508,13 @@ pub fn count_configs(paths: &Paths) -> usize {
 
 /// The line a command prints when any config uses a deprecated key.
 pub fn summary(count: usize) -> Option<Text> {
-    match count {
-        0 => None,
-        1 => Some(Text::plain(
-            "1 config uses deprecated keys; see wineo validate",
-        )),
-        count => Some(Text::plain(format!(
-            "{count} configs use deprecated keys; see wineo validate"
-        ))),
-    }
+    (count > 0).then(|| {
+        text!(
+            "core-config-deprecated-count",
+            count = crate::text::count(count),
+            total = count
+        )
+    })
 }
 
 #[cfg(test)]
