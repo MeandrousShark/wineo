@@ -46,6 +46,14 @@ fn every_message_is_made_where_its_call_is_checked() {
     assert_eq!(check::untold_texts(&[&source()]), NONE);
 }
 
+/// What another language couldn't word stays out of core, but for what
+/// `plain_english.txt` lists.
+#[test]
+fn nothing_is_made_from_an_english_string() {
+    let allowed = include_str!("plain_english.txt");
+    assert_eq!(check::plain_english(&[&source()], allowed), NONE);
+}
+
 #[test]
 fn no_id_is_a_shared_word_too() {
     assert_eq!(check::distinct(&[CATALOGS, wineo_l10n::SHARED]), NONE);

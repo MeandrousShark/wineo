@@ -194,11 +194,30 @@ fn every_kind_of_art_record_is_named() {
 fn every_feature_a_mac_lacks_is_named() {
     const OWN: &str =
         "core-validate-not-on-macos = { $feature }: { $refusal }\ncore-error-not-on-macos = NO\n";
+    // In `Feature::ALL`'s order.
+    const NAMES: [&str; Feature::ALL.len()] = [
+        "Wine and Proton runners",
+        "runner downloads",
+        "DXVK and vkd3d-proton",
+        "winetricks",
+        "gamemode",
+        "gamescope",
+        "mangohud",
+        "wayland",
+        "desktop entries",
+        "external_runners",
+        "snapshots",
+        "Steam",
+        "GOG",
+        "Epic",
+        "Heroic import",
+        "emulators",
+    ];
     let mut keys = BTreeSet::new();
-    for feature in Feature::ALL {
+    for (feature, name) in Feature::ALL.into_iter().zip(NAMES) {
         assert_eq!(
             not_on_macos(feature).to_string(),
-            format!("{}: Not available on macOS.", feature.label())
+            format!("{name}: Not available on macOS.")
         );
         let said = said_in(OWN, not_on_macos(feature));
         assert!(said.ends_with(": NO"), "{said}");
@@ -547,9 +566,15 @@ core-list-comma = { "/" }
 "#;
     let f = Fixture::new();
     f.wine("game", "winetricks = ['gdiplus', 'corefonts']\n");
-    assert_eq!(said(&f, OWN), ["VERBS gdiplus/corefonts"]);
+    // A machine without winetricks also hears that it's missing.
+    let verbs = || {
+        let mut lines = said(&f, OWN);
+        lines.retain(|line| line.contains("VERB"));
+        lines
+    };
+    assert_eq!(verbs(), ["VERBS gdiplus/corefonts"]);
     fs::write(f.prefix_dir("game").join("winetricks.log"), "gdiplus\n").unwrap();
-    assert_eq!(said(&f, OWN), ["A VERB corefonts"]);
+    assert_eq!(verbs(), ["A VERB corefonts"]);
 
     // No entries are found off Linux, whatever the capability list says.
     if !cfg!(target_os = "linux") || !Capabilities::current().has(Feature::DesktopEntries) {

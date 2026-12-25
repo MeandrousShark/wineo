@@ -124,3 +124,9 @@ core-steam-process-still-running = Steam game's process tree did not stop
 core-steam-process-bad-stat = invalid process stat
 core-steam-process-bad-pid = invalid pid
 core-steam-process-no-uptime = empty /proc/uptime
+
+## Why a game's playtime isn't known.
+
+core-steam-playtime-no-steam = Steam was not found
+# $error is why.
+core-steam-playtime-config = global config can't be read: { $error }

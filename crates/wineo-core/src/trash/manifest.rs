@@ -78,11 +78,6 @@ impl Unverifiable {
         }
     }
 
-    /// Who this entry blocks, as a message would say it.
-    pub fn scope(&self) -> &str {
-        self.blocks.as_deref().unwrap_or("every environment")
-    }
-
     /// Whether this entry stops `name`, or work on `affected`, from going
     /// ahead. Its phase isn't trusted, so every path it records counts.
     pub(super) fn applies(&self, paths: &Paths, name: &str, affected: &[&Path]) -> bool {

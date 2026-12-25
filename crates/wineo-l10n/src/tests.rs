@@ -1485,6 +1485,236 @@ fn a_new_copy_of_a_listed_error_is_named() {
     }
 }
 
+/// The problems `check::plain_english` has with a file of `source`, without
+/// the parts every one shares.
+fn plain_english(source: &str, allowed: &str) -> Vec<String> {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("a.rs");
+    std::fs::write(&file, source).unwrap();
+    let place = format!("{}:", file.display());
+    check::plain_english(&[root.path()], allowed)
+        .into_iter()
+        .map(|problem| {
+            problem.replace(&place, "").replace(
+                " is English no other language can word; use text!, or list the site with why",
+                "",
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_error_or_value_made_from_english_is_named() {
+    for (code, site) in [
+        // Each form.
+        (r#"bail!("no {name}")"#, r#"bail! "no {name}""#),
+        (r#"anyhow::bail!("no way")"#, r#"bail! "no way""#),
+        (r#"anyhow!("no way")"#, r#"anyhow! "no way""#),
+        (r#"ensure!(a < b, "no way")"#, r#"ensure! "no way""#),
+        ("ensure!(a < b)", r#"ensure! "Condition failed""#),
+        (r#"a.context("no way")"#, r#"context "no way""#),
+        (r#"a.context(|| "no way")"#, r#"context "no way""#),
+        (
+            r#"a.with_context(|| format!("no {a}"))"#,
+            r#"with_context "no {a}""#,
+        ),
+        (r#"Err("no way")"#, r#"Err "no way""#),
+        (r#"Err(format!("no {a}").into())"#, r#"Err "no {a}""#),
+        (r#"a.map_err(|_| "no way")"#, r#"map_err "no way""#),
+        (r#"a.ok_or("no way")"#, r#"ok_or "no way""#),
+        (
+            r#"a.ok_or_else(|| "no way".to_owned())"#,
+            r#"ok_or_else "no way""#,
+        ),
+        (r#"io::Error::other("no way")"#, r#"Error::other "no way""#),
+        (
+            r#"std::io::Error::new(ErrorKind::Other, "no way")"#,
+            r#"Error::new "no way""#,
+        ),
+        (r#"IoError::other("no way")"#, r#"IoError::other "no way""#),
+        (r#"anyhow::Error::msg("no way")"#, r#"Error::msg "no way""#),
+        (
+            r#"serde::de::Error::custom("no way")"#,
+            r#"Error::custom "no way""#,
+        ),
+        (r#"E::custom("no way")"#, r#"E::custom "no way""#),
+        (r#"Text::plain("no way")"#, r#"Text::plain "no way""#),
+        (
+            r#"crate::text::Text::plain(format!("no {a}"))"#,
+            r#"Text::plain "no {a}""#,
+        ),
+        // Strings that take a step to find.
+        (
+            r#"Text::plain(String::from("no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
+        ("Text::plain(NO_WAY)", r#"Text::plain "NO_WAY""#),
+        ("Text::plain(Self::NO_WAY)", r#"Text::plain "NO_WAY""#),
+        (
+            r#"Text::plain(if a { b } else { "no way" })"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain(match a { _ => { b(); "no way" } })"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain(a.unwrap_or("no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain("no way".to_owned() + a)"#,
+            r#"Text::plain "no way""#,
+        ),
+        (r#"bail!("{}", "no way")"#, r#"bail! "no way""#),
+        (r#"bail!("{a}", a = "no way")"#, r#"bail! "no way""#),
+        (r#"bail!("{{no way}}")"#, r#"bail! "{{no way}}""#),
+        // Inside another macro, and a raw string.
+        (r#"vec![Text::plain("no way")]"#, r#"Text::plain "no way""#),
+        (r##"bail!(r#"no "way""#)"##, r#"bail! "no \"way\"""#),
+        // One over several lines, and one with a comment in it.
+        (
+            "io::Error::other(\n// why\nformat!(\n\"no \\\n    {a}\"\n))",
+            r#"Error::other "no {a}""#,
+        ),
+        (
+            "bail /* text!( */ !( /* \"fine\" */ \"no way\")",
+            r#"bail! "no way""#,
+        ),
+    ] {
+        let source = format!("fn a() {{ {code}; }}");
+        let line = 1 + source[..source.find("no ").or(source.find("NO_")).unwrap_or(0)]
+            .matches('\n')
+            .count();
+        assert_eq!(
+            plain_english(&source, ""),
+            [format!("{line}: {site}")],
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn the_words_of_a_derived_error_are_named() {
+    let source = r#"
+#[derive(Error)]
+enum A {
+    #[error("no way: {0}")]
+    B(C),
+    #[error("{0}")]
+    D(C),
+    #[error("no {}", .0.name)]
+    E(C),
+    #[error(transparent)]
+    F(C),
+}
+#[derive(Error)]
+#[error(
+    "no {name}"
+)]
+struct G { name: String }
+"#;
+    assert_eq!(
+        plain_english(source, ""),
+        [
+            r#"4: #[error] "no way: {0}""#,
+            r#"8: #[error] "no {}""#,
+            r#"15: #[error] "no {name}""#,
+        ]
+    );
+}
+
+#[test]
+fn what_only_looks_like_english_made_into_an_error_is_not_named() {
+    for code in [
+        // A comment, and a string's own text.
+        r#"// bail!("no way")"#,
+        r#"/* bail!("no way") /* Text::plain("no way") */ */"#,
+        r#"/// `Text::plain("no way")`
+fn b() {}"#,
+        r###"let a = "bail!(\"no way\")";"###,
+        r###"let a = r#"Err("no way"); Text::plain("no way")"#;"###,
+        // No words of its own.
+        r#"bail!("{a}: {b:?}");"#,
+        r#"Text::plain(format!("{a}..."));"#,
+        r#"Text::plain("");"#,
+        r#"bail!("{too_many_words}");"#,
+        r#"Text::plain(format!("{a} h"));"#,
+        // Core's sentences, and a value from elsewhere.
+        r#"bail!(text!("core-no-way"));"#,
+        r#"a.context(|| text!("core-no-way", b = "no way"));"#,
+        r#"Err(text!("core-no-way", b = "no way"));"#,
+        "Text::plain(error.to_string());",
+        r#"Text::plain(a.strip_prefix("no way"));"#,
+        "io::Error::other(error);",
+        "a.map_err(io::Error::other);",
+        "Err(Errno::INVAL);",
+        "a.ok_or(Errno::INVAL);",
+        // Neither an error nor a value that's shown.
+        r#"a.push("no way");"#,
+        r#"a.expect("no way");"#,
+        r#"panic!("no way");"#,
+        r#"Catalog::new("no way");"#,
+        r#"ensure(a, "no way");"#,
+        r#"Html::plain("no way");"#,
+        // Only tests have these.
+        r#"#[cfg(test)] bail!("no way");"#,
+        r#"#[cfg(test)] fn b() { bail!("no way"); }"#,
+        r#"#[cfg(test)] mod b { fn c() { Text::plain("no way"); } }"#,
+        r#"#[cfg(test)] #[derive(Error)] #[error("no way")] struct B;"#,
+    ] {
+        let source = format!("fn a() {{\n{code}\n}}");
+        assert_eq!(plain_english(&source, ""), Vec::<String>::new(), "{code}");
+    }
+}
+
+#[test]
+fn listed_english_needs_a_reason_and_goes_when_its_site_does() {
+    let twice = "fn a() { bail!(\"no \\\"way\\\"\"); }\nfn b() { bail!(\"no \\\"way\\\"\"); }\n";
+    let site = r#"a.rs: bail! "no \"way\"""#;
+    let check = |allowed: String| plain_english(twice, &allowed);
+    assert_eq!(
+        check(format!("# why\n\n{site} x2: it's: \"fine\"\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(format!("{site}: fine")),
+        [format!(
+            "allowlist: {site} is listed for 1 and the source has 2; look at each one"
+        )]
+    );
+    // Another file, form, or wording isn't covered.
+    for other in [
+        r#"b.rs: bail! "no \"way\"""#,
+        r#"a.rs: anyhow! "no \"way\"""#,
+        r#"a.rs: bail! "no way""#,
+    ] {
+        assert_eq!(
+            check(format!("{other}: fine")),
+            [
+                r#"1: bail! "no \"way\"""#.to_owned(),
+                r#"2: bail! "no \"way\"""#.to_owned(),
+                format!("allowlist: {other} isn't in the source any more"),
+            ]
+        );
+    }
+    for bad in [
+        site.to_owned(),
+        format!("{site}: "),
+        format!("{site} x2"),
+        format!("{site} x1: fine"),
+        "a.rs: bail!: fine".to_owned(),
+    ] {
+        let bad = bad.trim();
+        let problems = check(bad.to_owned());
+        assert_eq!(
+            problems[0],
+            format!("allowlist: {bad} needs a site and a reason")
+        );
+        assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+}
+
 #[test]
 fn a_message_made_outside_its_macros_is_named() {
     let root = tempfile::tempdir().unwrap();

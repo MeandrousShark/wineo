@@ -67,28 +67,6 @@ impl Feature {
         Feature::HeroicImport,
         Feature::Emulators,
     ];
-
-    /// How a message names it.
-    pub fn label(self) -> &'static str {
-        match self {
-            Feature::LinuxRunners => "Wine and Proton runners",
-            Feature::RunnerDownloads => "runner downloads",
-            Feature::Components => "DXVK and vkd3d-proton",
-            Feature::Winetricks => "winetricks",
-            Feature::Gamemode => "gamemode",
-            Feature::Gamescope => "gamescope",
-            Feature::Mangohud => "mangohud",
-            Feature::Wayland => "wayland",
-            Feature::DesktopEntries => "desktop entries",
-            Feature::ExternalRunners => "external_runners",
-            Feature::Snapshots => "snapshots",
-            Feature::Steam => "Steam",
-            Feature::Gog => "GOG",
-            Feature::Epic => "Epic",
-            Feature::HeroicImport => "Heroic import",
-            Feature::Emulators => "emulators",
-        }
-    }
 }
 
 /// Which list a value was built from.

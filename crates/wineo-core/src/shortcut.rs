@@ -5,7 +5,7 @@
 //! prefix that lets `LinkTargetIDList` be stepped over, and `LinkInfo`'s local
 //! base path. The format is MS-SHLLINK.
 
-use crate::text::Text;
+use crate::text::{Text, text};
 use std::fmt;
 
 /// Why a `.lnk` yielded no usable target.
@@ -20,27 +20,21 @@ pub enum Unreadable {
 }
 
 impl Unreadable {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Unreadable::NotAShortcut => "not a shortcut",
-            Unreadable::Truncated => "the shortcut ends early",
-            Unreadable::NoLinkInfo => "the shortcut records no file path",
-            Unreadable::NoLocalPath => "the shortcut points at something other than a local file",
-            Unreadable::DriveOnly => "the shortcut runs a command rather than a program",
-            Unreadable::NotAProgram => "the shortcut doesn't point at a program",
-        }
-    }
-}
-
-impl Unreadable {
     pub fn text(self) -> Text {
-        Text::plain(self.as_str())
+        match self {
+            Unreadable::NotAShortcut => text!("core-target-shortcut-not-one"),
+            Unreadable::Truncated => text!("core-target-shortcut-ends-early"),
+            Unreadable::NoLinkInfo => text!("core-target-shortcut-no-path"),
+            Unreadable::NoLocalPath => text!("core-target-shortcut-not-local"),
+            Unreadable::DriveOnly => text!("core-target-shortcut-command"),
+            Unreadable::NotAProgram => text!("core-target-shortcut-not-program"),
+        }
     }
 }
 
 impl fmt::Display for Unreadable {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
+        self.text().fmt(f)
     }
 }
 
@@ -385,5 +379,44 @@ mod tests {
             );
         }
         assert!(parse(&lnk).is_ok());
+    }
+
+    #[test]
+    fn each_reason_has_words_of_its_own() {
+        const OWN: &str = r#"
+core-target-shortcut-not-one = OTHER
+core-target-shortcut-ends-early = SHORT
+core-target-shortcut-no-path = NO PATH
+core-target-shortcut-not-local = NOT LOCAL
+core-target-shortcut-command = COMMAND
+core-target-shortcut-not-program = NOT A PROGRAM
+"#;
+        for (reason, english, own) in [
+            (Unreadable::NotAShortcut, "not a shortcut", "OTHER"),
+            (Unreadable::Truncated, "the shortcut ends early", "SHORT"),
+            (
+                Unreadable::NoLinkInfo,
+                "the shortcut records no file path",
+                "NO PATH",
+            ),
+            (
+                Unreadable::NoLocalPath,
+                "the shortcut points at something other than a local file",
+                "NOT LOCAL",
+            ),
+            (
+                Unreadable::DriveOnly,
+                "the shortcut runs a command rather than a program",
+                "COMMAND",
+            ),
+            (
+                Unreadable::NotAProgram,
+                "the shortcut doesn't point at a program",
+                "NOT A PROGRAM",
+            ),
+        ] {
+            assert_eq!(reason.to_string(), english);
+            assert_eq!(crate::text::said_in(OWN, reason.text()), own);
+        }
     }
 }

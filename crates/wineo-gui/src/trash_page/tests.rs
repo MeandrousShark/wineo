@@ -1118,7 +1118,7 @@ fn an_unreadable_entry_shows_as_its_own_row_beside_readable_ones() {
     assert_eq!(ids, std::slice::from_ref(&bad.id));
     let outcomes = trash_work::prune_selection(&app.paths, &review);
     assert_eq!(outcomes.len(), 1);
-    assert_eq!(outcomes[0].name, "bad");
+    assert_eq!(outcomes[0].name.to_string(), "bad");
     assert!(outcomes[0].result.is_ok(), "{:?}", outcomes[0].result);
     load_current(&mut app);
     let snapshot = app.trash_page.snapshot().unwrap();

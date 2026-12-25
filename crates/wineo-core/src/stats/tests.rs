@@ -3,7 +3,6 @@ use std::ffi::OsString;
 use jiff::tz::TimeZone;
 
 use super::*;
-use crate::text::Text;
 
 fn ts(s: &str) -> Timestamp {
     s.parse().unwrap()
@@ -1096,9 +1095,12 @@ fn a_bad_global_config_leaves_steam_playtime_unknown_with_its_reason() {
     assert_eq!(overview.steam_games, 0);
     assert_eq!(overview.unknown_steam_games, 1);
     let error = crate::config::GlobalConfig::load(&paths).unwrap_err();
+    let steam::Playtime::Unknown(why) = steam_playtime(&paths, "10") else {
+        panic!("the playtime is known");
+    };
     assert_eq!(
-        steam_playtime(&paths, "10"),
-        steam::Playtime::Unknown(Text::plain(format!("global config can't be read: {error}")))
+        why.to_string(),
+        format!("global config can't be read: {error}")
     );
 }
 
