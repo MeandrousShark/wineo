@@ -18,7 +18,7 @@ use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, ToArg, text};
 
 mod cache;
 mod check;
@@ -489,19 +489,25 @@ impl Problem {
         if self.newer_version {
             self.reason.clone()
         } else {
-            unreadable_message(self.line, &self.reason.to_string())
+            unreadable_message(self.line, trimmed(&self.reason))
         }
     }
 }
 
-/// `library.toml can't be read (line N: reason)`, shared with `validate`.
-pub(crate) fn unreadable_message(line: Option<usize>, reason: &str) -> Text {
-    let reason = reason.trim();
+/// `reason` with no space around it, which only a parser's own words have.
+fn trimmed(reason: &Text) -> Text {
+    let english = reason.to_string();
+    match english.trim() {
+        trimmed if trimmed == english => reason.clone(),
+        trimmed => Text::plain(trimmed),
+    }
+}
+
+/// `library.toml can't be read (line N: reason)`.
+pub(crate) fn unreadable_message(line: Option<usize>, reason: impl ToArg) -> Text {
     match line {
-        Some(line) => Text::plain(format!(
-            "library.toml can't be read (line {line}: {reason})"
-        )),
-        None => Text::plain(format!("library.toml can't be read ({reason})")),
+        Some(line) => text!("core-library-unreadable-line", line, reason),
+        None => text!("core-library-unreadable", reason),
     }
 }
 
@@ -550,7 +556,7 @@ enum ReadFailure {
     },
 }
 
-const NEWER: &str = "library.toml was written by a newer wineo; update wineo to use it.";
+/// The standard library's words for it, from when it read the file as text.
 const NOT_UTF8: &str = "stream did not contain valid UTF-8";
 
 impl ReadFailure {
@@ -569,20 +575,21 @@ impl ReadFailure {
         let (reason, line) = match self {
             _ if self.newer() => {
                 return Problem {
-                    reason: Text::plain(NEWER),
+                    reason: text!("core-error-library-newer"),
                     line: None,
                     newer_version: true,
                 };
             }
-            Self::Io(error) => (error.to_string(), None),
-            Self::NotUtf8 { .. } => (NOT_UTF8.to_owned(), None),
-            Self::Parse { error, line, .. } => (error.message().trim().to_owned(), *line),
-            Self::Schema { found, .. } => {
-                (format!("unsupported schema_version {}", found.trim()), None)
-            }
+            Self::Io(error) => (Text::plain(error.to_string()), None),
+            Self::NotUtf8 { .. } => (Text::plain(NOT_UTF8), None),
+            Self::Parse { error, line, .. } => (Text::plain(error.message().trim()), *line),
+            Self::Schema { found, .. } => (
+                text!("core-library-schema-version", version = found.trim()),
+                None,
+            ),
         };
         Problem {
-            reason: Text::plain(reason),
+            reason,
             line,
             newer_version: false,
         }
@@ -863,7 +870,7 @@ pub fn fresh(paths: &Paths, name: &str) -> Result<Id> {
 /// `fresh`, with the warning to show when the entry it replaced held notes
 /// (a stray entry, whose environment is gone): where they were saved.
 pub(crate) fn fresh_noting(paths: &Paths, name: &str) -> Result<(Id, Option<Message>)> {
-    let id = Id::mint().context(|| Text::plain(format!("failed to make an id for {name}")))?;
+    let id = Id::mint().context(|| text!("core-library-id", name))?;
     let entry = Entry {
         added: Some(Timestamp::now()),
         id: Some(id),
@@ -906,7 +913,7 @@ pub(crate) fn adopt_or_mint_id(
     name: &str,
     still_valid: impl FnOnce() -> bool,
 ) -> Result<Option<Id>> {
-    let minted = Id::mint().context(|| Text::plain(format!("failed to make an id for {name}")))?;
+    let minted = Id::mint().context(|| text!("core-library-id", name))?;
     #[cfg(any(test, feature = "test-support"))]
     crate::art::test_hook("library.mint");
     let mut result = None;
@@ -1024,12 +1031,11 @@ fn edit(paths: &Paths, change: impl FnOnce(&mut DocumentMut) -> bool) -> Result<
         Ok(Some(document)) => (document, false),
         Ok(None) => (DocumentMut::new(), true),
         Err(ReadFailure::Io(error)) => {
-            return Err(error)
-                .context(|| Text::plain(format!("failed to read {}", path.display())));
+            return Err(error).context(|| text!("core-files-read", path));
         }
         Err(ReadFailure::NotUtf8 { newer: false }) => {
             return Err(io::Error::new(io::ErrorKind::InvalidData, NOT_UTF8))
-                .context(|| Text::plain(format!("failed to read {}", path.display())));
+                .context(|| text!("core-files-read", path));
         }
         Err(failure) => return Err(unreadable_error(&path, failure)),
     };
@@ -1089,12 +1095,12 @@ fn unreadable_error(path: &Path, failure: ReadFailure) -> Error {
     let source = match failure {
         ReadFailure::Io(error) => {
             return Error::Io {
-                context: Text::plain(format!("failed to read {}", path.display())),
+                context: text!("core-files-read", path),
                 source: error,
             };
         }
         ReadFailure::NotUtf8 { .. } => Error::Io {
-            context: Text::plain(format!("failed to read {}", path.display())),
+            context: text!("core-files-read", path),
             source: io::Error::new(io::ErrorKind::InvalidData, NOT_UTF8),
         },
         ReadFailure::Parse { error: source, .. } => Error::ConfigParse {
@@ -1599,5 +1605,7 @@ fn sort_name(sort: SortKey) -> &'static str {
 mod bench;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod text_tests;
 #[cfg(test)]
 mod tracking_tests;

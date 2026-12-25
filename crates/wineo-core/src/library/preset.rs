@@ -15,7 +15,7 @@ use crate::name::fold_case;
 use crate::paths::Paths;
 use crate::settings::{push_tag, remove_tag};
 use crate::source::{Platform, Store};
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// The longest preset name, in characters, so a pasted blurb can't swamp the
 /// Filters popup that lists them.
@@ -47,28 +47,54 @@ pub struct Preset {
     pub layout: ViewLayout,
 }
 
-/// What is wrong with a preset name, as stored, finishing "a preset name
-/// that ...". None when it's fine. Trimming is the caller's job when it takes
-/// what a person typed; see `normalize_preset_name`. `validate` uses this
-/// too, so it flags what the write API refuses.
-pub(super) fn preset_name_rule(name: &str) -> Option<Text> {
-    let reason = if name.trim().is_empty() {
-        "can't be empty".to_owned()
+/// What a preset name breaks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NameRule {
+    Empty,
+    Control,
+    Space,
+    Long,
+}
+
+impl NameRule {
+    /// Picks its sentence in a message.
+    pub(super) fn key(self) -> &'static str {
+        match self {
+            Self::Empty => "empty",
+            Self::Control => "control",
+            Self::Space => "space",
+            Self::Long => "long",
+        }
+    }
+}
+
+/// The rule a preset name, as stored, breaks. None when it's fine. Trimming is
+/// the caller's job when it takes what a person typed; see
+/// `normalize_preset_name`. `validate` uses this too, so it flags what the
+/// write API refuses.
+pub(super) fn preset_name_rule(name: &str) -> Option<NameRule> {
+    if name.trim().is_empty() {
+        Some(NameRule::Empty)
     } else if name.chars().any(char::is_control) {
-        "can't contain control characters".to_owned()
+        Some(NameRule::Control)
     } else if name.trim() != name {
-        "can't start or end with whitespace".to_owned()
+        Some(NameRule::Space)
     } else if name.chars().count() > PRESET_NAME_MAX_CHARS {
-        format!("can't be longer than {PRESET_NAME_MAX_CHARS} characters")
+        Some(NameRule::Long)
     } else {
-        return None;
-    };
-    Some(Text::plain(reason))
+        None
+    }
 }
 
 /// Why a preset name, as stored, breaks the rules. None when it's fine.
 pub fn preset_name_problem(name: &str) -> Option<Text> {
-    preset_name_rule(name).map(|reason| Text::plain(format!("Invalid preset name: {reason}.")))
+    preset_name_rule(name).map(|rule| {
+        text!(
+            "core-library-preset-name",
+            rule = rule.key(),
+            most = PRESET_NAME_MAX_CHARS
+        )
+    })
 }
 
 /// What a person typed as a preset name, trimmed and checked.

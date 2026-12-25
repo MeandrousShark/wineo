@@ -708,12 +708,12 @@ fn a_typed_name_is_trimmed_then_checked() {
         "Couch co-op"
     );
     assert_eq!(
-        normalize_preset_name("   ").unwrap_err(),
-        Text::plain("Invalid preset name: can't be empty.")
+        normalize_preset_name("   ").unwrap_err().to_string(),
+        "Invalid preset name: can't be empty."
     );
     assert_eq!(
-        normalize_preset_name("").unwrap_err(),
-        Text::plain("Invalid preset name: can't be empty.")
+        normalize_preset_name("").unwrap_err().to_string(),
+        "Invalid preset name: can't be empty."
     );
     assert!(normalize_preset_name(&"y".repeat(61)).is_err());
 }
