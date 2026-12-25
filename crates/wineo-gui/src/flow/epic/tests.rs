@@ -158,6 +158,14 @@ fn logged_out_or_without_legendary_it_says_why_and_shows_the_saved_list() {
         listing.notes,
         ["Epic needs Python 3.10 or newer to run Legendary. This is the saved list."]
     );
+    // Core's reason and the app's sentence change language together.
+    let why = Saying::top(&wineo_core::epic::Error::Python);
+    let listing = listing_from(&epic.paths, Found::Unusable(why), &Token::new()).unwrap();
+    let text = wineo_l10n::with_catalog("en-x-pseudo", "core-epic-python = NO PYTHON", || {
+        listing.notes[0].whole()
+    });
+    assert!(text.contains("NO PYTHON"), "{text}");
+    assert!(!text.contains("This is the saved list."), "{text}");
     assert!(epic.sweep().is_empty());
 }
 

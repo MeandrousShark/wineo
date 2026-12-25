@@ -857,15 +857,7 @@ pub fn apply(
             }
             Err(error) if run.dlc => {
                 let reason = Message::of(&error);
-                warnings.push(
-                    text!(
-                        "core-epic-dlc-failed",
-                        work = verb(run, repair),
-                        title = run.title,
-                        error = reason
-                    )
-                    .into(),
-                );
+                warnings.push(dlc_failed(run, repair, &reason).into());
                 events(Event::DlcFailed {
                     title: run.title.clone(),
                     reason,
@@ -966,6 +958,16 @@ fn found_by_check(line: &str) -> bool {
     ]
     .iter()
     .any(|found| line.contains(found))
+}
+
+/// The warning for a DLC that the rest of the game went on without.
+fn dlc_failed(run: &Run, repair: bool, error: &Message) -> Text {
+    text!(
+        "core-epic-dlc-failed",
+        work = verb(run, repair),
+        title = run.title,
+        error
+    )
 }
 
 /// What `run` does, as a message picks its words.
