@@ -7,9 +7,6 @@
 
 core-library-cause-unreadable = it can't be read: { $error }
 
-core-library-create = failed to create { $path }
-core-library-write = failed to write { $path }
-
 ## A new environment's own entry.
 
 core-library-stamp = Can't update library.toml: { $error }. { $name } may show an old star, hidden flag, progress, or notes once it can be read.

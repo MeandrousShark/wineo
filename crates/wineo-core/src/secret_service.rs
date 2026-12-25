@@ -8,7 +8,7 @@ use secret_service::{EncryptionType, Error, Item, SecretService};
 use zbus::DBusError;
 
 use crate::key_store::{KeySpec, Keyring, KeyringError};
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// One item in the Secret Service, found by its `service` and `account`
 /// attributes, the same pair tools like `secret-tool` search by.
@@ -88,21 +88,24 @@ fn block_on<T>(
 /// Keeps the messages the libdbus client gave, which users may have seen.
 fn failed(err: Error) -> KeyringError {
     let message = match err {
-        // The only decryption failure secret-service reports: bad padding.
-        Error::Crypto("message decryption failed") => "Crypto error: Unpad Error".to_owned(),
-        Error::Crypto(err) => format!("Crypto error: {err}"),
-        Error::Zbus(err) => format!("DBus error: {}", zbus_message(&err)),
-        Error::ZbusFdo(err) => format!("DBus error: {}", fdo_message(&err)),
-        Error::Locked => "Secret Service: object locked".to_owned(),
-        Error::NoResult => "Secret Service: no result found".to_owned(),
-        Error::Prompt => "Secret Service: unlock prompt was dismissed".to_owned(),
-        Error::PromptDisconnected => {
-            "Secret Service: connection closed before the prompt completed".to_owned()
+        // The only decryption failure secret-service reports: bad padding,
+        // in libdbus's words.
+        Error::Crypto("message decryption failed") => {
+            text!("core-keys-crypto", reason = Text::plain("Unpad Error"))
         }
-        Error::Unavailable => "No DBus session or Secret Service provider found".to_owned(),
-        err => format!("Unexpected Error: {err}"),
+        Error::Crypto(err) => text!("core-keys-crypto", reason = err),
+        Error::Zbus(err) => text!("core-keys-dbus", reason = zbus_message(&err)),
+        Error::ZbusFdo(err) => text!("core-keys-dbus", reason = fdo_message(&err)),
+        Error::Locked => text!("core-keys-service-locked"),
+        Error::NoResult => text!("core-keys-service-no-result"),
+        Error::Prompt => text!("core-keys-service-dismissed"),
+        Error::PromptDisconnected => {
+            text!("core-keys-service-closed")
+        }
+        Error::Unavailable => text!("core-keys-service-missing"),
+        err => text!("core-keys-unexpected", reason = err.to_string()),
     };
-    KeyringError::Failed(Text::plain(message))
+    KeyringError::Failed(message)
 }
 
 /// libdbus showed only an error reply's description, never its name.
@@ -133,7 +136,7 @@ impl SecretServiceKeyring {
             let secret = item.get_secret().await.map_err(failed)?;
             String::from_utf8(secret)
                 .map(Some)
-                .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))
+                .map_err(|_| KeyringError::Failed(text!("core-keys-not-text")))
         })
     }
 
@@ -261,7 +264,7 @@ impl Keyring for SecretServiceKeyring {
                 };
                 let secret = item.get_secret().await.map_err(failed)?;
                 let password = String::from_utf8(secret)
-                    .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))?;
+                    .map_err(|_| KeyringError::Failed(text!("core-keys-not-text")))?;
                 listed.push((branch.clone(), password));
             }
             Ok(listed)

@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use crate::error::{Error, IoContext};
 use crate::library::{Entry, Id};
 use crate::paths::Paths;
-use crate::text::{Message, text};
+use crate::text::{Message, list, text};
 
 /// The reason a library write failed, without the refusal wrapper's own
 /// sentence, which the warning around it would repeat.
@@ -81,11 +81,18 @@ pub(crate) fn restore_warning(
         values.push(text!("core-library-value-notes"));
     }
     let error = cause(error);
+    let shown_values = || list(&values, text!("core-list-comma"));
     let Some(notes) = entry.notes.as_deref() else {
         return if values.is_empty() {
             text!("core-library-restore", name, error).into()
         } else {
-            text!("core-library-restore-lost", name, error, values).into()
+            text!(
+                "core-library-restore-lost",
+                name,
+                error,
+                values = shown_values()
+            )
+            .into()
         };
     };
     let save = match save_notes_file(paths, name, trash_id, notes) {
@@ -94,7 +101,7 @@ pub(crate) fn restore_warning(
                 "core-library-restore-notes-saved",
                 name,
                 error,
-                values,
+                values = shown_values(),
                 path
             )
             .into();
@@ -103,12 +110,18 @@ pub(crate) fn restore_warning(
     };
     let (shown, limit) = cut(notes);
     let warning = match limit {
-        None => text!("core-library-restore-notes-here", name, error, values, save),
+        None => text!(
+            "core-library-restore-notes-here",
+            name,
+            error,
+            values = shown_values(),
+            save
+        ),
         Some(limit) => text!(
             "core-library-restore-notes-cut",
             name,
             error,
-            values,
+            values = shown_values(),
             save,
             limit
         ),
@@ -176,7 +189,7 @@ fn save_notes_file(
         .recursive(true)
         .mode(0o700)
         .create(&dir)
-        .context(|| text!("core-library-create", path = dir))?;
+        .context(|| text!("core-files-create", path = dir))?;
     let mut attempt = 1;
     loop {
         let suffix = if attempt == 1 {
@@ -197,7 +210,7 @@ fn save_notes_file(
                 continue;
             }
             Err(error) => {
-                return Err(error).context(|| text!("core-library-create", path));
+                return Err(error).context(|| text!("core-files-create", path));
             }
         };
         let written = file
@@ -207,7 +220,7 @@ fn save_notes_file(
         if let Err(error) = written {
             drop(file);
             let _ = fs::remove_file(&path);
-            return Err(error).context(|| text!("core-library-write", path));
+            return Err(error).context(|| text!("core-files-write", path));
         }
         return Ok(path);
     }

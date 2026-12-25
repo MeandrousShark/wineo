@@ -1,7 +1,5 @@
 use std::time::Duration;
 
-use anyhow::{Context, bail};
-
 use crate::cancel::Token;
 use crate::config::{DEFAULT_STOP_TIMEOUT, GlobalConfig};
 use crate::environment::Environment;
@@ -14,7 +12,7 @@ use crate::process::Identity;
 use crate::runtime::{LostRunCleanup, RunState, RunStatus, Runtime};
 use crate::steam;
 use crate::supervisor;
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, Text, fail, text};
 
 /// The result of stopping an environment.
 #[derive(Debug)]
@@ -99,26 +97,22 @@ pub fn stop_with(
         return Ok(outcome);
     };
 
-    let (cleaned, warning) = clean_up_installer_with(paths, name, global_for_stop(paths))
-        .with_context(|| {
-        let record = Runtime::new(paths, name).operation_path();
-        format!(
-            "failed to clean up after {name}'s last installer. If nothing it started is running any more, delete {} to clear this",
-            record.display()
-        )
-    })?;
+    let (cleaned, warning) =
+        clean_up_installer_with(paths, name, global_for_stop(paths)).say(|| {
+            text!(
+                "core-launch-stop-installer-failed",
+                name,
+                path = Runtime::new(paths, name).operation_path()
+            )
+        })?;
     append_unique_warning(&mut messages, warning);
     match cleaned {
         Some(Cleaned::Stopped) => {
-            messages.push(Text::plain(format!(
-                "wineo could not confirm that {name}'s last installer had finished, so it stopped anything left behind"
-            )).into());
+            messages.push(text!("core-launch-stop-installer-stopped", name).into());
             Ok(StopOutcome::CleanedUp { messages })
         }
         Some(Cleaned::Gone) => {
-            messages.push(Text::plain(format!(
-                "wineo could not confirm that {name}'s last installer had finished, and what it started had already exited"
-            )).into());
+            messages.push(text!("core-launch-stop-installer-gone", name).into());
             Ok(StopOutcome::CleanedUp { messages })
         }
         Some(Cleaned::Untracked | Cleaned::Unresolved) => {
@@ -152,10 +146,7 @@ pub fn stop_run_with(
                 },
             );
         }
-        bail!(
-            "{name} is busy: {}, so there is no run to stop. Finish or cancel it in its terminal",
-            operation.describe()
-        );
+        fail!("core-launch-stop-busy", name, doing = operation.describe());
     }
 
     let (stop_timeout, mut messages) = stop_timeout(paths);
@@ -185,7 +176,7 @@ pub fn stop_run_with(
     let hook_grace = if hooked { grace } else { 0 };
     let timeout = Duration::from_secs(u64::from(grace) + u64::from(hook_grace) + 10);
     if stop_supervisor(&runtime, force, timeout, has_after)
-        .with_context(|| format!("failed to stop {name}"))?
+        .say(|| text!("core-launch-stop-failed", name))?
         == Some(false)
     {
         // A finished state precedes the Hook handoff, which still holds the
@@ -225,9 +216,7 @@ pub fn stop_run_with(
                     matches!(environment.config.kind, crate::config::Kind::Proxied(_))
                 })
             {
-                messages.push(Text::plain(format!(
-                    "wineo lost track of {name}'s last run, and what it started had already exited"
-                )).into());
+                messages.push(text!("core-launch-stop-lost-gone", name).into());
                 return Ok(StopOutcome::CleanedUp { messages });
             }
             cleaned_proxied_run = true;
@@ -235,12 +224,7 @@ pub fn stop_run_with(
         LostRunOutcome::Killed { warning, hook } => {
             append_warning(&mut messages, hook);
             append_warning(&mut messages, warning);
-            messages.push(
-                Text::plain(format!(
-                    "wineo lost track of {name}'s last run, so it killed anything left behind"
-                ))
-                .into(),
-            );
+            messages.push(text!("core-launch-stop-lost-killed", name).into());
             return Ok(StopOutcome::CleanedUp { messages });
         }
     }
@@ -254,9 +238,9 @@ pub fn stop_run_with(
         append_unique_warning(&mut messages, loaded.warning);
         if let Some(install) = steam::active_for(paths, &loaded.config) {
             let mut reapers = steam::matching_reapers(&install, &proxied.app_id)
-                .with_context(|| format!("failed to scan Steam processes for {name}"))?;
+                .say(|| text!("core-launch-steam-scan", name))?;
             if reapers.len() > 1 {
-                bail!("More than one Steam process matches {name}.");
+                fail!("core-supervisor-steam-ambiguous", name);
             }
             if let Some(reaper) = reapers.pop() {
                 steam::stop_tree(
@@ -265,7 +249,7 @@ pub fn stop_run_with(
                     force,
                     || token.is_canceled(),
                 )
-                .with_context(|| format!("failed to stop {name}"))?;
+                .say(|| text!("core-launch-stop-failed", name))?;
                 return Ok(StopOutcome::Stopped {
                     messages,
                     action: StopAction::Run,
@@ -274,7 +258,7 @@ pub fn stop_run_with(
         }
     }
     if cleaned_proxied_run {
-        messages.push(Text::plain(format!("wineo lost track of {name}'s last run")).into());
+        messages.push(text!("core-launch-stop-lost", name).into());
         Ok(StopOutcome::CleanedUp { messages })
     } else {
         Ok(StopOutcome::NotRunning { messages })
@@ -358,7 +342,7 @@ fn wait_hook(
             requested = Some(phase);
             if force {
                 crate::error::IoContext::context(running.kill_now(), || {
-                    Text::plain("failed to signal the hook process group")
+                    text!("core-launch-hook-signal")
                 })?;
             }
             action = Some(match phase {

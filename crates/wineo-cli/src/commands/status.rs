@@ -205,7 +205,10 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     }
     for (label, component) in [("dxvk", &report.dxvk), ("vkd3d", &report.vkd3d)] {
         if let Some(component) = component {
-            lines.push(label_line(label, &report::component_value(component)));
+            lines.push(label_line(
+                label,
+                &language::text(&report::component_value(component)),
+            ));
         }
     }
     if !report.desktop.is_empty() {

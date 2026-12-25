@@ -18,7 +18,7 @@ use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime, State, Status};
 use crate::stats;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, text};
 use crate::time::LocalZone;
 use crate::winetricks;
 
@@ -101,8 +101,8 @@ impl KindReport {
                 launcher: proxied.launcher,
                 app_id: proxied.app_id.clone(),
                 title: proxied.title.clone(),
-                install: InstallReport::from(crate::steam::AppState::Unknown(Text::plain(
-                    "Steam isn't found",
+                install: InstallReport::from(crate::steam::AppState::Unknown(text!(
+                    "core-app-steam-not-found"
                 ))),
             },
         }
@@ -159,13 +159,9 @@ impl From<crate::steam::AppState> for InstallReport {
             }
             AppState::InstallQueued => ("install_queued", None),
             AppState::Uninstalling => ("uninstalling", None),
-            AppState::Unavailable(path) => (
-                "unavailable",
-                Some(Text::plain(format!(
-                    "Steam's library at {} isn't available",
-                    path.display()
-                ))),
-            ),
+            AppState::Unavailable(path) => {
+                ("unavailable", Some(text!("core-app-steam-library", path)))
+            }
             AppState::Unknown(reason) => ("unknown", Some(reason)),
         };
         Self {
@@ -419,10 +415,11 @@ impl EnvironmentReport {
                         Ok(missing) => missing,
                         Err(err) => {
                             warnings.push(
-                                Text::plain(format!(
-                                    "warning: cannot read winetricks log for {}: {err}",
-                                    environment.name
-                                ))
+                                text!(
+                                    "core-app-winetricks-log",
+                                    name = environment.name,
+                                    error = Message::top_error(&err)
+                                )
                                 .into(),
                             );
                             environment.config.winetricks.clone()
@@ -623,7 +620,7 @@ fn status(
         && let Some(install) = steam.install()
         && steam
             .game_running(install, &proxied.app_id)
-            .context(|| Text::plain(format!("failed to scan Steam processes for {name}")))?
+            .context(|| text!("core-launch-steam-scan", name))?
     {
         status.state = State::SteamRunning;
         status.run = None;
@@ -821,19 +818,19 @@ fn components(
 }
 
 /// The spelling `status` uses for a component line.
-pub fn component_value(report: &ComponentReport) -> String {
-    let mut value = if report.configured == LATEST {
-        match &report.resolved {
-            Some(resolved) => format!("{LATEST} ({resolved})"),
-            None => format!("{LATEST} (nothing installed)"),
+pub fn component_value(report: &ComponentReport) -> Text {
+    let asked = &report.configured;
+    match (&report.resolved, report.current) {
+        (Some(build), true) if asked == LATEST => text!("core-app-component-picked", asked, build),
+        (Some(build), false) if asked == LATEST => {
+            text!("core-app-component-picked-pending", asked, build)
         }
-    } else {
-        report.configured.clone()
-    };
-    if !report.current {
-        value.push_str(", will be installed on the next launch");
+        (None, true) if asked == LATEST => text!("core-app-component-none", asked),
+        (None, false) if asked == LATEST => text!("core-app-component-none-pending", asked),
+        // A build's name, and nothing to word.
+        (_, true) => Text::plain(asked),
+        (_, false) => text!("core-app-component-pending", asked),
     }
-    value
 }
 
 #[cfg(test)]

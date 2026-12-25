@@ -22,7 +22,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Template;
-use crate::text::{Message, Text};
+use crate::text::{Message, text};
 
 #[derive(Debug)]
 pub struct Environment {
@@ -408,15 +408,13 @@ impl Environment {
                 return Err(Error::UnknownEnvironment(name.to_owned()));
             }
             Err(err) => {
-                return Err(err)
-                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+                return Err(err).context(|| text!("core-files-read", path));
             }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?;
-        let stamp = files::stamp(&file)
-            .context(|| Text::plain(format!("failed to inspect {}", path.display())))?;
+            .context(|| text!("core-files-read", path))?;
+        let stamp = files::stamp(&file).context(|| text!("core-files-inspect", path))?;
         let config = EnvironmentConfig::parse(&path, &text)?;
         let snapshot = HeroicIdSnapshot {
             text,
@@ -479,8 +477,8 @@ impl Environment {
         let path = paths.environment_config(name);
         #[cfg(any(test, feature = "test-support"))]
         crate::read_log::note(&path);
-        let Some(text) = files::read_to_string_optional(&path)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?
+        let Some(text) =
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Err(Error::UnknownEnvironment(name.to_owned()));
         };
@@ -550,8 +548,7 @@ impl Environment {
             // Wine outside wineo could still build menu entries in an adopted
             // prefix otherwise. It might be in use, so this doesn't wait_idle.
             let runtime = paths.runtime_dir(&new.name);
-            fs::create_dir_all(&runtime)
-                .context(|| Text::plain(format!("failed to create {}", runtime.display())))?;
+            fs::create_dir_all(&runtime).context(|| text!("core-files-create", path = runtime))?;
             prefix::disable_menu_builder(runner, &dir, &runtime.join("create.log"), token, output)?;
             arch
         } else {
@@ -837,15 +834,13 @@ impl Environment {
                 return Err(Error::UnknownEnvironment(name.to_owned()));
             }
             Err(err) => {
-                return Err(err)
-                    .context(|| Text::plain(format!("failed to read {}", path.display())));
+                return Err(err).context(|| text!("core-files-read", path));
             }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?;
-        let stamp = files::stamp(&file)
-            .context(|| Text::plain(format!("failed to inspect {}", path.display())))?;
+            .context(|| text!("core-files-read", path))?;
+        let stamp = files::stamp(&file).context(|| text!("core-files-inspect", path))?;
         let config = EnvironmentConfig::parse(&path, &text)?;
         if config.heroic_id.as_deref() == Some(heroic_id) {
             return Ok(());
@@ -853,7 +848,7 @@ impl Environment {
         if config.heroic_id.is_some() {
             return Err(Error::ConfigInvalid {
                 path,
-                message: Text::plain("Heroic ID changed; retry the import").into(),
+                message: text!("core-config-heroic-id-changed").into(),
             });
         }
         if text != expected.text
@@ -863,10 +858,7 @@ impl Environment {
         {
             return Err(Error::ConfigInvalid {
                 path,
-                message: Text::plain(
-                    "environment changed during Heroic matching; retry the import",
-                )
-                .into(),
+                message: text!("core-config-heroic-changed").into(),
             });
         }
         let mut doc: DocumentMut = text.parse().map_err(|source| Error::ConfigParse {
@@ -904,8 +896,8 @@ impl Environment {
         crate::snapshot::check_recovery_marker(paths, name)?;
         let path = paths.environment_config(name);
         let guard = Locks::new(paths).config(&path)?;
-        let Some(text) = files::read_to_string_optional(&path)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?
+        let Some(text) =
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Err(Error::UnknownEnvironment(name.to_owned()));
         };
@@ -922,7 +914,7 @@ impl Environment {
             Some(_) => {
                 return Err(Error::ConfigInvalid {
                     path,
-                    message: Text::plain("gog_id changed during the migration; retry it").into(),
+                    message: text!("core-config-gog-id-changed").into(),
                 });
             }
             None => {}
@@ -947,13 +939,13 @@ pub fn names(paths: &Paths) -> Result<Vec<String>> {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => {
-            return Err(err).context(|| Text::plain(format!("failed to read {}", dir.display())));
+            return Err(err).context(|| text!("core-files-read", path = dir));
         }
     };
     let mut names = Vec::new();
     for entry in entries {
         let path = entry
-            .context(|| Text::plain(format!("failed to read {}", dir.display())))?
+            .context(|| text!("core-files-read", path = dir))?
             .path();
         if path.extension() != Some(OsStr::new("toml")) || !path.is_file() {
             continue;
@@ -1259,7 +1251,7 @@ fn build_new_prefix(
     let dir = dir.as_path();
     let runtime = paths.runtime_dir(name);
     let result = fs::create_dir_all(&runtime)
-        .context(|| Text::plain(format!("failed to create {}", runtime.display())))
+        .context(|| text!("core-files-create", path = runtime))
         .and_then(|()| {
             prefix::create(
                 runner,
@@ -1301,10 +1293,8 @@ fn bottle_path(dir: &Path) -> Result<PathBuf> {
     } else {
         parent
     };
-    fs::create_dir_all(parent)
-        .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
-    let parent = fs::canonicalize(parent)
-        .context(|| Text::plain(format!("failed to resolve {}", parent.display())))?;
+    fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
+    let parent = fs::canonicalize(parent).context(|| text!("core-files-resolve", path = parent))?;
     Ok(parent.join(leaf))
 }
 
@@ -1329,15 +1319,14 @@ fn empty_dir(dir: &Path) -> io::Result<()> {
 
 fn write_new(path: &Path, contents: &str) -> Result<()> {
     if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
     }
     OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(path)
         .and_then(|mut file| file.write_all(contents.as_bytes()))
-        .context(|| Text::plain(format!("failed to write {}", path.display())))
+        .context(|| text!("core-files-write", path))
 }
 
 #[cfg(test)]

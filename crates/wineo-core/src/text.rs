@@ -27,11 +27,19 @@ use message::Parts;
 
 /// Core's catalogs, for a front end to register beside its own.
 pub const CATALOGS: &[Catalog] = &[
+    catalog!("en-US", "app.ftl"),
     catalog!("en-US", "build.ftl"),
     catalog!("en-US", "config.ftl"),
     catalog!("en-US", "error.ftl"),
+    catalog!("en-US", "files.ftl"),
+    catalog!("en-US", "keys.ftl"),
+    catalog!("en-US", "launch.ftl"),
     catalog!("en-US", "library.ftl"),
+    catalog!("en-US", "list.ftl"),
     catalog!("en-US", "operation.ftl"),
+    catalog!("en-US", "prefix.ftl"),
+    catalog!("en-US", "process.ftl"),
+    catalog!("en-US", "runners.ftl"),
     catalog!("en-US", "supervisor.ftl"),
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
@@ -95,7 +103,12 @@ pub enum Arg {
     Text(Nested),
     #[doc(hidden)]
     Message(Parts),
-    List(Vec<Arg>),
+    List {
+        items: Vec<Arg>,
+        /// The message between every two, never one around them, so a long
+        /// list stays as flat as a short one.
+        between: Nested,
+    },
     /// Each on a new line, so the message has them at its very end.
     Lines(Vec<Arg>),
 }
@@ -110,6 +123,17 @@ pub struct Nested(Words);
 /// argument of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Count(u64);
+
+/// `items` with a message between every two: `list(&names,
+/// text!("core-list-comma"))`.
+pub struct List<'a, T> {
+    items: &'a [T],
+    between: Text,
+}
+
+pub(crate) fn list<T: ToArg>(items: &[T], between: Text) -> List<'_, T> {
+    List { items, between }
+}
 
 /// `items`, each on a line of its own after the sentence, which nothing
 /// follows and which stands alone when there are none.
@@ -221,9 +245,13 @@ impl Arg {
             Self::Count(count) => Some(count.to_string()),
             Self::Text(text) => text.0.say(voice),
             Self::Message(message) => message.say(voice),
-            Self::List(items) => {
+            Self::List { items, between } => {
                 let items: Option<Vec<String>> = items.iter().map(|item| item.say(voice)).collect();
-                Some(items?.join(", "))
+                let items = items?;
+                if items.len() < 2 {
+                    return Some(items.concat());
+                }
+                Some(items.join(&between.0.say(voice)?))
             }
             Self::Lines(items) => {
                 let mut lines = String::new();
@@ -306,16 +334,12 @@ impl ToArg for Message {
     }
 }
 
-/// Shown with commas between.
-impl<T: ToArg> ToArg for [T] {
+impl<T: ToArg> ToArg for List<'_, T> {
     fn to_arg(&self) -> Arg {
-        Arg::List(self.iter().map(ToArg::to_arg).collect())
-    }
-}
-
-impl<T: ToArg> ToArg for Vec<T> {
-    fn to_arg(&self) -> Arg {
-        self.as_slice().to_arg()
+        Arg::List {
+            items: self.items.iter().map(ToArg::to_arg).collect(),
+            between: Nested((*self.between.0).clone()),
+        }
     }
 }
 

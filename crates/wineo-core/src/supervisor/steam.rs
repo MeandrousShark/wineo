@@ -464,7 +464,7 @@ impl Supervisor {
                         .append(true)
                         .open(&path)
                         .and_then(|mut log| writeln!(log, "error: {}", error::chain(&err)))
-                        .context(|| text!("core-supervisor-steam-write", path))
+                        .context(|| text!("core-files-write", path))
                     {
                         notify(Notice::Warning(log_err));
                     }

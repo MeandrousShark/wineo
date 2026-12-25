@@ -360,6 +360,15 @@ fn rebasing_drops_what_no_longer_applies() {
     let current = parse("[targets.b]\nexe = 'b'\n[targets.c]\nexe = 'other'\n");
     let (rebased, dropped) = batch.rebase(current);
     assert_eq!(dropped.len(), 3, "{dropped:?}");
+    let said: Vec<String> = dropped.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        said,
+        [
+            "`a` was not changed: it was removed in the meantime",
+            "`c` was not added: there is already a target called `c`",
+            "`a` was not made the default: it no longer exists",
+        ]
+    );
     assert!(rebased.is_empty());
 }
 

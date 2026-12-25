@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use super::{Emulator, Install};
 use crate::paths::Paths;
-use crate::text::{Message, Text};
+use crate::text::{Message, text};
 
 /// Where one RetroArch install keeps its cores and their info files.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -458,10 +458,10 @@ pub fn write_quit_file(paths: &Paths, quit_with_game: bool) -> crate::error::Res
 }
 
 pub(crate) fn quit_file_warning(error: &crate::error::Error) -> Message {
-    Text::plain(format!(
-        "Can't write RetroArch's quit file: {}.",
-        crate::error::chain(error)
-    ))
+    text!(
+        "core-runners-emulator-quit-file",
+        error = Message::of_error(error)
+    )
     .into()
 }
 

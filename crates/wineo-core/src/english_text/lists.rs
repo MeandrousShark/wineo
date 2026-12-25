@@ -312,3 +312,39 @@ fn an_art_record_with_the_wrong_file_lists_the_ones_it_can_have() {
         ),
     ]);
 }
+
+#[test]
+fn a_bad_verb_keeps_the_sentence_it_was_refused_with() {
+    use crate::text::text;
+    let refused = |verb: &str| validate_winetricks(&strings(&["corefonts", verb])).unwrap_err();
+    assert_eq!(refused(""), text!("core-runners-winetricks-verb-empty"));
+    assert_eq!(
+        refused("a b"),
+        text!("core-runners-winetricks-verb-whitespace", verb = "\"a b\"")
+    );
+    assert_eq!(
+        refused("-q"),
+        text!("core-runners-winetricks-verb-dash", verb = "\"-q\"")
+    );
+}
+
+#[test]
+fn a_bad_names_problem_is_a_sentence_of_wineos() {
+    use crate::text::{list, text};
+    let problem = |name| crate::name::problem(name).unwrap();
+    assert_eq!(problem(""), text!("core-config-name-empty"));
+    let found = [Text::plain("`/`"), text!("core-config-name-spaces")];
+    assert_eq!(
+        problem("a/b c"),
+        text!(
+            "core-config-name-characters",
+            characters = list(&found, text!("core-list-and"))
+        )
+    );
+}
+
+#[test]
+fn a_process_that_cant_be_signalled_is_named_by_its_number() {
+    let failed = crate::text::text!("core-process-signal", pid = 42_u32);
+    assert_eq!(failed.to_string(), "failed to signal process 42");
+}

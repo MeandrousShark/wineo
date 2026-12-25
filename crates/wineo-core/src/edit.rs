@@ -76,18 +76,22 @@ pub fn check_new_emulation(doc: &DocumentMut, set: &[(&str, &str)]) -> Result<()
     let Some((first, _)) = set.iter().find(|(key, _)| key.starts_with("emulation.")) else {
         return Ok(());
     };
-    let missing: Vec<String> = ["emulator", "rom"]
-        .iter()
-        .map(|field| format!("emulation.{field}"))
+    let missing: Vec<&str> = ["emulation.emulator", "emulation.rom"]
+        .into_iter()
         .filter(|key| !set.iter().any(|(given, _)| given == key))
         .collect();
-    if missing.is_empty() {
-        return Ok(());
-    }
-    Err(EditError::Refused(Text::plain(format!(
-        "{first} needs {} in the same set.",
-        missing.join(" and ")
-    ))))
+    Err(EditError::Refused(match missing.as_slice() {
+        [] => return Ok(()),
+        [missing] => text!("core-config-emulation-needs", key = first, missing),
+        [missing, other, ..] => {
+            text!(
+                "core-config-emulation-needs-two",
+                key = first,
+                missing,
+                other
+            )
+        }
+    }))
 }
 
 /// Removes `key`. Returns Ok(false) if the key is valid but wasn't present.
@@ -203,7 +207,7 @@ fn set_global(root: &mut Table, key: &str, raw: &str) -> Result<(), EditError> {
             if !matches!(raw, "native" | "flatpak") {
                 return Err(EditError::InvalidValue {
                     key: key.to_owned(),
-                    reason: Text::plain(format!("expected `native` or `flatpak`, got `{raw}`")),
+                    reason: text!("core-config-value-steam", text = raw),
                 });
             }
             if root.get(key).and_then(Item::as_str) != Some(raw) {
@@ -231,7 +235,7 @@ fn set_global(root: &mut Table, key: &str, raw: &str) -> Result<(), EditError> {
         "gog.language" => {
             crate::gog::language::validate(raw).map_err(|_| EditError::InvalidValue {
                 key: key.to_owned(),
-                reason: Text::plain(crate::gog::language::FORM_HINT),
+                reason: text!("core-config-value-language"),
             })?;
             let table = ensure_table(root, "gog", "gog", false)?;
             store_value(table, "language", Value::from(raw));
@@ -306,13 +310,13 @@ fn set_target(root: &mut Table, key: &str, rest: &str, raw: &str) -> Result<(), 
     if !crate::name::is_valid(name) {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("`{name}` is not a valid target name")),
+            reason: text!("core-config-target-name", name),
         });
     }
     let Some(field) = field else {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("set a field such as `targets.{name}.exe`")),
+            reason: text!("core-config-target-field", name),
         });
     };
 
@@ -413,9 +417,9 @@ fn parse_hooks_whole(key: &str, raw: &str) -> Result<Whole, EditError> {
         Err(EditError::InvalidValue {
             key: key.to_owned(),
             reason: if raw == "true" {
-                Text::plain("hooks takes a [hooks] table or false, not true")
+                text!("core-config-value-hooks-true")
             } else {
-                Text::plain("hooks takes a [hooks] table or false")
+                text!("core-config-value-hooks")
             },
         })
     }
@@ -475,7 +479,7 @@ fn parse_hooks_field(key: &str, field: &str, raw: &str) -> Result<Value, EditErr
     if raw.trim().is_empty() {
         return Err(EditError::InvalidValue {
             key: key.to_owned(),
-            reason: Text::plain("empty command"),
+            reason: text!("core-config-value-command"),
         });
     }
     parse_string_value(key, raw)
@@ -502,9 +506,9 @@ fn parse_gamescope_whole(key: &str, raw: &str) -> Result<Whole, EditError> {
         Err(EditError::InvalidValue {
             key: key.to_owned(),
             reason: if raw == "true" {
-                Text::plain("gamescope takes a [gamescope] table or false, not true")
+                text!("core-config-value-gamescope-true")
             } else {
-                Text::plain("gamescope takes a [gamescope] table or false")
+                text!("core-config-value-gamescope")
             },
         })
     }
@@ -552,7 +556,7 @@ fn parse_gamescope_field(key: &str, field: &str, raw: &str) -> Result<Value, Edi
             if !allowed {
                 return Err(EditError::InvalidValue {
                     key: key.to_owned(),
-                    reason: Text::plain(format!("unknown {field} `{raw}`")),
+                    reason: text!("core-config-value-unknown", field, text = raw),
                 });
             }
             parse_string_value(key, raw)
@@ -598,9 +602,10 @@ fn unset_environment(root: &mut Table, key: &str) -> Result<bool, EditError> {
         | "gameid" | "tags" | "winetricks" | "store" | "dxvk" | "vkd3d" | "title" | "desktop"
         | "gog_id" | "emulation" => Ok(root.remove(key).is_some()),
         "emulation.system" => unset_field(root, "emulation", "emulation", "system"),
-        "emulation.emulator" | "emulation.rom" => Err(EditError::Refused(Text::plain(format!(
-            "{key} can't be unset on its own, since [emulation] needs it. Unset emulation to remove the table."
-        )))),
+        "emulation.emulator" | "emulation.rom" => Err(EditError::Refused(text!(
+            "core-config-emulation-unset",
+            key
+        ))),
         "arch" => Err(read_only_arch()),
         "epic_id" => Err(read_only_epic_id()),
         _ => {
@@ -670,7 +675,7 @@ fn unset_target(root: &mut Table, key: &str, rest: &str) -> Result<bool, EditErr
     if !crate::name::is_valid(name) {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("`{name}` is not a valid target name")),
+            reason: text!("core-config-target-name", name),
         });
     }
     if let Some(field) = field
@@ -734,20 +739,20 @@ fn unset_target(root: &mut Table, key: &str, rest: &str) -> Result<bool, EditErr
 /// `gog_id` names the game folder an environment owns, so only the GOG
 /// import sets it. Unsetting it stays allowed.
 pub fn read_only_gog_id() -> EditError {
-    EditError::Managed(Text::plain("gog_id is set by wineo import gog."))
+    EditError::Managed(text!("core-config-gog-id-managed"))
 }
 
 /// `epic_id` names the Epic game an environment owns. Unlike `gog_id` it
 /// can't be unset either, since only the Epic import keeps the game's record
 /// in step with it.
 pub fn read_only_epic_id() -> EditError {
-    EditError::Managed(Text::plain("epic_id is set by wineo import epic."))
+    EditError::Managed(text!("core-config-epic-id-managed"))
 }
 
 fn read_only_arch() -> EditError {
     EditError::ReadOnly {
         key: "arch".to_string(),
-        reason: Text::plain("arch is fixed when the prefix is created"),
+        reason: text!("core-config-arch-fixed"),
     }
 }
 
@@ -833,7 +838,7 @@ pub(crate) fn existing_table<'a>(
 fn not_a_table(key: &str) -> EditError {
     EditError::InvalidValue {
         key: key.to_string(),
-        reason: Text::plain(format!("`{key}` exists but isn't a table")),
+        reason: text!("core-config-value-table", key),
     }
 }
 
@@ -841,7 +846,7 @@ fn validate_env_var<'a>(key: &str, var: &'a str) -> Result<&'a str, EditError> {
     if var.is_empty() || var.contains('=') || var.contains('\0') {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("`{var}` is not a valid environment variable name")),
+            reason: text!("core-config-env-name", name = var),
         });
     }
     Ok(var)
@@ -851,7 +856,7 @@ fn parse_string_value(key: &str, raw: &str) -> Result<Value, EditError> {
     if raw.contains('\0') {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain("value contains a NUL byte"),
+            reason: text!("core-config-value-nul"),
         });
     }
     Ok(Value::from(raw.to_string()))
@@ -863,7 +868,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, EditError> {
         "false" => Ok(false),
         _ => Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("expected `true` or `false`, got `{raw}`")),
+            reason: text!("core-config-value-bool", text = raw),
         }),
     }
 }
@@ -871,7 +876,7 @@ fn parse_bool(key: &str, raw: &str) -> Result<bool, EditError> {
 fn parse_count_value(key: &str, raw: &str) -> Result<Value, EditError> {
     let seconds: u32 = raw.parse().map_err(|_| EditError::InvalidValue {
         key: key.to_string(),
-        reason: Text::plain(format!("expected a non-negative integer, got `{raw}`")),
+        reason: text!("core-config-value-count", text = raw),
     })?;
     Ok(Value::from(i64::from(seconds)))
 }
@@ -880,35 +885,42 @@ fn parse_arch_value(key: &str, raw: &str) -> Result<Value, EditError> {
     if raw != "win64" && raw != "win32" {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!("expected `win64` or `win32`, got `{raw}`")),
+            reason: text!("core-config-value-arch", text = raw),
         });
     }
     Ok(Value::from(raw.to_string()))
+}
+
+/// `value`'s type, as the messages that name it pick it.
+fn toml_type(value: &Value) -> &'static str {
+    match value {
+        Value::String(_) => "string",
+        Value::Integer(_) => "integer",
+        Value::Float(_) => "float",
+        Value::Boolean(_) => "boolean",
+        Value::Datetime(_) => "datetime",
+        Value::Array(_) => "array",
+        Value::InlineTable(_) => "inline-table",
+    }
 }
 
 fn parse_args_value(key: &str, raw: &str) -> Result<Value, EditError> {
     // The TOML parser's own message ("invalid float" and such) doesn't help here.
     let value: Value = raw.parse().map_err(|_| EditError::InvalidValue {
         key: key.to_string(),
-        reason: Text::plain(r#"expected a list like ["-a", "-b"]"#),
+        reason: text!("core-config-value-list"),
     })?;
     let Value::Array(array) = value else {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: Text::plain(format!(
-                "expected an array of strings, got a {}",
-                value.type_name()
-            )),
+            reason: text!("core-config-value-array", found = toml_type(&value)),
         });
     };
     for item in array.iter() {
         if item.as_str().is_none() {
             return Err(EditError::InvalidValue {
                 key: key.to_string(),
-                reason: Text::plain(format!(
-                    "array items must be strings, got a {}",
-                    item.type_name()
-                )),
+                reason: text!("core-config-value-items", found = toml_type(item)),
             });
         }
     }

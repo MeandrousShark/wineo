@@ -15,7 +15,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::library::{store_value, table_mut};
 use crate::operation::Locks;
 use crate::paths::{Paths, resolve};
-use crate::text::Text;
+use crate::text::{Text, text};
 
 const SCHEMA_VERSION: i64 = 1;
 
@@ -198,7 +198,7 @@ pub fn list(paths: &Paths) -> Themes {
                 .map_err(|error| Text::plain(error.to_string()))
                 .and_then(|text| parse(&id, &text))
         } else {
-            Err(Text::plain("the file name isn't a usable theme id"))
+            Err(text!("core-app-theme-file-name"))
         };
         match read {
             Ok(theme) => themes.themes.push(theme),
@@ -232,10 +232,10 @@ fn parse(id: &str, text: &str) -> std::result::Result<ThemeFile, Text> {
             Some(SCHEMA_VERSION) => false,
             Some(version) if version > SCHEMA_VERSION => true,
             _ => {
-                return Err(Text::plain(format!(
-                    "unsupported schema_version {}",
-                    item.to_string().trim()
-                )));
+                return Err(text!(
+                    "core-app-theme-version",
+                    version = item.to_string().trim()
+                ));
             }
         },
     };
@@ -285,7 +285,7 @@ fn parse_document(text: &str) -> std::result::Result<DocumentMut, Text> {
                     .iter()
                     .filter(|byte| **byte == b'\n')
                     .count();
-                Text::plain(format!("line {line}: {reason}"))
+                text!("core-app-theme-line", line, reason)
             }
             None => Text::plain(reason),
         }
@@ -420,8 +420,7 @@ pub fn rename(paths: &Paths, id: &str, new_name: &str) -> Result<bool> {
 pub fn delete(paths: &Paths, id: &str) -> Result<bool> {
     let path = theme_path(paths, id)?;
     let _guard = lock(paths)?;
-    crate::files::remove_if_present(&path)
-        .context(|| Text::plain(format!("failed to remove {}", path.display())))
+    crate::files::remove_if_present(&path).context(|| text!("core-files-remove", path))
 }
 
 /// Writes an edited document, stamping `schema_version` on a hand-made file
@@ -442,8 +441,7 @@ fn editable(path: &Path, id: &str) -> Result<DocumentMut> {
             return Err(Error::UnknownTheme(id.to_owned()));
         }
         Err(error) => {
-            return Err(error)
-                .context(|| Text::plain(format!("failed to read {}", path.display())));
+            return Err(error).context(|| text!("core-files-read", path));
         }
     };
     let document = text
@@ -473,7 +471,7 @@ fn set_colors(path: &Path, document: &mut DocumentMut, colors: &Colors) -> Resul
             None => None,
             Some(text) => Some(normalize_color(text).ok_or_else(|| Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: Text::plain(format!("{role}: use #rrggbb")).into(),
+                message: text!("core-app-theme-color", role).into(),
             })?),
         };
         wanted.push((role, color));

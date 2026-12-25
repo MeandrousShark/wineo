@@ -18,7 +18,7 @@ use crate::paths::Paths;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Templates;
-use crate::text::{Message, Text, text};
+use crate::text::{Message, Text, list, text};
 
 /// Listing skips and reports unreadable configs, like an environment overview.
 /// Removal refuses on them instead, see `refuse_unreadable`.
@@ -314,12 +314,12 @@ fn runtime_names(paths: &Paths) -> Result<Vec<String>> {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => {
-            return Err(err).context(|| Text::plain(format!("failed to read {}", root.display())));
+            return Err(err).context(|| text!("core-files-read", path = root));
         }
     };
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| Text::plain(format!("failed to read {}", root.display())))?;
+        let entry = entry.context(|| text!("core-files-read", path = root))?;
         if let Some(name) = entry.file_name().to_str()
             && crate::name::is_valid(name)
             && entry.path().is_dir()
@@ -365,15 +365,17 @@ pub(crate) fn in_use_text(name: &str, users: &[User]) -> Text {
         [users @ .., last] => text!(
             "core-build-in-use-many",
             name,
-            users = users.iter().map(User::text).collect::<Vec<_>>(),
+            users = list(
+                &users.iter().map(User::text).collect::<Vec<_>>(),
+                text!("core-list-comma")
+            ),
             last = last.text()
         ),
     }
 }
 
 pub(crate) fn managed(dir: &Path, name: &str) -> Result<()> {
-    let metadata = fs::symlink_metadata(dir)
-        .context(|| Text::plain(format!("failed to inspect {}", dir.display())))?;
+    let metadata = fs::symlink_metadata(dir).context(|| text!("core-files-inspect", path = dir))?;
     if !metadata.file_type().is_dir() {
         return Err(Error::UnmanagedBuild(name.to_owned()));
     }
@@ -382,17 +384,14 @@ pub(crate) fn managed(dir: &Path, name: &str) -> Result<()> {
 
 /// Logical file bytes, without following symlinks outside the build.
 pub(crate) fn directory_size(dir: &Path) -> Result<u64> {
-    let metadata = fs::symlink_metadata(dir)
-        .context(|| Text::plain(format!("failed to inspect {}", dir.display())))?;
+    let metadata = fs::symlink_metadata(dir).context(|| text!("core-files-inspect", path = dir))?;
     if !metadata.is_dir() {
         return Ok(metadata.len());
     }
     let mut bytes = 0u64;
-    for entry in
-        fs::read_dir(dir).context(|| Text::plain(format!("failed to read {}", dir.display())))?
-    {
+    for entry in fs::read_dir(dir).context(|| text!("core-files-read", path = dir))? {
         let path = entry
-            .context(|| Text::plain(format!("failed to read {}", dir.display())))?
+            .context(|| text!("core-files-read", path = dir))?
             .path();
         bytes = bytes.saturating_add(directory_size(&path)?);
     }
@@ -447,8 +446,7 @@ fn remove_after_check(
     }
     refuse_unreadable(build.name(), &last.errors)?;
     let staged = move_out(directory)?;
-    fs::remove_dir_all(&staged)
-        .context(|| Text::plain(format!("failed to delete {}", staged.display())))?;
+    fs::remove_dir_all(&staged).context(|| text!("core-files-delete", path = staged))?;
     sync(root)?;
     Ok(Removed { bytes })
 }
@@ -463,14 +461,13 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
         Err(err) => {
-            return Err(err).context(|| Text::plain(format!("failed to read {}", root.display())));
+            return Err(err).context(|| text!("core-files-read", path = root));
         }
     };
     let mut failure = None;
     for entry in entries {
         let result = (|| {
-            let entry =
-                entry.context(|| Text::plain(format!("failed to read {}", root.display())))?;
+            let entry = entry.context(|| text!("core-files-read", path = root))?;
             let filename = entry.file_name();
             let Some((name, suffix)) = filename
                 .to_str()
@@ -493,14 +490,12 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
                 Ok(metadata) => metadata,
                 Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
                 Err(err) => {
-                    return Err(err).context(|| {
-                        Text::plain(format!("failed to inspect {}", staged.display()))
-                    });
+                    return Err(err).context(|| text!("core-files-inspect", path = staged));
                 }
             };
             if metadata.file_type().is_dir() {
                 fs::remove_dir_all(&staged)
-                    .context(|| Text::plain(format!("failed to delete {}", staged.display())))?;
+                    .context(|| text!("core-files-delete", path = staged))?;
                 sync(root)?;
             }
             Ok(())
@@ -513,7 +508,7 @@ pub fn sweep(paths: &Paths, kind: Kind, root: &Path) -> Result<()> {
 }
 
 fn sync(dir: &Path) -> Result<()> {
-    files::sync_dir(dir).context(|| Text::plain(format!("failed to sync {}", dir.display())))
+    files::sync_dir(dir).context(|| text!("core-files-sync", path = dir))
 }
 
 fn move_out(directory: &Path) -> Result<PathBuf> {
@@ -525,11 +520,11 @@ fn move_out(directory: &Path) -> Result<PathBuf> {
     let staging = tempfile::Builder::new()
         .prefix(&format!(".wineo-remove-{name}-"))
         .tempdir_in(parent)
-        .context(|| Text::plain(format!("failed to stage removal in {}", parent.display())))?;
+        .context(|| text!("core-build-stage", path = parent))?;
     let destination = staging.path().join("build");
     renameat_with(CWD, directory, CWD, &destination, RenameFlags::NOREPLACE)
         .map_err(io::Error::from)
-        .context(|| Text::plain(format!("failed to move {}", directory.display())))?;
+        .context(|| text!("core-files-move", path = directory))?;
     // Keep the hidden directory after rename, including if syncing or deletion fails.
     let staged = staging.keep();
     sync(parent)?;

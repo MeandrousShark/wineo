@@ -11,7 +11,7 @@ use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, wa
 
 use crate::cancel::Token;
 use crate::os::{self, ClockRead, Look, Member, ProcRead, Wake, read_stat};
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 #[cfg(target_os = "linux")]
 pub use crate::os::pidfd_exited;
@@ -687,7 +687,7 @@ pub(crate) fn signal_pinned(
     still_meant: impl FnOnce() -> crate::error::Result<bool>,
 ) -> crate::error::Result<bool> {
     let failed = |err: io::Error| crate::error::Error::Io {
-        context: Text::plain(format!("failed to signal process {pid}")),
+        context: text!("core-process-signal", pid),
         source: err,
     };
     let Some(member) = Member::pin(pid).map_err(failed)? else {
@@ -1043,18 +1043,12 @@ impl TrackedChild {
 pub(crate) fn failed_stop(
     err: crate::error::Error,
     settled: bool,
-    unconfirmed: &str,
+    unconfirmed: impl FnOnce(Message) -> Text,
 ) -> crate::error::Error {
     if settled {
         return err;
     }
-    crate::error::Error::Unsettled(
-        Text::plain(format!(
-            "{unconfirmed} after: {}",
-            crate::error::chain(&err)
-        ))
-        .into(),
-    )
+    crate::error::Error::Unsettled(unconfirmed(Message::of_error(&err)).into())
 }
 
 /// Reaps `leader` through `reap` once it can be, for up to `bound`.

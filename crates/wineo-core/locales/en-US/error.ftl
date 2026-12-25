@@ -134,8 +134,21 @@ core-error-prefix-empty = prefix { $path } is empty
 core-error-prefix-parent-empty = prefix { $prefix } is missing, and { $parent } is empty
 # $actual and $requested are win32 or win64.
 core-error-prefix-arch = prefix { $path } is { $actual }, not { $requested }
-# $found and $needed are kinds of prefix, like Wine prefix.
-core-error-prefix-layout = { $path } holds a { $found }, but runner { $runner } needs a { $needed }
+# "either" is a Wine or a Proton prefix. "wine-one" and "proton-one" are for
+# when the other kind of the two was found, so "prefix" isn't said twice.
+core-error-prefix-layout =
+    { $path } holds { $found ->
+        [wine] a Wine prefix
+        [proton] a Proton prefix
+       *[bottle] a CrossOver bottle
+    }, but runner { $runner } needs { $needed ->
+        [wine] a Wine prefix
+        [proton] a Proton prefix
+        [bottle] a CrossOver bottle
+        [wine-one] a Wine one
+        [proton-one] a Proton one
+       *[either] a Wine or Proton prefix
+    }
 core-error-prefix-proton-win32 = Proton prefixes are always win64, so --arch win32 can't be used with `{ $name }`
 core-error-prefix-creation = wine failed to create the prefix, full output in { $log }
 # $reason is Wine's own words.

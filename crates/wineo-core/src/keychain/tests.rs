@@ -12,8 +12,12 @@ fn code(code: i32) -> KeyringError {
     failure(code, || Some("The text macOS has.".to_owned()))
 }
 
-fn failed(message: &str) -> KeyringError {
-    KeyringError::Failed(Text::plain(message))
+/// What a failure says.
+fn said(error: KeyringError) -> String {
+    match error {
+        KeyringError::Failed(text) => text.to_string(),
+        KeyringError::Unavailable => panic!("expected a failure"),
+    }
 }
 
 const NO_KEYCHAIN: [i32; 2] = [-25291, -25307];
@@ -31,19 +35,19 @@ fn only_having_no_keychain_is_unavailable() {
 
 #[test]
 fn each_failure_reads_plainly() {
-    let locked = failed("Keychain is locked and macOS can't ask to unlock it here");
-    assert_eq!(code(-25308), locked);
-    assert_eq!(code(-25315), locked);
-    assert_eq!(code(-128), failed("the Keychain prompt was cancelled"));
+    let locked = "Keychain is locked and macOS can't ask to unlock it here";
+    assert_eq!(said(code(-25308)), locked);
+    assert_eq!(said(code(-25315)), locked);
+    assert_eq!(said(code(-128)), "the Keychain prompt was cancelled");
     assert_eq!(
-        code(-25293),
-        failed("Keychain is locked or denied access to the key")
+        said(code(-25293)),
+        "Keychain is locked or denied access to the key"
     );
     assert_eq!(
-        code(-25295),
-        failed("Keychain: The text macOS has (error -25295)")
+        said(code(-25295)),
+        "Keychain: The text macOS has (error -25295)"
     );
-    assert_eq!(failure(-25295, || None), failed("Keychain error -25295"));
+    assert_eq!(said(failure(-25295, || None)), "Keychain error -25295");
 }
 
 #[test]
@@ -59,17 +63,17 @@ fn no_such_item_is_an_answer() {
 
 #[test]
 fn a_key_that_is_not_text_is_an_error_that_does_not_quote_it() {
-    assert_eq!(text(Some(b"abc".to_vec())), Ok("abc".to_owned()));
-    let err = text(Some(b"secret\xff".to_vec())).unwrap_err();
-    assert_eq!(err, failed("the saved key is not text"));
+    assert_eq!(key_text(Some(b"abc".to_vec())), Ok("abc".to_owned()));
+    let err = key_text(Some(b"secret\xff".to_vec())).unwrap_err();
     assert!(!format!("{err:?}").contains("secret"));
+    assert_eq!(said(err), "the saved key is not text");
 }
 
 #[test]
 fn an_item_found_without_a_value_is_an_error() {
     assert_eq!(
-        text(None),
-        Err(failed("Keychain found the key but gave no value for it"))
+        said(key_text(None).unwrap_err()),
+        "Keychain found the key but gave no value for it"
     );
 }
 

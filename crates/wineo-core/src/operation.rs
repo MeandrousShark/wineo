@@ -171,8 +171,7 @@ pub struct Guard {
 impl Guard {
     pub(crate) fn hook_request(&self, token: &crate::cancel::Token) -> Result<()> {
         for (_, path) in &self.files {
-            let text = fs::read_to_string(path)
-                .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+            let text = fs::read_to_string(path).context(|| text!("core-files-read", path))?;
             let phase = match self.operation {
                 Operation::Hook(phase) => phase,
                 _ => continue,
@@ -316,7 +315,7 @@ impl Guard {
             line.push('\n');
             file.set_len(0)
                 .and_then(|()| file.write_all_at(line.as_bytes(), 0))
-                .context(|| Text::plain(format!("failed to write {}", path.display())))?;
+                .context(|| text!("core-files-write", path))?;
         }
         Ok(())
     }
@@ -389,8 +388,7 @@ struct Target {
 impl Locks {
     /// Prevents another launch or exclusive operation from entering preparation.
     pub fn reserve_launch(&self, name: &str) -> Result<LaunchReservation> {
-        fs::create_dir_all(&self.dir)
-            .context(|| Text::plain(format!("failed to create {}", self.dir.display())))?;
+        fs::create_dir_all(&self.dir).context(|| text!("core-files-create", path = self.dir))?;
         let path = self.dir.join(format!("launch-{name}.lock"));
         let file = open(&path)?;
         if !take(&file, &path, false, LOCK_ATTEMPTS)? {
@@ -428,7 +426,7 @@ impl Locks {
         let mut file = OpenOptions::new()
             .append(true)
             .open(&path)
-            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
+            .context(|| text!("core-files-open", path))?;
         // A phase-tagged request cannot cancel after if before ends during this write.
         writeln!(
             file,
@@ -436,7 +434,7 @@ impl Locks {
             if force { "force" } else { "cancel" },
             expected.as_str()
         )
-        .context(|| Text::plain(format!("failed to write {}", path.display())))?;
+        .context(|| text!("core-files-write", path))?;
         Ok(Some(running))
     }
 
@@ -449,13 +447,13 @@ impl Locks {
         let mut file = OpenOptions::new()
             .append(true)
             .open(&path)
-            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
+            .context(|| text!("core-files-open", path))?;
         let request = format!(
             "force-after-for {} {} {}\n",
             expected.group, expected.boot_id, expected.leader_start
         );
         file.write_all(request.as_bytes())
-            .context(|| Text::plain(format!("failed to write {}", path.display())))?;
+            .context(|| text!("core-files-write", path))?;
         Ok(true)
     }
 
@@ -478,8 +476,7 @@ impl Locks {
                 continue;
             }
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)
-                    .context(|| Text::plain(format!("failed to create {}", parent.display())))?;
+                fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             }
             let file = open(&path)?;
             // take uses shared access, so an exclusive gate passes false.
@@ -582,8 +579,7 @@ impl Locks {
         targets.dedup_by(|left, right| left.path == right.path);
 
         for dir in [&self.dir, &self.prefix_dir] {
-            fs::create_dir_all(dir)
-                .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+            fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         }
         // Held in a guard from the first lock, so an error below unlocks what
         // was already taken instead of leaving it to a forked child's fd copy.
@@ -616,9 +612,7 @@ impl Locks {
                 }
                 Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
                 Err(err) => {
-                    return Err(err).context(|| {
-                        Text::plain(format!("failed to inspect {}", marker.display()))
-                    });
+                    return Err(err).context(|| text!("core-files-inspect", path = marker));
                 }
             }
         }
@@ -688,8 +682,7 @@ impl Locks {
 
     fn write_lock(&self, lock: &Path, subject: Subject, attempts: u32) -> Result<ConfigGuard> {
         let dir = lock.parent().unwrap_or(&self.dir);
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         let file = open(lock)?;
         if !take(&file, lock, false, attempts)? {
             return Err(Error::Busy {
@@ -730,8 +723,7 @@ impl Locks {
         if probe(&file, &path)? {
             return Ok(None);
         }
-        let text = fs::read_to_string(&path)
-            .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+        let text = fs::read_to_string(&path).context(|| text!("core-files-read", path))?;
         let mut words = text.split_whitespace();
         let Some(Operation::Hook(phase)) = words.next().and_then(Operation::parse) else {
             return Ok(None);
@@ -842,7 +834,7 @@ fn open(path: &Path) -> Result<File> {
         .read(true)
         .write(true)
         .open(path)
-        .context(|| Text::plain(format!("failed to open {}", path.display())))
+        .context(|| text!("core-files-open", path))
 }
 
 fn take(file: &File, path: &Path, shared: bool, attempts: u32) -> Result<bool> {
@@ -926,8 +918,7 @@ fn try_flock(file: &File, path: &Path, operation: FlockOperation) -> Result<bool
     match flock(file, operation) {
         Ok(()) => Ok(true),
         Err(Errno::WOULDBLOCK) => Ok(false),
-        Err(err) => Err(std::io::Error::from(err))
-            .context(|| Text::plain(format!("failed to lock {}", path.display()))),
+        Err(err) => Err(std::io::Error::from(err)).context(|| text!("core-files-lock", path)),
     }
 }
 
@@ -935,7 +926,7 @@ fn record(file: &File, path: &Path, operation: Operation) -> Result<()> {
     let line = format!("{} {}\n", operation.as_str(), std::process::id());
     file.set_len(0)
         .and_then(|()| file.write_all_at(line.as_bytes(), 0))
-        .context(|| Text::plain(format!("failed to write {}", path.display())))
+        .context(|| text!("core-files-write", path))
 }
 
 #[cfg(test)]

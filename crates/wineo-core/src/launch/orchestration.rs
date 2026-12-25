@@ -1,8 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, anyhow};
-
 use crate::cancel::Token;
 use crate::config::{GlobalConfig, Kind};
 use crate::desktop;
@@ -20,7 +18,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime};
 use crate::supervisor::{self, Claim, Spec, Started};
-use crate::text::{Message, Text};
+use crate::text::{Message, Say, text};
 use crate::winetricks::{self, WinetricksEvent};
 
 use super::{Host, Launch, Overrides, Wayland, resolve_target};
@@ -105,10 +103,10 @@ impl AfterHook {
             output,
         )? {
             hooks::Outcome::Finished(status) if !status.success() => Err(Error::StartFailed(
-                Text::plain(format!(
-                    "the after hook exited with code {}.",
-                    crate::runtime::exit_code(status)
-                ))
+                text!(
+                    "core-launch-after-hook-failed",
+                    code = crate::runtime::exit_code(status)
+                )
                 .into(),
             )),
             _ => Ok(()),
@@ -206,10 +204,10 @@ impl PreparedLaunch {
             .map(Some)
             .map_err(|err| {
                 Error::StartFailed(
-                    Text::plain(format!(
-                        "the after hook was skipped: {}",
-                        crate::error::chain(&err)
-                    ))
+                    text!(
+                        "core-supervisor-after-skipped",
+                        error = Message::of_error(&err)
+                    )
                     .into(),
                 )
             })
@@ -253,10 +251,10 @@ fn failed_after(
     let result = (|| {
         let guard = locks.after_hook(guard, name).map_err(|err| {
             Error::StartFailed(
-                Text::plain(format!(
-                    "the after hook was skipped: {}",
-                    crate::error::chain(&err)
-                ))
+                text!(
+                    "core-supervisor-after-skipped",
+                    error = Message::of_error(&err)
+                )
                 .into(),
             )
         })?;
@@ -439,9 +437,10 @@ pub fn prepare(
             Duration::from_secs(global.stop_timeout.into()),
             match &hook_output {
                 hooks::Output::Inherit => hooks::Output::Inherit,
-                hooks::Output::File(file) => {
-                    hooks::Output::File(file.try_clone().context("failed to clone hook output")?)
-                }
+                hooks::Output::File(file) => hooks::Output::File(
+                    file.try_clone()
+                        .say(|| text!("core-supervisor-hook-output"))?,
+                ),
             },
         )? {
             hooks::Outcome::Canceled(_) => return Err(Error::Canceled(Work::Launch).into()),
@@ -833,10 +832,12 @@ fn ensure_prefix_reserved(
         },
     ) {
         Ok(_) => Ok(()),
-        Err(err @ (Error::EmptyPrefix(_) | Error::EmptyPrefixParent { .. })) => Err(anyhow!(
-            "{err}. Run `wineo setup {}` to create it there.",
-            environment.name
-        )),
+        Err(err @ (Error::EmptyPrefix(_) | Error::EmptyPrefixParent { .. })) => Err(text!(
+            "core-launch-prefix-setup",
+            error = Message::top_error(&err),
+            name = environment.name
+        )
+        .into()),
         Err(err) => Err(err.into()),
     }
 }
@@ -1004,7 +1005,7 @@ pub fn start(
         };
         events(LaunchEvent::Starting);
         match supervisor::start(exe, paths.portable_root(), &spec)
-            .with_context(|| format!("failed to start {name}"))?
+            .say(|| text!("core-process-start", program = name))?
         {
             Started::Running(_) => {
                 events(LaunchEvent::Started);

@@ -20,3 +20,15 @@ core-build-in-use-many = { $name } is used by { $users }, and { $last }.
 core-build-in-use-busy = { $name } is used by another operation.
 # Whether an install of it is going on couldn't be told.
 core-build-install-lock = { $name }: { $error }
+
+## Removing it from disk. $path is a whole path.
+
+core-build-stage = failed to stage removal in { $path }
+
+## Checking for a newer build. $family is a project's own name, like DXVK.
+
+core-build-family-missing = { $family } isn't installed
+# $release is the newest release's name.
+core-build-uncomparable = can't compare { $family }'s newest release, { $release }
+# $file is the download's name.
+core-build-no-checksum = { $file } has no supported upstream checksum or GitHub SHA-256 digest; refusing unchecked installation

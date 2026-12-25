@@ -15,7 +15,7 @@ use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::prefix;
 use crate::runtime::Runtime;
-use crate::text::{Message, Say, fail, text};
+use crate::text::{Message, Say, fail, list, text};
 
 use super::identity::{create_storage, delete_owned, identity, parent, sync};
 use super::manifest::write_manifest;
@@ -173,13 +173,13 @@ pub fn remove_with_force(
             fail!(
                 "core-trash-remove-shared",
                 path = prefix_path,
-                names = sharing.names
+                names = list(&sharing.names, text!("core-list-comma"))
             );
         }
         if !sharing.unreadable.is_empty() {
             fail!(
                 "core-trash-remove-sharing-unknown",
-                names = sharing.unreadable,
+                names = list(&sharing.unreadable, text!("core-list-comma")),
                 path = prefix_path
             );
         }

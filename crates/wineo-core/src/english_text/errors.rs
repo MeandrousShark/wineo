@@ -609,8 +609,8 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
             Error::PrefixLayout {
                 path: path(),
                 runner: "wine".into(),
-                found: Text::plain("Proton prefix"),
-                needed: Text::plain("Wine prefix"),
+                found: crate::prefix::Layout::Proton,
+                needed: crate::prefix::Needed::Wine,
             },
             "/p/a holds a Proton prefix, but runner wine needs a Wine prefix",
         ),

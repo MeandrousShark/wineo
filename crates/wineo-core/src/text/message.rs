@@ -328,7 +328,7 @@ impl Arg {
         match self {
             Self::Text(text) => text.0.excerpts(found),
             Self::Message(message) => message.excerpts(found),
-            Self::List(items) | Self::Lines(items) => {
+            Self::List { items, .. } | Self::Lines(items) => {
                 items.iter().for_each(|item| item.excerpts(found))
             }
             Self::Word(_) | Self::Path(_) | Self::Count(_) => {}
