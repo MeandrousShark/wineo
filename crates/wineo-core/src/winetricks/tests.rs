@@ -56,6 +56,16 @@ fn verbs(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
+#[test]
+fn verbs_are_joined_however_many_there_are() {
+    assert_eq!(joined(&verbs(&["a"])).to_string(), "a");
+    assert_eq!(joined(&verbs(&["a", "b"])).to_string(), "a and b");
+    assert_eq!(
+        joined(&verbs(&["a", "b", "c", "d"])).to_string(),
+        "a and b and c and d"
+    );
+}
+
 fn step(verb: &str, position: usize, total: usize) -> Step {
     Step {
         verb: verb.to_owned(),

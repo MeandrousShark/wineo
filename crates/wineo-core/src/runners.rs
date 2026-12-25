@@ -35,16 +35,16 @@ pub enum Skipped {
 
 impl Skipped {
     pub fn text(self) -> Text {
-        Text::plain(match self {
-            Skipped::AliasReserved => "this name is reserved for a runner alias",
-            Skipped::Reserved => "`wine` is reserved for the system wine",
-            Skipped::InvalidName => "not a usable name: use letters, digits, `-`, `_`, and `.`",
-            Skipped::NoWine => "no bin/wine and no proton script",
-            Skipped::NoWineserver => "no bin/wineserver",
-            Skipped::NotExecutable => "its wine or proton program is not executable",
-            Skipped::NoArm64Loader => return crate::crossover::text::no_loader(),
-            Skipped::CrossOverReserved => return crate::crossover::text::reserved(),
-        })
+        match self {
+            Skipped::AliasReserved => text!("core-runners-skip-alias"),
+            Skipped::Reserved => text!("core-runners-skip-system"),
+            Skipped::InvalidName => text!("core-runners-skip-name"),
+            Skipped::NoWine => text!("core-runners-skip-no-wine"),
+            Skipped::NoWineserver => text!("core-runners-skip-no-wineserver"),
+            Skipped::NotExecutable => text!("core-runners-skip-not-executable"),
+            Skipped::NoArm64Loader => crate::crossover::text::no_loader(),
+            Skipped::CrossOverReserved => crate::crossover::text::reserved(),
+        }
     }
 }
 
@@ -382,15 +382,14 @@ impl Runners {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
             Err(err) => {
-                return Err(err)
-                    .context(|| Text::plain(format!("failed to read {}", self.root.display())));
+                return Err(err).context(|| text!("core-files-read", path = self.root));
             }
         };
 
         let mut listing = Listing::default();
         for entry in entries {
             let path = entry
-                .context(|| Text::plain(format!("failed to read {}", self.root.display())))?
+                .context(|| text!("core-files-read", path = self.root))?
                 .path();
             if !path.is_dir() {
                 continue;

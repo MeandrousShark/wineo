@@ -8,6 +8,7 @@ use super::{Message, Say, Text, Worded, count};
 use crate::error::{Error, IoContext, chain};
 use crate::paths::Paths;
 
+mod held;
 mod known;
 
 const PSEUDO: &str = "en-x-pseudo";

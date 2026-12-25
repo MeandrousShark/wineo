@@ -10,7 +10,6 @@ use security_framework::os::macos::keychain::SecKeychain;
 
 use super::{failure, status, text, unless_missing};
 use crate::key_store::{KeySpec, Keyring, KeyringError};
-use crate::text::Text;
 
 const SERVICE: &str = "wineo";
 
@@ -76,9 +75,7 @@ impl Keyring for KeychainKeyring {
         let data = match found.into_iter().next() {
             Some(SearchResult::Data(data)) => Some(data),
             Some(_) => {
-                return Err(KeyringError::Failed(Text::plain(
-                    "Keychain gave something other than the saved key",
-                )));
+                return Err(KeyringError::Failed(text!("core-keys-keychain-not-key")));
             }
             None => None,
         };

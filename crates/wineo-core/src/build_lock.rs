@@ -11,7 +11,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::paths::{Paths, fnv1a, label};
 use crate::runner::Runner;
 use crate::runners::Runners;
-use crate::text::Text;
+use crate::text::text;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -72,22 +72,21 @@ impl Lock {
 
     fn open(&self) -> Result<File> {
         let dir = self.path.parent().expect("a lock has a parent");
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(&self.path)
-            .context(|| Text::plain(format!("failed to open {}", self.path.display())))
+            .context(|| text!("core-files-open", path = self.path))
     }
 
     pub fn shared(&self) -> Result<Guard> {
         let file = self.open()?;
         flock(&file, FlockOperation::LockShared)
             .map_err(std::io::Error::from)
-            .context(|| Text::plain(format!("failed to lock {}", self.path.display())))?;
+            .context(|| text!("core-files-lock", path = self.path))?;
         Ok(Guard {
             file,
             lock: self.clone(),
@@ -104,7 +103,7 @@ impl Lock {
             })),
             Err(Errno::WOULDBLOCK) => Ok(None),
             Err(err) => Err(std::io::Error::from(err))
-                .context(|| Text::plain(format!("failed to lock {}", self.path.display()))),
+                .context(|| text!("core-files-lock", path = self.path)),
         }
     }
 }

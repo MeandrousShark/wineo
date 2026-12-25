@@ -2,7 +2,7 @@
 //! themselves, so Linux tests it too.
 
 use crate::key_store::KeyringError;
-use crate::text::Text;
+use crate::text::text;
 
 #[cfg(target_os = "macos")]
 mod system;
@@ -30,16 +30,20 @@ fn failure(code: i32, describe: impl FnOnce() -> Option<String>) -> KeyringError
     let message = match code {
         status::NOT_AVAILABLE | status::NO_DEFAULT_KEYCHAIN => return KeyringError::Unavailable,
         status::INTERACTION_NOT_ALLOWED | status::INTERACTION_REQUIRED => {
-            "Keychain is locked and macOS can't ask to unlock it here".to_owned()
+            text!("core-keys-keychain-locked")
         }
-        status::USER_CANCELED => "the Keychain prompt was cancelled".to_owned(),
-        status::AUTH_FAILED => "Keychain is locked or denied access to the key".to_owned(),
+        status::USER_CANCELED => text!("core-keys-keychain-cancelled"),
+        status::AUTH_FAILED => text!("core-keys-keychain-denied"),
         _ => match describe() {
-            Some(text) => format!("Keychain: {} (error {code})", text.trim_end_matches('.')),
-            None => format!("Keychain error {code}"),
+            Some(text) => text!(
+                "core-keys-keychain-error",
+                reason = text.trim_end_matches('.'),
+                code
+            ),
+            None => text!("core-keys-keychain-error-bare", code),
         },
     };
-    KeyringError::Failed(Text::plain(message))
+    KeyringError::Failed(message)
 }
 
 /// `failure`, except that no such item is an answer and not an error.
@@ -57,13 +61,8 @@ fn unless_missing<T>(
 /// An item's bytes as a key. An item that was found without any is not the
 /// same as no item. The error never quotes them.
 fn text(data: Option<Vec<u8>>) -> Result<String, KeyringError> {
-    let data = data.ok_or_else(|| {
-        KeyringError::Failed(Text::plain(
-            "Keychain found the key but gave no value for it",
-        ))
-    })?;
-    String::from_utf8(data)
-        .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))
+    let data = data.ok_or_else(|| KeyringError::Failed(text!("core-keys-keychain-no-value")))?;
+    String::from_utf8(data).map_err(|_| KeyringError::Failed(text!("core-keys-not-text")))
 }
 
 #[cfg(test)]

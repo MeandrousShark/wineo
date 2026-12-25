@@ -8,11 +8,12 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::cancel::Token;
 use crate::download::{self, InstallLock};
 use crate::import::{self, ImportLayout, ImportProgress, Links, Staging};
+use crate::text::{Say, fail, text};
 
 /// A staging directory, removed on drop unless it was published whole.
 pub(crate) struct Stage {
@@ -23,11 +24,9 @@ impl Stage {
     /// Creates `parent` if needed and a staging directory in it named
     /// `name_prefix` plus a random suffix.
     pub(crate) fn new(name_prefix: &str, parent: &Path) -> Result<Self> {
-        fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
-        let staging = Staging::new_in(name_prefix, parent).with_context(|| {
-            format!("failed to create staging directory in {}", parent.display())
-        })?;
+        fs::create_dir_all(parent).say(|| text!("core-files-create", path = parent))?;
+        let staging = Staging::new_in(name_prefix, parent)
+            .say(|| text!("core-files-stage", path = parent))?;
         Ok(Self { staging })
     }
 
@@ -81,15 +80,15 @@ impl PrefixCopy<'_> {
     ) -> Result<InstallLock> {
         let destination = self.destination;
         if destination.exists() {
-            bail!(
-                "{} destination appeared during review: {}",
-                self.label,
-                destination.display()
+            fail!(
+                "core-files-copy-appeared-review",
+                what = self.label,
+                path = destination
             );
         }
         let parent = destination
             .parent()
-            .ok_or_else(|| anyhow!("destination has no parent: {}", destination.display()))?;
+            .say(|| text!("core-files-no-parent", path = destination))?;
         let stage = Stage::new(self.staging_prefix, parent)?;
         let staging_path: PathBuf = stage.path().to_owned();
         let publish_lock = InstallLock::acquire(destination)?;
@@ -105,10 +104,10 @@ impl PrefixCopy<'_> {
         verify(progress)?;
         import::validate_staged_prefix(&staging_path, destination, self.layout)?;
         if destination.exists() {
-            bail!(
-                "{} destination appeared during publication: {}",
-                self.label,
-                destination.display()
+            fail!(
+                "core-files-copy-appeared-publication",
+                what = self.label,
+                path = destination
             );
         }
         stage.publish(destination)?;

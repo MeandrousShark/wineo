@@ -6,7 +6,7 @@ use std::path::{Component, Path, PathBuf};
 
 use super::{Core, Emulator, Install};
 use crate::error::{Error, Result};
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// A target's `exe` and `args`, as a native `Target` holds them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,27 +15,27 @@ pub struct TargetCommand {
     pub args: Vec<String>,
 }
 
-fn invalid(message: String) -> Error {
-    Error::Emulator(Text::plain(message))
+fn invalid(message: Text) -> Error {
+    Error::Emulator(message)
 }
 
 fn utf8(path: &Path) -> Result<&str> {
     path.to_str()
-        .ok_or_else(|| invalid(format!("Path `{}` isn't valid UTF-8.", path.display())))
+        .ok_or_else(|| invalid(text!("core-runners-emulator-path-not-utf8", path)))
 }
 
 fn absolute_rom(rom: &Path) -> Result<&str> {
     if !rom.is_absolute() {
-        return Err(invalid(format!(
-            "ROM path `{}` isn't absolute.",
-            rom.display()
+        return Err(invalid(text!(
+            "core-runners-emulator-rom-relative",
+            path = rom
         )));
     }
     // Flatpak refuses a `--filesystem` path with `..` in it.
     if rom.components().any(|part| part == Component::ParentDir) {
-        return Err(invalid(format!(
-            "ROM path `{}` can't contain `..`.",
-            rom.display()
+        return Err(invalid(text!(
+            "core-runners-emulator-rom-parent",
+            path = rom
         )));
     }
     utf8(rom)
@@ -73,12 +73,10 @@ fn emulator_args(emulator: Emulator, rom: &str, fullscreen: bool) -> Result<Vec<
             .chain(["-dvd_path", rom])
             .collect(),
         Emulator::RetroArch => {
-            return Err(invalid("RetroArch needs a core.".to_owned()));
+            return Err(invalid(text!("core-runners-emulator-no-core")));
         }
         Emulator::Other => {
-            return Err(invalid(
-                "A custom emulator has no built-in command line.".to_owned(),
-            ));
+            return Err(invalid(text!("core-runners-emulator-custom")));
         }
     };
     Ok(words.into_iter().map(str::to_owned).collect())
@@ -110,9 +108,7 @@ fn filesystem_dirs(rom: &Path) -> Result<Vec<String>> {
     }
     // Flatpak refuses to share the whole filesystem this way.
     if dirs.iter().any(|dir| dir.parent().is_none()) {
-        return Err(invalid(
-            "A Flatpak emulator can't read a game directly in /.".to_owned(),
-        ));
+        return Err(invalid(text!("core-runners-emulator-flatpak-root")));
     }
     dirs.iter()
         .map(|dir| utf8(dir).map(escape_filesystem))
@@ -150,9 +146,12 @@ fn wrap(
             args: emulator_args,
         }),
         Install::Flatpak { .. } => {
-            let app = emulator
-                .flatpak_id()
-                .ok_or_else(|| invalid(format!("{} has no Flatpak.", emulator.name())))?;
+            let app = emulator.flatpak_id().ok_or_else(|| {
+                invalid(text!(
+                    "core-runners-emulator-no-flatpak",
+                    emulator = emulator.name()
+                ))
+            })?;
             let mut args = vec!["run".to_owned()];
             for dir in filesystem_dirs(rom)? {
                 args.push(format!("--filesystem={dir}"));
@@ -184,14 +183,14 @@ pub fn retroarch_target(
     let rom_str = absolute_rom(rom)?;
     let flatpak = matches!(install, Install::Flatpak { .. });
     let core_path = core.path.to_str().ok_or_else(|| {
-        invalid(format!(
-            "Core path `{}` isn't valid UTF-8.",
-            core.path.display()
+        invalid(text!(
+            "core-runners-emulator-core-not-utf8",
+            path = core.path
         ))
     })?;
     let core_arg = if flatpak { core.file_name() } else { core_path };
     if core_arg.is_empty() {
-        return Err(invalid("RetroArch needs a core.".to_owned()));
+        return Err(invalid(text!("core-runners-emulator-no-core")));
     }
     let quit_file = quit_file.to_str().filter(|path| !path.contains('|'));
     // The sandbox can only read the quit file with its folder shared.
@@ -245,22 +244,20 @@ fn quit_folder_share(quit_file: &Path) -> Option<String> {
 /// or inside an argument.
 pub fn custom_target(exe: &str, args: &str, rom: &Path) -> Result<TargetCommand> {
     if exe.trim().is_empty() {
-        return Err(invalid("The emulator's command is empty.".to_owned()));
+        return Err(invalid(text!("core-runners-emulator-command-empty")));
     }
     let rom = absolute_rom(rom)?;
-    let words = shlex::split(args).ok_or_else(|| {
-        invalid("The arguments have an unclosed quote or a trailing backslash.".to_owned())
-    })?;
+    let words =
+        shlex::split(args).ok_or_else(|| invalid(text!("core-runners-emulator-args-unclosed")))?;
     // shlex reads an unquoted `#` as the start of a comment and drops the rest.
     let hashes = |text: &str| text.matches('#').count();
     if words.iter().map(|word| hashes(word)).sum::<usize>() < hashes(args) {
-        return Err(invalid(
-            "Quote a # that starts an argument, like '#2'.".to_owned(),
-        ));
+        return Err(invalid(text!("core-runners-emulator-args-comment")));
     }
     if !words.iter().any(|word| word.contains(PLACEHOLDER)) {
-        return Err(invalid(format!(
-            "The arguments need {PLACEHOLDER} for the game."
+        return Err(invalid(text!(
+            "core-runners-emulator-args-no-rom",
+            placeholder = PLACEHOLDER
         )));
     }
     Ok(TargetCommand {

@@ -3,6 +3,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Read, Write};
 use std::rc::Rc;
 
+use anyhow::bail;
 use sha2::{Digest, Sha256};
 
 use super::*;
