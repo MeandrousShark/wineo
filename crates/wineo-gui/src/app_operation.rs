@@ -12,14 +12,14 @@ impl App {
     pub(crate) fn steam_requested(
         &mut self,
         name: String,
-        result: Result<String, PanelError>,
+        result: Result<Saying, PanelError>,
     ) -> Task<Message> {
         if self.steam_request.as_deref() == Some(&name) {
             self.steam_request = None;
         }
         if self.selected.as_deref() == Some(&name) {
             match result {
-                Ok(note) => self.panel_note = Some(note),
+                Ok(note) => self.panel_note = Some(note.whole()),
                 Err(error) => self.panel_error = Some(error),
             }
         }

@@ -5,7 +5,6 @@ use std::io::Write;
 use std::path::Path;
 use wineo_core::config::GlobalConfig;
 use wineo_core::gamescope::GamescopeSetting;
-use wineo_core::heroic::hook_field;
 use wineo_core::heroic::{
     HeroicImport, HeroicIssue, HeroicIssueKind, HeroicRunnerKind, HeroicSource, SettingsReview,
 };
@@ -13,13 +12,14 @@ use wineo_core::heroic_import::{
     COVERED_BY_PROTON, GamePlan, Warning, is_dropped_conflict, redact_env_value,
     runner_dependency_lines, shared_prefix_lines,
 };
+use wineo_core::hooks::Phase;
 use wineo_core::import::ExternalDependency;
 use wineo_core::paths::Paths;
 
 use super::ReviewContext;
 use crate::commands::external_runners;
 use crate::commands::table;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{Input, Prompt};
 use crate::style;
 use crate::text;
@@ -114,7 +114,10 @@ pub(super) fn hook_blocks(review: &SettingsReview) -> Vec<Block> {
         .hooks()
         .into_iter()
         .map(|(phase, path)| Block {
-            label: hook_field(phase).to_owned(),
+            label: match phase {
+                Phase::Before => tr!("heroic-label-before-hook"),
+                Phase::After => tr!("heroic-label-after-hook"),
+            },
             lines: vec![path],
         })
         .collect()
@@ -147,8 +150,14 @@ fn covered_prefix_conflict(imported: &HeroicImport, issue: &HeroicIssue) -> bool
 /// says what the warning is, this is the wording.
 fn warning_text(warning: &Warning, adopt: bool) -> String {
     match warning {
-        Warning::SharedPrefix(shared) => shared_prefix_lines(shared, adopt, false).join(" "),
-        Warning::UmuDisabled(message) | Warning::NvapiNotInstalled(message) => message.clone(),
+        Warning::SharedPrefix(shared) => shared_prefix_lines(shared, adopt, false)
+            .iter()
+            .map(language::text)
+            .collect::<Vec<_>>()
+            .join(" "),
+        Warning::UmuDisabled(message) | Warning::NvapiNotInstalled(message) => {
+            language::message(message).whole()
+        }
         Warning::AntiCheatNotImported => tr!("heroic-anticheat-short"),
         Warning::Omitted(count) => tr!("heroic-omitted", count = *count),
         Warning::Dropped(count) => tr!("heroic-dropped", count = *count),
@@ -272,16 +281,17 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
             continue;
         }
         let field = issue.field.as_deref().unwrap_or("?");
+        let said = language::message(&issue.message).whole();
         match issue.kind {
             HeroicIssueKind::NeedsAttention if verbose => {
-                warnings.push(format!("{field}: {}", issue.message));
+                warnings.push(format!("{field}: {said}"));
             }
-            HeroicIssueKind::NeedsAttention => warnings.push(issue.message.clone()),
+            HeroicIssueKind::NeedsAttention => warnings.push(said),
             HeroicIssueKind::Unsupported if verbose => {
-                warnings.push(format!("{field}: {}", issue.message));
+                warnings.push(format!("{field}: {said}"));
             }
             HeroicIssueKind::Unsupported if field == "disableUMU" => {
-                warnings.push(issue.message.clone());
+                warnings.push(said);
             }
             HeroicIssueKind::Conflict if is_dropped_conflict(issue) => {
                 warnings.push(tr!("heroic-field-dropped", field = field));
@@ -325,7 +335,7 @@ pub(super) fn show_game_summary<I: Input, W: Write>(
             ) && !covered_prefix_conflict(imported, issue)
                 && !is_dropped_conflict(issue)
         })
-        .map(|issue| style::error(&issue.message))
+        .map(|issue| style::error(language::message(&issue.message).whole()))
         .collect();
     if !errors.is_empty() {
         blocks.push(Block {
@@ -421,14 +431,14 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
     if !shared.is_empty() {
         blocks.push(Block {
             label: tr!("heroic-label-shared-prefix"),
-            lines: shared,
+            lines: shared.iter().map(language::text).collect(),
         });
     }
     let runner_deps = runner_dependency_lines(plan.runner_dependencies(), verbose);
     if !runner_deps.is_empty() {
         blocks.push(Block {
             label: tr!("heroic-label-runner-links"),
-            lines: runner_deps,
+            lines: runner_deps.iter().map(language::text).collect(),
         });
     }
     let review_warnings: Vec<Warning> = plan
@@ -458,7 +468,7 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
                 format!(
                     "{}: {}",
                     issue.field.clone().unwrap_or_else(|| tr!("heroic-setting")),
-                    issue.message
+                    language::message(&issue.message).whole()
                 )
             })
             .collect();

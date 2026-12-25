@@ -19,11 +19,13 @@
 //! nothing after the break can be trusted.
 
 use std::collections::HashMap;
+use std::fmt;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
 use super::Install;
+use crate::text::{Message, Text, text};
 
 const MAGIC: u32 = 0x0756_4429;
 const HEADER_LEN: usize = 16;
@@ -64,16 +66,50 @@ const LIMITS: Limits = Limits {
 
 /// Why the whole file can't be used. An app that is merely absent or has a bad
 /// entry isn't an error: it's `None` from [`AppInfo::get`].
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum ReadError {
-    #[error("appinfo.vdf can't be read: {0}")]
-    Io(#[from] io::Error),
-    #[error("appinfo.vdf is larger than {MAX_FILE_BYTES} bytes")]
+    Io(io::Error),
     TooLarge,
-    #[error("appinfo.vdf has an unknown format ({0:#010x})")]
     UnknownMagic(u32),
-    #[error("appinfo.vdf is malformed: {0}")]
-    Malformed(&'static str),
+    Malformed(Text),
+}
+
+impl ReadError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Io(error) => {
+                let error = Message::top_error(error);
+                text!("core-steam-appinfo-unreadable", error)
+            }
+            Self::TooLarge => text!("core-steam-appinfo-too-large", limit = MAX_FILE_BYTES),
+            Self::UnknownMagic(magic) => {
+                let format = format!("{magic:#010x}");
+                text!("core-steam-appinfo-format", format)
+            }
+            Self::Malformed(problem) => text!("core-steam-appinfo-malformed", problem),
+        }
+    }
+}
+
+impl From<io::Error> for ReadError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ReadError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io(error) => Some(error),
+            Self::TooLarge | Self::UnknownMagic(_) | Self::Malformed(_) => None,
+        }
+    }
 }
 
 /// What appinfo says about one app. Both values are trimmed and lowercased, so
@@ -143,26 +179,26 @@ fn parse_with(bytes: &[u8], limits: Limits) -> Result<AppInfo, ReadError> {
     let mut header = Cursor::new(bytes);
     let magic = header
         .u32()
-        .ok_or(ReadError::Malformed("header is cut short"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-header-short")))?;
     if magic != MAGIC {
         return Err(ReadError::UnknownMagic(magic));
     }
     let _universe = header.u32();
     let offset = header
         .i64()
-        .ok_or(ReadError::Malformed("header is cut short"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-header-short")))?;
     let table_start = usize::try_from(offset)
         .ok()
         .filter(|start| (HEADER_LEN..=bytes.len()).contains(start))
-        .ok_or(ReadError::Malformed("string table is out of range"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-table-range")))?;
 
     let table = bytes
         .get(table_start..)
-        .ok_or(ReadError::Malformed("string table is out of range"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-table-range")))?;
     let strings = read_strings(table, limits.strings)?;
     let list = bytes
         .get(HEADER_LEN..table_start)
-        .ok_or(ReadError::Malformed("string table is out of range"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-table-range")))?;
 
     let mut apps = HashMap::new();
     let mut seen = 0usize;
@@ -171,21 +207,23 @@ fn parse_with(bytes: &[u8], limits: Limits) -> Result<AppInfo, ReadError> {
     while cursor.remaining() > 0 {
         let app_id = cursor
             .u32()
-            .ok_or(ReadError::Malformed("entry list is cut short"))?;
+            .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-entries-short")))?;
         if app_id == 0 {
             break;
         }
         seen += 1;
         if seen > limits.apps {
-            return Err(ReadError::Malformed("too many entries"));
+            return Err(ReadError::Malformed(text!(
+                "core-steam-appinfo-entries-many"
+            )));
         }
         let size = cursor
             .u32()
             .and_then(|size| usize::try_from(size).ok())
-            .ok_or(ReadError::Malformed("entry list is cut short"))?;
-        let body = cursor.take(size).ok_or(ReadError::Malformed(
-            "an entry runs past the end of the list",
-        ))?;
+            .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-entries-short")))?;
+        let body = cursor
+            .take(size)
+            .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-entry-long")))?;
         let facts = body
             .get(ENTRY_META_LEN..)
             .and_then(|kv| entry_facts(kv, &strings, limits));
@@ -203,16 +241,18 @@ fn read_strings(table: &[u8], max: usize) -> Result<Vec<&[u8]>, ReadError> {
     let count = cursor
         .u32()
         .and_then(|count| usize::try_from(count).ok())
-        .ok_or(ReadError::Malformed("string table is cut short"))?;
+        .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-table-short")))?;
     if count > max || count > cursor.remaining() {
-        return Err(ReadError::Malformed("string table count is out of range"));
+        return Err(ReadError::Malformed(text!(
+            "core-steam-appinfo-table-count"
+        )));
     }
     let mut strings = Vec::with_capacity(count);
     for _ in 0..count {
         strings.push(
             cursor
                 .cstr()
-                .ok_or(ReadError::Malformed("string table is cut short"))?,
+                .ok_or_else(|| ReadError::Malformed(text!("core-steam-appinfo-table-short")))?,
         );
     }
     Ok(strings)

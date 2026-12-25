@@ -240,16 +240,23 @@ pub(crate) fn steam_request_now(
     paths: &Paths,
     name: &str,
     action: Action,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Saying> {
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
-    Ok(outcome
-        .note()
-        .map(|note| language::text(&note))
-        .unwrap_or_else(|| match action {
-            Action::Install => tr!("panel-asked-steam-install", name = name),
-            Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
-        }))
+    let name = name.to_owned();
+    Ok(outcome.note().map_or_else(
+        || {
+            Saying::made(move || {
+                let name = name.as_str();
+                match action {
+                    Action::Install => tr!("panel-asked-steam-install", name = name),
+                    Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
+                }
+                .into()
+            })
+        },
+        Saying::from,
+    ))
 }
 
 pub(crate) fn stop_after(

@@ -18,6 +18,7 @@ use rustix::process::{Pid, PidfdFlags, Signal, pidfd_open, pidfd_send_signal};
 pub use super::reaper::{Baseline, ClientState, Reaper};
 use super::{Install, InstallKind};
 use crate::process::{pidfd_exited, read_boot_id};
+use crate::text::text;
 
 /// Whether the reaper behind a pidfd from `open_reaper` has exited.
 pub use crate::process::pidfd_exited as reaper_exited;
@@ -462,7 +463,7 @@ fn wait_for_kill(reaper: &Reaper, seen: &mut BTreeMap<(u32, u64), Member>) -> io
         if Instant::now() >= deadline {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "Steam game's process tree did not stop",
+                text!("core-steam-process-still-running"),
             ));
         }
         signal_members(seen, Signal::KILL, false)?;
@@ -814,7 +815,12 @@ fn read_stat(pid: u32) -> io::Result<Option<ProcStat>> {
     match fs::read(format!("/proc/{pid}/stat")) {
         Ok(bytes) => parse_stat(pid, &String::from_utf8_lossy(&bytes))
             .map(Some)
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid process stat")),
+            .ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    text!("core-steam-process-bad-stat"),
+                )
+            }),
         Err(error) if process_gone(&error) => Ok(None),
         Err(error) => Err(error),
     }
@@ -864,10 +870,12 @@ fn proc_pids() -> io::Result<Vec<u32>> {
 
 fn uptime_ticks() -> io::Result<u64> {
     let text = fs::read_to_string("/proc/uptime")?;
-    let first = text
-        .split_whitespace()
-        .next()
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "empty /proc/uptime"))?;
+    let first = text.split_whitespace().next().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            text!("core-steam-process-no-uptime"),
+        )
+    })?;
     let (whole, fraction) = first.split_once('.').unwrap_or((first, ""));
     let seconds = whole
         .parse::<u64>()
@@ -888,7 +896,12 @@ fn open_pidfd(pid: u32) -> io::Result<OwnedFd> {
     let pid = i32::try_from(pid)
         .ok()
         .and_then(Pid::from_raw)
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid pid"))?;
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                text!("core-steam-process-bad-pid"),
+            )
+        })?;
     pidfd_open(pid, PidfdFlags::empty()).map_err(Into::into)
 }
 

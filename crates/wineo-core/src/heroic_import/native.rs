@@ -13,6 +13,7 @@ use crate::import::ImportedSettings;
 use crate::launch;
 use crate::name;
 use crate::paths::Paths;
+use crate::text::{Message, text};
 
 use super::plan::parse_environment;
 use super::{DesktopEntry, PlanError, Warning, default_name};
@@ -265,13 +266,13 @@ pub(super) fn exe_problem(
     name: &str,
     env: &BTreeMap<String, String>,
     exe: &Path,
-) -> Option<String> {
+) -> Option<Message> {
     match launch::check_native_exe(paths, global, name, env, &exe.to_string_lossy()) {
         Ok(_) => None,
         Err(Error::ExeNotFound(_) | Error::NotOnPath(_)) => {
-            Some(format!("executable not found: {}", exe.display()))
+            Some(text!("core-heroic-plan-exe-missing", path = exe).into())
         }
-        Err(err) => Some(err.to_string()),
+        Err(err) => Some(Message::top_error(&err)),
     }
 }
 

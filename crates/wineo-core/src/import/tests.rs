@@ -1520,4 +1520,128 @@ fn the_retry_hint_after_a_failed_registration_carries_a_game_answer() {
     assert!(fail(Vec::new(), "two").ends_with("Then retry this import with --adopt."));
 }
 
+#[test]
+fn a_failed_registration_and_its_retry_are_worded_as_one_message() {
+    const OWN: &str = "
+core-import-unregistered =
+    { $retry ->
+        [adopt] { $prefix } AWAITS ({ $error }), GIVE { $flags }
+       *[remove] TAKE { $prefix } AWAY ({ $error })
+    }
+core-import-config-exists = { $path } IS THERE
+";
+    let root = crate::test_script::tempdir();
+    let paths = paths(root.path());
+    let runner_root = root.path().join("runners");
+    wine_runner(&runner_root, "wine-build");
+    let source = root.path().join("source");
+    prefix(&source, "win64");
+    let global = base_global(&runner_root, &root.path().join("prefixes"));
+    BEFORE_CONFIG_WRITE.with(|hook| {
+        *hook.borrow_mut() = Some(Box::new(|path| {
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, "").unwrap();
+        }));
+    });
+    let result = execute_reviewed(
+        &paths,
+        &global,
+        ImportRequest {
+            source,
+            name: "game".to_owned(),
+            runner: "wine-build".to_owned(),
+            destination: None,
+            adopt: false,
+            arch: None,
+        },
+        None,
+        None,
+        &Token::new(),
+        |_| {},
+    );
+    BEFORE_CONFIG_WRITE.with(|hook| hook.borrow_mut().take());
+    let error = result.unwrap_err();
+    assert!(error.downcast_ref::<Unregistered>().unwrap().adopt);
+    assert_eq!(
+        crate::text::said_in(OWN, Message::of(&error)),
+        format!(
+            "{} AWAITS ({} IS THERE), GIVE --adopt",
+            root.path().join("prefixes/game").display(),
+            paths.environment_config("game").display()
+        )
+    );
+}
+
+/// Only a bottle copied outside the prefix root gets these.
+#[test]
+fn a_prefix_that_has_to_go_first_says_so_in_every_failure() {
+    let (prefix, config) = (Path::new("/p"), Path::new("/c"));
+    let (retry, flags, error) = ("remove", "--adopt", "why");
+    for (text, english) in [
+        (
+            text!(
+                "core-import-unregistered-lock",
+                retry,
+                prefix,
+                config,
+                error,
+                flags
+            ),
+            "prefix /p is ready but registration could not lock /c: why; remove /p and retry the import",
+        ),
+        (
+            text!(
+                "core-import-unregistered-config",
+                retry,
+                prefix,
+                config,
+                flags
+            ),
+            "prefix /p is ready, but config /c appeared after publication; remove /p and retry the import",
+        ),
+        (
+            text!(
+                "core-import-unregistered-build",
+                retry,
+                prefix,
+                error,
+                flags
+            ),
+            "prefix /p is ready, but registration failed: why\nThen remove /p and retry the import.",
+        ),
+        (
+            text!("core-import-unregistered", retry, prefix, error, flags),
+            "prefix /p is ready but registration failed: why; remove /p and retry the import",
+        ),
+    ] {
+        assert_eq!(text.to_string(), english);
+    }
+}
+
+#[test]
+fn what_is_wrong_with_a_prefix_is_worded_whole() {
+    const OWN: &str = "
+core-import-arch-unknown = { $path } HIDES ITS ARCH
+core-import-layout-none = { $path } IS NO PREFIX
+core-import-canceled = STOPPED
+";
+    let root = crate::test_script::tempdir();
+    let empty = root.path().join("empty");
+    fs::create_dir_all(&empty).unwrap();
+    let said = |error: anyhow::Error| crate::text::said_in(OWN, Message::of(&error));
+    let shown = fs::canonicalize(&empty).unwrap();
+    assert_eq!(
+        said(inspect(&empty, None, None).unwrap_err()),
+        format!("{} IS NO PREFIX", shown.display())
+    );
+    fs::create_dir_all(empty.join("drive_c")).unwrap();
+    fs::write(empty.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    let error = inspect(&empty, None, None).unwrap_err();
+    assert!(error.is::<ArchUnknown>());
+    assert_eq!(said(error), format!("{} HIDES ITS ARCH", shown.display()));
+    let cancel = Token::new();
+    cancel.cancel();
+    assert_eq!(said(check_cancelled(&cancel).unwrap_err()), "STOPPED");
+}
+
 mod english_text;

@@ -3,6 +3,7 @@
 //! any error that could carry it, into an `ApiError`: every failure is
 //! classified and given a fixed message instead of being scrubbed afterward.
 
+use std::fmt;
 use std::io::{self, Read};
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use reqwest::Url;
 use serde_json::Value;
 
 use crate::download::http_client_following;
+use crate::text::{Text, text};
 
 pub const BASE: &str = "https://api.steampowered.com";
 
@@ -18,26 +20,41 @@ const MAX_BODY: u64 = 32 * 1024 * 1024;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ApiError {
-    #[error("can't reach Steam")]
     Connect,
-    #[error("Steam didn't answer in time")]
     Timeout,
-    #[error("the request to Steam failed")]
     Request,
     /// 401 or 403, which Steam answers for a key it doesn't accept.
-    #[error("Steam rejected the Web API key")]
     Rejected,
-    #[error("Steam answered with status {0}")]
     Status(u16),
-    #[error("Steam's answer couldn't be read")]
     Body,
-    #[error("Steam's answer is too large")]
     TooLarge,
-    #[error("Steam's answer isn't valid JSON")]
     Json,
 }
+
+impl ApiError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Connect => text!("core-steam-api-connect"),
+            Self::Timeout => text!("core-steam-api-timeout"),
+            Self::Request => text!("core-steam-api-request"),
+            Self::Rejected => text!("core-steam-api-rejected"),
+            Self::Status(status) => text!("core-steam-api-status", status),
+            Self::Body => text!("core-steam-api-body"),
+            Self::TooLarge => text!("core-steam-api-too-large"),
+            Self::Json => text!("core-steam-api-json"),
+        }
+    }
+}
+
+impl fmt::Display for ApiError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ApiError {}
 
 pub struct SteamApi {
     client: reqwest::blocking::Client,

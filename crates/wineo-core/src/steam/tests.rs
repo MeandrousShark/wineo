@@ -399,17 +399,19 @@ fn missing_numbers_default_to_zero_and_bad_ones_fail() {
 
     let no_flags = "\"AppState\" { \"appid\" \"1\" \"name\" \"NoFlags\" }";
     assert_eq!(
-        parse_manifest(no_flags, "1").unwrap_err(),
-        Text::plain("has no StateFlags")
+        parse_manifest(no_flags, "1").unwrap_err().to_string(),
+        "has no StateFlags"
     );
     let bad_size = "\"AppState\" { \"StateFlags\" \"4\" \"SizeOnDisk\" \"lots\" }";
     assert_eq!(
-        parse_manifest(bad_size, "1").unwrap_err(),
-        Text::plain("SizeOnDisk isn't a number")
+        parse_manifest(bad_size, "1").unwrap_err().to_string(),
+        "SizeOnDisk isn't a number"
     );
     assert_eq!(
-        parse_manifest("\"Other\" { }", "1").unwrap_err(),
-        Text::plain("has no AppState section")
+        parse_manifest("\"Other\" { }", "1")
+            .unwrap_err()
+            .to_string(),
+        "has no AppState section"
     );
 }
 
@@ -796,14 +798,14 @@ fn accounts_that_cannot_be_told_apart_are_unknown() {
 
     loginusers(&root, &[]);
     assert_eq!(
-        active_account(&install).unwrap_err(),
-        Text::plain("Steam has no logged-in account")
+        active_account(&install).unwrap_err().to_string(),
+        "Steam has no logged-in account"
     );
 
     loginusers(&root, &[(BASE + 1, false), (BASE + 2, false)]);
     assert_eq!(
-        active_account(&install).unwrap_err(),
-        Text::plain("Steam doesn't say which account was used last")
+        active_account(&install).unwrap_err().to_string(),
+        "Steam doesn't say which account was used last"
     );
     assert!(matches!(playtime(&install, "1"), Playtime::Unknown(_)));
 }
@@ -1093,4 +1095,29 @@ fn a_scan_answers_for_a_game_like_a_look_at_the_disk() {
     let found = scan(&install);
     assert_eq!(found.app_state(Some(&install), "5"), AppState::NotInstalled);
     assert_eq!(app_state(Some(&install), "5"), AppState::NotInstalled);
+}
+
+#[test]
+fn a_bad_file_is_worded_down_to_what_is_wrong_in_it() {
+    const OWN: &str = "
+core-steam-file-unparsed = { $path } MAKES NO SENSE: { $error }
+core-steam-file-problem = IN { $path }: { $problem }
+core-steam-vdf-at = { $problem } AT { $line }:{ $column }
+core-steam-vdf-no-value = { $key } IS BARE
+core-steam-number = { $key } IS NO NUMBER
+";
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("a.vdf");
+    let shown = path.display();
+    let error = vdf::parse("\"a\" \"b\"\n\"c\"\n").unwrap_err();
+    assert_eq!(
+        crate::text::said_in(OWN, unparsed(&path, &error)),
+        format!("{shown} MAKES NO SENSE: c IS BARE AT 3:1")
+    );
+    let bad_size = "\"AppState\" { \"StateFlags\" \"4\" \"SizeOnDisk\" \"lots\" }";
+    let problem = parse_manifest(bad_size, "1").unwrap_err();
+    assert_eq!(
+        crate::text::said_in(OWN, in_file(&path, &problem)),
+        format!("IN {shown}: SizeOnDisk IS NO NUMBER")
+    );
 }

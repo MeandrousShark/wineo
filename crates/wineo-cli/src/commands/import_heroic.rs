@@ -741,7 +741,7 @@ fn print_issue(prefix: &str, issue: &HeroicIssue) {
             .as_deref()
             .map(|field| format!("{field}: "))
             .unwrap_or_default(),
-        issue.message
+        language::message(&issue.message).whole()
     );
 }
 

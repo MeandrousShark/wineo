@@ -174,18 +174,19 @@ known! {
     GalaxyError => |error: &GalaxyError| Says::Text(error.text()),
     PlanError => |error: &'a PlanError| match error {
         PlanError::Config(error) => Says::Inner(error),
-        error => plain(error),
+        PlanError::Blocked(reason) => Says::Message(reason),
+        error => Says::Text(error.text()),
     },
     CoverError => |error: &'a CoverError| match error {
         CoverError::Unavailable(error) | CoverError::Skipped(error) => Says::Whole(error),
     },
     OwnedError => |error: &OwnedError| match error {
         OwnedError::Api(_) => Says::Source,
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     ReadError => |error: &ReadError| match error {
-        ReadError::Io(_) => Says::Once(Text::plain(error.to_string())),
-        error => plain(error),
+        ReadError::Io(_) => Says::Once(error.text()),
+        error => Says::Text(error.text()),
     },
     crate::build_update::NotInstalled => |error: &crate::build_update::NotInstalled| {
         Says::Text(error.text())
@@ -231,9 +232,11 @@ known! {
     },
     crate::gog::update::install::InstallError => |error: &crate::gog::update::install::InstallError| Says::Text(error.text()),
     crate::gog::update::windows::SetupError => |error: &crate::gog::update::windows::SetupError| Says::Text(error.text()),
-    crate::heroic_import::ApplyError,
-    crate::import::ArchUnknown,
-    crate::import::Cancelled,
+    crate::heroic_import::ApplyError => |error: &crate::heroic_import::ApplyError| {
+        Says::Text(error.text())
+    },
+    crate::import::ArchUnknown => |error: &crate::import::ArchUnknown| Says::Text(error.text()),
+    crate::import::Cancelled => |error: &crate::import::Cancelled| Says::Text(error.text()),
     crate::import::Unregistered => |error: &crate::import::Unregistered| {
         Says::Text(error.message.clone())
     },
@@ -241,9 +244,13 @@ known! {
     crate::settings::RunnerChanged => |error: &crate::settings::RunnerChanged| {
         Says::Text(error.text())
     },
-    crate::steam::api::ApiError,
-    crate::steam::owned::LoadError,
-    crate::steam::vdf::ParseError,
+    crate::steam::api::ApiError => |error: &crate::steam::api::ApiError| Says::Text(error.text()),
+    crate::steam::owned::LoadError => |error: &crate::steam::owned::LoadError| {
+        Says::Text(error.text())
+    },
+    crate::steam::vdf::ParseError => |error: &crate::steam::vdf::ParseError| {
+        Says::Text(error.text())
+    },
     crate::steamgriddb::DownloadRead => |error: &crate::steamgriddb::DownloadRead| {
         Says::Text(error.text())
     },

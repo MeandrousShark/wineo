@@ -11,7 +11,7 @@ use crate::flow::Action;
 use crate::language::{self, Saying, tr};
 use crate::task;
 
-use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_note};
+use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_saying};
 
 impl Page {
     pub(super) fn prerequisite_finished(&mut self, result: Result<String, Saying>) -> Task<Event> {
@@ -47,14 +47,14 @@ impl Page {
             Ok(registered) => {
                 self.notes
                     .extend(registered.warnings.iter().cloned().map(Into::into));
-                if let Some(note) = playtime_note(&registered.playtime) {
-                    self.notes.push(note.into());
+                if let Some(note) = playtime_saying(&registered.playtime) {
+                    self.notes.push(note);
                 }
                 let title = match &self.review {
                     Some(Review::Single { game, .. }) => game.title(),
                     _ => &registered.environment.name,
                 };
-                self.status = tr!("flow-heroic-adding-art", title = title);
+                self.status = tr!("flow-heroic-adding-art", title = title).into();
                 let name = registered.environment.name.clone();
                 self.art_identity = registered.identity;
                 self.art_changed = false;
@@ -93,9 +93,9 @@ impl Page {
         } else {
             self.step = Step::Finished;
             self.status = if canceled {
-                tr!("flow-heroic-batch-canceled")
+                tr!("flow-heroic-batch-canceled").into()
             } else {
-                tr!("flow-heroic-batch-finished")
+                tr!("flow-heroic-batch-finished").into()
             };
             Task::none()
         }
@@ -136,7 +136,7 @@ impl Page {
                 self.error = Some(error.saying());
                 self.token = None;
                 self.step = Step::Working;
-                self.status = tr!("flow-heroic-art-issue");
+                self.status = tr!("flow-heroic-art-issue").into();
                 Task::none()
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
@@ -196,10 +196,10 @@ impl Page {
         }
         if self.error.is_some() {
             self.step = Step::Working;
-            self.status = tr!("flow-heroic-art-issue");
+            self.status = tr!("flow-heroic-art-issue").into();
         } else {
             self.step = Step::Finished;
-            self.status = tr!("flow-heroic-finished");
+            self.status = tr!("flow-heroic-finished").into();
         }
         Task::none()
     }

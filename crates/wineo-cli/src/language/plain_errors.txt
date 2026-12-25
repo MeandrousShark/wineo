@@ -42,9 +42,6 @@ commands/import_heroic/bulk.rs: `style::warning(tr!("import-heroic-row-warn", wa
 commands/import_heroic/bulk.rs: `{style::warning(tr!("import-heroic-row-warn", warning= warning))}`: a color around the command's own words
 
 # Not a sentence of core's, or one core still writes as plain text.
-commands/import_heroic.rs: `{issue.message}`: Heroic's issues are saved, in English
-commands/import_heroic/native.rs: `{issue.message}`: Heroic's issues are saved, in English
-commands/import_heroic/summary.rs: `{issue.message}` x3: Heroic's issues are saved, in English
 commands/import_roms.rs: `{note}`: a file's name
 commands/validate.rs: `note.to_string()` x2: for --json, and the library's repair, a list of lines
 output.rs: `{error}`: the system's, in a panic
