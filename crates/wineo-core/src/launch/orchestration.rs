@@ -556,7 +556,7 @@ fn ask_epic(
     events(LaunchEvent::AskingEpic);
     let start = crate::epic::launch::ask(paths, global, &environment.name, app, token)?;
     if let Some(notice) = &start.notice {
-        events(LaunchEvent::Notice(Text::plain(notice.clone()).into()));
+        events(LaunchEvent::Notice(notice.clone().into()));
     }
     let kept = target.args.len() + overrides.args.len();
     launch.run_epic(start, kept, target.cwd.is_some());

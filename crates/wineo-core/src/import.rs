@@ -370,7 +370,7 @@ pub fn preflight(
     // the prefix root is where a copy left by a failed registration sits.
     // Before the path check, which says less in a portable folder.
     if request.adopt && bottle && !inside_prefix_root(paths, global, source)? {
-        bail!(crate::crossover::text::ADOPT_OUTSIDE_ROOT);
+        bail!(crate::crossover::text::adopt_outside_root());
     }
     paths.check_prefix(&destination)?;
     if !request.adopt {

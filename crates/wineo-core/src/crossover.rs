@@ -8,7 +8,6 @@ use std::process::Command;
 use crate::error::{Error, Result};
 use crate::runner::Runner;
 use crate::runners::Skipped;
-use crate::text::Text;
 
 pub mod bottle;
 
@@ -52,11 +51,16 @@ pub mod text {
     use crate::text::Text;
 
     /// Why an app without the arm64 loader isn't used.
-    pub const NO_LOADER: &str =
-        "no arm64 loader (lib/wine/aarch64-unix/wine.app), so it can't run arm64 bottles";
+    pub fn no_loader() -> Text {
+        Text::plain(
+            "no arm64 loader (lib/wine/aarch64-unix/wine.app), so it can't run arm64 bottles",
+        )
+    }
 
     /// Why a folder in the runners root with one of the names isn't used.
-    pub const RESERVED: &str = "this name is reserved for CrossOver";
+    pub fn reserved() -> Text {
+        Text::plain("this name is reserved for CrossOver")
+    }
 
     pub fn not_installed(name: &str, app: &str) -> Text {
         Text::plain(format!(
@@ -65,11 +69,11 @@ pub mod text {
     }
 
     /// Why an environment's app can't be used, for `use_other`.
-    pub enum Unusable<'a> {
+    pub enum Unusable {
         Missing,
         NoLoader,
         /// Any other skip reason, as `runners` words it.
-        Other(&'a str),
+        Other(Text),
     }
 
     /// An environment names an app that isn't usable while the other one is.
@@ -153,7 +157,9 @@ pub mod text {
         ))
     }
 
-    pub const ADOPT_OUTSIDE_ROOT: &str = "Bottles are imported as a copy; drop --adopt.";
+    pub fn adopt_outside_root() -> Text {
+        Text::plain("Bottles are imported as a copy; drop --adopt.")
+    }
 
     pub fn busy(dir: &std::path::Path) -> Text {
         Text::plain(format!(
@@ -203,7 +209,9 @@ pub mod text {
 
     /// An `exec` canceled on CrossOver whose bottle couldn't be confirmed
     /// empty after `wineserver -k`.
-    pub const EXEC_STOP_FAILED: &str = "CrossOver's wrapper could not be confirmed stopped";
+    pub fn exec_stop_failed() -> Text {
+        Text::plain("CrossOver's wrapper could not be confirmed stopped")
+    }
 
     pub fn win32(name: &str) -> Text {
         Text::plain(format!(
@@ -338,7 +346,7 @@ fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
             match reason {
                 None => text::Unusable::Missing,
                 Some(Skipped::NoArm64Loader) => text::Unusable::NoLoader,
-                Some(reason) => text::Unusable::Other(reason.as_str()),
+                Some(reason) => text::Unusable::Other(reason.text()),
             },
             other,
             app_name(other).expect("a CrossOver name"),
@@ -347,7 +355,7 @@ fn resolve_by(name: &str, find: impl Fn(&str) -> Found) -> Result<Runner> {
     Err(match reason {
         Some(reason) => Error::NotARunner {
             name: name.to_owned(),
-            reason: Text::plain(reason.as_str()),
+            reason: reason.text(),
         },
         None => Error::CrossOver(text::not_installed(name, app)),
     })

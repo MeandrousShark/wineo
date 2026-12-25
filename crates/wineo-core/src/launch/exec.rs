@@ -434,10 +434,9 @@ fn wait_for_bottle(
         Err(Error::Canceled(_)) => {
             events(ExecEvent::Stopping);
             if !bottle.cancel(host, events) {
-                return Err(Error::Unsettled(
-                    Text::plain(crate::crossover::text::EXEC_STOP_FAILED).into(),
-                )
-                .into());
+                return Err(
+                    Error::Unsettled(crate::crossover::text::exec_stop_failed().into()).into(),
+                );
             }
             Ok(())
         }
@@ -529,9 +528,7 @@ fn run(
         return Err(Error::Unsettled(Text::plain(UNCONFIRMED).into()).into());
     }
     if !bottle_stopped {
-        return Err(
-            Error::Unsettled(Text::plain(crate::crossover::text::EXEC_STOP_FAILED).into()).into(),
-        );
+        return Err(Error::Unsettled(crate::crossover::text::exec_stop_failed().into()).into());
     }
     // Read only what is present now; handed-off programs can keep writing,
     // and must not extend the lifetime of this worker.

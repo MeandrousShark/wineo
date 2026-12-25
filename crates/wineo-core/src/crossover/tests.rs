@@ -226,7 +226,7 @@ fn a_missing_app_names_the_other_when_that_one_qualifies() {
             message(resolve_by(CROSSOVER_PREVIEW, skipped_preview)),
             format!(
                 "CrossOver Preview.app can't be used ({}), but `crossover` (CrossOver.app) is. Move environments to it with `wineo runners switch crossover-preview crossover`.",
-                reason.as_str()
+                reason.text()
             )
         );
     }
@@ -241,7 +241,7 @@ fn a_missing_app_names_the_other_when_that_one_qualifies() {
         } else {
             Found::Missing
         })),
-        format!("`crossover` is not a wine build: {}", text::NO_LOADER)
+        format!("`crossover` is not a wine build: {}", text::no_loader())
     );
 }
 

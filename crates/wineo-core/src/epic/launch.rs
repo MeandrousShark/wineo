@@ -21,6 +21,7 @@ use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::paths::Paths;
+use crate::text::Text;
 
 /// Epic's launch arguments. They go to the game's command line and to a
 /// detached run's supervisor on its pipe, and nowhere else: `Debug` shows
@@ -69,7 +70,7 @@ pub struct Start {
     /// Epic's arguments, last on the command line.
     pub epic: Secret,
     /// Said before the start when Epic couldn't be asked.
-    pub notice: Option<String>,
+    pub notice: Option<Text>,
 }
 
 /// Why Epic couldn't be asked.
@@ -86,7 +87,7 @@ enum Why {
 }
 
 impl Why {
-    fn notice(&self, name: &str) -> String {
+    fn notice(&self, name: &str) -> Text {
         let why = match self {
             Self::NoAnswer(_) => "Epic didn't answer",
             Self::LoggedOut => "Not logged in to Epic",
@@ -94,7 +95,9 @@ impl Why {
             Self::NoPython => "Legendary needs Python 3.10 or newer",
             Self::Unusable(_) => "Legendary can't be used",
         };
-        format!("{why}, so {name} starts offline. Online features may not work.")
+        Text::plain(format!(
+            "{why}, so {name} starts offline. Online features may not work."
+        ))
     }
 
     fn refusal(&self, name: &str) -> LaunchError {
@@ -261,7 +264,7 @@ struct Raw {
 }
 
 impl Raw {
-    fn start(self, name: &str, record: &Record, notice: Option<String>) -> Result<Start> {
+    fn start(self, name: &str, record: &Record, notice: Option<Text>) -> Result<Start> {
         if !super::install::same_folder(&self.game_directory, &record.folder) {
             return Err(LaunchError::Folder {
                 name: name.to_owned(),

@@ -58,12 +58,12 @@ impl Layout {
         }
     }
 
-    pub fn describe(self) -> &'static str {
-        match self {
+    pub fn describe(self) -> Text {
+        Text::plain(match self {
             Self::Wine => "Wine prefix",
             Self::Proton => "Proton prefix",
             Self::Bottle => "CrossOver bottle",
-        }
+        })
     }
 }
 
@@ -106,15 +106,17 @@ pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
 pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
     let crossover = crate::crossover::names_crossover(runner);
     let (found, needed) = match layout(dir) {
-        Some(Layout::Bottle) if !crossover => (Layout::Bottle, "Wine or Proton prefix"),
+        Some(Layout::Bottle) if !crossover => {
+            (Layout::Bottle, Text::plain("Wine or Proton prefix"))
+        }
         Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
         _ => return Ok(()),
     };
     Err(Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.to_owned(),
-        found: Text::plain(found.describe()),
-        needed: Text::plain(needed),
+        found: found.describe(),
+        needed,
     })
 }
 
@@ -123,14 +125,14 @@ pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
 pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: Layout) -> Error {
     let needed = match (found, needed) {
         (Layout::Bottle, _) | (_, Layout::Bottle) => needed.describe(),
-        (_, Layout::Wine) => "Wine one",
-        (_, Layout::Proton) => "Proton one",
+        (_, Layout::Wine) => Text::plain("Wine one"),
+        (_, Layout::Proton) => Text::plain("Proton one"),
     };
     Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.name().to_owned(),
-        found: Text::plain(found.describe()),
-        needed: Text::plain(needed),
+        found: found.describe(),
+        needed,
     }
 }
 

@@ -467,7 +467,7 @@ fn crossover_says_why_an_app_or_bottle_cant_be_used() {
             "runner `crossover`: CrossOver.app isn't installed with its arm64 loader, but `crossover-preview` (CrossOver Preview.app) is. Move environments to it with `wineo runners switch crossover crossover-preview`.",
         ),
         (
-            other(Unusable::Other("why")),
+            other(Unusable::Other(Text::plain("why"))),
             "CrossOver.app can't be used (why), but `crossover-preview` (CrossOver Preview.app) is. Move environments to it with `wineo runners switch crossover crossover-preview`.",
         ),
         (

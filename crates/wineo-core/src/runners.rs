@@ -34,23 +34,17 @@ pub enum Skipped {
 }
 
 impl Skipped {
-    pub fn as_str(self) -> &'static str {
-        match self {
+    pub fn text(self) -> Text {
+        Text::plain(match self {
             Skipped::AliasReserved => "this name is reserved for a runner alias",
             Skipped::Reserved => "`wine` is reserved for the system wine",
             Skipped::InvalidName => "not a usable name: use letters, digits, `-`, `_`, and `.`",
             Skipped::NoWine => "no bin/wine and no proton script",
             Skipped::NoWineserver => "no bin/wineserver",
             Skipped::NotExecutable => "its wine or proton program is not executable",
-            Skipped::NoArm64Loader => crate::crossover::text::NO_LOADER,
-            Skipped::CrossOverReserved => crate::crossover::text::RESERVED,
-        }
-    }
-}
-
-impl Skipped {
-    pub fn text(self) -> Text {
-        Text::plain(self.as_str())
+            Skipped::NoArm64Loader => return crate::crossover::text::no_loader(),
+            Skipped::CrossOverReserved => return crate::crossover::text::reserved(),
+        })
     }
 }
 
@@ -203,7 +197,7 @@ impl Runners {
         if dir.is_dir() {
             return Err(Error::NotARunner {
                 name: name.to_owned(),
-                reason: Text::plain(reason.as_str()),
+                reason: reason.text(),
             });
         }
         let owner = external_runners::entries(&self.external)
@@ -214,7 +208,7 @@ impl Runners {
             Some(Ok(runner)) => Ok(runner),
             Some(Err(reason)) => Err(Error::NotARunner {
                 name: name.to_owned(),
-                reason: Text::plain(reason.as_str()),
+                reason: reason.text(),
             }),
             None => Err(Error::UnknownRunner {
                 name: name.to_owned(),
@@ -574,7 +568,7 @@ fn crossover_candidates(find: impl Fn(&str) -> crate::crossover::Found) -> Vec<C
                 Found::Usable(runner) => Ok(runner),
                 Found::Skipped(_, reason) => Err(Error::NotARunner {
                     name: name.to_owned(),
-                    reason: Text::plain(reason.as_str()),
+                    reason: reason.text(),
                 }),
                 Found::Missing => return None,
             };
