@@ -111,7 +111,7 @@ pub enum Phase {
 
 impl Phase {
     /// Picks its sentence in a message.
-    fn key(self) -> &'static str {
+    pub(crate) fn key(self) -> &'static str {
         match self {
             Self::Removing => "removing",
             Self::Trashed => "trashed",

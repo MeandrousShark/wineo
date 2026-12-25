@@ -45,7 +45,7 @@ fn report_fixes_deduplicates_shared_downloads_in_problem_order() {
             Some(cleanup.clone()),
         ]
         .into_iter()
-        .map(|fix| Problem::new(Code::BuildMissing, None, Text::plain("problem").into(), fix))
+        .map(|fix| Problem::new(Code::BuildMissing, None, Text::plain("problem"), fix))
         .collect(),
         ..Report::default()
     };
@@ -519,6 +519,10 @@ fn an_interrupted_restore_is_an_error_and_skips_the_rest() {
             .to_string()
             .contains("wineo snapshot recover game")
     );
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`. Invalid recovery marker: EOF while parsing a value at line 1 column 0"
+    );
     assert_eq!(problem.fix, None);
 }
 
@@ -544,12 +548,16 @@ fn a_well_formed_restore_marker_offers_only_explicit_recovery() {
     });
     fs::write(&marker, serde_json::to_vec(&contents).unwrap()).unwrap();
     let problem = f.only(Code::SnapshotRestoreInterrupted);
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`"
+    );
     let wanted = Fix::RecoverSnapshot {
         environment: "game".to_owned(),
     };
     assert_eq!(problem.fix, Some(wanted.clone()));
     assert_eq!(
-        wanted.label(),
+        wanted.label().to_string(),
         "Roll back game's interrupted snapshot restore"
     );
     assert!(!wanted.is_batch_safe());
@@ -627,7 +635,10 @@ fn a_build_that_does_not_resolve_offers_a_download() {
             version: Some("vkd3d-proton-2.14".to_owned()),
         })
     );
-    assert_eq!(fix(&report.problems[0]).label(), "Download the latest DXVK");
+    assert_eq!(
+        fix(&report.problems[0]).label().to_string(),
+        "Download the latest DXVK"
+    );
 }
 
 #[test]
@@ -1281,7 +1292,10 @@ fn a_lost_run_is_cleaned_up_like_stop_does() {
     f.lost_run("tool");
     let problem = f.only(Code::LostRun);
     assert_eq!(problem.level, Level::Warning);
-    assert_eq!(fix(&problem).label(), "Clean up tool's lost run");
+    assert_eq!(
+        fix(&problem).label().to_string(),
+        "Clean up tool's lost run"
+    );
 
     apply(&f.paths, fix(&problem), no_download).unwrap();
     let run = Runtime::new(&f.paths, "tool")
@@ -1362,7 +1376,10 @@ fn a_state_dir_without_an_environment_is_removed() {
     );
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
-    assert_eq!(fix(&problem).label(), "Remove oldgame's leftover state");
+    assert_eq!(
+        fix(&problem).label().to_string(),
+        "Remove oldgame's leftover state"
+    );
     apply(&f.paths, fix(&problem), no_download).unwrap();
     assert!(!stray.exists());
     assert_eq!(f.codes(), []);
@@ -1386,7 +1403,7 @@ fn a_stats_log_without_an_environment_is_removed() {
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
     assert_eq!(
-        fix(&problem).label(),
+        fix(&problem).label().to_string(),
         "Remove oldgame's leftover play stats"
     );
     apply(&f.paths, fix(&problem), no_download).unwrap();
@@ -1536,11 +1553,11 @@ fn art_records_whose_file_or_target_is_gone_are_dropped() {
         "art: icon.png is recorded but missing"
     );
     assert_eq!(
-        fix(&report.problems[0]).label(),
+        fix(&report.problems[0]).label().to_string(),
         "Drop game's missing icon record"
     );
     assert_eq!(
-        fix(&report.problems[1]).label(),
+        fix(&report.problems[1]).label().to_string(),
         "Drop game's art records for old"
     );
     for problem in &report.problems {
@@ -1651,7 +1668,7 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
             let result = apply(&f.paths, fix, no_download)
                 .map(|_| ())
                 .map_err(|err| err.to_string());
-            (fix.label(), result)
+            (fix.label().to_string(), result)
         })
         .collect();
     let mut expected = vec![
@@ -2066,7 +2083,7 @@ fn codes_levels_and_areas_serialize_as_decision_six_shows() {
             "fix": "Drop zomboid's missing icon record",
         })
     );
-    let stray = Problem::stray(Code::ArtDirStray, "old", Text::plain("gone").into(), None);
+    let stray = Problem::stray(Code::ArtDirStray, "old", Text::plain("gone"), None);
     let json = serde_json::to_value(&stray).unwrap();
     assert_eq!(json["environment"], serde_json::Value::Null);
     assert_eq!(json["fix"], serde_json::Value::Null);
@@ -3632,3 +3649,4 @@ fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
 }
 
 mod english_text;
+mod text_tests;

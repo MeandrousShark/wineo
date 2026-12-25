@@ -326,11 +326,13 @@ fn unsupported_schema_versions_degrade_reads_and_refuse_writes() {
         fixture.write(original);
 
         let library = load(&fixture.paths);
+        let said = library.problem.clone().unwrap().reason;
+        assert_eq!(said.to_string(), reason);
         assert_eq!(
             library,
             Library {
                 problem: Some(Problem {
-                    reason: Text::plain(reason),
+                    reason: said,
                     line: None,
                     newer_version: newer,
                 }),
@@ -395,8 +397,8 @@ fn load_and_validate_classify_schema_versions_alike() {
     }
     let (problem, _) = load_and_validate(&fixture, "schema_version = 0\n");
     assert_eq!(
-        problem.message(),
-        Text::plain("library.toml can't be read (unsupported schema_version 0)")
+        problem.message().to_string(),
+        "library.toml can't be read (unsupported schema_version 0)"
     );
 }
 
@@ -477,8 +479,8 @@ fn a_problem_reads_like_its_validate_message() {
 
     fixture.write("schema_version = 2\n");
     assert_eq!(
-        load(&fixture.paths).problem.unwrap().message(),
-        Text::plain("library.toml was written by a newer wineo; update wineo to use it.")
+        load(&fixture.paths).problem.unwrap().message().to_string(),
+        "library.toml was written by a newer wineo; update wineo to use it."
     );
 }
 

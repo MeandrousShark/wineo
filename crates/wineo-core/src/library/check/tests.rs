@@ -136,8 +136,8 @@ fn schema_versions_tell_newer_from_unsupported() {
     let newer = inspect_text("schema_version = 2\n").unreadable.unwrap();
     assert!(newer.newer);
     assert_eq!(
-        newer.message,
-        Text::plain("library.toml was written by a newer wineo; update wineo to use it.")
+        newer.message.to_string(),
+        "library.toml was written by a newer wineo; update wineo to use it."
     );
     for (version, shown) in [("0", "0"), ("\"2\"", "\"2\"")] {
         let old = inspect_text(&format!("schema_version = {version}\n"))
@@ -145,10 +145,8 @@ fn schema_versions_tell_newer_from_unsupported() {
             .unwrap();
         assert!(!old.newer, "{version}");
         assert_eq!(
-            old.message,
-            Text::plain(format!(
-                "library.toml can't be read (unsupported schema_version {shown})"
-            ))
+            old.message.to_string(),
+            format!("library.toml can't be read (unsupported schema_version {shown})")
         );
     }
 }
@@ -160,8 +158,8 @@ fn a_newer_schema_version_is_found_in_a_file_that_does_not_parse() {
     let unreadable = inspection.unreadable.unwrap();
     assert!(unreadable.newer);
     assert_eq!(
-        unreadable.message,
-        Text::plain("library.toml was written by a newer wineo; update wineo to use it.")
+        unreadable.message.to_string(),
+        "library.toml was written by a newer wineo; update wineo to use it."
     );
 
     // Only a top-level one counts, and not one inside a multi-line value.

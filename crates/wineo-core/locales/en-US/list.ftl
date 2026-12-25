@@ -17,6 +17,8 @@ core-list-plus = { " + " }
 core-list-and = { " and " }
 # a or b or c
 core-list-or = { " or " }
+# Between whole sentences.
+core-list-sentences = { " " }
 
 ## Before the last item when there are three or more: "a, b, and c". The others
 ## have core-list-comma, and a list of only two has core-list-and or core-list-or.

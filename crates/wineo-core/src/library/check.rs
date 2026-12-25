@@ -8,7 +8,7 @@ use toml_edit::{DocumentMut, Item, Key};
 
 use super::columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, read_width};
 use super::input::{PadAction, PadButton, read_input};
-use super::preset::{preset_name_rule, progress_filter, readable_name};
+use super::preset::{PRESET_NAME_MAX_CHARS, preset_name_rule, progress_filter, readable_name};
 use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
@@ -17,7 +17,7 @@ use super::{
 };
 use crate::paths::Paths;
 use crate::source::{Platform, Store};
-use crate::text::Text;
+use crate::text::{List, Text, ToArg, list, text};
 use crate::themes::{self, CUSTOM_PREFIX, ThemeKind, Themes};
 
 /// The file as a whole can't be used.
@@ -54,11 +54,6 @@ pub(crate) struct Inspection {
     pub(crate) findings: Vec<Finding>,
 }
 
-const BOOL: &str = "expected true or false";
-const DATETIME: &str = "expected a date and time with an offset, like 2026-10-17T18:00:00Z";
-const TABLE: &str = "expected a table";
-const ID: &str = "expected 32 lowercase hex characters, which wineo writes itself";
-const NOTES: &str = "expected text";
 /// How much of a found `progress` or `notes` a finding prints, since notes
 /// can be long.
 const FOUND_MAX_CHARS: usize = 60;
@@ -104,23 +99,25 @@ fn conflict_findings(document: &DocumentMut) -> impl Iterator<Item = Finding> {
         .conflicts()
         .into_iter()
         .map(|conflict| {
-            let outcome = match conflict.button {
-                Some(button) => format!(
-                    "{} uses {} instead",
-                    conflict.action.as_str(),
-                    button.as_str()
+            let (action, wanted, taken_by) = (
+                conflict.action.as_str(),
+                conflict.wanted.as_str(),
+                conflict.taken_by.as_str(),
+            );
+            let message = match conflict.button {
+                Some(button) => text!(
+                    "core-library-button-taken",
+                    action,
+                    wanted,
+                    taken_by,
+                    button = button.as_str()
                 ),
-                None => format!("{} has no button", conflict.action.as_str()),
+                None => text!("core-library-button-taken-none", action, wanted, taken_by),
             };
             Finding {
                 kind: FindingKind::FieldInvalid,
                 environment: None,
-                message: Text::plain(format!(
-                    "library.toml: input.buttons: {} can't use {}, which {} uses; {outcome}",
-                    conflict.action.as_str(),
-                    conflict.wanted.as_str(),
-                    conflict.taken_by.as_str(),
-                )),
+                message,
             }
         })
 }
@@ -143,9 +140,12 @@ pub(super) fn is_newer(document: &DocumentMut) -> bool {
 
 fn inspect_view(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["view"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["view"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (key, value) in table.iter() {
@@ -168,7 +168,7 @@ fn inspect_view(item: &Item, inspection: &mut Inspection) {
             | "favorites_first"
             | "poster_only"
             | "coverflow_fullscreen"
-            | "advanced_settings" => BOOL.to_owned(),
+            | "advanced_settings" => bool_expected(),
             "random" => match value.as_str() {
                 Some(name) if RandomPool::parse(name).is_some() => continue,
                 _ => random_expected(),
@@ -182,7 +182,7 @@ fn inspect_view(item: &Item, inspection: &mut Inspection) {
                 _ => group_expected(),
             },
             "zoom" if read_zoom(value).is_some() => continue,
-            "zoom" => format!("expected a whole number from {ZOOM_MIN} to {ZOOM_MAX}"),
+            "zoom" => number_expected(ZOOM_MIN, ZOOM_MAX),
             "list_columns" => {
                 inspect_list_columns(value, inspection);
                 continue;
@@ -203,7 +203,7 @@ fn inspect_list_columns(item: &Item, inspection: &mut Inspection) {
         inspection.findings.push(invalid(
             None,
             &display_path(&["view", "list_columns"]),
-            TABLE,
+            &table_expected(),
             item,
         ));
         return;
@@ -213,8 +213,7 @@ fn inspect_list_columns(item: &Item, inspection: &mut Inspection) {
         if ListColumn::parse(column).is_none() {
             inspection.findings.push(unknown(None, &path));
         } else if read_width(width).is_none() {
-            let expected =
-                format!("expected a whole number from {LIST_COLUMN_MIN} to {LIST_COLUMN_MAX}");
+            let expected = number_expected(LIST_COLUMN_MIN, LIST_COLUMN_MAX);
             inspection
                 .findings
                 .push(invalid(None, &path, &expected, width));
@@ -226,24 +225,31 @@ fn inspect_list_columns(item: &Item, inspection: &mut Inspection) {
 /// wineo doesn't know is a finding of its own, since the reader skips it.
 fn inspect_presets(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["presets"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["presets"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (name, preset) in table.iter() {
         let path = display_path(&["presets", name]);
         if !readable_name(name) {
-            let expected = "expected a preset name that isn't empty";
+            let expected = text!("core-library-expected-preset");
             inspection
                 .findings
-                .push(invalid(None, &path, expected, preset));
+                .push(invalid(None, &path, &expected, preset));
             continue;
         }
         // The reader still shows such a name and the rest of the preset is
         // checked below, so this is a finding and not a reason to skip it.
         if let Some(rule) = preset_name_rule(name) {
-            let expected = format!("expected a preset name that {rule}");
+            let expected = text!(
+                "core-library-expected-preset-name",
+                rule = rule.key(),
+                most = PRESET_NAME_MAX_CHARS
+            );
             inspection
                 .findings
                 .push(invalid(None, &path, &expected, preset));
@@ -251,7 +257,7 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
         let Some(fields) = preset.as_table_like() else {
             inspection
                 .findings
-                .push(invalid(None, &path, TABLE, preset));
+                .push(invalid(None, &path, &table_expected(), preset));
             continue;
         };
         for (key, value) in fields.iter() {
@@ -264,7 +270,7 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
                 "descending" | "favorites_first" | "show_hidden" if value.as_bool().is_some() => {
                     continue;
                 }
-                "descending" | "favorites_first" | "show_hidden" => BOOL.to_owned(),
+                "descending" | "favorites_first" | "show_hidden" => bool_expected(),
                 "group" => match value.as_str() {
                     Some(name) if GroupBy::parse(name).is_some() => continue,
                     _ => group_expected(),
@@ -274,40 +280,45 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
                     _ => layout_expected(),
                 },
                 "stores" | "not_stores" => {
-                    let ids = Store::ALL.map(Store::id).join(", ");
+                    let ids = Store::ALL.map(Store::id);
                     inspect_list(
                         &path,
                         value,
-                        &format!("a list of store ids: {ids}"),
+                        &text!("core-library-expected-stores", ids = names(&ids)),
                         |id| Store::from_id(id).is_some(),
                         inspection,
                     );
                     continue;
                 }
                 "platforms" | "not_platforms" => {
-                    let ids = Platform::ALL.map(Platform::id).join(", ");
+                    let ids = Platform::ALL.map(Platform::id);
                     inspect_list(
                         &path,
                         value,
-                        &format!("a list of platform ids: {ids}"),
+                        &text!("core-library-expected-platforms", ids = names(&ids)),
                         |id| Platform::from_id(id).is_some(),
                         inspection,
                     );
                     continue;
                 }
                 "tags" | "not_tags" => {
-                    inspect_list(&path, value, "a list of tag names", |_| true, inspection);
-                    continue;
-                }
-                "progress" | "not_progress" => {
-                    let keys = std::iter::once("none")
-                        .chain(Progress::ALL.map(Progress::as_str))
-                        .collect::<Vec<_>>()
-                        .join(", ");
                     inspect_list(
                         &path,
                         value,
-                        &format!("a list of progress keys: {keys}"),
+                        &text!("core-library-expected-tags"),
+                        |_| true,
+                        inspection,
+                    );
+                    continue;
+                }
+                "progress" | "not_progress" => {
+                    let keys: Vec<&str> = std::iter::once("none")
+                        .chain(Progress::ALL.map(Progress::as_str))
+                        .collect();
+                    inspect_list(
+                        &path,
+                        value,
+                        &text!("core-library-expected-progress", keys = names(&keys)),
                         |key| progress_filter(key).is_some(),
                         inspection,
                     );
@@ -330,15 +341,14 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
 fn inspect_list(
     path: &str,
     item: &Item,
-    expected: &str,
+    expected: &Text,
     known: impl Fn(&str) -> bool,
     inspection: &mut Inspection,
 ) {
-    let expected = format!("expected {expected}");
     let Some(array) = item.as_array() else {
         inspection
             .findings
-            .push(invalid(None, path, &expected, item));
+            .push(invalid(None, path, expected, item));
         return;
     };
     for value in array
@@ -347,7 +357,7 @@ fn inspect_list(
     {
         inspection
             .findings
-            .push(invalid(None, path, &expected, &Item::Value(value.clone())));
+            .push(invalid(None, path, expected, &Item::Value(value.clone())));
     }
 }
 
@@ -361,16 +371,19 @@ fn inspect_appearance(
     inspection: &mut Inspection,
 ) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["appearance"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["appearance"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (key, value) in table.iter() {
         let path = display_path(&["appearance", key]);
         let expected = match key {
             "follow_system" | "improve_readability" if value.as_bool().is_some() => continue,
-            "follow_system" | "improve_readability" => BOOL.to_owned(),
+            "follow_system" | "improve_readability" => bool_expected(),
             "motion" => match value.as_str() {
                 Some(name) if Motion::parse(name).is_some() => continue,
                 _ => expected_one_of(Motion::ALL.map(Motion::as_str)),
@@ -382,19 +395,17 @@ fn inspect_appearance(
                 {
                     continue;
                 }
-                _ => format!(
-                    "expected a whole number from {INTERFACE_SIZE_MIN} to {INTERFACE_SIZE_MAX}"
-                ),
+                _ => number_expected(INTERFACE_SIZE_MIN, INTERFACE_SIZE_MAX),
             },
             // Whether it's installed is the app's business, at launch.
             "font" => match value.as_str() {
                 Some(name) if !name.trim().is_empty() => continue,
-                _ => "expected a font family name".to_owned(),
+                _ => text!("core-library-expected-font"),
             },
             // Whether a catalog matches is each front end's business.
             "language" => match value.as_str() {
                 Some(tag) if crate::gog::language::validate(tag).is_ok() => continue,
-                _ => "expected a locale tag like en-US".to_owned(),
+                _ => text!("core-library-expected-language"),
             },
             "dark" | "light" | "theme" => {
                 let wanted = match key {
@@ -403,9 +414,12 @@ fn inspect_appearance(
                     _ => None,
                 };
                 let Some(id) = value.as_str() else {
-                    inspection
-                        .findings
-                        .push(invalid(None, &path, "expected a theme id", value));
+                    inspection.findings.push(invalid(
+                        None,
+                        &path,
+                        &text!("core-library-expected-theme-id"),
+                        value,
+                    ));
                     continue;
                 };
                 let themes = themes.get_or_insert_with(|| themes::list(paths));
@@ -427,16 +441,19 @@ fn inspect_appearance(
 
 fn inspect_desktop(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["desktop"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["desktop"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (key, value) in table.iter() {
         let path = display_path(&["desktop", key]);
         let expected = match key {
             "tray" if value.as_bool().is_some() => continue,
-            "tray" => BOOL.to_owned(),
+            "tray" => bool_expected(),
             "close" => match value.as_str() {
                 Some(name) if CloseWindow::parse(name).is_some() => continue,
                 _ => expected_one_of(CloseWindow::ALL.map(CloseWindow::as_str)),
@@ -462,20 +479,31 @@ fn inspect_desktop(item: &Item, inspection: &mut Inspection) {
 
 fn inspect_input(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["input"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["input"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (key, value) in table.iter() {
         let path = display_path(&["input", key]);
         match key {
             "controller" if value.as_bool().is_some() => {}
-            "controller" => inspection.findings.push(invalid(None, &path, BOOL, value)),
+            "controller" => inspection
+                .findings
+                .push(invalid(None, &path, &bool_expected(), value)),
             "gamecube_adapter" if value.as_bool().is_some() => {}
-            "gamecube_adapter" => inspection.findings.push(invalid(None, &path, BOOL, value)),
+            "gamecube_adapter" => {
+                inspection
+                    .findings
+                    .push(invalid(None, &path, &bool_expected(), value))
+            }
             "hint_bar" if value.as_bool().is_some() => {}
-            "hint_bar" => inspection.findings.push(invalid(None, &path, BOOL, value)),
+            "hint_bar" => inspection
+                .findings
+                .push(invalid(None, &path, &bool_expected(), value)),
             "buttons" => inspect_buttons(value, inspection),
             _ => inspection.findings.push(unknown(None, &path)),
         }
@@ -487,7 +515,7 @@ fn inspect_buttons(item: &Item, inspection: &mut Inspection) {
         inspection.findings.push(invalid(
             None,
             &display_path(&["input", "buttons"]),
-            TABLE,
+            &table_expected(),
             item,
         ));
         return;
@@ -507,42 +535,42 @@ fn inspect_buttons(item: &Item, inspection: &mut Inspection) {
 
 /// What's wrong with a theme id in a slot, as the "expected" half of a
 /// finding. None when the app can use it.
-fn theme_problem(themes: &Themes, id: &str, wanted: Option<ThemeKind>) -> Option<String> {
+fn theme_problem(themes: &Themes, id: &str, wanted: Option<ThemeKind>) -> Option<Text> {
     let kind = match id.strip_prefix(CUSTOM_PREFIX) {
         Some(custom) => {
             if let Some(theme) = themes.themes.iter().find(|theme| theme.id == custom) {
                 // A file with no usable kind reads as dark, as in the app.
                 theme.kind.unwrap_or(ThemeKind::Dark)
             } else if themes.invalid.iter().any(|theme| theme.id == custom) {
-                return Some(format!(
-                    "expected a theme file that can be read ({custom}.toml in themes/ can't)"
-                ));
+                return Some(text!("core-library-expected-theme-readable", id = custom));
             } else {
-                return Some(format!(
-                    "expected a theme file in themes/ ({custom}.toml is missing)"
-                ));
+                return Some(text!("core-library-expected-theme-file", id = custom));
             }
         }
         None => match themes::builtin_kind(id) {
             Some(kind) => kind,
             None => {
-                return Some(format!(
-                    "expected a built-in theme or {CUSTOM_PREFIX}<id> of a theme in themes/"
-                ));
+                return Some(text!("core-library-expected-theme", prefix = CUSTOM_PREFIX));
             }
         },
     };
     match wanted {
-        Some(wanted) if wanted != kind => Some(format!("expected a {} theme", wanted.as_str())),
+        Some(wanted) if wanted != kind => Some(text!(
+            "core-library-expected-theme-kind",
+            kind = wanted.as_str()
+        )),
         _ => None,
     }
 }
 
 fn inspect_environments(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["environments"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["environments"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (name, entry) in table.iter() {
@@ -556,9 +584,12 @@ fn inspect_environments(item: &Item, inspection: &mut Inspection) {
 
 fn inspect_steam(item: &Item, inspection: &mut Inspection) {
     let Some(table) = item.as_table_like() else {
-        inspection
-            .findings
-            .push(invalid(None, &display_path(&["steam"]), TABLE, item));
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["steam"]),
+            &table_expected(),
+            item,
+        ));
         return;
     };
     for (key, value) in table.iter() {
@@ -566,11 +597,12 @@ fn inspect_steam(item: &Item, inspection: &mut Inspection) {
             "games" => inspect_steam_games(value, inspection),
             "baselined" => inspect_baselined(value, inspection),
             "auto_import" if value.as_bool().is_some() => {}
-            "auto_import" => {
-                inspection
-                    .findings
-                    .push(invalid(None, &display_path(&["steam", key]), BOOL, value))
-            }
+            "auto_import" => inspection.findings.push(invalid(
+                None,
+                &display_path(&["steam", key]),
+                &bool_expected(),
+                value,
+            )),
             _ => inspection
                 .findings
                 .push(unknown(None, &display_path(&["steam", key]))),
@@ -583,7 +615,7 @@ fn inspect_steam_games(item: &Item, inspection: &mut Inspection) {
         inspection.findings.push(invalid(
             None,
             &display_path(&["steam", "games"]),
-            TABLE,
+            &table_expected(),
             item,
         ));
         return;
@@ -591,12 +623,12 @@ fn inspect_steam_games(item: &Item, inspection: &mut Inspection) {
     for (id, reason) in table.iter() {
         let path = display_path(&["steam", "games", id]);
         if !valid_app_id(id) {
-            let expected = "expected a Steam app id as the key";
+            let expected = text!("core-library-expected-app-id");
             inspection
                 .findings
-                .push(invalid(None, &path, expected, reason));
+                .push(invalid(None, &path, &expected, reason));
         } else if reason.as_str().and_then(Recorded::from_str).is_none() {
-            let expected = format!("expected one of {}", Recorded::NAMES);
+            let expected = expected_one_of(Recorded::ALL.map(Recorded::as_str));
             inspection
                 .findings
                 .push(invalid(None, &path, &expected, reason));
@@ -606,17 +638,17 @@ fn inspect_steam_games(item: &Item, inspection: &mut Inspection) {
 
 fn inspect_baselined(item: &Item, inspection: &mut Inspection) {
     let path = display_path(&["steam", "baselined"]);
-    let expected = "expected a list of folder paths";
+    let expected = text!("core-library-expected-folders");
     let Some(array) = item.as_array() else {
         inspection
             .findings
-            .push(invalid(None, &path, expected, item));
+            .push(invalid(None, &path, &expected, item));
         return;
     };
     for value in array.iter().filter(|value| value.as_str().is_none()) {
         inspection
             .findings
-            .push(invalid(None, &path, expected, &Item::Value(value.clone())));
+            .push(invalid(None, &path, &expected, &Item::Value(value.clone())));
     }
 }
 
@@ -626,7 +658,7 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
         inspection.findings.push(invalid(
             environment,
             &display_path(&["environments", name]),
-            TABLE,
+            &table_expected(),
             item,
         ));
         return;
@@ -635,11 +667,11 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
         let path = display_path(&["environments", name, key]);
         let expected = match key {
             "favorite" | "hidden" if value.as_bool().is_some() => continue,
-            "favorite" | "hidden" => BOOL,
+            "favorite" | "hidden" => bool_expected(),
             "added" if is_offset_datetime(value) => continue,
-            "added" => DATETIME,
+            "added" => text!("core-library-expected-date"),
             "id" if is_id(value) => continue,
-            "id" => ID,
+            "id" => text!("core-library-expected-id"),
             "progress" if value.as_str().and_then(Progress::parse).is_some() => continue,
             "progress" => {
                 let expected = expected_one_of(Progress::ALL.map(Progress::as_str));
@@ -650,9 +682,12 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
             }
             "notes" if value.as_str().is_some() => continue,
             "notes" => {
-                inspection
-                    .findings
-                    .push(invalid_cut(environment.clone(), &path, NOTES, value));
+                inspection.findings.push(invalid_cut(
+                    environment.clone(),
+                    &path,
+                    &text!("core-library-expected-text"),
+                    value,
+                ));
                 continue;
             }
             _ => {
@@ -664,7 +699,7 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
         };
         inspection
             .findings
-            .push(invalid(environment.clone(), &path, expected, value));
+            .push(invalid(environment.clone(), &path, &expected, value));
     }
 }
 
@@ -681,61 +716,79 @@ pub(super) fn is_offset_datetime(item: &Item) -> bool {
         .is_some_and(|value| value.date.is_some() && value.time.is_some() && value.offset.is_some())
 }
 
-pub(super) fn sort_expected() -> String {
+fn sort_expected() -> Text {
     expected_one_of(SortKey::ALL.map(sort_name))
 }
 
-fn random_expected() -> String {
+fn random_expected() -> Text {
     expected_one_of(RandomPool::ALL.map(RandomPool::as_str))
 }
 
-fn layout_expected() -> String {
+fn layout_expected() -> Text {
     expected_one_of(ViewLayout::ALL.map(ViewLayout::as_str))
 }
 
-fn group_expected() -> String {
+fn group_expected() -> Text {
     expected_one_of(GroupBy::ALL.map(GroupBy::as_str))
 }
 
-fn expected_one_of<const N: usize>(names: [&str; N]) -> String {
-    format!("expected one of {}", names.join(", "))
+fn expected_one_of<const N: usize>(keys: [&str; N]) -> Text {
+    text!("core-library-expected-one-of", keys = names(&keys))
 }
 
-fn invalid(environment: Option<String>, path: &str, expected: &str, found: &Item) -> Finding {
-    invalid_found(environment, path, expected, found_text(found))
+fn bool_expected() -> Text {
+    text!("core-library-expected-bool")
+}
+
+fn table_expected() -> Text {
+    text!("core-library-expected-table")
+}
+
+fn number_expected(least: impl ToArg, most: impl ToArg) -> Text {
+    text!("core-library-expected-number", least, most)
+}
+
+fn names(keys: &[&str]) -> List {
+    list(keys, text!("core-list-comma"))
+}
+
+fn invalid(environment: Option<String>, path: &str, expected: &Text, found: &Item) -> Finding {
+    invalid_found(environment, path, expected, found_text(found, usize::MAX))
 }
 
 /// `invalid` with the found value cut to `FOUND_MAX_CHARS`.
-fn invalid_cut(environment: Option<String>, path: &str, expected: &str, found: &Item) -> Finding {
-    let found = found_text(found);
-    let found = if found.chars().count() > FOUND_MAX_CHARS {
-        let cut: String = found.chars().take(FOUND_MAX_CHARS).collect();
-        format!("{cut}...")
-    } else {
-        found
-    };
-    invalid_found(environment, path, expected, found)
+fn invalid_cut(environment: Option<String>, path: &str, expected: &Text, found: &Item) -> Finding {
+    invalid_found(
+        environment,
+        path,
+        expected,
+        found_text(found, FOUND_MAX_CHARS),
+    )
 }
 
-fn found_text(found: &Item) -> String {
+/// A value as the file has it, or what's there in place of one. A value over
+/// `most` characters is cut.
+fn found_text(found: &Item, most: usize) -> Text {
     match found {
-        Item::Value(value) => value.to_string().trim().to_owned(),
-        Item::Table(_) => "a table".to_owned(),
-        Item::ArrayOfTables(_) => "an array of tables".to_owned(),
-        Item::None => "nothing".to_owned(),
+        Item::Value(value) => {
+            let value = value.to_string();
+            let value = value.trim();
+            match value.char_indices().nth(most) {
+                Some((end, _)) => Text::plain(format!("{}...", &value[..end])),
+                None => Text::plain(value),
+            }
+        }
+        Item::Table(_) => text!("core-library-found-table"),
+        Item::ArrayOfTables(_) => text!("core-library-found-tables"),
+        Item::None => text!("core-library-found-nothing"),
     }
 }
 
-fn invalid_found(
-    environment: Option<String>,
-    path: &str,
-    expected: &str,
-    found: String,
-) -> Finding {
+fn invalid_found(environment: Option<String>, path: &str, expected: &Text, found: Text) -> Finding {
     Finding {
         kind: FindingKind::FieldInvalid,
         environment,
-        message: Text::plain(format!("library.toml: {path}: {expected}, found {found}")),
+        message: text!("core-library-field-invalid", path, expected, found),
     }
 }
 
@@ -743,7 +796,7 @@ fn unknown(environment: Option<String>, path: &str) -> Finding {
     Finding {
         kind: FindingKind::KeyUnknown,
         environment,
-        message: Text::plain(format!("library.toml: {path}: unknown key, ignored")),
+        message: text!("core-library-key-unknown", path),
     }
 }
 
