@@ -104,6 +104,8 @@ core-gog-product-failed = Couldn't get GOG product details: { $error }
 core-gog-product-old = Couldn't refresh GOG product details: { $error }
 core-gog-product-unsaved = Couldn't save GOG product details: { $error }
 
+# A DLC. $name is what GOG calls it, and $id its number on GOG.
+core-gog-dlc-named = { $name } ({ $id })
 # A DLC with no name. $id is its number on GOG.
 core-gog-dlc-unnamed = DLC ({ $id })
 
@@ -122,8 +124,16 @@ core-gog-extras-canceled =
        *[logo] Skipped logo artwork: canceled.
     }
 
-core-gog-playtime-hours = Imported { $hours } h of GOG playtime.
-core-gog-playtime-minutes = Imported { $minutes } min of GOG playtime.
+core-gog-playtime-hours =
+    { $count ->
+        [one] Imported { $hours } h of GOG playtime.
+       *[other] Imported { $hours } h of GOG playtime.
+    }
+core-gog-playtime-minutes =
+    { $count ->
+        [one] Imported { $minutes } min of GOG playtime.
+       *[other] Imported { $minutes } min of GOG playtime.
+    }
 core-gog-playtime-not-logged-in = Skipped GOG playtime: not logged in to GOG.
 core-gog-playtime-none = GOG has no playtime for { $title }.
 core-gog-playtime-failed = Couldn't import GOG playtime: { $error }
@@ -208,6 +218,7 @@ core-gog-migrate-bad-task = { $info } has a play task wineo can't use: { $detail
 core-gog-migrate-task-no-path = it has no path
 core-gog-migrate-task-program = { $path } isn't a program in the game
 core-gog-migrate-task-outside = { $folder } is outside the game
+# $error is one of the messages in heroic-args.ftl.
 core-gog-migrate-task-arguments = its arguments can't be read ({ $error })
 # $names is a list of environments.
 core-gog-migrate-ambiguous = GOG game { $gog_id } matches more than one environment: { $names }.

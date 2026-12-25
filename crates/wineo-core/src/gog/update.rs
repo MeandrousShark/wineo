@@ -1054,11 +1054,7 @@ fn by_installer(
 
     let (base_installed, base_available) = match base(installed) {
         Some(base) if base.status == ProductStatus::Installed => {
-            let label = if details.title.is_empty() {
-                text!("core-gog-game", gog_id = installed.gog_id)
-            } else {
-                Text::plain(details.title.clone())
-            };
+            let label = game_label(details, installed);
             let (verdict, available) = compare_one(
                 os,
                 &label,
@@ -1285,6 +1281,15 @@ impl Tally {
     }
 }
 
+/// GOG's title for the game, or its number when it has none.
+fn game_label(details: &wineo_gog::Product, installed: &Installed) -> Text {
+    if details.title.is_empty() {
+        text!("core-gog-game", gog_id = installed.gog_id)
+    } else {
+        Text::plain(details.title.clone())
+    }
+}
+
 fn title_or(title: &str, fallback: impl FnOnce() -> String) -> String {
     if title.is_empty() {
         fallback()
@@ -1311,6 +1316,7 @@ fn by_build(
     read_only: bool,
 ) -> Result<Compared> {
     let label = title_or(&details.title, || format!("GOG game {}", installed.gog_id));
+    let shown = game_label(details, installed);
     let id = installed.gog_id;
     // A game GOG has no content system for answers 404, which leaves it to
     // its installers, as installing picks them.
@@ -1469,7 +1475,7 @@ fn by_build(
                     Err(error) => warnings.push(
                         text!(
                             "core-gog-dlc-update-unknown",
-                            label,
+                            label = shown,
                             error = Message::of(&error)
                         )
                         .into(),

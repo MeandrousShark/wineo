@@ -27,7 +27,7 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::stats::{self, Imported};
 use crate::steamgriddb::{Api, download_image};
-use crate::text::{Message, Text, fail, list, text};
+use crate::text::{Message, Text, count, fail, list, text};
 
 #[derive(Debug)]
 pub enum ExtrasError {
@@ -145,9 +145,11 @@ pub(crate) fn added_line(source: &str, kinds: &[Kind]) -> Option<Text> {
 /// In whole hours, or minutes for under an hour.
 fn playtime_line(seconds: i64) -> Text {
     if seconds >= 3600 {
-        text!("core-gog-playtime-hours", hours = (seconds + 1800) / 3600)
+        let hours = (seconds + 1800) / 3600;
+        text!("core-gog-playtime-hours", count = count(hours.unsigned_abs()), hours)
     } else {
-        text!("core-gog-playtime-minutes", minutes = seconds / 60)
+        let minutes = seconds / 60;
+        text!("core-gog-playtime-minutes", count = count(minutes.unsigned_abs()), minutes)
     }
 }
 

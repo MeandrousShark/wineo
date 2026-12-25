@@ -100,8 +100,7 @@ fn shown_name(name: Option<&str>) -> Option<&str> {
 /// With no name the label is `DLC (ID)`.
 pub fn dlc_label(base_title: &str, id: u64, name: Option<&str>) -> Text {
     match short_name(base_title, name) {
-        // Only what GOG calls it.
-        Some(short) => Text::plain(format!("{short} ({id})")),
+        Some(short) => text!("core-gog-dlc-named", name = short, id),
         None => text!("core-gog-dlc-unnamed", id),
     }
 }
