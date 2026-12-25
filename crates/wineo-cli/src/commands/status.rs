@@ -217,7 +217,12 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     if let Some(emulation) = &report.emulation {
         for key in Key::ALL {
             if let Some(value) = key.value(emulation) {
-                lines.push(label_line(key.name(), &one_line(&value)));
+                // The whole name is wider than the column.
+                let label = match key {
+                    Key::AspectRatio => "aspect",
+                    key => key.name(),
+                };
+                lines.push(label_line(label, &one_line(&value)));
             }
         }
         for (name, value) in &emulation.options {

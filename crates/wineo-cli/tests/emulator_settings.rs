@@ -156,6 +156,48 @@ fn a_second_start_leaves_a_running_retroarchs_file_alone() {
 }
 
 #[test]
+fn another_target_running_leaves_the_file_alone() {
+    let game = Game::retroarch("vsync = true");
+    let config = game.f.config_dir().join("environments/prime.toml");
+    let tool = format!(
+        "{}default = true\n[targets.tool]\nexe = \"{}\"\n",
+        game.config(),
+        game.exe.display()
+    );
+    fs::write(config, tool).unwrap();
+    assert_success(&game.f.run(&["start", "prime"]));
+    game.given();
+    assert_success(&game.f.run(&["stop", "prime"]));
+    let before = fs::read_to_string(game.settings_file()).unwrap();
+
+    assert_success(&game.f.run(&["start", "prime", "--target", "tool"]));
+    game.given();
+    assert_success(&game.f.run(&["set", "prime", "emulation.vsync=false"]));
+    for command in ["start", "run"] {
+        let output = game.f.run(&[command, "prime"]);
+        refused(
+            &output,
+            "prime is already running target `tool`, stop it before starting `game`",
+        );
+        assert_eq!(fs::read_to_string(game.settings_file()).unwrap(), before);
+    }
+    assert_success(&game.f.run(&["stop", "prime"]));
+}
+
+#[test]
+fn a_retroarch_game_without_settings_starts_twice_as_it_always_did() {
+    let game = Game::retroarch("");
+    assert_success(&game.f.run(&["start", "prime"]));
+    assert_eq!(game.given(), ["-L", "/c.so", "/roms/a.rvz"]);
+    let again = game.f.run(&["start", "prime"]);
+    assert_success(&again);
+    assert_eq!(stderr(&again), "prime is already running\n");
+    refused(&game.f.run(&["run", "prime"]), "prime is already running");
+    assert!(!game.settings_file().exists());
+    assert_success(&game.f.run(&["stop", "prime"]));
+}
+
+#[test]
 fn a_start_warns_of_an_ignored_setting_and_goes_on() {
     let game = Game::dolphin("resolution = 40\nvsync = true");
     let started = game.f.run(&["start", "prime"]);
@@ -177,12 +219,13 @@ fn set_writes_settings_and_options_and_status_lists_them() {
         "prime",
         "emulation.resolution=4",
         "emulation.vsync=false",
+        "emulation.aspect_ratio=4:3",
         "emulation.options.Graphics.Settings.wideScreenHack=True",
     ]));
     let config = game.config();
     assert!(
         config.contains(
-            "rom = \"/roms/a.rvz\"\nresolution = 4\nvsync = false\n\n[emulation.options]\n\"Graphics.Settings.wideScreenHack\" = \"True\"\n"
+            "rom = \"/roms/a.rvz\"\nresolution = 4\nvsync = false\naspect_ratio = \"4:3\"\n\n[emulation.options]\n\"Graphics.Settings.wideScreenHack\" = \"True\"\n"
         ),
         "{config}"
     );
@@ -190,7 +233,7 @@ fn set_writes_settings_and_options_and_status_lists_them() {
     let start = status.find("  resolution").expect("the settings");
     assert_eq!(
         status[start..],
-        *"  resolution  4\n  vsync       false\n  options     Graphics.Settings.wideScreenHack=True\n"
+        *"  resolution  4\n  aspect      4:3\n  vsync       false\n  options     Graphics.Settings.wideScreenHack=True\n"
     );
     for args in [&["status", "prime", "--json"][..], &["list", "--json"]] {
         let json: serde_json::Value = serde_json::from_str(&stdout(&game.f.run(args))).unwrap();
@@ -203,7 +246,7 @@ fn set_writes_settings_and_options_and_status_lists_them() {
                 "rom": "/roms/a.rvz",
                 "resolution": 4,
                 "renderer": null,
-                "aspect_ratio": null,
+                "aspect_ratio": "4:3",
                 "vsync": false,
                 "options": { "Graphics.Settings.wideScreenHack": "True" },
             })
@@ -213,7 +256,7 @@ fn set_writes_settings_and_options_and_status_lists_them() {
     let config = game.config();
     refused(
         &game.f.run(&["set", "prime", "emulation.emulator=mgba"]),
-        "mgba would ignore some of this game's settings. Add --unset emulation.resolution --unset emulation.vsync --unset emulation.options.Graphics.Settings.wideScreenHack.",
+        "mgba would ignore some of this game's settings. Add --unset emulation.resolution --unset emulation.aspect_ratio --unset emulation.vsync --unset emulation.options.Graphics.Settings.wideScreenHack.",
     );
     refused(
         &game.f.run(&["set", "prime", "emulation.resolution=13"]),
@@ -228,6 +271,8 @@ fn set_writes_settings_and_options_and_status_lists_them() {
         "emulation.resolution",
         "--unset",
         "emulation.vsync",
+        "--unset",
+        "emulation.aspect_ratio",
         "--unset",
         "emulation.options.Graphics.Settings.wideScreenHack",
     ]));
