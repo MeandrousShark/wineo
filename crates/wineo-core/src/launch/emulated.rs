@@ -1,14 +1,13 @@
 //! Puts one emulated game's own settings into its launch. The config and
 //! the target in it are never changed.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use super::orchestration::refuse_running;
 use super::{Host, Launch, LaunchEvent, Overrides, resolve_target};
 use crate::config::{Emulation, GlobalConfig};
 use crate::emulator::{
-    Applied, Emulator, Place, Settings, dolphin_args, flatpak_share_at, folder_share,
-    retroarch_args, retroarch_file,
+    Applied, Emulator, Place, Settings, dolphin_args, folder_share, retroarch_args, retroarch_file,
 };
 use crate::environment::Environment;
 use crate::error::Result;
@@ -39,7 +38,8 @@ pub(super) fn apply_settings(
     }
     let mut warn = |text: Text| events(LaunchEvent::Warning(text.into()));
     let emulator = Emulator::from_config(&emulation.emulator);
-    let place = find_place(paths, emulation, &launch.args, Some(&launch.cwd));
+    let exe = exe.to_string_lossy();
+    let place = find_place(paths, emulation, &exe, &launch.args, Some(&launch.cwd));
     // Another target without a place, like a settings tool, isn't the game.
     let main = resolve_target(environment, None)
         .is_ok_and(|(name, _)| Some(name) == launch.target.as_deref());
@@ -67,21 +67,22 @@ pub(super) fn apply_settings(
         Some(Place::Dolphin { at, renderer }) => {
             launch.args = dolphin_args(&launch.args, at, renderer, &settings.applied);
         }
-        Some(Place::RetroArch { core, append }) => {
+        Some(Place::RetroArch {
+            core,
+            append,
+            share,
+        }) => {
             // The running game may still read its file.
             refuse_running(
                 &Runtime::new(paths, name),
                 name,
                 launch.target.as_deref().unwrap_or_default(),
             )?;
-            let exe = exe.to_string_lossy();
             match for_retroarch(
                 paths,
                 name,
-                &exe,
                 &launch.args,
-                core,
-                append,
+                (core, append, share),
                 &settings.applied,
             ) {
                 Ok(args) => launch.args = args,
@@ -97,10 +98,8 @@ pub(super) fn apply_settings(
 fn for_retroarch(
     paths: &Paths,
     name: &str,
-    exe: &str,
     args: &[String],
-    core: usize,
-    append: Option<usize>,
+    (core, append, share_at): (usize, Option<usize>, Option<usize>),
     applied: &[Applied],
 ) -> std::result::Result<Vec<String>, Text> {
     let path = paths.runtime_dir(name).join(RETROARCH_FILE);
@@ -111,7 +110,6 @@ fn for_retroarch(
         .to_str()
         .filter(|path| !path.contains('|'))
         .ok_or_else(|| unusable(&path))?;
-    let share_at = flatpak_share_at(exe, args, core);
     let mut shares = Vec::new();
     if share_at.is_some() {
         shares.push(folder_share(dir).ok_or_else(|| unusable(dir))?);
@@ -144,11 +142,12 @@ fn for_retroarch(
     Ok(args)
 }
 
-/// Where `args`, run in `cwd`, take the game's settings. The ROM in them is
+/// Where `exe` with `args`, run in `cwd`, takes the game's settings. The ROM in them is
 /// `[emulation] rom`, or leads to the same place.
 fn find_place(
     paths: &Paths,
     emulation: &Emulation,
+    exe: &str,
     args: &[String],
     cwd: Option<&Path>,
 ) -> Option<Place> {
@@ -158,18 +157,23 @@ fn find_place(
         if arg.is_empty() {
             return false;
         }
-        let arg = Path::new(arg);
-        if arg == rom {
-            return true;
-        }
         let full = match cwd {
-            _ if arg.is_absolute() => arg.to_owned(),
             Some(cwd) => cwd.join(arg),
+            None if Path::new(arg).is_absolute() => PathBuf::from(arg),
             None => return false,
         };
+        // A game that's gone is still the same path.
+        if full == rom {
+            return true;
+        }
         real.is_some() && full.canonicalize().ok() == real
     };
-    Place::find(Emulator::from_config(&emulation.emulator), args, is_rom)
+    Place::find(
+        Emulator::from_config(&emulation.emulator),
+        exe,
+        args,
+        is_rom,
+    )
 }
 
 /// The default target when it has no place for settings that would apply,
@@ -184,11 +188,16 @@ pub(crate) fn default_without_place<'a>(
         return None;
     }
     let (name, target) = resolve_target(environment, None).ok()?;
-    // A target that can't start has a problem of its own.
-    let cwd = Launch::target(paths, global, environment, &Overrides::default())
-        .ok()
-        .map(|launch| launch.cwd);
-    find_place(paths, emulation, &target.args, cwd.as_deref())
+    // One that can't start has a problem of its own, and still has the folder
+    // it names.
+    let cwd = match Launch::target(paths, global, environment, &Overrides::default()) {
+        Ok(launch) => Some(launch.cwd),
+        Err(_) => target
+            .cwd
+            .as_deref()
+            .and_then(|cwd| paths.config_path(cwd).ok()),
+    };
+    find_place(paths, emulation, &target.exe, &target.args, cwd.as_deref())
         .is_none()
         .then(|| {
             let emulator = Emulator::from_config(&emulation.emulator);

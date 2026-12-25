@@ -13,10 +13,14 @@ fn setting(name: &str, value: &str) -> Applied {
     }
 }
 
-/// `line` with a resolution and a renderer for Dolphin, whose game is ROM.
 fn dolphin(line: &str) -> Option<String> {
+    dolphin_in("script", line)
+}
+
+/// `line` with a resolution and a renderer for Dolphin, whose game is ROM.
+fn dolphin_in(exe: &str, line: &str) -> Option<String> {
     let args = words(line);
-    let place = Place::find(Emulator::Dolphin, &args, |arg| arg == "ROM")?;
+    let place = Place::find(Emulator::Dolphin, exe, &args, |arg| arg == "ROM")?;
     let Place::Dolphin { at, renderer } = place else {
         panic!("{place:?}");
     };
@@ -141,7 +145,7 @@ fn a_target_that_does_not_run_the_game_has_no_place() {
     let every: Vec<String> = words("-L core -e ROM ROM");
     for emulator in Emulator::BUILT_IN.into_iter().chain([Emulator::Other]) {
         assert_eq!(
-            Place::find(emulator, &every, |arg| arg == "ROM").is_some(),
+            Place::find(emulator, "script", &every, |arg| arg == "ROM").is_some(),
             emulator.takes_settings(),
             "{emulator:?}"
         );
@@ -149,9 +153,13 @@ fn a_target_that_does_not_run_the_game_has_no_place() {
 }
 
 fn retroarch(line: &str) -> Option<String> {
+    retroarch_in("script", line)
+}
+
+fn retroarch_in(exe: &str, line: &str) -> Option<String> {
     let args = words(line);
-    let place = Place::find(Emulator::RetroArch, &args, |arg| arg == "ROM")?;
-    let Place::RetroArch { core, append } = place else {
+    let place = Place::find(Emulator::RetroArch, exe, &args, |arg| arg == "ROM")?;
+    let Place::RetroArch { core, append, .. } = place else {
         panic!("{place:?}");
     };
     Some(retroarch_args(&args, core, append, "FILE").join(" "))
@@ -239,12 +247,13 @@ fn a_flatpaks_folder_is_shared_before_its_app() {
         ),
         ("retroarch", "-L core ROM".to_owned(), None),
         ("flatpak", format!("info {app} -L core ROM"), None),
-        // Only what comes before the core can be the sandbox it runs in.
-        ("retroarch", format!("-L core ROM flatpak run {app}"), None),
     ] {
         let args = words(&line);
-        let core = args.iter().position(|arg| arg == "-L").unwrap();
-        assert_eq!(flatpak_share_at(exe, &args, core), expected, "{exe} {line}");
+        let place = Place::find(Emulator::RetroArch, exe, &args, |arg| arg == "ROM");
+        let Some(Place::RetroArch { share, .. }) = place else {
+            panic!("{exe} {line}: {place:?}");
+        };
+        assert_eq!(share, expected, "{exe} {line}");
     }
 }
 
@@ -256,5 +265,135 @@ fn retroarchs_file_has_each_setting_once_and_never_saves() {
             setting("video_font", " a #b ")
         ]),
         "video_driver = \"gl\"\nvideo_font = \" a #b \"\nconfig_save_on_exit = \"false\"\n"
+    );
+}
+
+/// `front` is only what's before Dolphin's own arguments: nothing in it is
+/// read as Dolphin's, and it comes out as it was.
+#[test]
+fn what_is_in_front_of_dolphin_keeps_its_own_options() {
+    let app = "org.DolphinEmu.dolphin-emu";
+    for (exe, front) in [
+        ("flatpak", format!("-v run {app}")),
+        ("flatpak", format!("run -v {app}")),
+        ("flatpak", format!("-vv run {app}")),
+        ("flatpak", format!("run -v -- {app}")),
+        ("flatpak", format!("run --env -C --cwd A.B.C=1 {app}")),
+        ("gamemoderun", format!("-v x -C a=b flatpak -v run {app}")),
+        ("env", "-v dolphin-emu".to_owned()),
+        ("env", "-C dir=1 dolphin-emu".to_owned()),
+        ("env", "-C dir=1 /opt/bin/dolphin-emu".to_owned()),
+        ("env", "-v -C dir=1 /opt/Dolphin-2609.AppImage".to_owned()),
+        ("wrapper", "--config=a=b -- dolphin-emu".to_owned()),
+        ("wrapper", "--config=a=b -v x -- mine.sh".to_owned()),
+        ("wrapper", "-- -v x -C a=b -- mine.sh".to_owned()),
+        ("wrapper", "-e ROM -- dolphin-emu".to_owned()),
+    ] {
+        for (own, expected) in [
+            ("-b -e ROM", format!("-b {BOTH} -e ROM")),
+            (
+                "-v Vulkan -C A.B.C=1 -e ROM",
+                format!("-v Vulkan {ONE} -C A.B.C=1 -e ROM"),
+            ),
+        ] {
+            assert_eq!(
+                dolphin_in(exe, &format!("{front} {own}")),
+                Some(format!("{front} {expected}")),
+                "{exe} {front} {own}"
+            );
+        }
+    }
+    // The program is the target's own.
+    for exe in [
+        "dolphin-emu",
+        "/usr/bin/dolphin-emu",
+        "/opt/Dolphin.AppImage",
+        "script",
+    ] {
+        assert_eq!(
+            dolphin_in(exe, "-b -e ROM"),
+            Some(format!("-b {BOTH} -e ROM"))
+        );
+    }
+    // A folder is never one of Dolphin's options, even with no `--`.
+    assert_eq!(
+        dolphin_in("env", "-C /srv mine.sh -b -e ROM"),
+        Some(format!("-C /srv mine.sh -b {BOTH} -e ROM"))
+    );
+    // Past its `--`, Dolphin reads no options.
+    assert_eq!(
+        dolphin_in("dolphin-emu", "-e ROM -- -v Vulkan"),
+        Some(format!("{BOTH} -e ROM -- -v Vulkan"))
+    );
+}
+
+#[test]
+fn what_is_in_front_of_retroarch_keeps_its_own_options() {
+    let app = "org.libretro.RetroArch";
+    for (exe, front) in [
+        ("wrapper", "-L /tmp/w.log -- retroarch".to_owned()),
+        ("wrapper", "--appendconfig w.cfg -- retroarch".to_owned()),
+        (
+            "wrapper",
+            "-L /tmp/w.log --appendconfig w.cfg -- mine.sh".to_owned(),
+        ),
+        ("wrapper", "-- inner -L x -- mine.sh".to_owned()),
+        ("wrapper", "retroarch -L x /opt/bin/retroarch".to_owned()),
+        ("setarch", "-L retroarch".to_owned()),
+        ("setarch", "-L /opt/RetroArch.AppImage".to_owned()),
+        ("flatpak", format!("run --filesystem ROM {app}")),
+        ("flatpak", format!("run --env --appendconfig=x {app}")),
+        (
+            "wrapper",
+            format!("-L x --appendconfig y flatpak run {app}"),
+        ),
+    ] {
+        for (own, expected) in [
+            ("-L core ROM", "--appendconfig FILE -L core ROM"),
+            ("-L core -- ROM", "--appendconfig FILE -L core -- ROM"),
+            (
+                "--appendconfig q -L core ROM",
+                "--appendconfig q|FILE -L core ROM",
+            ),
+        ] {
+            assert_eq!(
+                retroarch_in(exe, &format!("{front} {own}")),
+                Some(format!("{front} {expected}")),
+                "{exe} {front} {own}"
+            );
+        }
+    }
+    for exe in ["retroarch", "/usr/bin/retroarch", "/opt/RetroArch.AppImage"] {
+        assert_eq!(
+            retroarch_in(exe, "-L core -- ROM --appendconfig x").as_deref(),
+            Some("--appendconfig FILE -L core -- ROM --appendconfig x")
+        );
+    }
+}
+
+/// What a Flatpak is given for itself never makes up for what its app isn't.
+#[test]
+fn a_flatpak_that_does_not_run_the_game_has_no_place() {
+    assert_eq!(
+        retroarch_in(
+            "flatpak",
+            "run --filesystem ROM org.libretro.RetroArch -L core.so"
+        ),
+        None
+    );
+    assert_eq!(
+        dolphin_in(
+            "flatpak",
+            "run --env -e --cwd ROM org.DolphinEmu.dolphin-emu -b"
+        ),
+        None
+    );
+    // Nor does what's in front of it.
+    assert_eq!(
+        retroarch_in(
+            "retroarch",
+            "-L core ROM flatpak run org.libretro.RetroArch"
+        ),
+        None
     );
 }

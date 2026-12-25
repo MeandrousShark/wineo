@@ -950,6 +950,20 @@ fn an_emulated_games_ignored_settings_are_warnings() {
         f.root.display()
     );
     assert_eq!(check("resolution = 4", &near), none);
+    // The folder still counts when the target can't start.
+    fs::remove_file(&emulator).unwrap();
+    let report = {
+        f.native(
+            "prime",
+            &format!(
+                "[emulation]\nemulator = 'dolphin'\nrom = '{}'\nresolution = 4\n{}",
+                rom.display(),
+                near.replace("EXE", &emulator.display().to_string())
+            ),
+        );
+        f.check()
+    };
+    assert_eq!(codes(&report), [Code::NativeExeInvalid]);
 }
 
 #[test]

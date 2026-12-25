@@ -15,7 +15,7 @@ pub(crate) use build::folder_share;
 pub use build::{TargetCommand, build_target, custom_target, retroarch_target};
 pub use install::{Install, installs, pick_file};
 pub use place::Place;
-pub(crate) use place::{dolphin_args, flatpak_share_at, retroarch_args, retroarch_file};
+pub(crate) use place::{dolphin_args, retroarch_args, retroarch_file};
 pub(crate) use retroarch::quit_file_warning;
 pub use retroarch::{
     Core, CoreFolders, CoreInfo, core_folders, cores, flatpak_cores_dir, parse_info, quit_file,

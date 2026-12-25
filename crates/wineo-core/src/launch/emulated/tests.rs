@@ -6,8 +6,10 @@ use std::path::PathBuf;
 use super::*;
 use crate::cancel::Token;
 use crate::emulator::{Core, Install, build_target, quit_file, retroarch_target};
+use crate::error::Error;
 use crate::hooks::Output;
 use crate::launch::prepare;
+use crate::runtime::{RunMode, RunState};
 use crate::test_script::write_script;
 
 /// A home folder with a ROM and a program that stands for any emulator.
@@ -273,7 +275,10 @@ fn a_launch_with_nothing_to_apply_is_what_the_import_wrote() {
         info: None,
     };
     let install = Install::File(game.home.join("emulator"));
-    for emulator in Emulator::BUILT_IN {
+    let built_in = Emulator::BUILT_IN.map(|emulator| (emulator.id(), emulator));
+    // The other two run what Dolphin's import would write.
+    let other = [("custom", Emulator::Dolphin), ("eden", Emulator::Dolphin)];
+    for (id, emulator) in built_in.into_iter().chain(other) {
         let args = if emulator == Emulator::RetroArch {
             retroarch_target(&install, &core, &game.rom, true, &quit_file(&game.paths))
         } else {
@@ -286,25 +291,20 @@ fn a_launch_with_nothing_to_apply_is_what_the_import_wrote() {
             "",
             "resolution = 40\nrenderer = 'metal'\naspect_ratio = '1'\n[emulation.options]\n'a b' = 'c'\nconfig_save_on_exit = 'true'\n",
         ] {
-            game.write(emulator.id(), settings, "emulator", &given);
+            game.write(id, settings, "emulator", &given);
             let (launched, warnings) = game.launch();
-            assert_eq!(launched, args, "{emulator:?}: {settings}");
+            assert_eq!(launched, args, "{id}: {settings}");
             assert_eq!(
                 warnings.len(),
                 if settings.is_empty() { 0 } else { 5 },
                 "{warnings:?}"
             );
-            assert!(!game.file().parent().unwrap().exists(), "{emulator:?}");
+            assert!(!game.file().parent().unwrap().exists(), "{id}");
         }
-        if !emulator.takes_settings() {
-            game.write(
-                emulator.id(),
-                &format!("{EVERY}{OPTIONS}"),
-                "emulator",
-                &given,
-            );
+        if !Emulator::from_config(id).takes_settings() {
+            game.write(id, &format!("{EVERY}{OPTIONS}"), "emulator", &given);
             let (launched, warnings) = game.launch();
-            assert_eq!(launched, args, "{emulator:?}");
+            assert_eq!(launched, args, "{id}");
             assert_eq!(warnings.len(), 6, "{warnings:?}");
         }
     }
@@ -445,6 +445,8 @@ fn the_rom_is_known_by_where_it_leads() {
             game.home.join("roms/gone.rvz").to_str().unwrap(),
         ),
         (game.rom(), "link.rvz"),
+        // Gone, but named from the folder it runs in.
+        ("~/roms/gone.rvz", "roms/gone.rvz"),
     ] {
         game.write_text(&text(rom, arg));
         assert_eq!(game.args(), expected(arg), "{rom} {arg}");
@@ -457,6 +459,7 @@ fn the_rom_is_known_by_where_it_leads() {
         (game.rom(), other),
         ("~/roms/gone.rvz", other),
         ("~/roms/gone.rvz", "/gone.rvz"),
+        ("~/roms/gone.rvz", "gone.rvz"),
     ] {
         game.write_text(&text(rom, arg));
         let (args, warnings) = game.launch();
@@ -582,14 +585,46 @@ fn a_running_games_file_is_left_alone() {
         .unwrap();
     let err = game.prepare(&Overrides::default()).unwrap_err();
     assert!(
-        matches!(
-            err.downcast_ref(),
-            Some(crate::error::Error::AlreadyRunning(_))
-        ),
+        matches!(err.downcast_ref(), Some(Error::AlreadyRunning(_))),
         "{err}"
     );
     assert_eq!(game.contents(), before);
+
+    // The same with another target running, which is what's said then.
+    let state = RunState::running(
+        RunMode::Detached,
+        "tool".to_owned(),
+        std::process::id(),
+        None,
+        &Overrides::default(),
+    );
+    Runtime::new(&game.paths, "game")
+        .write_state(&state)
+        .unwrap();
+    let err = game.prepare(&Overrides::default()).unwrap_err();
+    let Some(Error::DifferentTargetRunning {
+        running, requested, ..
+    }) = err.downcast_ref()
+    else {
+        panic!("{err}");
+    };
+    assert_eq!((running.as_str(), requested.as_str()), ("tool", "game"));
+    assert_eq!(game.contents(), before);
+    // Left there without its lock, it would be a lost run.
+    fs::remove_file(game.paths.runtime_dir("game").join("state.toml")).unwrap();
     drop(lock);
     game.args();
     assert_ne!(game.contents(), before);
+}
+
+#[test]
+fn a_flatpaks_own_options_never_reach_the_emulator() {
+    let game = Game::new();
+    let app = "org.DolphinEmu.dolphin-emu";
+    let front = ["-v", "run", app, "-b"];
+    let given: Vec<&str> = front.into_iter().chain(["-e", game.rom()]).collect();
+    game.write("dolphin", "renderer = 'opengl'", "flatpak", &given);
+    let args = game.args();
+    assert_eq!(args[..4], front);
+    assert_eq!(args[4..6], ["-C", "Dolphin.Core.GFXBackend=OGL"]);
 }

@@ -1,6 +1,8 @@
 //! Where a target's arguments take the game's own settings, and how each
 //! emulator is given them.
 
+use std::path::Path;
+
 use super::settings::DOLPHIN_BACKEND;
 use super::{Applied, Emulator, flatpak_app_index};
 use crate::text::{Text, text};
@@ -29,7 +31,8 @@ fn option_at<'a>(
 }
 
 /// Where a target's arguments take the settings: the shape wineo's import
-/// writes, wherever it starts, so a Flatpak or a script in front is fine.
+/// writes, with a Flatpak or a wrapper in front or not. Each index is into
+/// the arguments.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Dolphin {
@@ -42,50 +45,85 @@ pub enum Place {
         core: usize,
         /// The last `--appendconfig`, the only one RetroArch reads.
         append: Option<usize>,
+        /// Where a Flatpak takes the folder it has to read.
+        share: Option<usize>,
     },
 }
 
+/// Whether `word` runs `emulator`, going by its name.
+fn is_program(emulator: Emulator, word: &str) -> bool {
+    word.ends_with(".AppImage")
+        || Path::new(word)
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| emulator.path_names().contains(&name))
+}
+
 impl Place {
-    /// None when `args` don't run the game in `emulator` in that shape.
-    /// `is_rom` says whether an argument is the game's rom.
+    /// None when `exe` with `args` doesn't run the game in `emulator` in that
+    /// shape. `is_rom` says whether an argument is the game's rom.
+    ///
+    /// What's in front of the emulator can have a `-v`, `-C`, or `-L` of its
+    /// own, so the emulator's arguments start, in this order: after a
+    /// Flatpak's app, after the emulator's program, after a wrapper's `--`,
+    /// or at the beginning. A script with options by the same names, no
+    /// `--`, and a program wineo can't tell by name is a known limit: its
+    /// options are taken for the emulator's.
     pub fn find(
         emulator: Emulator,
+        exe: &str,
         args: &[String],
         is_rom: impl Fn(&str) -> bool,
     ) -> Option<Self> {
-        match emulator {
-            Emulator::Dolphin => Self::dolphin(args, is_rom),
-            Emulator::RetroArch => Self::retroarch(args, is_rom),
+        let from = |start: usize| match emulator {
+            Emulator::Dolphin => Self::dolphin(args, start, &is_rom),
+            Emulator::RetroArch => Self::retroarch(args, start, &is_rom),
             _ => None,
+        };
+        // `words[at]` is right before `args[at]`.
+        let words: Vec<&str> = std::iter::once(exe)
+            .chain(args.iter().map(String::as_str))
+            .collect();
+        let app = words
+            .iter()
+            .enumerate()
+            .find_map(|(at, word)| Some(at + flatpak_app_index(word, &args[at..])?));
+        if let Some(app) = app {
+            // With a `--` before it, this starts at the id, which is no option.
+            let mut place = from(app + 1)?;
+            if let Self::RetroArch { share, .. } = &mut place {
+                *share = Some(app);
+            }
+            return Some(place);
         }
+        let last = |starts: &dyn Fn(&str) -> bool| {
+            (0..words.len())
+                .rev()
+                .filter(|at| starts(words[*at]))
+                .find_map(from)
+        };
+        last(&|word| is_program(emulator, word))
+            .or_else(|| last(&|word| word == "--"))
+            .or_else(|| from(0))
     }
 
-    fn dolphin(args: &[String], is_rom: impl Fn(&str) -> bool) -> Option<Self> {
+    fn dolphin(args: &[String], start: usize, is_rom: &dyn Fn(&str) -> bool) -> Option<Self> {
         let (mut exec, mut config, mut renderer) = (None, None, false);
-        let mut at = 0;
-        while at < args.len() {
-            // One before `-e` belongs to a script in front.
-            if args[at] == "--" && exec.is_some() {
-                break;
-            }
+        let mut at = start;
+        while at < args.len() && args[at] != "--" {
             let mut used = 1;
             if let Some((value, length)) = option_at(args, at, Some("-C"), "--config") {
-                // Not `env -C DIR` in front of the emulator.
-                if value
-                    .split_once('=')
-                    .is_some_and(|(name, _)| !name.is_empty() && !name.contains('/'))
-                {
+                // Dolphin ignores any other, so it can be a script's.
+                if value.contains('=') {
                     config = config.or(Some(at));
-                    used = length;
                 }
+                used = length;
             } else if let Some((value, length)) = option_at(args, at, Some("-e"), "--exec") {
                 if is_rom(value) {
                     exec = exec.or(Some(at));
-                    used = length;
                 }
-            } else if let Some((value, length)) = option_at(args, at, Some("-v"), "--video_backend")
-                && !value.starts_with('-')
-            {
+                used = length;
+            } else if let Some((_, length)) = option_at(args, at, Some("-v"), "--video_backend") {
                 renderer = true;
                 used = length;
             }
@@ -98,10 +136,10 @@ impl Place {
         })
     }
 
-    fn retroarch(args: &[String], is_rom: impl Fn(&str) -> bool) -> Option<Self> {
+    fn retroarch(args: &[String], start: usize, is_rom: &dyn Fn(&str) -> bool) -> Option<Self> {
         let (mut core, mut append, mut rom) = (None, None, false);
         let mut options = true;
-        let mut at = 0;
+        let mut at = start;
         while at < args.len() {
             let mut used = 1;
             if options && let Some((_, length)) = option_at(args, at, Some("-L"), "--libretro") {
@@ -111,7 +149,7 @@ impl Place {
             {
                 append = Some(at);
                 used = length;
-            } else if args[at] == "--" && core.is_some() {
+            } else if args[at] == "--" {
                 options = false;
             } else if is_rom(&args[at]) {
                 rom = true;
@@ -119,7 +157,11 @@ impl Place {
             at += used;
         }
         let core = core?;
-        rom.then_some(Self::RetroArch { core, append })
+        rom.then_some(Self::RetroArch {
+            core,
+            append,
+            share: None,
+        })
     }
 
     /// Why a target has no place, as part of a sentence with no full stop.
@@ -180,16 +222,6 @@ pub(crate) fn retroarch_args(
         }
     }
     args
-}
-
-/// Where `--filesystem` goes when `exe` and `args` are, or lead to, a
-/// `flatpak run` before `end`: right before the app's id.
-pub(crate) fn flatpak_share_at(exe: &str, args: &[String], end: usize) -> Option<usize> {
-    std::iter::once(exe)
-        .chain(args[..end].iter().map(String::as_str))
-        .enumerate()
-        .find_map(|(at, word)| Some(at + flatpak_app_index(word, &args[at..])?))
-        .filter(|at| *at < end)
 }
 
 /// The file RetroArch appends to its config for the game. A line needs the
