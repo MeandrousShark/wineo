@@ -15,6 +15,7 @@ use crate::name::fold_case;
 use crate::paths::Paths;
 use crate::settings::{push_tag, remove_tag};
 use crate::source::{Platform, Store};
+use crate::text::Text;
 
 /// The longest preset name, in characters, so a pasted blurb can't swamp the
 /// Filters popup that lists them.
@@ -50,7 +51,7 @@ pub struct Preset {
 /// that ...". None when it's fine. Trimming is the caller's job when it takes
 /// what a person typed; see `normalize_preset_name`. `validate` uses this
 /// too, so it flags what the write API refuses.
-pub(super) fn preset_name_rule(name: &str) -> Option<String> {
+pub(super) fn preset_name_rule(name: &str) -> Option<Text> {
     let reason = if name.trim().is_empty() {
         "can't be empty".to_owned()
     } else if name.chars().any(char::is_control) {
@@ -62,16 +63,16 @@ pub(super) fn preset_name_rule(name: &str) -> Option<String> {
     } else {
         return None;
     };
-    Some(reason)
+    Some(Text::plain(reason))
 }
 
 /// Why a preset name, as stored, breaks the rules. None when it's fine.
-pub fn preset_name_problem(name: &str) -> Option<String> {
-    preset_name_rule(name).map(|reason| format!("Invalid preset name: {reason}."))
+pub fn preset_name_problem(name: &str) -> Option<Text> {
+    preset_name_rule(name).map(|reason| Text::plain(format!("Invalid preset name: {reason}.")))
 }
 
 /// What a person typed as a preset name, trimmed and checked.
-pub fn normalize_preset_name(raw: &str) -> std::result::Result<String, String> {
+pub fn normalize_preset_name(raw: &str) -> std::result::Result<String, Text> {
     let name = raw.trim();
     match preset_name_problem(name) {
         Some(problem) => Err(problem),

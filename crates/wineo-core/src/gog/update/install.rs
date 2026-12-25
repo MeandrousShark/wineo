@@ -51,6 +51,7 @@ use crate::gog::package::{self, SpaceNeeded};
 use crate::gog::{language, names, product};
 use crate::import::{self, ImportedSettings};
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 use super::windows::{self, Event, SetupError};
 
@@ -65,7 +66,7 @@ const TARGET: &str = windows::TARGET;
 pub enum InstallError {
     /// The base game has no installer wineo can use for the platform.
     #[error("{title} can't be installed: {why}")]
-    NoInstaller { title: String, why: String },
+    NoInstaller { title: String, why: Text },
     /// The environment or folder isn't what the plan saw any more.
     #[error("{what} changed since the install was planned; plan it again.")]
     Changed { what: String },
@@ -130,7 +131,7 @@ pub struct Planned {
     /// `Installed` when it will be installed, else `Unavailable`.
     pub status: ProductStatus,
     /// Why it's unavailable, or that it falls back to English.
-    pub note: Option<String>,
+    pub note: Option<Text>,
     /// The size GOG lists for its package, rounded to whole MiB, or zero
     /// when unavailable.
     pub download_size: u64,
@@ -161,7 +162,7 @@ pub struct Plan {
     files: Vec<PlannedFile>,
     /// The folder's state when planned: none, or the resumed install's.
     seen: Option<FolderState>,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     platform: Platform,
     /// How a Windows game's environment is created, when it has no config.
     creation: Option<Creation>,
@@ -276,7 +277,7 @@ impl Plan {
         self.wizard
     }
 
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         &self.warnings
     }
 
@@ -330,7 +331,7 @@ pub struct Installed {
     pub overwritten: Vec<String>,
     /// Including why each failed DLC failed, and a language the installed
     /// game reports that isn't the one asked for.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// A Windows game's default target, from its `goggame-<id>.info`. None
     /// when it names no program to start, so the frontend offers the
     /// programs it finds instead, like `new`; or when it's native, whose
@@ -419,7 +420,7 @@ pub fn plan(
         request.refresh,
         !request.read_only,
     )?;
-    let mut warnings: Vec<String> = details.warning.into_iter().collect();
+    let mut warnings: Vec<Message> = details.warning.into_iter().collect();
     let game = details.product;
     let title = if game.title.is_empty() {
         format!("GOG game {}", request.gog_id)
@@ -514,9 +515,12 @@ pub fn plan(
         Err(why) => return Err(InstallError::NoInstaller { title, why }.into()),
     };
     if base.language != code {
-        warnings.push(format!(
-            "{title} has no {shown} installer in {requested}, so it installs in English."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} has no {shown} installer in {requested}, so it installs in English."
+            ))
+            .into(),
+        );
     }
     let language = base.language.clone();
     let language_name = base
@@ -540,9 +544,12 @@ pub fn plan(
         Ok(ids) => ids.into_iter().collect(),
         Err(error) => {
             if !game.dlc_ids.is_empty() {
-                warnings.push(format!(
-                    "Couldn't check which DLC you own, so none is installed: {error}"
-                ));
+                warnings.push(
+                    Text::plain(format!(
+                        "Couldn't check which DLC you own, so none is installed: {error}"
+                    ))
+                    .into(),
+                );
             }
             HashSet::new()
         }
@@ -563,14 +570,14 @@ pub fn plan(
         // installed is only reported, never followed.
         let picked = match entry {
             Some(entry) => pick(entry, &label, &language, platform),
-            None => Err(format!("GOG lists no details for {label}.")),
+            None => Err(Text::plain(format!("GOG lists no details for {label}."))),
         };
         match picked {
             Ok(picked) => {
                 let note = (picked.language != language).then(|| {
-                    format!(
+                    Text::plain(format!(
                         "{label} has no {shown} installer in {requested}, so it installs in English."
-                    )
+                    ))
                 });
                 picked.add(id, (dlc_title, label), note, &mut products, &mut files);
             }
@@ -731,7 +738,7 @@ struct Resumed {
     requested: String,
     has_config: bool,
     seen: FolderState,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
 }
 
 /// Plans carrying on the environment's own interrupted install, as `wineo
@@ -859,7 +866,7 @@ impl Picked<'_> {
         self,
         id: u64,
         (title, label): (Option<String>, String),
-        note: Option<String>,
+        note: Option<Text>,
         products: &mut Vec<Planned>,
         files: &mut Vec<PlannedFile>,
     ) {
@@ -893,7 +900,7 @@ pub(super) fn pick<'a>(
     label: &str,
     code: &str,
     platform: Platform,
-) -> Result<Picked<'a>, String> {
+) -> Result<Picked<'a>, Text> {
     let (os, shown) = match platform {
         Platform::Linux => ("linux", "Linux"),
         Platform::Windows => ("windows", "Windows"),
@@ -904,7 +911,7 @@ pub(super) fn pick<'a>(
         .filter(|installer| installer.os == os)
         .collect();
     if offered.is_empty() {
-        return Err(format!("{label} has no {shown} installer."));
+        return Err(Text::plain(format!("{label} has no {shown} installer.")));
     }
     let mut chosen = None;
     for language in [code, FALLBACK] {
@@ -919,35 +926,36 @@ pub(super) fn pick<'a>(
                 break;
             }
             _ => {
-                return Err(format!(
+                return Err(Text::plain(format!(
                     "{label} has more than one {shown} installer in {language}."
-                ));
+                )));
             }
         }
     }
     let Some(installer) = chosen else {
-        return Err(format!(
+        return Err(Text::plain(format!(
             "{label} has no {shown} installer in {code} or English."
-        ));
+        )));
     };
     let files: Vec<&wineo_gog::DownloadFile> = installer.files.iter().collect();
     match (platform, files.len()) {
         (_, 0) => {
-            return Err(format!(
+            return Err(Text::plain(format!(
                 "GOG lists no files for {label}'s {shown} installer."
-            ));
+            )));
         }
         (Platform::Linux, 1) | (Platform::Windows, _) => {}
         (Platform::Linux, count) => {
-            return Err(format!(
+            return Err(Text::plain(format!(
                 "{label}'s Linux installer comes in {count} files, which wineo can't unpack."
-            ));
+            )));
         }
     }
-    let version = installer
-        .version
-        .clone()
-        .ok_or_else(|| format!("GOG lists no version for {label}'s {shown} installer."))?;
+    let version = installer.version.clone().ok_or_else(|| {
+        Text::plain(format!(
+            "GOG lists no version for {label}'s {shown} installer."
+        ))
+    })?;
     Ok(Picked {
         installer,
         files,
@@ -1114,10 +1122,13 @@ fn run(
             .expect("planned");
         product.status = ProductStatus::Failed;
         product.version = None;
-        warnings.push(format!(
-            "{} failed and wasn't installed: {why}",
-            plan.dlc_label(*id)
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{} failed and wasn't installed: {why}",
+                plan.dlc_label(*id)
+            ))
+            .into(),
+        );
     }
     if windows {
         windows::check_space(paths, folder, &kept)?;
@@ -1287,13 +1298,14 @@ fn run(
         import::write_native_config(paths, name, &config)?;
         let mut stamp_warnings = Vec::new();
         let stamped = crate::library_lifecycle::fresh_warning(paths, name, |warning| {
-            stamp_warnings.push(warning.to_string())
+            stamp_warnings.push(warning)
         });
         // Carried with a later failure too, so notes saved to a file are
         // still named when the install stops after this.
         if !stamp_warnings.is_empty() {
             warnings.extend(stamp_warnings.iter().cloned());
-            library_warning = Some(stamp_warnings.join(" "));
+            let said: Vec<String> = stamp_warnings.iter().map(Message::to_string).collect();
+            library_warning = Some(said.join(" "));
         }
         identity = EnvironmentIdentity::created(paths, name, stamped);
         failpoint("install.config.after").map_err(|error| match &library_warning {

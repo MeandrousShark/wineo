@@ -87,17 +87,17 @@ pub enum Skipped {
 impl Skipped {
     /// Which files were missing depends on the component, so the reason is
     /// built rather than being one fixed string.
-    pub fn describe(self, component: Component) -> String {
+    pub fn describe(self, component: Component) -> Text {
         let (wide, narrow) = component.arch_dirs();
         let marker = component.marker();
-        match self {
+        Text::plain(match self {
             Skipped::Reserved => format!("`{LATEST}` is reserved for the newest build"),
             Skipped::InvalidName => {
                 "not a usable name: use letters, digits, `-`, `_`, and `.`".to_owned()
             }
             Skipped::Missing64 => format!("no {wide}/{marker}"),
             Skipped::Missing32 => format!("no {narrow}/{marker}"),
-        }
+        })
     }
 }
 

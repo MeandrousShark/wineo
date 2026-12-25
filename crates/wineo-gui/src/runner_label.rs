@@ -11,7 +11,7 @@ use wineo_core::external_runners::Source;
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::theme::Palette;
 use crate::ui;
 
@@ -105,8 +105,8 @@ pub(crate) fn offer(paths: &Paths, global: &GlobalConfig, capabilities: Capabili
         && paths.portable_root().is_none()
 }
 
-pub(crate) fn answer(paths: &Paths, on: bool) -> Result<(), String> {
-    wineo_core::settings::set_external_runners(paths, on).map_err(|error| format!("{error:#}"))
+pub(crate) fn answer(paths: &Paths, on: bool) -> Result<(), Saying> {
+    wineo_core::settings::set_external_runners(paths, on).map_err(|error| Saying::top(&error))
 }
 
 /// The question, with its buttons off while an answer is being saved.

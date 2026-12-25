@@ -21,7 +21,7 @@ use wineo_core::key_store::Keyring;
 use wineo_core::paths::Paths;
 
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library::{Card, CardKind};
 use crate::prefix_facts::Facts;
 use crate::progress::Delayed;
@@ -67,7 +67,7 @@ pub(crate) enum Event {
     Back,
     /// A listing answered, for the generation it was asked in, with the
     /// private branch entered for it.
-    Loaded(u64, Option<String>, Result<Loaded, String>),
+    Loaded(u64, Option<String>, Result<Loaded, Saying>),
     /// The loading indicator's wakeup.
     Reveal(u64),
     Branch(Branch),
@@ -98,15 +98,15 @@ pub(crate) struct Picker {
     loading: Delayed<Message>,
     busy: bool,
     loaded: Option<Loaded>,
-    error: Option<String>,
+    error: Option<Saying>,
     /// Why the view offers nothing, said instead of loading.
-    note: Option<String>,
+    note: Option<Saying>,
     branch: Option<String>,
     picked: Option<String>,
     private_open: bool,
     private_branch: String,
     private_password: Secret,
-    private_error: Option<String>,
+    private_error: Option<Saying>,
 }
 
 const BUILD_LIST: &str = "version-builds";
@@ -240,14 +240,14 @@ pub(crate) fn load_with(
     name: &str,
     gog_id: u64,
     entered: Option<(&str, &Secret)>,
-) -> Result<Loaded, String> {
+) -> Result<Loaded, Saying> {
     if paths.portable_root().is_some() {
-        return Err(MigrateError::Portable.to_string());
+        return Err(Saying::top(&MigrateError::Portable));
     }
     let Some(mut session) =
-        Session::open(paths, keyring, client).map_err(|error| error.to_string())?
+        Session::open(paths, keyring, client).map_err(|error| Saying::top(&error))?
     else {
-        return Err(crate::flow::logged_out());
+        return Err(crate::flow::logged_out().into());
     };
     match listing::list(paths, &mut session, name, entered, false, false) {
         Ok(listing) => Ok(Loaded::Galaxy(Box::new(listing))),
@@ -264,12 +264,12 @@ pub(crate) fn load_with(
                 ..Request::default()
             };
             let track = core_galaxy::track_for(paths, &mut session, &request, None)
-                .map_err(|error| format!("{error:#}"))?;
+                .map_err(|error| Saying::of(&error))?;
             Ok(Loaded::Installer {
                 galaxy: track == Track::Galaxy,
             })
         }
-        Err(error) => Err(format!("{error:#}")),
+        Err(error) => Err(Saying::of(&error)),
     }
 }
 
@@ -399,7 +399,7 @@ impl App {
         let load = crate::task::blocking(
             move || {
                 let client =
-                    wineo_core::gog::client_from_env().map_err(|error| error.to_string())?;
+                    wineo_core::gog::client_from_env().map_err(|error| Saying::top(&error))?;
                 let keyring = wineo_core::key_store::SystemKeyring::gog();
                 let entered = entered
                     .as_ref()
@@ -483,7 +483,7 @@ fn handle(app: &mut App, event: Event) -> Task<Message> {
             // A branch or build waits for the unfinished operation, which
             // Finish update completes.
             if unfinished {
-                picker.note = Some(GalaxyError::Unfinished { name: name.clone() }.to_string());
+                picker.note = Some(Saying::top(&GalaxyError::Unfinished { name: name.clone() }));
             }
             app.version = Some(picker);
             let art = app.load_panel_art();
@@ -535,13 +535,10 @@ fn handle(app: &mut App, event: Event) -> Task<Message> {
                                 picker.private_error = None;
                             }
                             Some(branch) => {
-                                picker.private_error = Some(
-                                    GalaxyError::Refused {
-                                        title: listing.title.clone(),
-                                        branch,
-                                    }
-                                    .to_string(),
-                                );
+                                picker.private_error = Some(Saying::top(&GalaxyError::Refused {
+                                    title: listing.title.clone(),
+                                    branch,
+                                }));
                             }
                             None => {
                                 let followed = listing.follow.branch.clone();
@@ -756,12 +753,9 @@ impl App {
             .cloned();
         if branches.is_empty() {
             body = body.push(
-                text(
-                    GalaxyError::NoBuild {
-                        title: listing.title.clone(),
-                    }
-                    .to_string(),
-                )
+                text(Saying::top(&GalaxyError::NoBuild {
+                    title: listing.title.clone(),
+                }))
                 .size(14)
                 .color(palette.muted),
             );
@@ -811,9 +805,16 @@ impl App {
         for warning in listing
             .warnings
             .iter()
-            .filter(|warning| picker.private_error.as_ref() != Some(*warning))
+            .filter(|warning| match &picker.private_error {
+                Some(Saying::Core(error)) => error != *warning,
+                _ => true,
+            })
         {
-            body = body.push(text(warning).size(13).color(palette.warning));
+            body = body.push(
+                text(language::message(warning).whole())
+                    .size(13)
+                    .color(palette.warning),
+            );
         }
         if listing.private_branches {
             body = body.push(

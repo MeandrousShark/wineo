@@ -9,7 +9,7 @@ use crate::components::{Builds, Component, LATEST};
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind, Launcher, Target};
 use crate::desktop;
 use crate::environment::Environment;
-use crate::error::{IoContext, Result, chain};
+use crate::error::{IoContext, Result};
 use crate::install::{self, Wanted};
 use crate::library::{Library, Progress};
 use crate::operation::{Locks, Operation};
@@ -18,7 +18,7 @@ use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime, State, Status};
 use crate::stats;
-use crate::text::Text;
+use crate::text::{Message, Text};
 use crate::time::LocalZone;
 use crate::winetricks;
 
@@ -101,9 +101,9 @@ impl KindReport {
                 launcher: proxied.launcher,
                 app_id: proxied.app_id.clone(),
                 title: proxied.title.clone(),
-                install: InstallReport::from(crate::steam::AppState::Unknown(
-                    "Steam isn't found".to_owned(),
-                )),
+                install: InstallReport::from(crate::steam::AppState::Unknown(Text::plain(
+                    "Steam isn't found",
+                ))),
             },
         }
     }
@@ -121,7 +121,7 @@ impl KindReport {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InstallReport {
     pub state: &'static str,
-    pub problem: Option<String>,
+    pub problem: Option<Text>,
     /// How far an install is, from 0 to 100. None when there's no percent or
     /// the game isn't installing.
     pub progress: Option<u8>,
@@ -161,10 +161,10 @@ impl From<crate::steam::AppState> for InstallReport {
             AppState::Uninstalling => ("uninstalling", None),
             AppState::Unavailable(path) => (
                 "unavailable",
-                Some(format!(
+                Some(Text::plain(format!(
                     "Steam's library at {} isn't available",
                     path.display()
-                )),
+                ))),
             ),
             AppState::Unknown(reason) => ("unknown", Some(reason)),
         };
@@ -302,7 +302,7 @@ pub struct OverviewEnvironment {
 #[derive(Debug, Clone)]
 pub struct OverviewError {
     pub name: String,
-    pub message: String,
+    pub message: Message,
 }
 
 /// Environments and per-environment errors from an overview query.
@@ -372,7 +372,7 @@ impl EnvironmentReport {
         global: &GlobalConfig,
         environment: &Environment,
         library: &Library,
-    ) -> (Result<Self>, Vec<String>) {
+    ) -> (Result<Self>, Vec<Message>) {
         let mut warnings = Vec::new();
         let report = Self::load_inner(paths, global, environment, library, &mut warnings);
         (report, warnings)
@@ -383,7 +383,7 @@ impl EnvironmentReport {
         global: &GlobalConfig,
         environment: &Environment,
         library: &Library,
-        warnings: &mut Vec<String>,
+        warnings: &mut Vec<Message>,
     ) -> Result<Self> {
         let busy = Locks::new(paths).busy_with(&environment.name)?;
         let app_ids = match &environment.config.kind {
@@ -418,10 +418,13 @@ impl EnvironmentReport {
                     match winetricks::missing_for(runner, &prefix, &environment.config.winetricks) {
                         Ok(missing) => missing,
                         Err(err) => {
-                            warnings.push(format!(
-                                "warning: cannot read winetricks log for {}: {err}",
-                                environment.name
-                            ));
+                            warnings.push(
+                                Text::plain(format!(
+                                    "warning: cannot read winetricks log for {}: {err}",
+                                    environment.name
+                                ))
+                                .into(),
+                            );
                             environment.config.winetricks.clone()
                         }
                     }
@@ -595,7 +598,7 @@ fn status(
         let lost = runtime.clean_up_lost(std::time::Duration::ZERO, &paths.stats_log(name))?;
         // Nobody reading status asked for this, so it goes to the run's log.
         if let Some(warning) = lost.hook.warning() {
-            runtime.log_warning(&warning);
+            runtime.log_warning(&warning.to_string());
         }
         status = runtime.status()?;
     }
@@ -753,7 +756,7 @@ fn overview_from(
                     }
                     Err(err) if filter.tags.is_some() => overview.errors.push(OverviewError {
                         name: name.to_owned(),
-                        message: chain(err),
+                        message: Message::of_error(err),
                     }),
                     Err(_) => overview.environments.push(OverviewEnvironment {
                         name: name.to_owned(),
@@ -772,7 +775,7 @@ fn overview_from(
             Ok(_) => {}
             Err(err) => overview.errors.push(OverviewError {
                 name: name.to_owned(),
-                message: format!("{:#}", anyhow::Error::from(err)),
+                message: Message::of_error(&err),
             }),
         }
     }

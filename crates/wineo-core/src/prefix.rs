@@ -9,7 +9,7 @@ use rustix::process::Signal;
 
 use crate::cancel::Token;
 use crate::config::Arch;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
@@ -113,8 +113,8 @@ pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
     Err(Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.to_owned(),
-        found: found.describe(),
-        needed,
+        found: Text::plain(found.describe()),
+        needed: Text::plain(needed),
     })
 }
 
@@ -129,8 +129,8 @@ pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: L
     Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.name().to_owned(),
-        found: found.describe(),
-        needed,
+        found: Text::plain(found.describe()),
+        needed: Text::plain(needed),
     }
 }
 
@@ -307,7 +307,7 @@ pub fn create(
     mut events: impl FnMut(PrefixEvent),
 ) -> Result<()> {
     if token.is_canceled() {
-        return Err(Error::Canceled("prefix creation"));
+        return Err(Error::Canceled(Work::PrefixCreation));
     }
     let error_log = match output {
         Output::Inherit => log,
@@ -366,7 +366,7 @@ pub fn create(
         crate::process::quiet_core_dumps(&child);
         let status = wait_for_child(child, token, || Ok(()))?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
         // Success is cxbottle's exit status. Its template writes the
         // settings checked here, and already ignores menus.
@@ -405,7 +405,7 @@ pub fn create(
         // Wine only writes the registry files once wineserver shuts down.
         runner.wait_idle_cancellable(dir, token)?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
 
         if menu_builder_disabled && is_prefix(&runner.wine_prefix(dir)) {
@@ -474,16 +474,17 @@ pub(crate) fn wait_for_child(
         .context(|| Text::plain("failed to wait for wineboot"))?;
     match ended {
         Ended::Exited => Ok(status),
-        Ended::Stopped => Err(Error::Canceled("prefix creation")),
+        Ended::Stopped => Err(Error::Canceled(Work::PrefixCreation)),
         // Without `/proc`, wait for the group number itself to go, which needs
         // none, as this always did.
         Ended::Unconfirmed => loop {
             match crate::process::group_exists(group) {
-                Some(false) => return Err(Error::Canceled("prefix creation")),
+                Some(false) => return Err(Error::Canceled(Work::PrefixCreation)),
                 Some(true) => token.wait_timeout(CHILD_POLL),
                 None => {
                     return Err(Error::Unsettled(
-                        "the canceled prefix process group could not be inspected".to_owned(),
+                        Text::plain("the canceled prefix process group could not be inspected")
+                            .into(),
                     ));
                 }
             }

@@ -164,7 +164,11 @@ fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     assert!(texts(&page).contains(&"Force stop".to_owned()));
     let _ = page.update(Event::Finished(
         generation,
-        Err("Update interrupted. Use Finish update on offline-game to finish it.".to_owned()),
+        Err(
+            "Update interrupted. Use Finish update on offline-game to finish it."
+                .to_owned()
+                .into(),
+        ),
     ));
     assert_eq!(page.take_updated().as_deref(), Some("offline-game"));
     assert_eq!(page.take_updated(), None, "once");
@@ -314,7 +318,7 @@ fn every_stage_of_an_epic_update_is_all_from_catalogs() {
         look(&mut sweep, "canceling", &page);
         let _ = page.update(Event::Finished(
             generation,
-            Err(interrupted("offline-game", Work::Update)),
+            Err(interrupted("offline-game", Work::Update).into()),
         ));
         look(&mut sweep, "interrupted", &page);
         let done = update_with(&epic.paths, &plan, install::STALL, &Token::new(), |_| {}).unwrap();

@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::Duration;
+use wineo_core::text::Message;
+use wineo_core::text::Worded;
 
 use serde_json::{Value, json};
 use wineo_core::gog;
@@ -19,7 +21,7 @@ use wineo_core::gog::update::{
 use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Prompt, Reply};
 use crate::style;
 
@@ -60,22 +62,74 @@ pub fn with_finish_hint(
     let Some(journal) = update::journal_for(paths, name, gog_id) else {
         return error;
     };
-    let command = finish_command(&journal, name);
-    let message = if let Some(FolderError::UnfinishedInstall { name, .. }) = error.downcast_ref() {
-        tr!("gog-install-unfinished", name = name.as_str())
-    } else {
-        format!("{error:#}")
-    };
-    if message.contains(&command) {
+    hinted(error, finish_command(&journal, name))
+}
+
+/// `error` with the command that finishes what it left, unless it names the
+/// command already.
+pub(crate) fn hinted(error: anyhow::Error, command: String) -> anyhow::Error {
+    if let Some(FolderError::UnfinishedInstall { name, .. }) = error.downcast_ref() {
+        return FinishHint {
+            failure: Failure::UnfinishedInstall(name.clone()),
+            command,
+        }
+        .into();
+    }
+    let message = Message::of(&error);
+    // By the English, which holds the command in every language.
+    if message.to_string().contains(&command) {
         return error;
     }
-    let sep = if message.ends_with('.') { "" } else { "." };
-    anyhow::anyhow!(tr!(
-        "gog-finish-hint",
-        message = format!("{message}{sep}"),
-        command = command
-    ))
+    FinishHint {
+        failure: Failure::Message(message),
+        command,
+    }
+    .into()
 }
+
+/// A failure and the command that finishes what it left. The hint is the
+/// terminal's own sentence, so it stays beside core's words, and
+/// `language::error` puts them together when they're shown.
+#[derive(Debug)]
+pub(crate) struct FinishHint {
+    failure: Failure,
+    command: String,
+}
+
+#[derive(Debug)]
+enum Failure {
+    Message(Message),
+    /// Of this environment.
+    UnfinishedInstall(String),
+}
+
+impl FinishHint {
+    pub(crate) fn worded(&self) -> Worded {
+        let hint = |message: String| {
+            let sep = if message.ends_with('.') { "" } else { "." };
+            tr!(
+                "gog-finish-hint",
+                message = format!("{message}{sep}"),
+                command = self.command.as_str()
+            )
+        };
+        match &self.failure {
+            Failure::Message(message) => language::message(message).within(hint),
+            Failure::UnfinishedInstall(name) => {
+                hint(tr!("gog-install-unfinished", name = name.as_str()))
+            }
+        }
+        .into()
+    }
+}
+
+impl std::fmt::Display for FinishHint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.worded().whole())
+    }
+}
+
+impl std::error::Error for FinishHint {}
 
 /// The keyring item that holds the GOG login. Sessions borrow it, so it has
 /// to outlive them.
@@ -112,7 +166,7 @@ impl Account {
 
 /// Prints `error: MESSAGE` and gives the exit code for a command line that
 /// can't do what it was asked, without having changed anything.
-pub fn usage_error(message: impl std::fmt::Display) -> ExitCode {
+pub fn usage_error(message: impl std::fmt::Display + AsRef<str>) -> ExitCode {
     eprintln!(
         "{}",
         style::error_stderr(tr!("error-line", message = message.to_string()))
@@ -120,11 +174,17 @@ pub fn usage_error(message: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(2)
 }
 
-pub fn warn(message: impl std::fmt::Display) {
+/// Takes text and not anything that prints, since core's messages print as
+/// English. Those go through `warn_core`.
+pub fn warn(message: impl AsRef<str>) {
     eprintln!(
         "{}",
-        style::warning_stderr(tr!("warning-line", message = message.to_string()))
+        style::warning_stderr(tr!("warning-line", message = message.as_ref()))
     );
+}
+
+pub fn warn_core(message: &Message) {
+    eprintln!("{}", style::warning_stderr(language::warning_line(message)));
 }
 
 /// How a game's update state reads in a table: a pinned game with a newer
@@ -168,7 +228,7 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
                 DlcState::UpToDate => unreachable!("filtered out"),
             };
             // An unnamed DLC's label already starts with "DLC".
-            let prefix = if label.starts_with("DLC (") {
+            let prefix = if dlc.label_says_dlc(&status.title) {
                 ""
             } else {
                 "DLC "
@@ -375,6 +435,42 @@ mod tests {
         assert_eq!(
             without_terminal(&needed("wineo import gog --game 7 --branch beta"), false),
             "Branch Legacy (64-bit) is private. Give its password with: wineo import gog --game 7 --branch beta --password-stdin"
+        );
+    }
+
+    #[test]
+    fn a_command_is_added_to_a_failure_once_in_any_language() {
+        let command = "wineo update rimworld";
+        let told = |error: anyhow::Error| {
+            let error = hinted(error, command.to_owned());
+            language::error(&error).whole()
+        };
+        // One of core's sentences that another language words its own way.
+        let missing = || wineo_core::Error::ExeNotFound("game.exe".to_owned());
+        let plain = missing().to_string();
+        for tag in ["en-US", "en-x-pseudo"] {
+            wineo_l10n::with_language(tag, || {
+                let shown = told(missing().into());
+                assert_eq!(shown.matches(command).count(), 1, "{tag}: {shown}");
+                assert_eq!(shown.contains(&plain), tag == "en-US", "{tag}: {shown}");
+                // The command is inside a message of core's own here.
+                let already = anyhow::anyhow!("It stopped. Run: {command}");
+                assert_eq!(told(already), format!("It stopped. Run: {command}"));
+                // Known by its type, since the hint takes the place of its
+                // own advice.
+                let unfinished = FolderError::UnfinishedInstall {
+                    name: "rimworld".to_owned(),
+                    gog_id: 7,
+                };
+                let advice = unfinished.to_string();
+                let shown = told(anyhow::Error::from(unfinished).context("updating"));
+                assert_eq!(shown.matches(command).count(), 1, "{tag}: {shown}");
+                assert!(!shown.contains(&advice), "{tag}: {shown}");
+            });
+        }
+        assert_eq!(
+            told(missing().into()),
+            format!("{plain}. Finish it with: {command}")
         );
     }
 

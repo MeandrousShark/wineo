@@ -23,7 +23,7 @@ use super::art::{Access, AutoFetch, KeyCheck, Pick, Picked};
 use super::transfer::Cancellation;
 use super::{components, desktop, external_runners, programs, setup};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Prompt, Terminal};
 use crate::wizard::{self, Guided, Prefill};
 
@@ -272,10 +272,10 @@ impl Ended<'_> {
             Stepped::Stopped(code) => return code,
             Stepped::None => unreachable!("an installer always has a step"),
             Stepped::NotPrepared(err) => {
-                note(&tr!(
-                    "error-line",
-                    message = format!("{:#}", anyhow::Error::from(err))
-                ));
+                note(
+                    &language::error(&err.into())
+                        .within(|message| tr!("error-line", message = message)),
+                );
                 note(&setup::recovery_message(paths, name));
                 return Ok(ExitCode::FAILURE);
             }
@@ -286,10 +286,10 @@ impl Ended<'_> {
         let outcome = match outcome {
             Ok(outcome) => outcome,
             Err(err) => {
-                note(&tr!(
-                    "error-line",
-                    message = format!("{:#}", anyhow::Error::from(err))
-                ));
+                note(
+                    &language::error(&err.into())
+                        .within(|message| tr!("error-line", message = message)),
+                );
                 note(&setup::recovery_message(paths, name));
                 return Ok(ExitCode::FAILURE);
             }
@@ -348,10 +348,8 @@ impl Ended<'_> {
                 // possibly still running decides what to do next.
                 note(&tr!(
                     "error-line",
-                    message = tr!(
-                        "new-installer-unconfirmed",
-                        error = format!("{:#}", anyhow::Error::from(error))
-                    )
+                    message = language::error(&error.into())
+                        .within(|error| tr!("new-installer-unconfirmed", error = error))
                 ));
                 match exit_code {
                     Some(0) => note(&tr!("new-installer-itself-finished")),
@@ -391,7 +389,7 @@ impl Hooks for WineHooks<'_> {
         let paths = self.paths;
         match event {
             CreateEvent::Warning(warning) => {
-                eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+                eprintln!("{}", language::warning_line(&warning));
             }
             CreateEvent::TemplateComponentsOmitted { runner } => {
                 eprintln!("{}", components_omitted(&runner))
@@ -470,10 +468,10 @@ impl Hooks for WineHooks<'_> {
                 note(&tr!("new-installer-killing"));
             }
             Watched::Notice(Notice::Warning(err)) => {
-                note(&tr!(
-                    "warning-line",
-                    message = format!("{:#}", anyhow::Error::from(err))
-                ));
+                note(
+                    &language::error(&err.into())
+                        .within(|message| tr!("warning-line", message = message)),
+                );
             }
             Watched::Notice(Notice::Heartbeat) => {}
             Watched::Exited(_) => {}
@@ -638,7 +636,7 @@ fn new_native(
     let global = GlobalConfig::load(paths)?;
     let (environment, identity) =
         Environment::create_native(paths, &global, name, exe, desktop, |warning| {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()))
+            eprintln!("{}", language::warning_line(&warning))
         })?;
     match exe {
         Some(_) => println!("{}", tr!("new-created-native-target", name = name)),
@@ -1236,7 +1234,9 @@ mod tests {
     }
 
     fn unsettled() -> wineo_core::Error {
-        wineo_core::Error::Unsettled("it could not be confirmed".to_owned())
+        wineo_core::Error::Unsettled(
+            wineo_core::text::Text::plain("it could not be confirmed").into(),
+        )
     }
 
     /// The installer didn't finish, so the art is not downloaded, and the

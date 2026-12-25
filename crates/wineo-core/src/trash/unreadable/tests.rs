@@ -72,7 +72,13 @@ impl Fixture {
             .problems
             .into_iter()
             .filter(|problem| problem.code == Code::TrashInvalid)
-            .map(|problem| (problem.environment, problem.fix, problem.message))
+            .map(|problem| {
+                (
+                    problem.environment,
+                    problem.fix,
+                    problem.message.to_string(),
+                )
+            })
             .collect()
     }
 }

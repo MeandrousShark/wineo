@@ -283,7 +283,7 @@ fn a_failed_sweep_is_reported_for_each_environment_that_needed_it() {
     let messages: Vec<_> = overview
         .errors
         .iter()
-        .map(|error| (error.name.as_str(), error.message.as_str()))
+        .map(|error| (error.name.as_str(), error.message.english()))
         .collect();
     assert_eq!(
         messages,
@@ -425,7 +425,10 @@ fn a_bad_global_config_means_no_install_to_the_overview() {
     assert!(bad.errors.is_empty());
     let install = install_of(&bad.environments[0]);
     assert_eq!(install.state, "unknown");
-    assert_eq!(install.problem.as_deref(), Some("Steam isn't found"));
+    assert_eq!(
+        install.problem.as_ref().map(ToString::to_string).as_deref(),
+        Some("Steam isn't found")
+    );
     assert_eq!(bad.environments[0].status.state, State::Inactive);
     assert_eq!(calls.get(), 0);
 }
@@ -626,7 +629,7 @@ fn a_bad_environment_is_a_blank_row_or_with_a_tag_filter_an_error() {
     let errors: Vec<_> = filtered
         .errors
         .iter()
-        .map(|error| (error.name.clone(), error.message.clone()))
+        .map(|error| (error.name.clone(), error.message.to_string()))
         .collect();
     let expected: Vec<_> = ["binary", "blocked", "broken"]
         .map(|name| {
@@ -636,8 +639,8 @@ fn a_bad_environment_is_a_blank_row_or_with_a_tag_filter_an_error() {
         .to_vec();
     assert_eq!(errors, expected);
     // The source's text is part of the message, not only the context.
-    assert!(errors[0].1.contains("failed to read"));
-    assert!(errors[0].1.contains("UTF-8"), "{}", errors[0].1);
+    assert!(errors[0].1.to_string().contains("failed to read"));
+    assert!(errors[0].1.to_string().contains("UTF-8"), "{}", errors[0].1);
 }
 
 fn target(desktop: bool, name: Option<&str>) -> Target {

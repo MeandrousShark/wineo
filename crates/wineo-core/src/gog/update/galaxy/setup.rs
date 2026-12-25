@@ -36,6 +36,7 @@ use crate::gog::update::windows::{Event, z_path};
 use crate::installer::{self, Installer, Outcome, Output};
 use crate::operation::Guard;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// What a redistributable ends with when it installed but asks for a
 /// restart, which Wine has no use for.
@@ -90,7 +91,7 @@ pub(super) struct Sources<'a> {
 
 /// The steps setup takes, in order, and warnings for a product's setup
 /// program that isn't among its support files, which is left out.
-pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
+pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
     let Sources {
         paths,
         folder,
@@ -188,10 +189,13 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
             .iter()
             .find(|file| file.product == Some(id) && file.path.eq_ignore_ascii_case(program))
         else {
-            warnings.push(format!(
-                "{}'s setup program {program} isn't among its files, so it doesn't run.",
-                label(id)
-            ));
+            warnings.push(
+                Text::plain(format!(
+                    "{}'s setup program {program} isn't among its files, so it doesn't run.",
+                    label(id)
+                ))
+                .into(),
+            );
             continue;
         };
         let md5 = match (&file.md5, review) {

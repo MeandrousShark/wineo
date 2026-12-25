@@ -49,6 +49,7 @@ use crate::gog::package::{self, PackageError};
 use crate::gog::product;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// What `plan` is asked to do.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -118,7 +119,7 @@ pub enum Plan {
         version: Option<String>,
         /// What checking found worth saying anyway, like DLC ownership that
         /// couldn't be told.
-        warnings: Vec<String>,
+        warnings: Vec<Message>,
     },
     Update(Pending),
 }
@@ -135,7 +136,7 @@ pub struct Pending {
     products: Vec<PlannedProduct>,
     files: Vec<PlannedFile>,
     seen: Seen,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     /// Run a Windows game's installer as its own wizard.
     wizard: bool,
     /// GOG's name for the game installer's language, like `English`, when
@@ -300,7 +301,7 @@ impl Pending {
         self.wizard
     }
 
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         &self.warnings
     }
 
@@ -323,17 +324,20 @@ impl Pending {
 
     /// The target with each product in `failed` recorded as failed, saying
     /// why in `warnings`.
-    fn failing(&self, failed: &BTreeMap<u64, String>, warnings: &mut Vec<String>) -> Target {
+    fn failing(&self, failed: &BTreeMap<u64, String>, warnings: &mut Vec<Message>) -> Target {
         let mut target = self.target.clone();
         for (id, why) in failed {
             if let Some(product) = target.products.iter_mut().find(|p| p.id == *id) {
                 product.status = ProductStatus::Failed;
                 product.version = None;
             }
-            warnings.push(format!(
-                "{} failed and wasn't installed: {why}",
-                self.dlc_label(*id)
-            ));
+            warnings.push(
+                Text::plain(format!(
+                    "{} failed and wasn't installed: {why}",
+                    self.dlc_label(*id)
+                ))
+                .into(),
+            );
         }
         target
     }
@@ -380,7 +384,7 @@ pub struct Updated {
     pub kept: Vec<String>,
     /// Shipped files you changed, overwritten by the new version.
     pub overwritten: Vec<String>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// Redistributables a Galaxy update set up that asked for a restart, by
     /// id. Wine has nothing to restart, so they're only listed.
     pub needs_restart: Vec<String>,
@@ -583,8 +587,7 @@ pub fn plan(
                         name: name.to_owned(),
                         why: status
                             .reason
-                            .map(|reason| reason.as_str().to_owned())
-                            .unwrap_or_default(),
+                            .map_or_else(|| Text::plain("").into(), |reason| reason.message()),
                     }
                     .into());
                 }
@@ -705,7 +708,7 @@ fn installer_only(name: &str, platform: Platform, track: Track) -> Result<()> {
         (Platform::Windows, Track::Galaxy) => Err(UpdateError::Galaxy { name }.into()),
         (Platform::Linux, Track::Galaxy) => Err(UpdateError::CantCompare {
             name,
-            why: "GOG's Galaxy builds are only for Windows games.".to_owned(),
+            why: Text::plain("GOG's Galaxy builds are only for Windows games.").into(),
         }
         .into()),
     }
@@ -801,7 +804,7 @@ pub(super) struct Resolved {
     pub(super) target: Target,
     pub(super) products: Vec<PlannedProduct>,
     pub(super) files: Vec<PlannedFile>,
-    pub(super) warnings: Vec<String>,
+    pub(super) warnings: Vec<Message>,
     /// GOG's name for the game installer's language, like `English`.
     pub(super) language_name: Option<String>,
 }
@@ -868,8 +871,8 @@ pub(super) fn resolve(
         .gog_id()
         .ok_or_else(|| anyhow::anyhow!("{name}'s GOG state names no game"))?;
     let details = product::load_with(paths, session.client(), gog_id, how.refresh, !how.read_only)?;
-    let warnings: Vec<String> = details.warning.into_iter().collect();
-    let refuse = |why: String| UpdateError::NoInstaller {
+    let warnings: Vec<Message> = details.warning.into_iter().collect();
+    let refuse = |why: Text| UpdateError::NoInstaller {
         name: name.to_owned(),
         why,
     };
@@ -877,7 +880,7 @@ pub(super) fn resolve(
         .iter()
         .any(|product| product.id == gog_id && product.status == ProductStatus::Installed)
     {
-        return Err(refuse("The base game isn't installed.".to_owned()).into());
+        return Err(refuse(Text::plain("The base game isn't installed.")).into());
     }
     let mut target = Vec::new();
     let mut planned = Vec::new();
@@ -926,17 +929,17 @@ pub(super) fn resolve(
         }
         let parts = match (platform, installer.files.as_slice()) {
             (_, []) => {
-                return Err(refuse(format!(
+                return Err(refuse(Text::plain(format!(
                     "GOG lists no files for {label}'s {shown} installer."
-                ))
+                )))
                 .into());
             }
             (Platform::Linux, [_]) | (Platform::Windows, _) => installer.files.as_slice(),
             (Platform::Linux, more) => {
-                return Err(refuse(format!(
+                return Err(refuse(Text::plain(format!(
                     "{label}'s Linux installer comes in {} files, which wineo can't unpack.",
                     more.len()
-                ))
+                )))
                 .into());
             }
         };
@@ -1387,7 +1390,7 @@ pub(super) fn rebuild(
     token: &Token,
     progress: &RefCell<impl FnMut(Progress)>,
     journaled: &mut bool,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
 ) -> Result<Report> {
     let folder = lock.folder().to_owned();
     let folder = folder.as_path();
@@ -1552,7 +1555,7 @@ fn fetch(
     pending: &Pending,
     token: &Token,
     progress: &RefCell<impl FnMut(Progress)>,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
     failed: &mut BTreeMap<u64, String>,
 ) -> Result<Vec<PlannedFile>> {
     // Finishing offline uses what the journal names, checked once pinned.
@@ -1587,7 +1590,7 @@ pub(super) fn download(
     file: &PlannedFile,
     token: &Token,
     progress: &RefCell<impl FnMut(Progress)>,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
 ) -> Result<PlannedFile> {
     let download = file
         .download
@@ -1630,10 +1633,13 @@ pub(super) fn download(
     let md5 = match downloaded.verification {
         Verification::Md5(md5) => Some(md5),
         Verification::SizeOnly => {
-            warnings.push(format!(
-                "GOG publishes no checksum for {}'s package, so only its size was checked.",
-                file.label
-            ));
+            warnings.push(
+                Text::plain(format!(
+                    "GOG publishes no checksum for {}'s package, so only its size was checked.",
+                    file.label
+                ))
+                .into(),
+            );
             None
         }
     };
@@ -1767,7 +1773,7 @@ pub(super) fn remove_packages(
     paths: &Paths,
     folder: &Path,
     products: &[u64],
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
 ) {
     let cache = DownloadCache::new(paths.gog_download_cache());
     let mut products = products.to_vec();
@@ -1779,9 +1785,12 @@ pub(super) fn remove_packages(
         let pin = match cache.pin(product, &|| false) {
             Ok(pin) => pin,
             Err(error) => {
-                warnings.push(format!(
-                    "Couldn't remove the downloaded GOG packages: {error}"
-                ));
+                warnings.push(
+                    Text::plain(format!(
+                        "Couldn't remove the downloaded GOG packages: {error}"
+                    ))
+                    .into(),
+                );
                 continue;
             }
         };
@@ -1792,15 +1801,18 @@ pub(super) fn remove_packages(
             Ok(true) => {}
             Ok(false) => {
                 if let Err(error) = pin.remove() {
-                    warnings.push(format!(
-                        "Couldn't remove the downloaded GOG packages: {error}"
-                    ));
+                    warnings.push(
+                        Text::plain(format!(
+                            "Couldn't remove the downloaded GOG packages: {error}"
+                        ))
+                        .into(),
+                    );
                 }
             }
             Err(error) => {
-                warnings.push(format!(
+                warnings.push(Text::plain(format!(
                     "Kept the downloaded GOG packages in case another game needs them: {error:#}"
-                ));
+                )).into());
             }
         }
     }

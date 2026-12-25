@@ -17,6 +17,7 @@ use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::error::Error;
 use crate::paths::{Paths, resolve};
+use crate::text::Text;
 
 pub const RECEIPT: &str = ".wineo-install.json";
 
@@ -83,12 +84,12 @@ impl fmt::Display for Provider {
     }
 }
 impl FromStr for Provider {
-    type Err = String;
-    fn from_str(s: &str) -> std::result::Result<Self, String> {
+    type Err = Text;
+    fn from_str(s: &str) -> std::result::Result<Self, Text> {
         Self::ALL
             .into_iter()
             .find(|p| p.id() == s)
-            .ok_or_else(|| format!("unknown download provider `{s}`"))
+            .ok_or_else(|| Text::plain(format!("unknown download provider `{s}`")))
     }
 }
 
@@ -934,7 +935,7 @@ fn parse_checksum(text: &str, asset: &str, document: &str) -> Result<String> {
 }
 fn check_cancel(cancelled: &Token) -> Result<()> {
     if cancelled.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(crate::error::Work::Download).into());
     }
     Ok(())
 }

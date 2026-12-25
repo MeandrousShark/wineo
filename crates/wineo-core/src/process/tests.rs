@@ -2375,7 +2375,7 @@ fn killing_a_lost_group_whose_leader_forks_as_it_is_killed_settles_it() {
 #[test]
 fn a_lost_round_with_only_unlisted_survivors_is_a_limit() {
     let listed = BTreeSet::from([(10, 100), (11, 110)]);
-    let unsettled = || Err(crate::error::Error::Unsettled("x".to_owned()));
+    let unsettled = || Err(crate::error::Error::Unsettled(Text::plain("x").into()));
     let owned = || Ok(GroupOwnership::Owned);
     // A survivor no read listed.
     assert_eq!(
@@ -2399,7 +2399,7 @@ fn a_lost_round_judges_survivors_by_number_alone() {
     // reused since: it fails whatever the new process's start time, as a
     // reused number can only cause a false failure, never a false pass.
     let listed = BTreeSet::from([(10, 100)]);
-    let unsettled = Err(crate::error::Error::Unsettled("x".to_owned()));
+    let unsettled = Err(crate::error::Error::Unsettled(Text::plain("x").into()));
     assert_eq!(
         lost_verdict(&Ok(GroupOwnership::Owned), &unsettled, &[10], &listed),
         LostVerdict::Failed
@@ -2409,7 +2409,7 @@ fn a_lost_round_judges_survivors_by_number_alone() {
 #[test]
 fn a_lost_round_is_a_limit_only_for_an_owned_unsettled_wait_with_survivors() {
     let listed = BTreeSet::new();
-    let unsettled = || Err(crate::error::Error::Unsettled("x".to_owned()));
+    let unsettled = || Err(crate::error::Error::Unsettled(Text::plain("x").into()));
     let owned = || Ok(GroupOwnership::Owned);
     let survivor = [12];
     assert_eq!(

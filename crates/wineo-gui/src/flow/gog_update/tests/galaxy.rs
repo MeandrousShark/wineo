@@ -9,7 +9,7 @@ use wineo_core::gog::update::galaxy::{self as core_galaxy, update as galaxy_upda
 use super::super::*;
 use crate::galaxy_fake::{Galaxy, NAME};
 
-fn plan(world: &Galaxy, options: Options) -> Result<Planned, String> {
+fn plan(world: &Galaxy, options: Options) -> Result<Planned, Saying> {
     plan_with_options(
         &world.paths,
         &world.keyring,
@@ -326,7 +326,7 @@ fn interrupted(world: &Galaxy) {
     assert_eq!(failure, Failure::Canceled { journal: true });
 }
 
-fn replan(world: &Galaxy, token: &Token) -> Result<Planned, String> {
+fn replan(world: &Galaxy, token: &Token) -> Result<Planned, Saying> {
     plan_with_options(
         &world.paths,
         &world.keyring,
@@ -406,7 +406,7 @@ fn a_retargeted_update_shows_the_warning_and_updates_when_asked() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("300")),
+            .any(|warning| warning.to_string().contains("300")),
         "{:?}",
         plan.warnings()
     );
@@ -473,7 +473,10 @@ fn a_pinned_game_is_told_it_is_pinned_instead_of_failing() {
         Ok(Planned::Pinned(message.clone())),
     ));
     assert_eq!(page.step, Step::Finished);
-    assert_eq!(page.note.as_deref(), Some(message.as_str()));
+    assert_eq!(
+        page.note.as_deref(),
+        Some(language::message(&message).whole().as_str())
+    );
     assert_eq!(page.error, None);
     fits(&page);
 }
@@ -622,7 +625,7 @@ fn a_wrong_password_typed_on_the_page_asks_again_and_saves_nothing() {
 
 /// Plans `options` from a page opened with them, as the Version picker
 /// opens it.
-fn plan_from_page(world: &Galaxy, options: Options) -> Result<Planned, String> {
+fn plan_from_page(world: &Galaxy, options: Options) -> Result<Planned, Saying> {
     let page = Page::with_options(world.paths.clone(), NAME.to_owned(), options).0;
     plan(world, page.planning_options(None))
 }
@@ -984,7 +987,7 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
             branch: "beta".to_owned(),
         }
         .to_string();
-        asking.error = Some(refused.clone());
+        asking.error = Some(refused.clone().into());
         sweep.look(
             "a wrong password",
             asking.view(Palette::DARK),

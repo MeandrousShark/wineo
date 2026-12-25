@@ -5,6 +5,7 @@ use std::io::Write;
 use std::path::Path;
 use wineo_core::config::GlobalConfig;
 use wineo_core::gamescope::GamescopeSetting;
+use wineo_core::heroic::hook_field;
 use wineo_core::heroic::{
     HeroicImport, HeroicIssue, HeroicIssueKind, HeroicRunnerKind, HeroicSource, SettingsReview,
 };
@@ -112,8 +113,8 @@ pub(super) fn hook_blocks(review: &SettingsReview) -> Vec<Block> {
     review
         .hooks()
         .into_iter()
-        .map(|(label, path)| Block {
-            label: label.to_owned(),
+        .map(|(phase, path)| Block {
+            label: hook_field(phase).to_owned(),
             lines: vec![path],
         })
         .collect()

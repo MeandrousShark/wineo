@@ -364,7 +364,7 @@ impl Manifest {
             .iter()
             .map(|link| (link.path.as_str(), link.target.as_str()))
             .collect();
-        crate::gog::package::check_link_targets(&links).map_err(|error| error.to_string())?;
+        crate::gog::package::check_link_targets(&links).map_err(|bad| bad.error.to_string())?;
         for redist in &self.setup.redist {
             if !super::store::valid_id(&redist.dependency) || !is_hex(&redist.manifest, 32) {
                 return Err(format!("redistributable {} is invalid", redist.dependency));

@@ -1,5 +1,6 @@
 //! A list of values shown as removable chips, with a field to add one.
 
+use crate::language::Saying;
 use crate::ui::text_input;
 use iced::widget::{Id, Row, button, column, container, row, text};
 use iced::{Center, Element, border};
@@ -15,7 +16,7 @@ pub(crate) struct Chips<'a, Message> {
     pub(crate) input: &'a str,
     pub(crate) placeholder: std::borrow::Cow<'a, str>,
     /// Why the typed value can't be added, shown under the field.
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Saying>,
     pub(crate) on_input: Box<dyn Fn(String) -> Message + 'a>,
     pub(crate) on_add: Message,
     pub(crate) on_remove: Box<dyn Fn(usize) -> Message + 'a>,

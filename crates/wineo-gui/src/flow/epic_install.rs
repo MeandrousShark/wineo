@@ -28,7 +28,7 @@ use wineo_core::steamgriddb;
 use super::review_card::{LABEL_WIDTH, ReviewCard};
 use super::{frame, heroic};
 use crate::epic_legendary::{self as legendary, Found, Jobs, Offer, Outcome};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::runner_label::Choice;
 use crate::size::format_bytes;
 use crate::task;
@@ -60,7 +60,7 @@ pub(crate) struct Choices {
 #[derive(Debug, Clone)]
 pub(crate) struct Review {
     /// The plan, or why the choices can't be installed.
-    plan: Result<Box<Plan>, String>,
+    plan: Result<Box<Plan>, Saying>,
     runners: Vec<Choice>,
     /// `<games_root>/<title>`, which an empty folder uses.
     default_folder: PathBuf,
@@ -83,12 +83,12 @@ pub(crate) enum Prepared {
 pub(crate) struct Done {
     pub(crate) environment: String,
     pub(crate) lines: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) warnings: Vec<Saying>,
 }
 
 /// What installing does after the game is in place: Epic's art, then the
 /// desktop entries, as the terminal does. Lines and warnings.
-pub(crate) type Extras = fn(&Paths, &Plan, &str, &Token) -> (Vec<String>, Vec<String>);
+pub(crate) type Extras = fn(&Paths, &Plan, &str, &Token) -> (Vec<String>, Vec<Saying>);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Stage {
@@ -102,21 +102,21 @@ enum Stage {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Prepared(u64, Result<Prepared, String>),
+    Prepared(u64, Result<Prepared, Saying>),
     Offer(legendary::Event),
     Runner(String),
     Arch(Arch),
     Folder(String),
     FolderDone,
     Browse,
-    Picked(u64, String, Result<Option<PathBuf>, String>),
+    Picked(u64, String, Result<Option<PathBuf>, Saying>),
     Install,
     Cancel,
     Force,
     Progress(u64, String),
     /// No download progress for this many minutes.
     Stalled(u64, u64),
-    Finished(u64, Result<Box<Done>, String>),
+    Finished(u64, Result<Box<Done>, Saying>),
     BackToLibrary,
 }
 
@@ -140,7 +140,7 @@ pub(crate) struct Install {
     token: Option<Token>,
     status: String,
     stalled: Option<u64>,
-    error: Option<String>,
+    error: Option<Saying>,
     leave: Option<Leave>,
     /// The review's call to Legendary.
     job: Jobs,
@@ -387,7 +387,7 @@ impl Install {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(canceled());
+                        self.error = Some(canceled().into());
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -627,7 +627,11 @@ impl Install {
         }
         if let Some(plan) = plan {
             for warning in plan.warnings() {
-                body = body.push(text(warning).size(13).color(palette.warning));
+                body = body.push(
+                    text(language::message(warning).whole())
+                        .size(13)
+                        .color(palette.warning),
+                );
             }
         }
         body
@@ -782,7 +786,7 @@ pub(crate) fn prepare_with(
     game: &Game,
     choices: &Choices,
     token: &Token,
-) -> Result<Prepared, String> {
+) -> Result<Prepared, Saying> {
     let legendary = match legendary::find(paths, token)? {
         Found::Usable(legendary) => legendary,
         Found::Offer(missing) => return Ok(Prepared::Offer(missing)),
@@ -798,26 +802,26 @@ fn prepare_found(
     game: &Game,
     choices: &Choices,
     token: &Token,
-) -> Result<Review, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let existing = install::existing(paths, &game.app).map_err(|error| format!("{error:#}"))?;
+) -> Result<Review, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let existing = install::existing(paths, &game.app).map_err(|error| Saying::of(&error))?;
     if let Existing::Installed { name, folder } = &existing {
         return Err(tr!(
             "epic-already-installed",
             name = name.as_str(),
             folder = paths.contract_text(&folder.display().to_string())
-        ));
+        )
+        .into());
     }
-    let owned = owned::load(legendary, false, token).map_err(|error| error.to_string())?;
+    let owned = owned::load(legendary, false, token).map_err(|error| Saying::top(&error))?;
     let Some(listed) = owned
         .games
         .iter()
         .find(|listed| listed.app_name == game.app)
     else {
-        return Err(InstallError::NotOwned {
+        return Err(Saying::top(&InstallError::NotOwned {
             app: game.app.clone(),
-        }
-        .to_string());
+        }));
     };
     let default_folder = global
         .games_root(paths)
@@ -833,7 +837,7 @@ fn prepare_found(
         let dir = (!dir.is_empty())
             .then(|| paths.absolute(dir))
             .transpose()
-            .map_err(|error| format!("{error:#}"))?;
+            .map_err(|error| Saying::top(&error))?;
         let request = Request {
             app_name: game.app.clone(),
             dir,
@@ -846,11 +850,11 @@ fn prepare_found(
             .map(Box::new)
             .map_err(|error| {
                 fatal = unrecoverable(&error);
-                format!("{error:#}")
+                Saying::of(&error)
             })
     })();
     if token.is_canceled() {
-        return Err(canceled());
+        return Err(canceled().into());
     }
     Ok(Review {
         plan,
@@ -895,11 +899,11 @@ pub(crate) fn install_with(
     token: &Token,
     mut say: impl FnMut(Said),
     extras: Extras,
-) -> Result<Done, String> {
+) -> Result<Done, Saying> {
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            canceled()
+            canceled().into()
         } else {
             error
         }
@@ -907,7 +911,7 @@ pub(crate) fn install_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err(tr!("epic-legendary-gone-install"));
+            return Err(tr!("epic-legendary-gone-install").into());
         }
         Found::Unusable(why) => return Err(why),
     };
@@ -930,21 +934,21 @@ pub(crate) fn install_with(
                     "store-install-interrupted",
                     hint = finish_hint(paths, plan.environment())
                 )
+                .into()
             } else {
-                canceled()
+                canceled().into()
             });
         }
         // The mark there is the other install's, which is still going.
         Err(error) if matches!(error.downcast_ref(), Some(InstallError::Running { .. })) => {
-            return Err(format!("{error:#}"));
+            return Err(Saying::of(&error));
         }
         Err(error) if install::left_unfinished(paths, app) => {
-            return Err(format!(
-                "{error:#} {}",
-                finish_hint(paths, plan.environment())
-            ));
+            return Err(language::error(&error)
+                .within(|error| format!("{error} {}", finish_hint(paths, plan.environment())))
+                .into());
         }
-        Err(error) => return Err(format!("{error:#}")),
+        Err(error) => return Err(Saying::of(&error)),
     };
     let name = installed.environment.clone();
     let mut done = Done {
@@ -958,11 +962,11 @@ pub(crate) fn install_with(
                 name = name.as_str()
             )
         }],
-        warnings: installed.warnings.clone(),
+        warnings: installed.warnings.iter().cloned().map(Into::into).collect(),
     };
-    done.warnings.extend(created);
+    done.warnings.extend(created.into_iter().map(Into::into));
     if token.is_canceled() {
-        done.warnings.push(tr!("epic-skipped-art-canceled"));
+        done.warnings.push(tr!("epic-skipped-art-canceled").into());
     } else {
         say(Said::Line(tr!(
             "epic-adding-art",
@@ -977,9 +981,9 @@ pub(crate) fn install_with(
 
 /// Epic's art, then the desktop entries, as the terminal adds them. The
 /// install already succeeded, so each problem is a warning.
-fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>, Vec<String>) {
+fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>, Vec<Saying>) {
     let mut lines = Vec::new();
-    let mut warnings = Vec::new();
+    let mut warnings: Vec<Saying> = Vec::new();
     match GlobalConfig::load(paths) {
         Ok(global) => {
             let kinds = global.art.fetch.kinds();
@@ -996,7 +1000,11 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                 ) {
                     Ok(key) => key.map(|key| key.value),
                     Err(error) => {
-                        warnings.push(tr!("store-skipped-steamgriddb", error = error.to_string()));
+                        warnings.push(
+                            language::top(&error)
+                                .within(|error| tr!("store-skipped-steamgriddb", error = error))
+                                .into(),
+                        );
                         None
                     }
                 }
@@ -1019,29 +1027,34 @@ fn extras(paths: &Paths, plan: &Plan, name: &str, token: &Token) -> (Vec<String>
                         match wineo_core::epic::art::import(paths, &request, token) {
                             Ok(report) => {
                                 lines.extend(report.lines());
-                                warnings.extend(report.notes);
+                                warnings.extend(report.notes.into_iter().map(Into::into));
                             }
-                            Err(error) => {
-                                warnings.push(tr!("epic-skipped-art", error = format!("{error:#}")))
-                            }
+                            Err(error) => warnings.push(
+                                language::error(&error)
+                                    .within(|error| tr!("epic-skipped-art", error = error))
+                                    .into(),
+                            ),
                         }
                     }
-                    Err(error) => {
-                        warnings.push(tr!("epic-skipped-art", error = format!("{error:#}")))
-                    }
+                    Err(error) => warnings.push(
+                        language::error(&error)
+                            .within(|error| tr!("epic-skipped-art", error = error))
+                            .into(),
+                    ),
                 }
             }
         }
-        Err(error) => warnings.push(error.to_string()),
+        Err(error) => warnings.push(Saying::top(&error)),
     }
     // Last, so a new icon is in the entries.
     if desktop::supported(paths).is_ok()
         && let Err(error) = desktop::apply(paths, name, false)
     {
-        warnings.push(tr!(
-            "store-desktop-entries-failed",
-            error = format!("{error:#}")
-        ));
+        warnings.push(
+            language::top(&error)
+                .within(|error| tr!("store-desktop-entries-failed", error = error))
+                .into(),
+        );
     }
     (lines, warnings)
 }

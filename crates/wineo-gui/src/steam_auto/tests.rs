@@ -355,7 +355,10 @@ fn a_panicked_pass_counts_as_stopped() {
     let (root, mut app) = settled(true);
     steam_game(&root, "2", "New");
     rescan(&mut app).unwrap();
-    let _ = app.update(Message::AutoImported(Err("it panicked".to_owned())));
+    let _ = app.update(Message::AutoImported(Err(wineo_core::text::Text::plain(
+        "it panicked".to_owned(),
+    )
+    .into())));
     assert!(!app.steam_auto.running());
     assert_eq!(offered(&app), ["2"]);
 }
@@ -565,7 +568,7 @@ fn while_stuck_a_changed_list_or_a_focus_reload_may_try_again() {
     rescan(&mut app).unwrap();
     let games = scan(&app).discovery.unwrap().pending;
     let stopped = Report {
-        stopped: Some("no".to_owned()),
+        stopped: Some(wineo_core::text::Text::plain("no".to_owned()).into()),
         ..Report::default()
     };
     let _ = app.update(Message::AutoImported(Ok(stopped.clone())));
@@ -612,7 +615,7 @@ fn a_failed_game_whose_claim_stuck_is_offered_once_the_record_recovers() {
             failures: vec![wineo_core::steam_import::Failure {
                 app_id: "2".to_owned(),
                 name: "new".to_owned(),
-                reason: "no".to_owned(),
+                reason: wineo_core::text::Text::plain("no".to_owned()).into(),
             }],
             unreleased: vec!["2".to_owned()],
             ..Report::default()
@@ -770,7 +773,7 @@ fn a_pass_with_no_imports_shows_no_toast() {
     let failure = wineo_core::steam_import::Failure {
         app_id: "2".to_owned(),
         name: "new".to_owned(),
-        reason: "no".to_owned(),
+        reason: wineo_core::text::Text::plain("no".to_owned()).into(),
     };
     let reports = [
         Report {
@@ -778,7 +781,7 @@ fn a_pass_with_no_imports_shows_no_toast() {
             ..Report::default()
         },
         Report {
-            stopped: Some("can't".to_owned()),
+            stopped: Some(wineo_core::text::Text::plain("can't".to_owned()).into()),
             ..Report::default()
         },
         Report {
@@ -805,7 +808,7 @@ fn imports_beside_failures_still_toast() {
     report.failures.push(wineo_core::steam_import::Failure {
         app_id: "9".to_owned(),
         name: "nine".to_owned(),
-        reason: "no".to_owned(),
+        reason: wineo_core::text::Text::plain("no".to_owned()).into(),
     });
     let _ = app.update(Message::AutoImported(Ok(report)));
     reload(&mut app);
@@ -925,7 +928,7 @@ fn a_failed_reload_keeps_the_toast_for_the_next_good_one() {
     let discovery = scan(&app).discovery.unwrap();
     let report = run_pass(&app.paths, &app.shown, &discovery.pending, &Token::new());
     let _ = app.update(Message::AutoImported(Ok(report)));
-    let _ = app.update(Message::Loaded(Err("unreadable".to_owned())));
+    let _ = app.update(Message::Loaded(Err("unreadable".to_owned().into())));
     assert!(app.import_toast.text().is_none());
 
     reload(&mut app);

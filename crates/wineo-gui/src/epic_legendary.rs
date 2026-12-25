@@ -15,7 +15,7 @@ use wineo_core::epic::legendary::{self, Legendary, Missing, Source};
 use wineo_core::epic::{self, own_copy};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::theme::Palette;
 use crate::ui;
 
@@ -33,7 +33,7 @@ pub(crate) enum Found {
     Offer(Missing),
     /// None to run, and none can be downloaded: no new enough Python, or
     /// another machine. Says why.
-    Unusable(String),
+    Unusable(Saying),
 }
 
 impl std::fmt::Debug for Found {
@@ -50,24 +50,24 @@ impl std::fmt::Debug for Found {
 /// that couldn't run: on another machine, or without a new enough Python,
 /// it is `Unusable`, as the terminal never asks then either. An
 /// `[epic] legendary` that can't be used is the error.
-pub(crate) fn find(paths: &Paths, token: &Token) -> Result<Found, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| format!("{error:#}"))?;
+pub(crate) fn find(paths: &Paths, token: &Token) -> Result<Found, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     // A test names its fake, so the machine's own Legendary never runs.
     if cfg!(test) && global.epic.legendary.is_none() {
         return Ok(Found::Unusable(
-            "A test must set [epic] legendary.".to_owned(),
+            "A test must set [epic] legendary.".to_owned().into(),
         ));
     }
     match legendary::find(paths, &global, token) {
         Ok(legendary::Found::Usable(legendary)) => Ok(Found::Usable(legendary)),
         Ok(legendary::Found::Missing(missing)) => {
             if !cfg!(all(target_os = "linux", target_arch = "x86_64")) {
-                return Ok(Found::Unusable(epic::Error::Unsupported.to_string()));
+                return Ok(Found::Unusable(Saying::top(&epic::Error::Unsupported)));
             }
             Ok(offerable(missing, legendary::python(token)))
         }
-        Err(error @ epic::Error::Python) => Ok(Found::Unusable(error.to_string())),
-        Err(error) => Err(error.to_string()),
+        Err(error @ epic::Error::Python) => Ok(Found::Unusable(Saying::top(&error))),
+        Err(error) => Err(Saying::top(&error)),
     }
 }
 
@@ -75,7 +75,7 @@ pub(crate) fn find(paths: &Paths, token: &Token) -> Result<Found, String> {
 fn offerable(missing: Missing, python: Result<PathBuf, epic::Error>) -> Found {
     match python {
         Ok(_) => Found::Offer(missing),
-        Err(error) => Found::Unusable(error.to_string()),
+        Err(error) => Found::Unusable(Saying::top(&error)),
     }
 }
 
@@ -181,7 +181,7 @@ pub(crate) enum Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Failure {
     Canceled,
-    Failed(String),
+    Failed(Saying),
 }
 
 /// What the host does once the offer has its answer.
@@ -193,7 +193,7 @@ pub(crate) enum Outcome {
     Declined,
     /// Downloaded, or another wineo got it first: look for it again.
     Ready,
-    Failed(String),
+    Failed(Saying),
 }
 
 /// The question and then the download, which a page shows in place of what
@@ -396,7 +396,7 @@ fn download_task(paths: Paths, token: Token, generation: u64) -> Task<Event> {
             match fetched {
                 Ok(_) => Ok(()),
                 Err(error) if error.is_canceled() || token.is_canceled() => Err(Failure::Canceled),
-                Err(error) => Err(Failure::Failed(error.to_string())),
+                Err(error) => Err(Failure::Failed(Saying::top(&error))),
             }
         },
         move |result| {

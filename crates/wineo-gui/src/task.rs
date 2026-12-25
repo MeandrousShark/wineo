@@ -1,8 +1,9 @@
 //! The one way the app hands blocking work to the runtime's blocking pool.
 
+use crate::language::Saying;
 use iced::Task;
 use tokio::task::JoinError;
-use wineo_core::text::{Message as CoreMessage, Text};
+use wineo_core::text::Message as CoreMessage;
 
 /// Runs `work` on the blocking pool. `join_error` turns a panicked or
 /// aborted worker into the caller's error type.
@@ -25,7 +26,7 @@ where
 /// worker reaches the message as an error.
 pub(crate) fn blocking_value<T, M>(
     work: impl FnOnce() -> T + Send + 'static,
-    map: impl FnOnce(Result<T, String>) -> M + Send + 'static,
+    map: impl FnOnce(Result<T, Saying>) -> M + Send + 'static,
 ) -> Task<M>
 where
     T: Send + 'static,
@@ -36,20 +37,20 @@ where
 
 /// The join error as one of core's, for work that fails with those.
 pub(crate) fn unfinished(error: JoinError) -> CoreMessage {
-    Text::plain(error.to_string()).into()
+    CoreMessage::top_error(&error)
 }
 
 /// A task that runs `work` on the blocking pool and maps its result to a
 /// message.
 pub(crate) fn blocking<T, M>(
-    work: impl FnOnce() -> Result<T, String> + Send + 'static,
-    map: impl FnOnce(Result<T, String>) -> M + Send + 'static,
+    work: impl FnOnce() -> Result<T, Saying> + Send + 'static,
+    map: impl FnOnce(Result<T, Saying>) -> M + Send + 'static,
 ) -> Task<M>
 where
     T: Send + 'static,
     M: Send + 'static,
 {
-    blocking_or(work, |error| error.to_string(), map)
+    blocking_or(work, |error| Saying::top(&error), map)
 }
 
 /// `blocking` for work whose error isn't a `String`, with `join`'s

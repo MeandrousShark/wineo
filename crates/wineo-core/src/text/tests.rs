@@ -38,6 +38,7 @@ core-trash-remove-shared = { $names } SHARE { $path }
 core-trash-remove-lost = LOST { $name }
 core-trash-manifest-unreadable = { $file } UNREAD: { $error }
 core-library-create = CREATE { $path }
+core-error-library-unreadable = Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup.
 ";
 
 #[test]
@@ -293,7 +294,7 @@ fn a_printed_source_leaves_its_own_source_to_be_read() {
         source: Box::new(error()),
     }));
     let text = said(
-        "core-trash-id-invalid = BAD { $id }",
+        BASIC,
         &text!("core-trash-id-invalid", id = Message::of_error(&boxed)).into(),
     );
     assert!(

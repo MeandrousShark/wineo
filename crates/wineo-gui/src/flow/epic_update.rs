@@ -21,7 +21,7 @@ use super::epic_install::{Lines, Said, Verb, stalled_line};
 use super::frame;
 use super::review_card::ReviewCard;
 use crate::epic_legendary::{self as legendary, Found, Offer, Outcome};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -53,19 +53,19 @@ pub(crate) enum Planning {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Done {
     pub(crate) lines: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) warnings: Vec<Saying>,
 }
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Planned(u64, Result<Planning, String>),
+    Planned(u64, Result<Planning, Saying>),
     Offer(legendary::Event),
     Update,
     Cancel,
     Force,
     Progress(u64, String),
     Stalled(u64, u64),
-    Finished(u64, Result<Done, String>),
+    Finished(u64, Result<Done, Saying>),
     Back,
     BackToLibrary,
 }
@@ -80,7 +80,7 @@ pub(crate) struct Page {
     token: Option<Token>,
     status: String,
     stalled: Option<u64>,
-    error: Option<String>,
+    error: Option<Saying>,
     done: Option<Done>,
     /// The environment an update changed, for the library to check again,
     /// once.
@@ -217,7 +217,7 @@ impl Page {
                 self.status.clear();
                 let canceled = self.token.take().is_some_and(|token| token.is_canceled());
                 let result = match result {
-                    Err(_) if canceled => Err(self::canceled()),
+                    Err(_) if canceled => Err(self::canceled().into()),
                     result => result,
                 };
                 match result {
@@ -254,7 +254,7 @@ impl Page {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(canceled());
+                        self.error = Some(canceled().into());
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -475,14 +475,14 @@ fn update_stall() -> Duration {
 
 /// Plans `name`'s update from the owned list. Unfinished work is finished
 /// as what it was, as `wineo update NAME` does.
-pub(crate) fn plan_with(paths: &Paths, name: &str, token: &Token) -> Result<Planning, String> {
+pub(crate) fn plan_with(paths: &Paths, name: &str, token: &Token) -> Result<Planning, Saying> {
     let legendary = match legendary::find(paths, token)? {
         Found::Usable(legendary) => legendary,
         Found::Offer(missing) => return Ok(Planning::Offer(missing)),
         Found::Unusable(why) => return Err(why),
     };
-    let owned = owned::load(&legendary, false, token).map_err(|error| error.to_string())?;
-    match update::plan(paths, name, Some(&owned), false).map_err(|error| format!("{error:#}"))? {
+    let owned = owned::load(&legendary, false, token).map_err(|error| Saying::top(&error))?;
+    match update::plan(paths, name, Some(&owned), false).map_err(|error| Saying::of(&error))? {
         Planned::UpToDate => Ok(Planning::UpToDate),
         Planned::Ready(plan) => Ok(Planning::Ready(plan)),
     }
@@ -496,11 +496,11 @@ pub(crate) fn update_with(
     stall: Duration,
     token: &Token,
     mut say: impl FnMut(Said),
-) -> Result<Done, String> {
+) -> Result<Done, Saying> {
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            canceled()
+            canceled().into()
         } else {
             error
         }
@@ -508,7 +508,7 @@ pub(crate) fn update_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err(tr!("epic-legendary-gone-update"));
+            return Err(tr!("epic-legendary-gone-update").into());
         }
         Found::Unusable(why) => return Err(why),
     };
@@ -528,17 +528,14 @@ pub(crate) fn update_with(
         Ok(updated) => updated,
         Err(error) if update::is_cancel(&error) || token.is_canceled() => {
             return Err(match left {
-                Some(work) => interrupted(plan.environment(), work),
-                None => canceled(),
+                Some(work) => interrupted(plan.environment(), work).into(),
+                None => canceled().into(),
             });
         }
         Err(error) => {
-            let message = format!("{error:#}");
+            let message = Saying::of(&error);
             return Err(match left {
-                Some(_) => {
-                    let sep = if message.ends_with('.') { "" } else { "." };
-                    format!("{message}{sep} {}", finish_hint(plan.environment()))
-                }
+                Some(_) => Saying::Hinted(Box::new(message), finish_hint(plan.environment())),
                 None => message,
             });
         }
@@ -594,10 +591,11 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
         if desktop::supported(paths).is_ok()
             && let Err(error) = desktop::apply(paths, &updated.environment, false)
         {
-            done.warnings.push(tr!(
-                "store-desktop-entries-failed",
-                error = format!("{error:#}")
-            ));
+            done.warnings.push(
+                language::top(&error)
+                    .within(|error| tr!("store-desktop-entries-failed", error = error))
+                    .into(),
+            );
         }
         if let Ok(environment) =
             wineo_core::environment::Environment::load(paths, &updated.environment)
@@ -613,7 +611,8 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
             ));
         }
     }
-    done.warnings.extend(updated.warnings.iter().cloned());
+    done.warnings
+        .extend(updated.warnings.iter().cloned().map(Into::into));
     done
 }
 

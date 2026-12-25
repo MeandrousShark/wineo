@@ -1512,7 +1512,9 @@ fn apply_reports_a_global_config_that_fell_back_to_defaults() {
     // The desktop step reuses the config `apply` loaded, so it says so once.
     assert_eq!(applied.warnings.len(), 1, "{:?}", applied.warnings);
     assert!(
-        applied.warnings[0].starts_with("using default settings: "),
+        applied.warnings[0]
+            .to_string()
+            .starts_with("using default settings: "),
         "{:?}",
         applied.warnings
     );

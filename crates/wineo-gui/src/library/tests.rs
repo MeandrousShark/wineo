@@ -993,7 +993,7 @@ fn a_bad_config_keeps_its_error_and_its_logged_playtime() {
     for name in ["broken", "binary"] {
         let card = cards.iter().find(|card| card.name == name).unwrap();
         let error = wineo_core::environment::Environment::load(&paths, name).unwrap_err();
-        assert_eq!(card.error, Some(error.to_string()));
+        assert_eq!(card.error, Some(Into::into(error.to_string())));
         assert_eq!(card.kind, None);
         assert_eq!(card.steam, None);
         assert_eq!(card.tags, Vec::<String>::new());
@@ -1213,7 +1213,7 @@ fn on_the_macos_list_steam_games_keep_their_cards_and_steam_is_never_read() {
             assert_eq!(card.source.platform, None, "{name}");
         }
         let error = wineo_core::environment::Environment::load(&paths, "broken").unwrap_err();
-        assert_eq!(card("broken").error, Some(error.to_string()));
+        assert_eq!(card("broken").error, Some(Into::into(error.to_string())));
         assert_eq!(card("game").display_title, "Saved title");
         assert!(card("game").art.is_some());
         assert!(card("game").panel_art["steam"].hero.is_some());

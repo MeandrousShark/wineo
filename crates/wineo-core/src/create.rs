@@ -24,6 +24,7 @@ use crate::runtime::Runtime;
 use crate::supervisor::Watched;
 use crate::targets::{self, Batch, Spec, Written};
 use crate::templates::{Template, Templates};
+use crate::text::Message;
 
 #[derive(Debug, Default)]
 pub struct CreateRequest {
@@ -150,7 +151,7 @@ impl CreatePlan {
 
 #[derive(Debug)]
 pub enum CreateEvent {
-    Warning(String),
+    Warning(Message),
     /// A store install is downloading a DXVK or vkd3d-proton build its
     /// template asks for, before the game.
     Fetching {
@@ -444,7 +445,7 @@ fn apply_with(
         },
     )?;
     let stamped = crate::library_lifecycle::fresh_warning(paths, &environment.name, |warning| {
-        events(CreateEvent::Warning(warning.to_string()));
+        events(CreateEvent::Warning(warning));
     });
     events(CreateEvent::Saved);
     let target = match exe {

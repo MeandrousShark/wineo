@@ -43,7 +43,7 @@ fn canceled_download_has_a_typed_error() {
     assert!(error.is::<Error>());
     assert!(matches!(
         error.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
     assert_eq!(error.to_string(), "download canceled");
 }

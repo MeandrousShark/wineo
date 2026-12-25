@@ -185,7 +185,7 @@ impl Supervisor {
     pub fn listen() -> Result<Self> {
         // A quick second Ctrl+C must survive arriving before the listener polls.
         let mut signals = SignalsInfo::<WithRawSiginfo>::new([SIGINT, SIGTERM, SIGHUP, SIGUSR1])
-            .context(|| Text::plain("failed to set up signal handling"))?;
+            .context(|| text!("core-supervisor-signals"))?;
         let handle = signals.handle();
         let (sender, events) = mpsc::channel();
         let signal_sender = sender.clone();
@@ -372,7 +372,7 @@ impl Supervisor {
                                 continue;
                             }
                             let _ = sender.send(Event::WaitFailed(Error::Io {
-                                context: Text::plain("failed to inspect the launched process"),
+                                context: text!("core-supervisor-inspect"),
                                 source: err,
                             }));
                             return;
@@ -381,7 +381,7 @@ impl Supervisor {
                 }
             } else {
                 let _ = sender.send(Event::WaitFailed(Error::Unsettled(
-                    "invalid child process id".to_owned(),
+                    text!("core-supervisor-bad-pid").into(),
                 )));
                 return;
             }
@@ -404,7 +404,7 @@ impl Supervisor {
         let mut proof = KillProof::default();
         let mut rekill_waiting = false;
         let mut forced = false;
-        let lost = || Err(Error::Unsettled("lost track of the program".to_owned()));
+        let lost = || Err(Error::Unsettled(text!("core-supervisor-lost-track").into()));
         let settled = loop {
             let followed =
                 (self.token.as_ref()).and_then(|token| escalation.follow(token, Instant::now()));
@@ -465,7 +465,7 @@ impl Supervisor {
                             && host.idles_unwatched(identity.as_ref()) =>
                     {
                         break Err(Error::Unsettled(
-                            "no complete process identity was recorded".to_owned(),
+                            text!("core-supervisor-no-identity").into(),
                         ));
                     }
                     Event::Idle(result) => break result,
@@ -487,7 +487,7 @@ impl Supervisor {
                             Ok(GroupOwnership::Owned | GroupOwnership::Gone) => {}
                             Ok(GroupOwnership::Unknown) => {
                                 watched(Watched::Notice(Notice::Warning(Error::Unsettled(
-                                    "process-group ownership could not be confirmed".to_owned(),
+                                    text!("core-supervisor-owner-unknown").into(),
                                 ))))
                             }
                             Err(err) => watched(Watched::Notice(Notice::Warning(err))),
@@ -514,8 +514,7 @@ impl Supervisor {
                     }
                     if proof.gives_up(kill_out, escalation.killed_at(), Instant::now()) {
                         break Err(Error::Unsettled(
-                            "process-group ownership could not be confirmed, so the stop gave up"
-                                .to_owned(),
+                            text!("core-supervisor-owner-unknown-gave-up").into(),
                         ));
                     }
                     if let Some(limit) = give_up
@@ -543,7 +542,7 @@ impl Supervisor {
         };
         if !kills.0.close() {
             watched(Watched::Notice(Notice::Warning(Error::Unsettled(
-                "wineserver -k could not be confirmed stopped".to_owned(),
+                text!("core-supervisor-kill-unconfirmed").into(),
             ))));
         }
         // The request to close can still be starting wine when the prefix
@@ -553,7 +552,7 @@ impl Supervisor {
         }
         if !asks.0.close() {
             watched(Watched::Notice(Notice::Warning(Error::Unsettled(
-                "wineboot --end-session could not be confirmed stopped".to_owned(),
+                text!("core-supervisor-close-unconfirmed").into(),
             ))));
         }
         if observed_exit {
@@ -628,16 +627,19 @@ pub fn start_hook(
         runtime.write_state(state)
     } else {
         Err(Error::Unsettled(
-            "the run has no boot id to check the hook against".to_owned(),
+            text!("core-supervisor-hook-no-boot-id").into(),
         ))
     };
     if let Err(err) = recorded {
         drop(running);
         state.started = None;
-        notify(Notice::Warning(Error::Unsettled(format!(
-            "the started hook was stopped, since the run state could not record it: {}",
-            error::chain(&err)
-        ))));
+        notify(Notice::Warning(Error::Unsettled(
+            text!(
+                "core-supervisor-hook-unrecorded",
+                error = Message::of_error(&err)
+            )
+            .into(),
+        )));
         return None;
     }
     Some(running)
@@ -900,7 +902,10 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
             lock.try_shared(&spec.claim.name)
                 .and_then(|guard| {
                     guard.ok_or_else(|| {
-                        anyhow::anyhow!("{} is being updated", lock.folder().display())
+                        anyhow::Error::new(text!(
+                            "core-supervisor-folder-updating",
+                            path = lock.folder()
+                        ))
                     })
                 })
                 .map_err(|err| Error::StartFailed(Message::of(&err)))
@@ -934,7 +939,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     let log_path = runtime.log_path();
     let clone_log = || {
         log.try_clone()
-            .context(|| Text::plain(format!("failed to open {}", log_path.display())))
+            .context(|| text!("core-supervisor-log-open", path = &log_path))
     };
     let hook_output = || Ok(hooks::Output::File(clone_log()?));
     if matches!(spec.launch.host, Host::Proxied { .. }) {
@@ -992,7 +997,12 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         .stderr(clone_log()?)
         .process_group(0)
         .spawn()
-        .context(|| Text::plain(format!("failed to start {}", spec.launch.host.launcher())));
+        .context(|| {
+            text!(
+                "core-supervisor-launcher",
+                launcher = spec.launch.host.launcher()
+            )
+        });
     let child = spawned?;
     let mut state = RunState::running(
         RunMode::Detached,
@@ -1072,17 +1082,17 @@ fn finish_after(
         .after_launch(claim, &spec.claim.name)
         .map_err(|err| {
             Error::StartFailed(
-                Text::plain(format!(
-                    "the after hook was skipped: {}",
-                    error::chain(&err)
-                ))
+                text!(
+                    "core-supervisor-after-skipped",
+                    error = Message::of_error(&err)
+                )
                 .into(),
             )
         })?;
     drop(lock);
     let output = log
         .try_clone()
-        .context(|| Text::plain("failed to clone hook output"))?;
+        .context(|| text!("core-supervisor-hook-output"))?;
     if let Err(err) = after.run(
         &guard,
         state,
@@ -1597,7 +1607,7 @@ done
         f.release("idle-release");
         assert!(
             matches!(&ending.settled, Err(Error::Unsettled(message))
-                if message == "process-group ownership could not be confirmed, so the stop gave up"),
+                if *message == "process-group ownership could not be confirmed, so the stop gave up"),
             "{:?}",
             ending.settled
         );
@@ -1651,7 +1661,7 @@ done
         for other in [
             Ok(GroupOwnership::Owned),
             Ok(GroupOwnership::Gone),
-            Err(Error::Unsettled("failed".to_owned())),
+            Err(Error::Unsettled(Text::plain("failed").into())),
         ] {
             let mut proof = KillProof::default();
             proof.record(&unknown());
@@ -1700,7 +1710,7 @@ done
         assert!(ending.stopped);
         assert!(
             matches!(&ending.settled, Err(Error::Unsettled(message))
-                if message == "no complete process identity was recorded"),
+                if *message == "no complete process identity was recorded"),
             "{:?}",
             ending.settled
         );

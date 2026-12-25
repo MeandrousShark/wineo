@@ -785,7 +785,9 @@ fn a_hook_without_a_boot_id_is_left_alone_with_a_warning_naming_it() {
     assert_eq!(lost.hook, HookCleanup::Unverified { group: hook.id() });
     let warning = lost.hook.warning().unwrap();
     assert!(
-        warning.contains(&format!("process group {}", hook.id())),
+        warning
+            .to_string()
+            .contains(&format!("process group {}", hook.id())),
         "{warning}"
     );
     assert!(hook.try_wait().unwrap().is_none());

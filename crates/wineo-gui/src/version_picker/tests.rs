@@ -26,7 +26,7 @@ fn world() -> Galaxy {
     world
 }
 
-fn load(world: &Galaxy, entered: Option<(&str, &Secret)>) -> Result<Loaded, String> {
+fn load(world: &Galaxy, entered: Option<(&str, &Secret)>) -> Result<Loaded, Saying> {
     load_with(
         &world.paths,
         &world.keyring,
@@ -165,7 +165,7 @@ fn the_listing_loads_and_a_stale_reply_is_dropped() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err("late".to_owned()),
+        Err("late".to_owned().into()),
     )));
     assert!(app.version.is_none());
 }
@@ -436,7 +436,7 @@ fn logged_out_or_portable_the_view_says_why() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err(crate::flow::logged_out().to_owned()),
+        Err(crate::flow::logged_out().to_owned().into()),
     )));
     assert_eq!(
         picker(&app).error.as_deref(),

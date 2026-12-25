@@ -25,7 +25,7 @@ use super::import::ReturnToSourceMenu;
 use super::table::render_columns;
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -844,7 +844,7 @@ impl Flow<'_> {
         prompt.text(&tr!("roms-folder-label"), current, |text| {
             let path = paths
                 .absolute(&picker::clean_path(text))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| language::top(&error).whole())?;
             if path.exists() {
                 Ok(path.display().to_string())
             } else {
@@ -1005,9 +1005,8 @@ impl Flow<'_> {
                 let imported = match &entry.state {
                     EntryState::New => String::new(),
                     EntryState::AlreadyImported(name) => name.clone(),
-                    EntryState::Unusable(reason) => {
-                        tr!("roms-cant-import", reason = reason.as_str())
-                    }
+                    EntryState::Unusable(reason) => language::message(reason)
+                        .within(|reason| tr!("roms-cant-import", reason = reason)),
                 };
                 [
                     entry.title.clone(),
@@ -1078,11 +1077,11 @@ impl Flow<'_> {
                 return Ok(Some(ExitCode::SUCCESS));
             }
             if let Some(failure) = batch.failures.first() {
-                anyhow::bail!(tr!(
+                anyhow::bail!(language::message(&failure.reason).within(|reason| tr!(
                     "roms-cant-import-title",
                     title = failure.title.as_str(),
-                    reason = failure.reason.as_str()
-                ));
+                    reason = reason
+                )));
             }
         }
         print_skipped(listing);
@@ -1101,11 +1100,11 @@ impl Flow<'_> {
             for failure in &batch.failures {
                 eprintln!(
                     "{}",
-                    tr!(
+                    language::message(&failure.reason).within(|reason| tr!(
                         "import-failed",
                         name = failure.title.as_str(),
-                        reason = failure.reason.as_str()
-                    )
+                        reason = reason
+                    ))
                 );
             }
             println!("{}", tr!("import-dry-run"));
@@ -1437,19 +1436,16 @@ fn apply(
 
 fn finish(report: &BatchReport, all: bool) -> ExitCode {
     for warning in &report.warnings {
-        eprintln!(
-            "{}",
-            style::warning_stderr(tr!("warning-line", message = warning.as_str()))
-        );
+        eprintln!("{}", style::warning_stderr(language::warning_line(warning)));
     }
     for failure in &report.failures {
         eprintln!(
             "{}",
-            tr!(
+            language::message(&failure.reason).within(|reason| tr!(
                 "import-failed",
                 name = failure.title.as_str(),
-                reason = failure.reason.as_str()
-            )
+                reason = reason
+            ))
         );
     }
     if all && (report.total > 0 || !report.failures.is_empty()) {

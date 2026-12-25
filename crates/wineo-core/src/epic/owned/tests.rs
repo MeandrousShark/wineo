@@ -166,7 +166,7 @@ fn a_failed_refresh_falls_back_to_the_last_whole_list() {
     let owned = load_at(&broken, true, T + 10, &Token::new()).unwrap();
     assert_eq!(titles(&owned), titles(&before));
     assert_eq!(
-        owned.warning.as_deref(),
+        owned.warning.as_ref().map(ToString::to_string).as_deref(),
         Some(
             "Couldn't refresh owned Epic games: Couldn't read what `legendary list --json -T` printed: it isn't JSON."
         )
@@ -181,6 +181,8 @@ fn a_failed_refresh_falls_back_to_the_last_whole_list() {
     assert!(
         owned
             .warning
+            .as_ref()
+            .map(ToString::to_string)
             .as_deref()
             .unwrap()
             .ends_with("failed: exit code 1: ValueError: No saved credentials"),
@@ -271,7 +273,7 @@ fn a_hanging_list_is_stopped_and_falls_back() {
     let owned = load_at(&hanging, true, T + 1, &Token::new()).unwrap();
     assert_eq!(titles(&owned), titles(&before));
     assert_eq!(
-        owned.warning.as_deref(),
+        owned.warning.as_ref().map(ToString::to_string).as_deref(),
         Some(
             "Couldn't refresh owned Epic games: `legendary list --json -T` didn't finish in 0 seconds."
         )

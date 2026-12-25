@@ -687,7 +687,10 @@ fn pending_builds_are_grouped_rechecked_and_settled() {
     let SkipReason::Unavailable(reason) = &skipped.reason else {
         panic!("expected an unavailable build");
     };
-    assert!(reason.contains("wineo dxvk download"), "{reason}");
+    assert!(
+        reason.to_string().contains("wineo dxvk download"),
+        "{reason}"
+    );
 
     // With the build, the same games are ready, after the ones that never waited.
     install_dxvk(&paths, &global);
@@ -729,7 +732,7 @@ fn pending_builds_list_each_pinned_version_once() {
             alpha.clone(),
             Component::Vkd3d,
             version.map(str::to_owned),
-            "missing".to_owned(),
+            Text::plain("missing").into(),
         ))
     };
     let plan = LibraryPlan::from_entries(
@@ -1013,7 +1016,7 @@ fn a_game_gone_from_the_library_is_reported_before_a_broken_global_config() {
         .iter()
         .map(|entry| match entry {
             Entry::Skipped(skipped) => match &skipped.reason {
-                SkipReason::Unreadable(message) => message.clone(),
+                SkipReason::Unreadable(message) => message.to_string(),
                 other => panic!("{other:?}"),
             },
             _ => panic!("expected a skip"),

@@ -26,7 +26,7 @@ use crate::ends::{MIN_LEFT, ends};
 use crate::flow::artwork::{
     self as flow_artwork, Match, NOT_REMOVED, NOT_STORED, Outcome, changed_message,
 };
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::PickListStyle;
@@ -85,21 +85,21 @@ pub(crate) enum Event {
     Used(u64, u64, Spot, WriteOutcome),
     CancelUse,
     /// The fill's outcome, and the notes for the kinds that came up short.
-    Filled(u64, WriteOutcome, Vec<(Kind, String)>),
+    Filled(u64, WriteOutcome, Vec<(Kind, Saying)>),
     Settings,
     Showing(Showing),
     Browse(Kind),
-    Picked(u64, Spot, Result<Option<PathBuf>, String>),
+    Picked(u64, Spot, Result<Option<PathBuf>, Saying>),
     Path(String),
     UsePath,
     CancelPath,
     Remove(Kind),
     Wrote(u64, Spot, WriteOutcome),
-    Loaded(u64, Result<Snapshot, String>),
+    Loaded(u64, Result<Snapshot, Saying>),
     Previewed(
         u64,
         Spot,
-        Result<(image::Handle, Option<(u32, u32)>), String>,
+        Result<(image::Handle, Option<(u32, u32)>), Saying>,
     ),
     GameLoaded(u64, u64, Result<Option<Game>, LookupError>),
     /// Time to retry a failed game lookup, for the same lookup and game.
@@ -107,11 +107,11 @@ pub(crate) enum Event {
     Change,
     SearchText(String),
     Search,
-    Searched(u64, Result<Vec<Game>, String>),
+    Searched(u64, Result<Vec<Game>, Saying>),
     PickGame(Match),
     SaveGame,
     /// The identity is the one the save upgraded to, as `WriteOutcome`'s.
-    GameSaved(u64, Game, Result<(), String>, Option<EnvironmentIdentity>),
+    GameSaved(u64, Game, Result<(), Saying>, Option<EnvironmentIdentity>),
     CancelChange,
 }
 
@@ -139,14 +139,14 @@ impl std::fmt::Display for Showing {
 #[derive(Debug, Clone)]
 pub(crate) struct WriteOutcome {
     changed: bool,
-    error: Option<String>,
+    error: Option<Saying>,
     /// What the write's `upgrade` gave, which the page adopts. None when the
     /// write got no further than that.
     identity: Option<EnvironmentIdentity>,
 }
 
 impl WriteOutcome {
-    fn failed(error: String) -> Self {
+    fn failed(error: Saying) -> Self {
         Self {
             changed: false,
             error: Some(error),
@@ -154,7 +154,7 @@ impl WriteOutcome {
         }
     }
 
-    fn failed_with(error: String, identity: EnvironmentIdentity) -> Self {
+    fn failed_with(error: Saying, identity: EnvironmentIdentity) -> Self {
         Self {
             identity: Some(identity),
             ..Self::failed(error)
@@ -175,7 +175,7 @@ struct RowData {
     resolved: Option<Resolved>,
     preview: Option<image::Handle>,
     dimensions: Option<(u32, u32)>,
-    preview_error: Option<String>,
+    preview_error: Option<Saying>,
     /// The file the preview (or its error) was decoded from at load time. A
     /// reload keeps the preview only while the file still has this identity.
     stamp: Option<Stamp>,
@@ -200,7 +200,7 @@ struct Change {
     matches: Vec<Match>,
     selected: Option<Match>,
     searching: bool,
-    error: Option<String>,
+    error: Option<Saying>,
     sequence: u64,
 }
 
@@ -259,8 +259,8 @@ pub(crate) struct Page {
     /// `key_ready` came during a lookup that may have asked before it.
     key_ready: bool,
     rows: BTreeMap<Spot, RowData>,
-    row_errors: BTreeMap<Spot, String>,
-    error: Option<String>,
+    row_errors: BTreeMap<Spot, Saying>,
+    error: Option<Saying>,
     pub(crate) loading: bool,
     pub(crate) load_sequence: u64,
     chooser_sequence: u64,
@@ -277,7 +277,7 @@ pub(crate) struct Page {
     download: Option<Download>,
     filling: Option<Filling>,
     /// What stopped the last fill as a whole, apart from a kind's own note.
-    fill_error: Option<String>,
+    fill_error: Option<Saying>,
     search_sequence: u64,
     pub(crate) write_sequence: u64,
     pub(crate) writing: bool,
@@ -487,13 +487,13 @@ impl Page {
                     let permit = decodes
                         .acquire_owned()
                         .await
-                        .map_err(|error| error.to_string())?;
+                        .map_err(|error| Saying::top(&error))?;
                     tokio::task::spawn_blocking(move || {
                         let _permit = permit;
                         decode(&path, kind, &cache)
                     })
                     .await
-                    .unwrap_or_else(|error| Err(error.to_string()))
+                    .unwrap_or_else(|error| Err(Saying::top(&error)))
                 },
                 move |result| Event::Previewed(sequence, event_spot, result),
             ));
@@ -826,7 +826,7 @@ impl Page {
                     Ok(path) => path,
                     Err(error) => {
                         self.row_errors
-                            .insert((self.showing.clone(), kind), error.to_string());
+                            .insert((self.showing.clone(), kind), Saying::top(&error));
                         return Step::none();
                     }
                 };
@@ -918,7 +918,7 @@ impl Page {
                             change.matches = games.into_iter().map(Match).collect();
                             change.selected = change.matches.first().cloned();
                             if change.matches.is_empty() {
-                                change.error = Some(tr!("art-no-matches"));
+                                change.error = Some(tr!("art-no-matches").into());
                             }
                         }
                         Err(error) => change.error = Some(error),
@@ -1110,9 +1110,9 @@ impl Page {
                         |key| std::env::var_os(key),
                         &SystemKeyring::steamgriddb(),
                     )
-                    .map_err(|error| error.to_string())?;
-                    let https = Https::new().map_err(|error| error.to_string())?;
-                    Ok::<_, String>(fill_missing_for(
+                    .map_err(|error| Saying::top(&error))?;
+                    let https = Https::new().map_err(|error| Saying::top_of(&error))?;
+                    Ok::<_, Saying>(fill_missing_for(
                         &paths,
                         &name,
                         (identity, &cache),
@@ -1171,9 +1171,9 @@ impl Page {
                             |key| std::env::var_os(key),
                             &SystemKeyring::steamgriddb(),
                         )
-                        .map_err(|error| error.to_string())?;
-                        let https = Https::new().map_err(|error| error.to_string())?;
-                        Ok::<_, String>(use_image_for(
+                        .map_err(|error| Saying::top(&error))?;
+                        let https = Https::new().map_err(|error| Saying::top_of(&error))?;
+                        Ok::<_, Saying>(use_image_for(
                             &paths,
                             &name,
                             (identity, &cache),
@@ -1190,7 +1190,7 @@ impl Page {
                     result.unwrap_or_else(WriteOutcome::failed)
                 })
                 .await
-                .unwrap_or_else(|error| WriteOutcome::failed(error.to_string()))
+                .unwrap_or_else(|error| WriteOutcome::failed(Saying::top(&error)))
             },
             move |result| Event::Used(sequence, visit, event_spot, result),
         );
@@ -1285,7 +1285,7 @@ impl Page {
                     write_art_for(&paths, &name, (identity, &cache), &spot, path.as_deref())
                 })
                 .await
-                .unwrap_or_else(|error| WriteOutcome::failed(error.to_string()))
+                .unwrap_or_else(|error| WriteOutcome::failed(Saying::top(&error)))
             },
             move |result| Event::Wrote(sequence, event_spot, result),
         ))
@@ -1722,15 +1722,15 @@ fn checker<'a>(width: u32, height: u32, palette: Palette) -> Element<'a, Event> 
     rows.into()
 }
 
-pub(crate) fn load_snapshot(paths: &Paths, name: &str) -> Result<Snapshot, String> {
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
-    let config = art::ArtConfig::load(&paths.art_dir(name)).map_err(|error| error.to_string())?;
+pub(crate) fn load_snapshot(paths: &Paths, name: &str) -> Result<Snapshot, Saying> {
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
+    let config = art::ArtConfig::load(&paths.art_dir(name)).map_err(|error| Saying::top(&error))?;
     let mut rows = BTreeMap::new();
     let targets: Vec<_> = environment.config.targets.keys().cloned().collect();
     for target in std::iter::once(None).chain(targets.iter().map(|target| Some(target.as_str()))) {
         for kind in Kind::ALL {
             let resolved = art::resolve(&paths.art_dir(name), &config, target, kind)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top(&error))?;
             rows.insert((target.map(str::to_owned), kind), resolved);
         }
     }
@@ -1766,7 +1766,7 @@ fn decode(
     path: &Path,
     kind: Kind,
     cache: &Path,
-) -> Result<(image::Handle, Option<(u32, u32)>), String> {
+) -> Result<(image::Handle, Option<(u32, u32)>), Saying> {
     let dimensions = if path.extension().is_some_and(|extension| extension == "svg") {
         fs::read(path)
             .ok()
@@ -1784,7 +1784,8 @@ fn decode(
         Kind::Hero => artwork::Kind::Hero,
         Kind::Logo => artwork::Kind::Logo,
     };
-    let preview = artwork::decode(path, kind, Some(cache)).map_err(|error| error.to_string())?;
+    let preview =
+        artwork::decode(path, kind, Some(cache)).map_err(|error| Saying::top_of(&error))?;
     Ok((preview, dimensions))
 }
 
@@ -1824,12 +1825,12 @@ fn save_game(
     name: &str,
     game: u64,
     identity: EnvironmentIdentity,
-) -> (Result<(), String>, Option<EnvironmentIdentity>) {
+) -> (Result<(), Saying>, Option<EnvironmentIdentity>) {
     let saved_or = |error| match error {
         wineo_core::Error::ArtEnvironmentChanged(_) => {
             "environment changed before its game could be saved".into()
         }
-        error => error.to_string(),
+        error => Saying::top(&error),
     };
     let identity = match identity.upgrade(paths, name) {
         Ok(identity) => identity,
@@ -1890,17 +1891,16 @@ enum Guarded {
 impl Guarded {
     /// The message for a library that can't be read, which isn't a
     /// replacement. Artwork's is in core's words.
-    fn unreadable(self, name: &str) -> String {
+    fn unreadable(self, name: &str) -> Saying {
         let outcome = match self {
-            Self::Store => "stored",
-            Self::Remove => "removed",
-            Self::Entries => return flow_artwork::entries_unreadable(name),
+            Self::Store => wineo_core::error::ArtOutcome::Stored,
+            Self::Remove => wineo_core::error::ArtOutcome::Removed,
+            Self::Entries => return flow_artwork::entries_unreadable(name).into(),
         };
-        wineo_core::Error::ArtLibraryUnreadable {
+        Saying::top(&wineo_core::Error::ArtLibraryUnreadable {
             env: name.to_owned(),
             outcome,
-        }
-        .to_string()
+        })
     }
 }
 
@@ -1910,7 +1910,7 @@ fn refused(
     name: &str,
     held: (EnvironmentIdentity, &Mutex<library::Cache>),
     step: Guarded,
-) -> Option<String> {
+) -> Option<Saying> {
     let id = held.0.id().is_some();
     match currency(paths, name, held) {
         Currency::Current => None,
@@ -1933,8 +1933,8 @@ fn entries_after_icon(
     paths: &Paths,
     name: &str,
     held: (EnvironmentIdentity, &Mutex<library::Cache>),
-    changed: Option<String>,
-) -> Option<String> {
+    changed: Option<Saying>,
+) -> Option<Saying> {
     match currency(paths, name, held) {
         Currency::Current => reconcile_desktop(paths, name).err(),
         Currency::Changed => changed,
@@ -1948,13 +1948,13 @@ fn entries_after_icon(
 /// The page's message for an environment that changed under a write, and the
 /// error's own for anything else. `id` is whether the write held an id, and
 /// `outcome` what wasn't done to the art.
-fn changed_or(error: &anyhow::Error, id: bool, outcome: Outcome) -> String {
+fn changed_or(error: &anyhow::Error, id: bool, outcome: Outcome) -> Saying {
     match error
         .chain()
         .find_map(|cause| cause.downcast_ref::<wineo_core::Error>())
     {
         Some(wineo_core::Error::ArtEnvironmentChanged(env)) => changed_message(env, id, outcome),
-        _ => error.to_string(),
+        _ => Saying::top_of(error),
     }
 }
 
@@ -1993,7 +1993,7 @@ fn write_art_for(
     let checked = match path {
         Some(path) => flow_artwork::preview_with_format(path, spot.1).map(|_| ()),
         None => art::check_something_to_remove(paths, name, spot.0.as_deref(), spot.1)
-            .map_err(|error| error.to_string()),
+            .map_err(|error| Saying::top(&error)),
     };
     if let Err(error) = checked {
         return WriteOutcome::failed(error);
@@ -2042,12 +2042,12 @@ fn fill_missing_for(
     api: &Api,
     (game, game_name): (u64, &str),
     token: &Token,
-) -> (WriteOutcome, Vec<(Kind, String)>) {
+) -> (WriteOutcome, Vec<(Kind, Saying)>) {
     let failed = |outcome| (outcome, Vec::new());
     if token.is_canceled() {
-        return failed(WriteOutcome::failed(
-            wineo_core::Error::Canceled("download").to_string(),
-        ));
+        return failed(WriteOutcome::failed(Saying::top(
+            &wineo_core::Error::Canceled(wineo_core::error::Work::Download),
+        )));
     }
     let identity = match upgraded(paths, name, held.0, NOT_STORED) {
         Ok(identity) => identity,
@@ -2056,15 +2056,19 @@ fn fill_missing_for(
     let id = identity.id().is_some();
     let held = (identity, held.1);
     let language = steamgriddb::language(|key| std::env::var_os(key));
-    let mut notes = Vec::new();
-    let mut error = None;
+    let mut notes: Vec<(Kind, Saying)> = Vec::new();
+    let mut error: Option<Saying> = None;
     let mut stored = false;
     let mut icon = false;
     // The game is the one the page shows, which Change just recorded or art.toml
     // already held, so nothing is recorded here and a cancel keeps what the
     // kinds before it stored.
     for kind in Kind::ALL {
-        let canceled = || wineo_core::Error::Canceled("download").to_string();
+        let canceled = || {
+            Saying::top(&wineo_core::Error::Canceled(
+                wineo_core::error::Work::Download,
+            ))
+        };
         let result = art_fetch::fetch_kind_for(
             paths,
             name,
@@ -2089,7 +2093,8 @@ fn fill_missing_for(
                     "flow-artwork-none-found-for",
                     kind = kind_key(kind),
                     game = game_name
-                ),
+                )
+                .into(),
             )),
             Ok(_) => {}
             Err(_) if token.is_canceled() => {
@@ -2118,7 +2123,9 @@ fn fill_missing_for(
     }
     // A cancel during the last kind has no later kind to refuse it.
     if error.is_none() && token.is_canceled() {
-        error = Some(wineo_core::Error::Canceled("download").to_string());
+        error = Some(Saying::top(&wineo_core::Error::Canceled(
+            wineo_core::error::Work::Download,
+        )));
     }
     // After a cancel too, since an icon stored before it is already in use.
     let entries = if icon {
@@ -2131,7 +2138,7 @@ fn fill_missing_for(
             changed: stored,
             // Both lines, since a cancel doesn't make a failed entry fine.
             error: match (error, entries) {
-                (Some(error), Some(entries)) => Some(format!("{error}\n{entries}")),
+                (Some(error), Some(entries)) => Some(Saying::lines(vec![error, entries])),
                 (error, entries) => error.or(entries),
             },
             identity: Some(identity),
@@ -2152,7 +2159,9 @@ fn use_image_for(
     token: &Token,
 ) -> WriteOutcome {
     if token.is_canceled() {
-        return WriteOutcome::failed(wineo_core::Error::Canceled("download").to_string());
+        return WriteOutcome::failed(Saying::top(&wineo_core::Error::Canceled(
+            wineo_core::error::Work::Download,
+        )));
     }
     let identity = match upgraded(paths, name, held.0, NOT_STORED) {
         Ok(identity) => identity,
@@ -2201,12 +2210,12 @@ fn use_image_for(
     }
 }
 
-fn reconcile_desktop(paths: &Paths, name: &str) -> Result<(), String> {
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+fn reconcile_desktop(paths: &Paths, name: &str) -> Result<(), Saying> {
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     // A config that fell back to defaults isn't reported here, since the
     // checkup already lists it as `global_config_invalid`.
     let global = GlobalConfig::load_or_default(paths)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
         .config;
     match &environment.config.kind {
         config::Kind::Native => desktop::reconcile_native(paths, &global, &environment),
@@ -2215,15 +2224,15 @@ fn reconcile_desktop(paths: &Paths, name: &str) -> Result<(), String> {
         config::Kind::Wine(wine) => {
             let runner = Runners::new(paths, &global)
                 .and_then(|runners| runners.resolve(&wine.runner))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top(&error))?;
             let prefix = environment
                 .prefix(paths)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top(&error))?;
             desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
         }
     }
     .map(|_| ())
-    .map_err(|error| error.to_string())
+    .map_err(|error| Saying::top(&error))
 }
 
 #[cfg(test)]

@@ -368,7 +368,7 @@ fn a_desktop_target_whose_exe_is_gone_restores_without_a_desktop() {
     assert!(
         report.problems.iter().any(|problem| {
             problem.code == crate::validate::Code::NativeExeInvalid
-                && problem.message.contains("/nonexistent/game")
+                && problem.message.to_string().contains("/nonexistent/game")
         }),
         "{:?}",
         report.problems

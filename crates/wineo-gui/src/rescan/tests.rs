@@ -24,8 +24,8 @@ fn native(paths: &Paths, name: &str) {
     fs::write(config, "schema_version = 1\nkind = 'native'\n").unwrap();
 }
 
-fn library(paths: &Paths) -> Result<Vec<Card>, String> {
-    load_library(paths).map_err(|error| error.to_string())
+fn library(paths: &Paths) -> Result<Vec<Card>, Saying> {
+    load_library(paths).map_err(|error| Saying::top_of(&error))
 }
 
 /// The app after its first library and badge loads.
@@ -898,7 +898,7 @@ fn a_failed_write_stays_pending_retries_and_warns_once() {
 
     // A success rearms the warning, for a later failure.
     let _ = app.update(Message::SteamRecorded(Ok(())));
-    let _ = app.update(Message::SteamRecorded(Err("again".to_owned())));
+    let _ = app.update(Message::SteamRecorded(Err("again".to_owned().into())));
     assert!(app.feature_notice.is_some());
 }
 

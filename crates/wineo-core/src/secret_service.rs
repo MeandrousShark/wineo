@@ -8,6 +8,7 @@ use secret_service::{EncryptionType, Error, Item, SecretService};
 use zbus::DBusError;
 
 use crate::key_store::{KeySpec, Keyring, KeyringError};
+use crate::text::Text;
 
 /// One item in the Secret Service, found by its `service` and `account`
 /// attributes, the same pair tools like `secret-tool` search by.
@@ -101,7 +102,7 @@ fn failed(err: Error) -> KeyringError {
         Error::Unavailable => "No DBus session or Secret Service provider found".to_owned(),
         err => format!("Unexpected Error: {err}"),
     };
-    KeyringError::Failed(message)
+    KeyringError::Failed(Text::plain(message))
 }
 
 /// libdbus showed only an error reply's description, never its name.
@@ -132,7 +133,7 @@ impl SecretServiceKeyring {
             let secret = item.get_secret().await.map_err(failed)?;
             String::from_utf8(secret)
                 .map(Some)
-                .map_err(|_| KeyringError::Failed("the saved key is not text".to_owned()))
+                .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))
         })
     }
 
@@ -260,7 +261,7 @@ impl Keyring for SecretServiceKeyring {
                 };
                 let secret = item.get_secret().await.map_err(failed)?;
                 let password = String::from_utf8(secret)
-                    .map_err(|_| KeyringError::Failed("the saved key is not text".to_owned()))?;
+                    .map_err(|_| KeyringError::Failed(Text::plain("the saved key is not text")))?;
                 listed.push((branch.clone(), password));
             }
             Ok(listed)
@@ -313,7 +314,7 @@ mod tests {
 
     fn message(err: Error) -> String {
         match failed(err) {
-            KeyringError::Failed(message) => message,
+            KeyringError::Failed(message) => message.to_string(),
             KeyringError::Unavailable => panic!("expected a failure"),
         }
     }

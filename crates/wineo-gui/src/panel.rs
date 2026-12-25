@@ -19,7 +19,7 @@ use wineo_core::winetricks::WinetricksEvent;
 
 use crate::artwork;
 use crate::focus_button;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::logview::{self, LogView};
 use crate::prefix_facts::{Facts, Live};
@@ -70,7 +70,7 @@ pub(crate) async fn force_stop_due(at: Instant) -> Message {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PanelError {
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     pub(crate) cleanup: bool,
     pub(crate) output: Option<String>,
 }
@@ -79,7 +79,7 @@ impl PanelError {
     pub(crate) fn from_error(error: &anyhow::Error) -> Self {
         match error.downcast_ref::<Error>() {
             Some(Error::LostRun(_)) => Self {
-                text: format!("{error:#}"),
+                text: Saying::of(error),
                 cleanup: true,
                 output: None,
             },
@@ -88,19 +88,21 @@ impl PanelError {
                 holder_label,
                 ..
             }) => Self {
-                text: holder.map_or_else(
-                    || tr!("panel-busy-holder", holder = *holder_label),
-                    |holder| match holder {
-                        CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
-                        CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
-                        _ => tr!("panel-busy-with", operation = holder.as_str()),
-                    },
-                ),
+                text: holder
+                    .map_or_else(
+                        || tr!("panel-busy-holder", holder = language::text(holder_label)),
+                        |holder| match holder {
+                            CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
+                            CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
+                            _ => tr!("panel-busy-with", operation = holder.as_str()),
+                        },
+                    )
+                    .into(),
                 cleanup: false,
                 output: None,
             },
             _ => Self {
-                text: format!("{error:#}"),
+                text: Saying::of(error),
                 cleanup: false,
                 output: None,
             },
@@ -1143,7 +1145,11 @@ impl App {
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
-                    inner = inner.push(text(reason).size(13).color(palette.muted));
+                    inner = inner.push(
+                        text(language::message(reason).whole())
+                            .size(13)
+                            .color(palette.muted),
+                    );
                 }
             }
             if crate::version_picker::has_version(card) {
@@ -1166,13 +1172,17 @@ impl App {
                 ));
                 if let Some(reason) = &status.reason {
                     inner = inner.push(
-                        text(reason.note_for(Wording::App))
+                        text(language::message(&reason.note_for(Wording::App)).whole())
                             .size(13)
                             .color(palette.muted),
                     );
                 } else if let Some(note) = status.pin_note_for(Wording::App) {
                     // Nothing newer, but the pin stays visible.
-                    inner = inner.push(text(note).size(13).color(palette.muted));
+                    inner = inner.push(
+                        text(language::message(&note).whole())
+                            .size(13)
+                            .color(palette.muted),
+                    );
                 }
             }
             inner = inner.push(detail_row(
@@ -1488,7 +1498,7 @@ fn detail_row(label: &str, value: &str, palette: Palette) -> Element<'static, Me
     .into()
 }
 
-pub(crate) fn error_box<'a>(error: &'a str, palette: Palette) -> Element<'a, Message> {
+pub(crate) fn error_box<'a>(error: &'a Saying, palette: Palette) -> Element<'a, Message> {
     container(text(error).size(14).color(palette.danger))
         .width(Fill)
         .padding(8)
@@ -1711,9 +1721,9 @@ mod tests {
         let lost = anyhow::Error::new(Error::LostRun("game".into()));
         assert!(PanelError::from_error(&lost).cleanup);
         let busy = anyhow::Error::new(Error::Busy {
-            subject: "game".into(),
+            subject: wineo_core::error::Subject::Environment("game".into()),
             holder: Some(Operation::Create),
-            holder_label: "create",
+            holder_label: wineo_core::text::Text::plain("create"),
         });
         let mapped = PanelError::from_error(&busy);
         assert_eq!(mapped.text, "Environment is busy with create");
@@ -1721,9 +1731,9 @@ mod tests {
         let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&busy));
         assert_eq!(pirate.text, "The environment be busy with create");
         let hook = anyhow::Error::new(Error::Busy {
-            subject: "game".into(),
+            subject: wineo_core::error::Subject::Environment("game".into()),
             holder: Some(Operation::Hook(Phase::After)),
-            holder_label: "running its after hook",
+            holder_label: wineo_core::text::Text::plain("running its after hook"),
         });
         let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&hook));
         assert_eq!(pirate.text, "The environment be busy firin' its after hook");
@@ -1744,7 +1754,7 @@ mod tests {
             assert!(stop_enabled(&busy, false));
             assert!(!stop_enabled(&busy, true));
             let error = anyhow::Error::new(Error::Busy {
-                subject: "game".into(),
+                subject: wineo_core::error::Subject::Environment("game".into()),
                 holder: Some(Operation::Hook(phase)),
                 holder_label: Operation::Hook(phase).describe(),
             })

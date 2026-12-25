@@ -209,7 +209,7 @@ fn apply_all(paths: &Paths, fixes: &[Fix]) -> Applied {
             wineo_core::winetricks::EnsureOutput::Stderr,
             super::winetricks::print_event,
             |component, version| {
-                let global = global.as_ref().map_err(|err| anyhow::anyhow!("{err}"))?;
+                let global = global.as_ref().map_err(|err| Message::top_error(err))?;
                 components::download_build(paths, global, component, version)
             },
         );
@@ -370,7 +370,8 @@ fn print_report(
                 Level::Error => style::error_with_color(level, color),
                 Level::Warning => style::warning_with_color(level, color),
             };
-            let mut lines = problem.message.lines();
+            let message = language::message(&problem.message).whole();
+            let mut lines = message.lines();
             writeln!(out, "  {level}  {}", lines.next().unwrap_or_default())?;
             for line in lines {
                 writeln!(out, "           {line}")?;
@@ -439,7 +440,7 @@ mod tests {
             area: code.area(),
             level: code.level(),
             code,
-            message: message.to_owned(),
+            message: wineo_core::text::Text::plain(message).into(),
             fix,
             stray: None,
             template: None,

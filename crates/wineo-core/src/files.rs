@@ -426,7 +426,7 @@ impl<'a> Destination<'a> {
         {
             Some(Refused(message)) => Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: message.clone(),
+                message: Text::plain(message.clone()).into(),
             },
             None => Error::Io {
                 context: Text::plain(format!("failed to write {}", path.display())),

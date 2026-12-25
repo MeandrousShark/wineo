@@ -8,7 +8,7 @@ use crate::config::{GlobalConfig, Kind};
 use crate::desktop;
 use crate::emulator::Emulator;
 use crate::environment::Environment;
-use crate::error::Error;
+use crate::error::{Error, Subject, Work};
 use crate::gog::folder::{FolderError, InUseGuard};
 use crate::hooks::{self, Hook, Phase};
 use crate::install::{self, Wanted};
@@ -20,7 +20,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime};
 use crate::supervisor::{self, Claim, Spec, Started};
-use crate::text::Text;
+use crate::text::{Message, Text};
 use crate::winetricks::{self, WinetricksEvent};
 
 use super::{Host, Launch, Overrides, Wayland, resolve_target};
@@ -159,14 +159,14 @@ pub enum LaunchEvent {
     /// Legendary is being asked what an Epic game's start runs.
     AskingEpic,
     /// Something to say before the start, like an Epic game starting offline.
-    Notice(String),
+    Notice(Message),
     /// The caller can release temporary signal handlers before supervisor IPC.
     Starting,
     /// Launcher-side cleanup uses a fresh token, even after a canceled before.
     AfterHook(Token),
     Started,
     /// Something went wrong that doesn't stop the launch.
-    Warning(String),
+    Warning(Message),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -216,7 +216,14 @@ impl PreparedLaunch {
     }
 
     /// Cleans up a launch that got past before but never started its program.
-    pub fn failed(&mut self, paths: &Paths, lock: Option<crate::runtime::RunLock>, token: &Token) {
+    /// Returns why the after hook failed, for the caller to show or log.
+    #[must_use]
+    pub fn failed(
+        &mut self,
+        paths: &Paths,
+        lock: Option<crate::runtime::RunLock>,
+        token: &Token,
+    ) -> Option<Message> {
         failed_after(
             paths,
             &self.environment.name,
@@ -226,7 +233,7 @@ impl PreparedLaunch {
             lock,
             token,
             std::mem::replace(&mut self.hook_output, hooks::Output::Inherit),
-        );
+        )
     }
 }
 
@@ -240,10 +247,8 @@ fn failed_after(
     lock: Option<crate::runtime::RunLock>,
     token: &Token,
     output: hooks::Output,
-) {
-    let Some(after) = after else {
-        return;
-    };
+) -> Option<Message> {
+    let after = after?;
     let locks = Locks::new(paths);
     let result = (|| {
         let guard = locks.after_hook(guard, name).map_err(|err| {
@@ -269,9 +274,7 @@ fn failed_after(
             output,
         )
     })();
-    if let Err(err) = result {
-        eprintln!("warning: {}", crate::error::chain(&err));
-    }
+    result.err().map(|err| Message::of_error(&err))
 }
 
 pub fn prepare(
@@ -441,7 +444,7 @@ pub fn prepare(
                 }
             },
         )? {
-            hooks::Outcome::Canceled(_) => return Err(Error::Canceled("launch").into()),
+            hooks::Outcome::Canceled(_) => return Err(Error::Canceled(Work::Launch).into()),
             hooks::Outcome::Finished(status) if !status.success() => {
                 return Err(Error::BeforeHookFailed(crate::runtime::exit_code(status)).into());
             }
@@ -500,7 +503,7 @@ pub fn prepare(
             if after.is_some() {
                 events(LaunchEvent::AfterHook(cleanup.clone()));
             }
-            failed_after(
+            if let Some(warning) = failed_after(
                 paths,
                 name,
                 after.as_ref(),
@@ -509,7 +512,9 @@ pub fn prepare(
                 None,
                 &cleanup,
                 hook_output,
-            );
+            ) {
+                events(LaunchEvent::Warning(warning));
+            }
             return Err(err);
         }
     };
@@ -551,7 +556,7 @@ fn ask_epic(
     events(LaunchEvent::AskingEpic);
     let start = crate::epic::launch::ask(paths, global, &environment.name, app, token)?;
     if let Some(notice) = &start.notice {
-        events(LaunchEvent::Notice(notice.clone()));
+        events(LaunchEvent::Notice(Text::plain(notice.clone()).into()));
     }
     let kept = target.args.len() + overrides.args.len();
     launch.run_epic(start, kept, target.cwd.is_some());
@@ -640,7 +645,7 @@ pub fn protect(
     launch: &Launch,
     token: &Token,
 ) -> anyhow::Result<Vec<InUseGuard>> {
-    protect_as(paths, environment, launch, token, "launch")
+    protect_as(paths, environment, launch, token, Work::Launch)
 }
 
 /// `protect`, with a cancel reported as `Error::Canceled(what)`, the error
@@ -650,7 +655,7 @@ pub(super) fn protect_as(
     environment: &Environment,
     launch: &Launch,
     token: &Token,
-    what: &'static str,
+    what: Work,
 ) -> anyhow::Result<Vec<InUseGuard>> {
     if matches!(launch.host, Host::Proxied { .. }) {
         return Ok(Vec::new());
@@ -693,7 +698,7 @@ fn check_not_running(
 ) -> crate::error::Result<()> {
     if let Some(holder) = locks.busy_with(name)? {
         return Err(Error::Busy {
-            subject: format!("environment `{name}`"),
+            subject: Subject::Environment(name.to_owned()),
             holder: Some(holder),
             holder_label: holder.describe(),
         });
@@ -1020,7 +1025,7 @@ pub fn start(
         if after.is_some() {
             events(LaunchEvent::AfterHook(cleanup.clone()));
         }
-        failed_after(
+        if let Some(warning) = failed_after(
             paths,
             name,
             after.as_ref(),
@@ -1029,7 +1034,9 @@ pub fn start(
             None,
             &cleanup,
             hook_output,
-        );
+        ) {
+            events(LaunchEvent::Warning(warning));
+        }
     }
     result
 }

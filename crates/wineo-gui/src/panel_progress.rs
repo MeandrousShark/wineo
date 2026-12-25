@@ -10,7 +10,7 @@ use jiff::Timestamp;
 use wineo_core::library::{self, Progress};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, rescan, ui};
@@ -77,7 +77,7 @@ pub(crate) struct Saved {
     pub(crate) name: String,
     /// Which environment of that name the write was for.
     pub(crate) added: Option<Timestamp>,
-    pub(crate) result: Result<library::Guarded, String>,
+    pub(crate) result: Result<library::Guarded, Saying>,
     /// The value as the file has it once the write is over, or None when
     /// the worker died before it could look.
     pub(crate) on_disk: Option<Option<Progress>>,
@@ -196,7 +196,7 @@ pub(crate) fn save(
     name: &str,
     added: Option<Timestamp>,
     progress: Option<Progress>,
-) -> (Result<library::Guarded, String>, Option<Progress>) {
+) -> (Result<library::Guarded, Saying>, Option<Progress>) {
     let result = library::set_progress_for(paths, name, added, progress);
     let entry = watch.refresh_library_entry(paths, name);
     (
@@ -323,7 +323,7 @@ impl App {
             let notice = tr!(
                 "notice-progress-failed",
                 title = card.display_title.as_str(),
-                error = refused.to_string()
+                error = &Saying::top(&refused)
             );
             self.flag_notice(notice);
             return Task::none();
@@ -399,11 +399,9 @@ impl App {
                     .iter()
                     .find(|card| card.name == saved.name)
                     .map_or(saved.name.as_str(), |card| card.display_title.as_str());
-                let notice = tr!(
-                    "notice-progress-failed",
-                    title = title,
-                    error = error.to_string()
-                );
+                let notice = error
+                    .worded()
+                    .within(|error| tr!("notice-progress-failed", title = title, error = error));
                 self.flag_notice(notice);
                 // A pick queued behind the failed write goes too.
                 self.show_progress(&saved.name, pending.before)

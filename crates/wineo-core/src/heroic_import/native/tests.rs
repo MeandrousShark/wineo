@@ -66,7 +66,10 @@ fn broken_library_does_not_block_heroic_native_import() {
             .exists()
     );
     assert!(registered.warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }

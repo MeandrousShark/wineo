@@ -10,7 +10,7 @@ use wineo_core::paths::Paths;
 use super::summary::{display_args, env_count_label, final_facts_text, on_off};
 use super::{ArtChoice, print_issue};
 use crate::commands::table;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 use crate::style;
@@ -293,7 +293,7 @@ fn edit_destination<I: Input, W: Write>(
     match prompt.text(&tr!("import-destination-label"), Some(&default), |value| {
         paths
             .absolute(&picker::clean_path(value))
-            .map_err(|error| error.to_string())
+            .map_err(|error| language::top(&error).whole())
     })? {
         Reply::Value(value) => plan.set_copy(paths, global, Some(value))?,
         Reply::Back => {}
@@ -309,7 +309,8 @@ pub(super) fn edit_desktop<I: Input, W: Write>(
 ) -> anyhow::Result<DesktopEntry> {
     if let Err(err) = wineo_core::desktop::supported(paths) {
         desktop.enabled = false;
-        prompt.say(tr!("heroic-no-desktop", reason = err.to_string()))?;
+        prompt
+            .say(language::top(&err).within(|reason| tr!("heroic-no-desktop", reason = reason)))?;
         return Ok(desktop);
     }
     match prompt.confirm(&tr!("heroic-edit-desktop"), desktop.enabled)? {

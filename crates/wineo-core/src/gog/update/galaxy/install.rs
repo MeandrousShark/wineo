@@ -64,6 +64,7 @@ use crate::gog::update::windows::{self, Event};
 use crate::gog::{language, names, product};
 use crate::paths::Paths;
 use crate::supervisor::Watched;
+use crate::text::{Message, Text};
 
 /// The id GOG's script interpreter has among the redistributables.
 pub(super) const SCRIPT_INTERPRETER: &str = "ISI";
@@ -183,7 +184,7 @@ pub enum GalaxyError {
     Layout(#[from] LayoutError),
 }
 
-fn branch_empty(name: &str, branch: &str) -> String {
+fn branch_empty(name: &str, branch: &str) -> Message {
     crate::gog::update::Reason::Galaxy {
         name: name.to_owned(),
         branch: Some(branch.to_owned()),
@@ -240,7 +241,7 @@ pub struct PlannedProduct {
     pub language: Option<String>,
     pub status: ProductStatus,
     /// Why it's unavailable, or that it falls back to English.
-    pub note: Option<String>,
+    pub note: Option<Text>,
     /// What its files take, support files included.
     pub size: u64,
 }
@@ -285,7 +286,7 @@ pub struct Plan {
     /// the install leaves it following.
     from: Follow,
     follow: Follow,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
 }
 
 impl Plan {
@@ -400,7 +401,7 @@ impl Plan {
         .collect()
     }
 
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         &self.warnings
     }
 
@@ -529,7 +530,7 @@ pub fn plan(
         request.refresh,
         !request.read_only,
     )?;
-    let mut warnings: Vec<String> = details.warning.into_iter().collect();
+    let mut warnings: Vec<Message> = details.warning.into_iter().collect();
     let game = details.product;
     let title = if game.title.is_empty() {
         format!("GOG game {}", request.gog_id)
@@ -627,9 +628,12 @@ pub fn plan(
             language: requested.clone(),
         })?;
     if base.english {
-        warnings.push(format!(
-            "{title} has no Galaxy files in {requested}, so it installs in English."
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "{title} has no Galaxy files in {requested}, so it installs in English."
+            ))
+            .into(),
+        );
     }
 
     // The owned games list may leave DLC out, so ownership comes from the
@@ -638,9 +642,12 @@ pub fn plan(
         Ok(ids) => ids.into_iter().collect(),
         Err(error) => {
             if !game.dlc_ids.is_empty() {
-                warnings.push(format!(
-                    "Couldn't check which DLC you own, so none is installed: {error:#}"
-                ));
+                warnings.push(
+                    Text::plain(format!(
+                        "Couldn't check which DLC you own, so none is installed: {error:#}"
+                    ))
+                    .into(),
+                );
             }
             HashSet::new()
         }
@@ -672,9 +679,9 @@ pub fn plan(
         match picked {
             Some(language) => {
                 let note = language.english.then(|| {
-                    format!(
+                    Text::plain(format!(
                         "{label} has no Galaxy files in {requested}, so it installs in English."
-                    )
+                    ))
                 });
                 chosen.push((id, language.code.clone()));
                 products.push(PlannedProduct {
@@ -693,10 +700,10 @@ pub fn plan(
                 build: None,
                 language: None,
                 status: ProductStatus::Unavailable,
-                note: Some(format!(
+                note: Some(Text::plain(format!(
                     "{label} isn't in build {} of {title}.",
                     repository.build_id
-                )),
+                ))),
                 size: 0,
             }),
         }
@@ -921,10 +928,10 @@ fn resumed(
                         branch: from.branch.clone(),
                         pinned: None,
                     };
-                    warnings.push(format!(
+                    warnings.push(Text::plain(format!(
                         "GOG no longer lists build {began} of {title}, so the install finishes with build {} instead.{pin}",
                         latest.build_id
-                    ));
+                    )).into());
                     retarget = Some(Retarget {
                         from: began.clone(),
                         to: latest.build_id.clone(),
@@ -1032,7 +1039,7 @@ pub(super) fn files_record(paths: &Paths, folder: &Path) -> Option<Record> {
 pub(super) struct Built {
     pub(super) manifest: Manifest,
     pub(super) store: Vec<StoreNeed>,
-    pub(super) warnings: Vec<String>,
+    pub(super) warnings: Vec<Message>,
 }
 
 /// Fetches the depot manifests of each chosen product's depots and of the
@@ -1082,9 +1089,9 @@ pub(super) fn manifests(
             // Like GOG's own clients, a listed id GOG doesn't offer is left
             // out rather than failing the install.
             let Some(dependency) = found.dependencies.iter().find(|dep| dep.id == *id) else {
-                warnings.push(format!(
+                warnings.push(Text::plain(format!(
                     "GOG's redistributables don't include {id}, which {title} lists, so it's left out."
-                ));
+                )).into());
                 continue;
             };
             if !store::valid_id(&dependency.id) {
@@ -1677,18 +1684,24 @@ fn run(
     failpoint("galaxy.commit.after")?;
     sidecar.pending = None;
     if let Err(error) = record::write(&lock, &sidecar) {
-        warnings.push(format!(
-            "Couldn't tidy {}'s Galaxy record: {error:#}",
-            plan.title
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Couldn't tidy {}'s Galaxy record: {error:#}",
+                plan.title
+            ))
+            .into(),
+        );
     }
     drop(lock);
     drop(guard);
     drop(held);
     if let Err(error) = store::clean(paths) {
-        warnings.push(format!(
-            "Couldn't clean up GOG's redistributables: {error:#}"
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Couldn't clean up GOG's redistributables: {error:#}"
+            ))
+            .into(),
+        );
     }
     let products = plan.target.products.clone();
     Ok(Installed {

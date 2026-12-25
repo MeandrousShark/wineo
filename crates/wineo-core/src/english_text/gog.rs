@@ -12,6 +12,7 @@ use crate::gog::update::galaxy::present::{self, Label, Wording, follow_rows};
 use crate::gog::update::galaxy::record::Follow;
 use crate::gog::update::galaxy::{GalaxyError, LayoutError, Pinned};
 use crate::gog::update::{GameError, Progress, Reason, Reporter, UpdateError};
+use crate::text::Text;
 
 /// The longest id GOG could give.
 const LONG: u64 = u64::MAX;
@@ -307,8 +308,11 @@ fn a_reason_is_worded_for_the_terminal_or_the_app() {
             terminal(galaxy(Some("beta"))),
             "GOG has no Galaxy build of this game on branch beta that wineo can update. Return to the default branch with: wineo update game --default-branch",
         ),
-        (terminal(Reason::CantCompare("why".into())), "why"),
-        (terminal(Reason::Password("why".into())), "why"),
+        (
+            terminal(Reason::CantCompare(Text::plain("why").into())),
+            "why",
+        ),
+        (terminal(Reason::Password(Text::plain("why").into())), "why"),
     ]);
 }
 
@@ -346,7 +350,7 @@ fn a_failed_check_names_the_game_it_was_for() {
         GameError {
             environment: environment.map(Into::into),
             id,
-            message: "why".into(),
+            message: Text::plain("why").into(),
         }
         .subject()
         .to_string()

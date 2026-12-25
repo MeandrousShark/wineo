@@ -47,7 +47,7 @@ fn problem(code: Code, fix: Option<Fix>) -> Problem {
         area: code.area(),
         level: code.level(),
         code,
-        message: "the CLI's problem message".into(),
+        message: wineo_core::text::Text::plain("the CLI's problem message").into(),
         fix,
     }
 }
@@ -220,7 +220,7 @@ fn results_count_problem_rows_for_shared_fixes_and_use_cli_zero_copy() {
         Event::Finished(
             generation,
             Ok(Outcome {
-                failed: vec![(download(), Text::plain("busy").into())],
+                failed: vec![(download(), wineo_core::text::Text::plain("busy").into())],
                 ..Outcome::default()
             }),
         ),
@@ -338,9 +338,9 @@ fn completion_rechecks_and_reloads_both_with_persistent_partial_results() {
     );
     let outcome = Outcome {
         applied: vec![download()],
-        failed: vec![(other_fix(), Text::plain("busy").into())],
+        failed: vec![(other_fix(), wineo_core::text::Text::plain("busy").into())],
         notes: Vec::new(),
-        warnings: vec![Text::plain("left something behind").into()],
+        warnings: vec![wineo_core::text::Text::plain("left something behind").into()],
         canceled: true,
         skipped: 1,
     };
@@ -1142,9 +1142,12 @@ fn checkup_is_all_from_catalogs() {
         let generation = app.change_generation;
         let outcome = Outcome {
             applied: vec![fetch.clone()],
-            failed: vec![(stray_fix.clone(), Text::plain("travar").into())],
+            failed: vec![(
+                stray_fix.clone(),
+                wineo_core::text::Text::plain("travar").into(),
+            )],
             notes: Vec::new(),
-            warnings: vec![Text::plain("left something behind").into()],
+            warnings: vec![wineo_core::text::Text::plain("left something behind").into()],
             canceled: true,
             skipped: 1,
         };

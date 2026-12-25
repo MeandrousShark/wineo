@@ -14,6 +14,7 @@ use crate::config::{Hooks, HooksSetting};
 use crate::error::{Error, Result};
 use crate::files;
 use crate::gamescope::{Filter, Gamescope, GamescopeSetting, Scaler, Window};
+use crate::hooks::Phase;
 use crate::text::Text;
 
 mod gog;
@@ -1157,18 +1158,27 @@ pub struct SettingsReview {
 }
 
 impl SettingsReview {
-    /// The carried launch scripts by field, `before hook` then `after hook`,
-    /// with control characters escaped so a path can't break the review.
-    pub fn hooks(&self) -> Vec<(&'static str, String)> {
-        ["before hook", "after hook"]
+    /// The carried launch scripts, the one before first, with control
+    /// characters escaped so a path can't break the review.
+    pub fn hooks(&self) -> Vec<(Phase, String)> {
+        [Phase::Before, Phase::After]
             .into_iter()
-            .filter_map(|field| {
+            .filter_map(|phase| {
                 self.carried
                     .iter()
-                    .find(|item| item.field == field)
-                    .map(|item| (field, display_control_escaped(&item.detail)))
+                    .find(|item| item.field == hook_field(phase))
+                    .map(|item| (phase, display_control_escaped(&item.detail)))
             })
             .collect()
+    }
+}
+
+/// What a review calls a launch script, in English since reviews are saved.
+/// The only spelling of it, as `hooks` finds the scripts by it.
+pub fn hook_field(phase: Phase) -> &'static str {
+    match phase {
+        Phase::Before => "before hook",
+        Phase::After => "after hook",
     }
 }
 
@@ -1844,18 +1854,18 @@ fn imported_hooks(
     settings: &Map<String, Value>,
     review: &mut SettingsReview,
 ) -> Option<HooksSetting> {
-    let path = |key: &str, label: &str, review: &mut SettingsReview| {
+    let path = |key: &str, phase: Phase, review: &mut SettingsReview| {
         let path = settings
             .get(key)
             .and_then(Value::as_str)
             .filter(|path| !path.trim().is_empty())?;
-        review.carried.push(review_item(label, path));
+        review.carried.push(review_item(hook_field(phase), path));
         Some(quote_shell_path(path))
     };
     let hooks = Hooks {
-        before: path("beforeLaunchScriptPath", "before hook", review),
+        before: path("beforeLaunchScriptPath", Phase::Before, review),
         started: None,
-        after: path("afterLaunchScriptPath", "after hook", review),
+        after: path("afterLaunchScriptPath", Phase::After, review),
     };
     (hooks.before.is_some() || hooks.after.is_some()).then_some(HooksSetting::On(hooks))
 }

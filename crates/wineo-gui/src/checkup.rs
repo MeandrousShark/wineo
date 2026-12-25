@@ -4,11 +4,11 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{button, checkbox, column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
-use wineo_core::text::{Message as CoreMessage, Text};
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
 use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
@@ -120,8 +120,8 @@ pub(crate) struct Outcome {
     pub(crate) applied: Vec<Fix>,
     pub(crate) failed: Vec<(Fix, CoreMessage)>,
     /// What a fix reported doing, like a library repair, one entry per report.
-    pub(crate) notes: Vec<String>,
-    pub(crate) warnings: Vec<CoreMessage>,
+    pub(crate) notes: Vec<Saying>,
+    pub(crate) warnings: Vec<Saying>,
     pub(crate) canceled: bool,
     pub(crate) skipped: usize,
 }
@@ -137,8 +137,11 @@ impl Outcome {
         lines.extend(
             self.notes
                 .iter()
-                .flat_map(|note| note.lines())
-                .map(|line| (line.to_owned(), None)),
+                .flat_map(|note| {
+                    let lines = note.whole();
+                    lines.lines().map(str::to_owned).collect::<Vec<_>>()
+                })
+                .map(|line| (line, None)),
         );
         lines.extend(self.failed.iter().map(|(fix, error)| {
             (
@@ -149,7 +152,8 @@ impl Outcome {
         }));
         lines.extend(self.warnings.iter().map(|warning| {
             (
-                language::message(warning)
+                warning
+                    .worded()
                     .within(|warning| tr!("checkup-warning", warning = warning)),
                 Some(Level::Warning),
             )
@@ -175,7 +179,7 @@ pub(crate) struct Results {
     showing: bool,
     report: Option<Report>,
     checked: Vec<Fix>,
-    error: Option<String>,
+    error: Option<Saying>,
     outcome: Option<Outcome>,
     clear_outcome_on_accept: bool,
     fixed: usize,
@@ -183,7 +187,7 @@ pub(crate) struct Results {
 }
 
 impl Results {
-    fn accept(&mut self, report: Result<Report, String>) {
+    fn accept(&mut self, report: Result<Report, Saying>) {
         self.checking = false;
         if self.clear_outcome_on_accept {
             self.outcome = None;
@@ -229,7 +233,7 @@ pub(crate) enum Event {
     Environment(String),
     OpenInstallLog(Scope),
     Check(Scope),
-    Checked(Scope, u64, Result<Report, String>),
+    Checked(Scope, u64, Result<Report, Saying>),
     Toggle(Scope, Fix, bool),
     Fix(Scope),
     ReviewRecovery(Scope, Fix),
@@ -241,7 +245,7 @@ pub(crate) enum Event {
     Winetricks(u64, Arc<WinetricksEvent>),
     InstallStarted(u64, String, Token),
     InstallEnded(u64),
-    Finished(u64, Result<Outcome, String>),
+    Finished(u64, Result<Outcome, Saying>),
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -524,7 +528,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Err(error) => {
                     results.fixed = 0;
                     results.outcome = Some(Outcome {
-                        warnings: vec![Text::plain(error).into()],
+                        warnings: vec![error],
                         ..Outcome::default()
                     })
                 }
@@ -936,7 +940,7 @@ impl App {
                     issue_rows = issue_rows.push(
                         row![
                             text(marker).color(color),
-                            text(&problem.message)
+                            text(language::message(&problem.message).whole())
                                 .width(Fill)
                                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         ]

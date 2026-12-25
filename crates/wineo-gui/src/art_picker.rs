@@ -15,7 +15,7 @@ use wineo_core::steamgriddb::{self, Api, Filters, Image};
 use crate::artwork;
 use crate::ends::{MIN_LEFT, ends};
 use crate::keys::{self, Direction};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
@@ -31,20 +31,20 @@ type SharedTransport = Arc<dyn Transport + Send + Sync>;
 /// thread and sets up TLS, which is too much to repeat per thumbnail. It is
 /// built on first use, off the UI thread, and a failed build is retried.
 struct Client {
-    build: Box<dyn Fn() -> Result<SharedTransport, String> + Send + Sync>,
+    build: Box<dyn Fn() -> Result<SharedTransport, Saying> + Send + Sync>,
     built: Mutex<Option<SharedTransport>>,
 }
 
 impl Client {
     fn new() -> Self {
         Self::with_builder(|| {
-            let https = Https::new().map_err(|error| error.to_string())?;
+            let https = Https::new().map_err(|error| Saying::top_of(&error))?;
             Ok(Arc::new(https))
         })
     }
 
     fn with_builder(
-        build: impl Fn() -> Result<SharedTransport, String> + Send + Sync + 'static,
+        build: impl Fn() -> Result<SharedTransport, Saying> + Send + Sync + 'static,
     ) -> Self {
         Self {
             build: Box::new(build),
@@ -52,7 +52,7 @@ impl Client {
         }
     }
 
-    fn get(&self) -> Result<SharedTransport, String> {
+    fn get(&self) -> Result<SharedTransport, Saying> {
         let mut built = self.built.lock().unwrap();
         if let Some(transport) = &*built {
             return Ok(transport.clone());
@@ -172,9 +172,9 @@ pub(crate) enum Event {
     Back,
     ToggleFilters,
     Filter(Filter, bool),
-    Listed(u64, Result<Vec<Image>, String>),
+    Listed(u64, Result<Vec<Image>, Saying>),
     LoadMore,
-    Thumbnail(u64, String, Option<Result<image::Handle, String>>),
+    Thumbnail(u64, String, Option<Result<image::Handle, Saying>>),
     Select(usize),
     Use,
     UseSelected(usize),
@@ -197,7 +197,7 @@ pub(crate) struct Picker {
     thumbnails: Arc<Mutex<ThumbnailCache>>,
     thumbnail_token: Token,
     client: Arc<Client>,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Saying>,
     scroll_id: iced::widget::Id,
 }
 
@@ -743,13 +743,13 @@ fn list_images(
     game: u64,
     kind: Kind,
     filters: Filters,
-) -> Result<Vec<Image>, String> {
+) -> Result<Vec<Image>, Saying> {
     let key = steamgriddb::require_key(
         paths,
         |variable| std::env::var_os(variable),
         &SystemKeyring::steamgriddb(),
     )
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| Saying::top(&error))?;
     let https = client.get()?;
     list_images_with(&*https, &key.value, game, kind, filters)
 }
@@ -760,10 +760,10 @@ fn list_images_with(
     game: u64,
     kind: Kind,
     filters: Filters,
-) -> Result<Vec<Image>, String> {
+) -> Result<Vec<Image>, Saying> {
     let mut images = Api::new(transport, key)
         .images(game, kind, filters)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top_of(&error))?;
     rank_images(kind, &mut images);
     Ok(images)
 }
@@ -778,9 +778,9 @@ pub(crate) async fn thumbnail_work<F>(
     kind: Kind,
     decodes: Arc<tokio::sync::Semaphore>,
     token: Token,
-) -> Option<Result<image::Handle, String>>
+) -> Option<Result<image::Handle, Saying>>
 where
-    F: FnOnce() -> Result<Vec<u8>, String> + Send + 'static,
+    F: FnOnce() -> Result<Vec<u8>, Saying> + Send + 'static,
 {
     if token.is_canceled() {
         return None;
@@ -791,7 +791,7 @@ where
             Ok(Some(Ok(bytes))) => bytes,
             Ok(Some(Err(error))) => return (!token.is_canceled()).then_some(Err(error)),
             Ok(None) => return None,
-            Err(error) => return (!token.is_canceled()).then_some(Err(error.to_string())),
+            Err(error) => return (!token.is_canceled()).then_some(Err(Saying::top(&error))),
         };
     if token.is_canceled() {
         return None;
@@ -802,7 +802,7 @@ where
     let permit = match iced::futures::future::select(acquire, canceled).await {
         iced::futures::future::Either::Left((Ok(permit), _)) => permit,
         iced::futures::future::Either::Left((Err(error), _)) => {
-            return Some(Err(error.to_string()));
+            return Some(Err(Saying::top(&error)));
         }
         iced::futures::future::Either::Right(_) => return None,
     };
@@ -815,27 +815,27 @@ where
         (!decode_token.is_canceled()).then(|| decode_thumbnail_bytes(&bytes, kind))
     })
     .await
-    .unwrap_or_else(|error| Some(Err(error.to_string())));
+    .unwrap_or_else(|error| Some(Err(Saying::top(&error))));
     (!token.is_canceled()).then_some(result).flatten()
 }
 
-fn fetch_thumbnail(client: &Client, url: &str) -> Result<Vec<u8>, String> {
+fn fetch_thumbnail(client: &Client, url: &str) -> Result<Vec<u8>, Saying> {
     let https = client.get()?;
     // Thumbnails come from a CDN and `download` never sends the key, so none is
     // looked up.
     Api::new(&*https, "")
         .download(url)
-        .map_err(|error| error.to_string())
+        .map_err(|error| Saying::top_of(&error))
 }
 
-fn decode_thumbnail_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
+fn decode_thumbnail_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, Saying> {
     let kind = match kind {
         Kind::Icon => artwork::Kind::Logo,
         Kind::Grid => artwork::Kind::Grid,
         Kind::Hero => artwork::Kind::Hero,
         Kind::Logo => artwork::Kind::Logo,
     };
-    artwork::decode_bytes(bytes, kind).map_err(|error| error.to_string())
+    artwork::decode_bytes(bytes, kind).map_err(|error| Saying::top_of(&error))
 }
 
 fn filtered_indices(kind: Kind, images: &[Image], filters: FilterState) -> Vec<usize> {

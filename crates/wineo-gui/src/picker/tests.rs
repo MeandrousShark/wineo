@@ -144,13 +144,13 @@ fn a_chooser_that_cant_open_leaves_the_path_field_message() {
         (Fake::Chooses, false),
     ] {
         // Each answer gives the turn back, so the next one can be asked for.
-        assert_eq!(answered(fake, false, window), [Err(FAILED.to_owned())]);
+        assert_eq!(answered(fake, false, window), [Err(FAILED.into())]);
     }
 }
 
 #[test]
 fn a_failure_says_to_enter_a_path() {
-    let message = unavailable("boom");
+    let message = unavailable(std::io::Error::other("boom"));
     assert!(message.contains("boom"), "{message}");
     assert!(message.ends_with("Enter a path instead."), "{message}");
 }

@@ -12,7 +12,7 @@ use crate::cancel::Token;
 use crate::components::{self, Builds, Component};
 use crate::config::GlobalConfig;
 use crate::download::{self, Client, Progress, Provider, RECEIPT, RateLimited, Release, Transport};
-use crate::error::Error;
+use crate::error::{Error, Work};
 use crate::external_runners;
 use crate::paths::Paths;
 use crate::runners::Runners;
@@ -106,7 +106,7 @@ pub fn check<T: Transport>(
             }
         };
         let status = if token.is_canceled() {
-            Status::Failed(Error::Canceled("update check").into())
+            Status::Failed(Error::Canceled(Work::UpdateCheck).into())
         } else if let Some(limit) = &limited {
             Status::Failed(limit.to_error())
         } else {
@@ -196,7 +196,7 @@ pub fn apply<T: Transport>(
                 // fail on its own before the next cancel check. That is part
                 // of the stop, not a failure to report.
                 Err(_) if token.is_canceled() => {
-                    Outcome::Failed(Error::Canceled("download").into())
+                    Outcome::Failed(Error::Canceled(Work::Download).into())
                 }
                 Err(error) => {
                     limited = limited.or_else(|| download::rate_limited(&error));

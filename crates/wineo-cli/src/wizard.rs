@@ -34,7 +34,7 @@ use crate::commands::art::{Access, AutoFetch, KeyCheck, Pick, Picked};
 use crate::commands::setup::{self, Ran};
 use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop, external_runners};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker::{self, Place};
 use crate::prompt::{self, Canceled, Input, Prompt, Reply, numbered};
 
@@ -398,7 +398,7 @@ fn ask_template<I: Input, W: Write>(
                 format!("{}  ({})", listed.name, describe_template(&template)),
                 Some((listed.name.clone(), template)),
             )),
-            Err(err) => broken.push(format!("{}: {err}", listed.name)),
+            Err(err) => broken.push(format!("{}: {}", listed.name, language::top(&err).whole())),
         }
     }
     let default = current
@@ -603,17 +603,23 @@ fn ask_location<I: Input, W: Write>(
     };
     let reply = prompt.text(&tr!("wizard-location-label"), Some(&suggested), |answer| {
         let answer = &picker::clean_path(answer);
-        let dir = paths.absolute(answer).map_err(|err| err.to_string())?;
-        paths.check_prefix(&dir).map_err(|err| err.to_string())?;
+        let dir = paths
+            .absolute(answer)
+            .map_err(|err| language::top(&err).whole())?;
+        paths
+            .check_prefix(&dir)
+            .map_err(|err| language::top(&err).whole())?;
         match fs::read_dir(&dir).map(|mut entries| entries.next().is_some()) {
             Ok(true) if !prefix::holds_prefix(&dir) => Err(tr!("wizard-location-not-empty")),
             Ok(_) => Ok(answer.to_owned()),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(answer.to_owned()),
-            Err(err) => Err(tr!(
-                "wizard-location-unusable",
-                path = answer.as_str(),
-                error = err.to_string()
-            )),
+            Err(err) => Err(language::top(&err).within(|error| {
+                tr!(
+                    "wizard-location-unusable",
+                    path = answer.as_str(),
+                    error = error
+                )
+            })),
         }
     })?;
     // A bottle is never adopted, so the settings say why instead.
@@ -687,7 +693,9 @@ fn settings<I: Input, W: Write>(
         }
 
         let problem = match &runner {
-            Err(err) => Some(tr!("wizard-runner-unusable", error = err.to_string())),
+            Err(err) => Some(
+                language::top(err).within(|error| tr!("wizard-runner-unusable", error = error)),
+            ),
             Ok(runner) => combination_problem(paths, global, &name, &dir, runner, arch, answers),
         };
 
@@ -802,10 +810,10 @@ fn combination_problem(
         if answers.arch_asked
             && let Err(err) = create::check_arch(runner, Some(arch))
         {
-            return Some(err.to_string());
+            return Some(language::top(&err).whole());
         }
         if let Err(err) = prefix::check_new(runner, dir) {
-            return Some(err.to_string());
+            return Some(language::top(&err).whole());
         }
     }
     // The layout decides which kind of runner an existing prefix is for.
@@ -830,11 +838,13 @@ fn combination_problem(
     if let Some((template_name, template)) = &answers.template {
         let wanted = template_wanted(runner, template);
         if let Err(err) = install::check_available(paths, global, name, runner, &wanted) {
-            return Some(tr!(
-                "wizard-template-unusable",
-                template = template_name.as_str(),
-                error = err.to_string()
-            ));
+            return Some(language::top(&err).within(|error| {
+                tr!(
+                    "wizard-template-unusable",
+                    template = template_name.as_str(),
+                    error = error
+                )
+            }));
         }
     }
     None
@@ -916,15 +926,19 @@ fn pick_runner<I: Input, W: Write>(
                 candidate.name,
             )),
             (CandidateKind::System, Err(err)) => {
-                unusable.push(format!("{}: {err}", candidate.name));
+                unusable.push(format!(
+                    "{}: {}",
+                    candidate.name,
+                    language::top(&err).whole()
+                ));
             }
             (_, Ok(runner)) => entries.push((describe_runner(&runner), candidate.name)),
-            (_, Err(err)) => unusable.push(err.to_string()),
+            (_, Err(err)) => unusable.push(language::top(&err).whole()),
         }
     }
     if linux {
         for (name, reason) in &listing.skipped {
-            unusable.push(format!("{name}: {}", reason.as_str()));
+            unusable.push(format!("{name}: {}", language::text(&reason.text())));
         }
     }
     let mut heading = tr!("wizard-runner-question");
@@ -1168,7 +1182,7 @@ fn not_created<I: Input, W: Write>(
     name: &str,
     error: &anyhow::Error,
 ) -> io::Result<()> {
-    prompt.say(tr!("error-line", message = format!("{error:#}")))?;
+    prompt.say(language::error(error).within(|message| tr!("error-line", message = message)))?;
     prompt.say(tr!("wizard-not-created", name = name))
 }
 
@@ -1187,7 +1201,7 @@ fn create_native<I: Input, W: Write>(
 ) -> anyhow::Result<ExitCode> {
     let (environment, identity) =
         match Environment::create_native(paths, global, name, None, false, |warning| {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()))
+            eprintln!("{}", language::warning_line(&warning))
         }) {
             Ok(created) => created,
             Err(err) => {
@@ -1413,10 +1427,9 @@ fn ended_early<I: Input, W: Write>(
             ControlFlow::Break(Err(err))
         }
         Stepped::NotPrepared(err) => {
-            prompt.say(tr!(
-                "error-line",
-                message = format!("{:#}", anyhow::Error::from(err))
-            ))?;
+            prompt.say(
+                language::error(&err.into()).within(|message| tr!("error-line", message = message)),
+            )?;
             setup::report_recovery(paths, name, prompt)?;
             art_not_fetched(prompt, name, picked)?;
             ControlFlow::Break(Ok(ExitCode::FAILURE))
@@ -1516,7 +1529,7 @@ impl<I: Input, W: Write> create::Hooks for WizardHooks<'_, I, W> {
         let (name, shown) = (self.name, self.shown);
         match event {
             CreateEvent::Warning(warning) => {
-                eprintln!("{}", tr!("warning-line", message = warning.as_str()))
+                eprintln!("{}", language::warning_line(&warning))
             }
             CreateEvent::BuildingPrefix { runner, .. } => {
                 let _ = self.prompt.say(match runner.family() {

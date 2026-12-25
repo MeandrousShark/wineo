@@ -324,7 +324,7 @@ fn interrupted(world: &Galaxy) {
     assert!(failure.message.starts_with("Install interrupted."));
 }
 
-fn resumed(world: &Galaxy, token: &Token) -> Result<Prepared, String> {
+fn resumed(world: &Galaxy, token: &Token) -> Result<Prepared, Saying> {
     prepare_known(
         &world.paths,
         &world.keyring,

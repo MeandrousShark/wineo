@@ -2,6 +2,7 @@
 //! and redraws the whole window, so a rescan only reaches `update` when its
 //! result differs from what the app shows.
 
+use crate::language::Saying;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,7 +30,7 @@ pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
 /// own last result.
 #[derive(Default)]
 struct Shown {
-    library: Option<Result<Vec<Card>, String>>,
+    library: Option<Result<Vec<Card>, Saying>>,
     /// `library.toml`'s problem, as last shown.
     problem: Option<Problem>,
     /// Its presets, as last shown.
@@ -49,7 +50,7 @@ struct Shown {
     revisions: Revisions,
 }
 
-type ArtSnapshot = Result<art_page::Snapshot, String>;
+type ArtSnapshot = Result<art_page::Snapshot, Saying>;
 
 /// Bumped on every write and when an explicit reload starts, so a scan read
 /// before that reload started can't replace its result.
@@ -120,7 +121,7 @@ impl Watch {
         self.shown().revisions
     }
 
-    pub(crate) fn show_library(&self, library: Result<Vec<Card>, String>) {
+    pub(crate) fn show_library(&self, library: Result<Vec<Card>, Saying>) {
         let mut shown = self.shown();
         shown.library = Some(library);
         shown.revisions.library += 1;
@@ -328,7 +329,7 @@ impl Watch {
 pub(crate) struct Scan {
     /// What was shown when the read started.
     pub(crate) revisions: Revisions,
-    pub(crate) library: Option<Result<Vec<Card>, String>>,
+    pub(crate) library: Option<Result<Vec<Card>, Saying>>,
     /// `library.toml`'s problem, read with `library`.
     pub(crate) problem: Option<Option<Problem>>,
     /// Its presets, from the same read.
@@ -416,7 +417,7 @@ pub(crate) fn read_with(
         Some(&caches.appinfo),
     ) {
         Ok(Loaded { cards, discovery }) => (Ok(cards), Some(discovery)),
-        Err(error) => (Err(error.to_string()), None),
+        Err(error) => (Err(Saying::top_of(&error)), None),
     };
     Scan {
         revisions,

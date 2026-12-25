@@ -197,7 +197,7 @@ pub(crate) fn ask_with(
 }
 
 fn canceled() -> anyhow::Error {
-    crate::Error::Canceled("launch").into()
+    crate::Error::Canceled(crate::error::Work::Launch).into()
 }
 
 /// A start from wineo's record alone, with no Epic arguments.

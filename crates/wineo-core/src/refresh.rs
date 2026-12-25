@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::paths::Paths;
 use crate::steam;
+use crate::text::Text;
 use crate::trash::PendingScan;
 
 /// One view of the disk for one refresh. Like `PendingScan`, keep it only for
@@ -150,7 +151,7 @@ pub(crate) struct SteamFiles<'a> {
     read_global: OnceCell<Result<GlobalConfig>>,
     install: OnceCell<Option<steam::Install>>,
     /// The reason nothing can be read, or the parsed playtime file.
-    playtimes: OnceCell<std::result::Result<steam::Playtimes, String>>,
+    playtimes: OnceCell<std::result::Result<steam::Playtimes, Text>>,
     /// Where `appinfo` is read through, when the caller keeps one.
     appinfo_cache: Option<&'a steam::AppInfoCache>,
     appinfo: OnceCell<Option<AppInfoRead>>,
@@ -238,8 +239,8 @@ impl<'a> SteamFiles<'a> {
             Ok(_) => self
                 .install()
                 .map(steam::Playtimes::load)
-                .ok_or_else(|| "Steam was not found".to_owned()),
-            Err(error) => Err(format!("global config can't be read: {error}")),
+                .ok_or_else(|| Text::plain("Steam was not found".to_owned())),
+            Err(error) => Err(Text::plain(format!("global config can't be read: {error}"))),
         });
         match playtimes {
             Ok(playtimes) => playtimes.get(app_id),

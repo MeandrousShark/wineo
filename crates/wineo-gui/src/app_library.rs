@@ -5,7 +5,7 @@ use wineo_core::library::{self as saved, RecordChanges};
 use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::{Card, Loaded, load_library_and_problem_on};
 use crate::{App, Message, order, rescan, sidebar, task, trash_page};
 
@@ -18,7 +18,7 @@ impl App {
         task::blocking_value(
             move || {
                 let (loaded, problem) = load_library_and_problem_on(&paths, capabilities);
-                (loaded.map_err(|e| e.to_string()), problem)
+                (loaded.map_err(|e| Saying::top_of(&e)), problem)
             },
             move |result| match result {
                 Ok((Ok(Loaded { cards, discovery }), problem)) => {
@@ -118,7 +118,7 @@ impl App {
     /// What's written can't be mistaken for an outside change, since reads
     /// from before it are dropped. A failure leaves everything as it was, and
     /// says so once however many scans it lasts.
-    pub(crate) fn steam_recorded(&mut self, result: Result<(), String>) -> Task<Message> {
+    pub(crate) fn steam_recorded(&mut self, result: Result<(), Saying>) -> Task<Message> {
         self.steam_record.writing = false;
         self.shown.discovery_due();
         match result {
@@ -130,7 +130,11 @@ impl App {
             Err(error) => {
                 if !self.steam_record.warned {
                     self.steam_record.warned = true;
-                    self.flag_notice(tr!("steam-record-failed", error = error.to_string()));
+                    self.flag_notice(
+                        error
+                            .worded()
+                            .within(|error| tr!("steam-record-failed", error = error)),
+                    );
                 }
                 Task::none()
             }
@@ -347,8 +351,8 @@ pub(crate) fn write_steam_record(
     paths: &Paths,
     watch: &rescan::Watch,
     proposed: &RecordChanges,
-) -> Result<(), String> {
+) -> Result<(), Saying> {
     let result = saved::apply_changes(paths, proposed);
     watch.refresh_library(paths);
-    result.map(|_| ()).map_err(|error| error.to_string())
+    result.map(|_| ()).map_err(|error| Saying::top(&error))
 }

@@ -1,5 +1,6 @@
 //! A settings file's editor: the loaded file, its form, and the inputs typed but not added yet.
 
+use crate::language::{self, Saying};
 use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 
@@ -27,7 +28,7 @@ pub(crate) struct Editor {
     /// An extra gamescope arg typed but not added yet.
     pub(crate) args_input: String,
     /// Why the last build picked was refused.
-    pub(crate) build_refusal: Option<String>,
+    pub(crate) build_refusal: Option<Saying>,
     /// Chips and a variable typed but not added yet, which a save leaves out.
     pub(crate) winetricks_input: String,
     pub(crate) tags_input: String,
@@ -38,7 +39,7 @@ pub(crate) struct Editor {
     pub(crate) new_target: NewTarget,
     pub(crate) candidate_exe: Option<String>,
     /// Why the last target add was refused.
-    pub(crate) add_error: Option<String>,
+    pub(crate) add_error: Option<Saying>,
     /// The target asking to be removed.
     pub(crate) removing: Option<String>,
     /// View state, kept across every reload.
@@ -130,7 +131,7 @@ impl Editor {
     pub(crate) fn desktop_refusal(&self) -> Option<String> {
         self.info
             .portable
-            .then(|| wineo_core::error::Error::PortableDesktop.to_string())
+            .then(|| language::top(&wineo_core::error::Error::PortableDesktop).whole())
     }
     pub(crate) fn list_input(&self, list: List) -> &str {
         match list {
@@ -207,7 +208,7 @@ impl Editor {
 impl Editor {
     /// Adds the checked exe as a new target, set up the way `setup` sets one
     /// up: a desktop entry titled after the program, where there can be one.
-    pub(super) fn add_resolved(&mut self, request: &NewTarget, exe: String) -> Result<(), String> {
+    pub(super) fn add_resolved(&mut self, request: &NewTarget, exe: String) -> Result<(), Saying> {
         let name = if request.name.is_empty() {
             self.form
                 .suggest_target(request.label.as_deref().unwrap_or(""), &exe)

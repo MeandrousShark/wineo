@@ -14,6 +14,7 @@ use super::{
 };
 use crate::error::Result;
 use crate::gog::folder::Platform;
+use crate::text::{Message, Text};
 
 /// A GOG game as Heroic recorded installing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,7 +88,7 @@ pub struct HeroicGogProblem<'a> {
     pub source: &'a HeroicSource,
     /// The game's id, or None when the config's whole GOG file can't be read.
     pub id: Option<String>,
-    pub message: String,
+    pub message: Message,
 }
 
 /// The GOG games across every config, each game once.
@@ -130,7 +131,7 @@ pub fn gog_games(sources: &[HeroicSource]) -> HeroicGogGames<'_> {
                     .extend(listing.issues.into_iter().map(|issue| HeroicGogProblem {
                         source,
                         id: issue.field,
-                        message: issue.message,
+                        message: Text::plain(issue.message).into(),
                     }));
                 for game in listing.games {
                     let at = ids.iter().position(|id| *id == game.id).unwrap_or_else(|| {
@@ -144,7 +145,7 @@ pub fn gog_games(sources: &[HeroicSource]) -> HeroicGogGames<'_> {
             Err(error) => out.problems.push(HeroicGogProblem {
                 source,
                 id: None,
-                message: format!("Couldn't read its GOG games: {error:#}"),
+                message: Text::plain(format!("Couldn't read its GOG games: {error:#}")).into(),
             }),
         }
     }
@@ -245,7 +246,7 @@ impl HeroicSource {
                             .and_then(Value::as_str)
                             .map_or_else(|| format!("installed[{index}]"), str::to_owned),
                     ),
-                    message,
+                    message.to_string(),
                 )),
             }
         }
@@ -266,7 +267,7 @@ impl HeroicSource {
                 continue;
             }
             return gog_entry(&value, &titles)
-                .map_err(|message| invalid_json(&self.gog_installed_path(), message));
+                .map_err(|message| invalid_json(&self.gog_installed_path(), message.to_string()));
         }
         Ok(None)
     }
@@ -401,27 +402,29 @@ fn gog_store_entry(game: &HeroicGogGame, exe: &Path) -> Map<String, Value> {
 fn gog_entry(
     value: &Value,
     titles: &Map<String, Value>,
-) -> std::result::Result<Option<HeroicGogGame>, String> {
+) -> std::result::Result<Option<HeroicGogGame>, Text> {
     let entry = value
         .as_object()
-        .ok_or_else(|| "installed entry is not an object".to_owned())?;
+        .ok_or_else(|| Text::plain("installed entry is not an object"))?;
     if entry.get("is_dlc").and_then(Value::as_bool) == Some(true) {
         return Ok(None);
     }
     let id = string_field(entry, &["appName"])
-        .ok_or_else(|| "installed entry has no appName".to_owned())?;
+        .ok_or_else(|| Text::plain("installed entry has no appName"))?;
     if !valid_game_id(id) || !id.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!("{id:?} isn't a GOG game id"));
+        return Err(Text::plain(format!("{id:?} isn't a GOG game id")));
     }
     let platform = match string_field(entry, &["platform"]).map(str::to_ascii_lowercase) {
         Some(platform) if platform == "linux" => Platform::Linux,
         Some(platform) if platform == "windows" => Platform::Windows,
-        Some(platform) => return Err(format!("{platform} games can't be migrated")),
-        None => return Err("installed entry has no platform".to_owned()),
+        Some(platform) => {
+            return Err(Text::plain(format!("{platform} games can't be migrated")));
+        }
+        None => return Err(Text::plain("installed entry has no platform")),
     };
     let folder = string_field(entry, &["install_path"])
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| "installed entry has no install_path".to_owned())?;
+        .ok_or_else(|| Text::plain("installed entry has no install_path"))?;
     let mut dlc = Vec::new();
     for value in entry
         .get("installedDLCs")
@@ -434,7 +437,8 @@ fn gog_entry(
             Value::String(text) => text.parse().ok(),
             _ => None,
         };
-        let parsed = parsed.ok_or_else(|| format!("installedDLCs has {value}, not a GOG id"))?;
+        let parsed = parsed
+            .ok_or_else(|| Text::plain(format!("installedDLCs has {value}, not a GOG id")))?;
         if !dlc.contains(&parsed) {
             dlc.push(parsed);
         }
@@ -723,6 +727,7 @@ mod tests {
         assert!(
             listing.problems[1]
                 .message
+                .to_string()
                 .starts_with("Couldn't read its GOG games"),
             "{}",
             listing.problems[1].message

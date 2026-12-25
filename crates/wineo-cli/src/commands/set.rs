@@ -7,7 +7,7 @@ use wineo_core::paths::Paths;
 use wineo_core::settings::{self, ConfigFile};
 
 use crate::commands::{components, desktop};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 #[derive(clap::Args)]
@@ -96,7 +96,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         ConfigFile::Global => "",
     };
     for warning in &applied.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     for change in &applied.components {
         eprintln!("{}", components::describe(change, name));

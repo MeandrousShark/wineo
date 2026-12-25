@@ -163,7 +163,9 @@ fn updated() -> Updated {
         }],
         kept: vec!["Mods/old.dll".to_owned()],
         overwritten: vec!["RimWorldLinux".to_owned()],
-        warnings: vec!["Kept the downloaded GOG packages".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain("Kept the downloaded GOG packages".to_owned()).into(),
+        ],
         needs_restart: Vec::new(),
     }
 }
@@ -348,7 +350,7 @@ fn planning_is_work_for_back_cancel_and_close() {
     assert!(page.token.as_ref().unwrap().is_canceled());
     assert_eq!(page.status, "Canceling...");
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(canceled())));
+    let _ = page.update(Event::Planned(generation, Err(canceled().into())));
     assert!(!page.busy());
     assert_eq!(page.error.as_deref(), Some("Update canceled."));
     let _ = page.update(Event::Back);
@@ -476,7 +478,7 @@ fn a_failed_plan_shows_its_error() {
     let (_root, paths) = setup();
     let (mut page, _) = Page::new(paths, "rimworld".to_owned());
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(logged_out())));
+    let _ = page.update(Event::Planned(generation, Err(logged_out().into())));
     assert_eq!(page.error.as_deref(), Some(logged_out().as_str()));
     assert_eq!(page.step, Step::Planning);
     let _ = page.update(Event::Back);
@@ -532,7 +534,8 @@ fn a_windows_update_shows_each_installer_and_offers_the_setup_window_once() {
         Failure::NotStarted {
             label: "Disco Elysium".to_owned(),
             message: "Disco Elysium's installer never started (exit code 3), so nothing changed."
-                .to_owned(),
+                .to_owned()
+                .into(),
         }
     );
     let (mut page, _) = Page::new(world.paths.clone(), name.to_owned());
@@ -754,7 +757,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         look(&mut sweep, "planning", &planning, &data);
         let mut failed = Page::new(paths.clone(), "rimworld".to_owned()).0;
         let generation = failed.generation;
-        let _ = failed.update(Event::Planned(generation, Err(logged_out())));
+        let _ = failed.update(Event::Planned(generation, Err(logged_out().into())));
         look(&mut sweep, "a failed plan", &failed, &data);
         let mut current = Page::new(paths.clone(), "rimworld".to_owned()).0;
         let generation = current.generation;

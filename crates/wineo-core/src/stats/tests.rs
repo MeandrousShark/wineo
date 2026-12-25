@@ -65,7 +65,7 @@ fn a_torn_last_line_is_skipped_with_a_warning() {
     let log = read(&path).unwrap();
     assert_eq!(log.sessions, vec![good]);
     assert_eq!(log.warnings.len(), 1);
-    assert!(log.warnings[0].contains("line 2"));
+    assert!(log.warnings[0].to_string().contains("line 2"));
 }
 
 #[test]
@@ -643,7 +643,12 @@ fn configs_are_required_only_for_tag_queries() {
         assert!(overview.rows.is_empty());
         assert_eq!(overview.errors.len(), 1);
         assert_eq!(overview.errors[0].name, "broken");
-        assert!(overview.errors[0].message.contains("broken.toml"));
+        assert!(
+            overview.errors[0]
+                .message
+                .to_string()
+                .contains("broken.toml")
+        );
     }
 }
 
@@ -1092,7 +1097,7 @@ fn a_bad_global_config_leaves_steam_playtime_unknown_with_its_reason() {
     let error = crate::config::GlobalConfig::load(&paths).unwrap_err();
     assert_eq!(
         steam_playtime(&paths, "10"),
-        steam::Playtime::Unknown(format!("global config can't be read: {error}"))
+        steam::Playtime::Unknown(Text::plain(format!("global config can't be read: {error}")))
     );
 }
 
@@ -1120,5 +1125,10 @@ fn a_config_a_load_refuses_still_says_a_game_is_steam_without_tags() {
     )
     .unwrap();
     assert!(loaded.rows.is_empty());
-    assert!(loaded.errors[0].message.contains("snapshot recover"));
+    assert!(
+        loaded.errors[0]
+            .message
+            .to_string()
+            .contains("snapshot recover")
+    );
 }

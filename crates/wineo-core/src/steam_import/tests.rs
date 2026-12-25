@@ -132,7 +132,10 @@ fn broken_library_does_not_block_steam_import() {
     let applied = imported(&paths, &planned);
     assert!(paths.environment_config("custom").exists());
     assert!(applied.warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -195,7 +198,7 @@ fn cached_art_is_checked_and_a_bad_file_only_warns() {
     let applied = imported(&paths, &planned);
     assert_eq!(applied.art, vec![Kind::Grid, Kind::Logo]);
     assert_eq!(applied.warnings.len(), 1);
-    assert!(applied.warnings[0].contains("hero"));
+    assert!(applied.warnings[0].to_string().contains("hero"));
     assert!(paths.art_dir(&planned.name).join("grid.png").exists());
     assert!(paths.art_dir(&planned.name).join("logo.png").exists());
     assert!(!paths.art_dir(&planned.name).join("hero.jpg").exists());
@@ -230,7 +233,9 @@ fn cached_art_is_not_stored_in_an_environment_replaced_during_the_import() {
     assert_eq!(applied.art, Vec::<Kind>::new());
     assert_eq!(applied.warnings.len(), 1, "{:?}", applied.warnings);
     assert!(
-        applied.warnings[0].contains("changed before artwork could be written"),
+        applied.warnings[0]
+            .to_string()
+            .contains("changed before artwork could be written"),
         "{}",
         applied.warnings[0]
     );
@@ -949,7 +954,11 @@ fn owned_data_uses_a_fresh_cache_and_falls_back_on_refresh_failures() {
     let failed = owned_data(&paths, false).unwrap();
     assert!(matches!(failed.games(), OwnedGames::Failed(_)));
     assert_eq!(
-        failed.problem().as_deref(),
+        failed
+            .problem()
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some("Couldn't get owned games: can't reach Steam")
     );
 
@@ -968,7 +977,7 @@ fn owned_data_uses_a_fresh_cache_and_falls_back_on_refresh_failures() {
     let stale = owned_data(&paths, true).unwrap();
     assert!(matches!(stale.games(), OwnedGames::Loaded(_)));
     assert_eq!(
-        stale.problem().as_deref(),
+        stale.problem().as_ref().map(ToString::to_string).as_deref(),
         Some("Couldn't refresh owned games: can't reach Steam")
     );
 }
@@ -1126,7 +1135,7 @@ fn two_ready(paths: &Paths) -> Batch {
         failures: vec![Failure {
             app_id: "0".to_owned(),
             name: "zero".to_owned(),
-            reason: "planning failed".to_owned(),
+            reason: Text::plain("planning failed").into(),
         }],
     }
 }
@@ -1338,7 +1347,7 @@ fn a_record_that_cant_be_written_warns_and_the_import_stands() {
         applied
             .warnings
             .iter()
-            .any(|warning| warning.contains("may be offered as a new game")),
+            .any(|warning| warning.to_string().contains("may be offered as a new game")),
         "{:?}",
         applied.warnings
     );

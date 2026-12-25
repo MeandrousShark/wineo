@@ -163,7 +163,9 @@ fn a_failed_image_is_a_note() {
     assert_eq!(report.art, [Kind::Hero]);
     assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
     assert!(
-        report.notes[0].starts_with("Couldn't fetch Epic grid artwork:"),
+        report.notes[0]
+            .to_string()
+            .starts_with("Couldn't fetch Epic grid artwork:"),
         "{:?}",
         report.notes
     );
@@ -333,7 +335,9 @@ fn a_steamgriddb_failure_is_a_note_and_keeps_epics_art() {
     assert!(report.steamgriddb.is_empty());
     assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
     assert!(
-        report.notes[0].starts_with("Couldn't search SteamGridDB:"),
+        report.notes[0]
+            .to_string()
+            .starts_with("Couldn't search SteamGridDB:"),
         "{:?}",
         report.notes
     );
@@ -532,7 +536,8 @@ fn a_cancel_during_an_epic_download_skips_steamgriddb_and_says_so() {
         report
             .notes
             .iter()
-            .all(|note| note.starts_with("Skipped ") && note.ends_with(" artwork: canceled.")),
+            .all(|note| note.to_string().starts_with("Skipped ")
+                && note.to_string().ends_with(" artwork: canceled.")),
         "{:?}",
         report.notes
     );
@@ -567,7 +572,7 @@ fn without_a_key_art_nothing_will_fetch_is_not_even_looked_at() {
         report
             .notes
             .iter()
-            .any(|note| note.starts_with("Skipped icon artwork:")),
+            .any(|note| note.to_string().starts_with("Skipped icon artwork:")),
         "{:?}",
         report.notes
     );

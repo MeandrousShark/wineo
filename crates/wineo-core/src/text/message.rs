@@ -78,6 +78,17 @@ pub struct Worded {
     pub(super) held: Option<String>,
 }
 
+/// A front end's own words, where core's go too.
+impl From<String> for Worded {
+    fn from(text: String) -> Self {
+        Self {
+            text,
+            excerpt: None,
+            held: None,
+        }
+    }
+}
+
 impl Worded {
     /// The message on its own, with any excerpt after it.
     pub fn whole(self) -> String {
@@ -188,6 +199,12 @@ impl Message {
         self
     }
 
+    /// The finished English, borrowed.
+    #[cfg(test)]
+    pub(crate) fn english(&self) -> &str {
+        &self.0.english
+    }
+
     /// The message in `language`, or all of it in English when any part of it
     /// can't be worded there.
     pub fn worded(&self, language: &Language) -> Worded {
@@ -271,7 +288,9 @@ impl Arg {
         match self {
             Self::Text(text) => text.0.excerpts(found),
             Self::Message(message) => message.excerpts(found),
-            Self::List(items) => items.iter().for_each(|item| item.excerpts(found)),
+            Self::List(items) | Self::Lines(items) => {
+                items.iter().for_each(|item| item.excerpts(found))
+            }
             Self::Word(_) | Self::Path(_) | Self::Count(_) => {}
         }
     }
@@ -322,9 +341,15 @@ impl PartialEq<&str> for Message {
     }
 }
 
+impl PartialEq<String> for Message {
+    fn eq(&self, other: &String) -> bool {
+        self.0.english == *other
+    }
+}
+
 impl From<Text> for Message {
     fn from(text: Text) -> Self {
-        Self::new(text.to_string(), vec![Layer::Text(text.0)])
+        Self::new(text.to_string(), vec![Layer::Text(*text.0)])
     }
 }
 

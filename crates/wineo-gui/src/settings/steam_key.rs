@@ -13,7 +13,7 @@ use wineo_core::steam::{self, key, owned};
 use super::Event;
 use super::key_settings::{self, KeyStatus, Secret, one_line, plain_text_warning};
 use crate::Message;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 
 pub(crate) const KEY_PAGE: &str = "https://steamcommunity.com/dev/apikey";
@@ -69,7 +69,7 @@ fn overridden(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-) -> Result<bool, String> {
+) -> Result<bool, Saying> {
     Ok(key_settings::overridden(
         key::find_key(paths, lookup, keyring).map_err(one_line)?,
     ))
@@ -79,7 +79,7 @@ fn status_with(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-) -> Result<Status, String> {
+) -> Result<Status, Saying> {
     key::find_key(paths, lookup, keyring)
         .map(|found| key_settings::status_of(found.map(|key| key.source)))
         .map_err(one_line)
@@ -91,9 +91,9 @@ fn save_with(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-    check: impl FnOnce(&str) -> Result<(), String>,
+    check: impl FnOnce(&str) -> Result<(), Saying>,
     key: &str,
-) -> Result<Saved, String> {
+) -> Result<Saved, Saying> {
     check(key)?;
     let override_note = overridden(paths, &lookup, keyring)?;
     let saved = key::save_key(paths, keyring, key).map_err(one_line)?;
@@ -108,7 +108,7 @@ fn remove_with(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-) -> Result<Removed, String> {
+) -> Result<Removed, Saying> {
     let removed = key::remove_key(paths, keyring).map_err(one_line)?;
     let override_note = overridden(paths, &lookup, keyring)?;
     Ok(key_settings::removed(
@@ -120,13 +120,16 @@ fn remove_with(
 }
 
 /// The online check `import steam --key` makes, with its messages.
-fn check_online(paths: &Paths, key: &str) -> Result<(), String> {
+fn check_online(paths: &Paths, key: &str) -> Result<(), Saying> {
     let global = GlobalConfig::load(paths).map_err(one_line)?;
     let install =
         steam::active_for(paths, &global).ok_or_else(|| tr!("settings-steam-not-found"))?;
-    let api = SteamApi::from_env().map_err(|error| error.to_string())?;
-    owned::check_key(&api, &install, key)
-        .map_err(|error| tr!("settings-steam-key-check-failed", error = error.to_string()))
+    let api = SteamApi::from_env().map_err(|error| Saying::top(&error))?;
+    owned::check_key(&api, &install, key).map_err(|error| {
+        language::top(&error)
+            .within(|error| tr!("settings-steam-key-check-failed", error = error))
+            .into()
+    })
 }
 
 pub(crate) fn status_task(paths: Paths, generation: u64, sequence: u64) -> Task<Message> {
@@ -278,7 +281,11 @@ pub(crate) mod tests {
             &paths,
             lookup(&[]),
             &keyring,
-            |_| Err("Couldn't check the key: the key can't see this library".to_owned()),
+            |_| {
+                Err("Couldn't check the key: the key can't see this library"
+                    .to_owned()
+                    .into())
+            },
             KEY,
         )
         .unwrap_err();

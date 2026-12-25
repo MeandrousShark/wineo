@@ -60,7 +60,7 @@ fn a_library_cause_drops_the_refusals_own_sentence_and_its_full_stop() {
         ),
         // Every full stop and blank at the end goes, not only one.
         (
-            Error::Keyring("why... \n".into()),
+            Error::Keyring(Text::plain("why... \n")),
             "the keyring failed: why",
         ),
     ] {
@@ -217,7 +217,7 @@ fn a_new_environment_in_a_broken_library_may_show_old_values() {
 fn an_unreadable_library_says_so_in_three_ways() {
     use crate::library::{Problem, unreadable_message};
     let problem = |newer_version, line| Problem {
-        reason: "\n  why \n".into(),
+        reason: Text::plain("\n  why \n"),
         line,
         newer_version,
     };

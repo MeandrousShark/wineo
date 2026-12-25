@@ -1,3 +1,5 @@
+use crate::text::Text;
+
 /// Names end up in file names and dotted config keys, so they are limited to
 /// ASCII letters, digits, `-`, and `_`.
 pub fn is_valid(name: &str) -> bool {
@@ -104,12 +106,12 @@ pub(crate) fn fold(character: char) -> Option<&'static str> {
 }
 
 /// Describes characters that cannot appear in an environment name or tag.
-pub fn problem(name: &str) -> Option<String> {
+pub fn problem(name: &str) -> Option<Text> {
     if is_valid(name) {
         return None;
     }
     if name.is_empty() {
-        return Some("can't be empty".to_owned());
+        return Some(Text::plain("can't be empty"));
     }
     let mut found: Vec<String> = Vec::new();
     for character in name.chars() {
@@ -125,7 +127,7 @@ pub fn problem(name: &str) -> Option<String> {
             found.push(shown);
         }
     }
-    Some(format!("{} not allowed", found.join(" and ")))
+    Some(Text::plain(format!("{} not allowed", found.join(" and "))))
 }
 
 /// Runner names are directory names and config values, never dotted config

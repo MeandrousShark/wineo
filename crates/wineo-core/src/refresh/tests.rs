@@ -72,7 +72,7 @@ fn a_bad_global_config_is_read_once_and_kept_for_both_meanings() {
     assert!(steam.install().is_none());
     assert!(matches!(
         steam.playtime("10"),
-        steam::Playtime::Unknown(reason) if reason.starts_with("global config can't be read: ")
+        steam::Playtime::Unknown(reason) if reason.to_string().starts_with("global config can't be read: ")
     ));
     assert_eq!(crate::read_log::count("config.toml"), 1);
 }

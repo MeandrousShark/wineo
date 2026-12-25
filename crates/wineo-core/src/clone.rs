@@ -21,6 +21,7 @@ use crate::runtime::Runtime;
 use crate::settings;
 use crate::source::{GAME_TAG, Source};
 use crate::stage::PrefixCopy;
+use crate::text::Message;
 
 pub use crate::import::Cancelled as Canceled;
 
@@ -266,7 +267,7 @@ pub fn execute_reviewed(
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
     crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
-        progress(ImportProgress::Warning(warning.to_string()));
+        progress(ImportProgress::Warning(warning));
     });
     Ok(environment)
 }
@@ -508,7 +509,7 @@ pub fn inspect_native(
 pub fn execute_native(
     paths: &Paths,
     reviewed: &NativeCloneInspection,
-    mut warnings: impl FnMut(String),
+    mut warnings: impl FnMut(Message),
 ) -> Result<Environment> {
     let locks = Locks::new(paths);
     let _operation = locks.acquire(Operation::Create, &reviewed.new_name, &[])?;
@@ -536,7 +537,7 @@ pub fn execute_native(
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
     crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
-        warnings(warning.to_string());
+        warnings(warning);
     });
     Ok(environment)
 }

@@ -478,28 +478,30 @@ pub struct Entry {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Problem {
-    pub reason: String,
+    pub reason: Text,
     pub line: Option<usize>,
     pub newer_version: bool,
 }
 
 impl Problem {
     /// What `validate` and Checkup say about the file.
-    pub fn message(&self) -> String {
+    pub fn message(&self) -> Text {
         if self.newer_version {
             self.reason.clone()
         } else {
-            unreadable_message(self.line, &self.reason)
+            unreadable_message(self.line, &self.reason.to_string())
         }
     }
 }
 
 /// `library.toml can't be read (line N: reason)`, shared with `validate`.
-pub(crate) fn unreadable_message(line: Option<usize>, reason: &str) -> String {
+pub(crate) fn unreadable_message(line: Option<usize>, reason: &str) -> Text {
     let reason = reason.trim();
     match line {
-        Some(line) => format!("library.toml can't be read (line {line}: {reason})"),
-        None => format!("library.toml can't be read ({reason})"),
+        Some(line) => Text::plain(format!(
+            "library.toml can't be read (line {line}: {reason})"
+        )),
+        None => Text::plain(format!("library.toml can't be read ({reason})")),
     }
 }
 
@@ -567,7 +569,7 @@ impl ReadFailure {
         let (reason, line) = match self {
             _ if self.newer() => {
                 return Problem {
-                    reason: NEWER.to_owned(),
+                    reason: Text::plain(NEWER),
                     line: None,
                     newer_version: true,
                 };
@@ -580,7 +582,7 @@ impl ReadFailure {
             }
         };
         Problem {
-            reason,
+            reason: Text::plain(reason),
             line,
             newer_version: false,
         }

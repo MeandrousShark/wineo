@@ -29,7 +29,7 @@ use crate::prefix;
 use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 mod tags;
 pub use tags::{TagChange, Tagged, change_tags, check_tag};
@@ -63,7 +63,7 @@ pub struct Applied {
     pub desktop: Vec<desktop::Change>,
     /// Things to tell the user that aren't changes, such as the global config
     /// having been passed over for defaults.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// The runner this set switched to. The prefix is not migrated, and one
     /// set up by a newer wine may not work with it.
     pub changed_runner: Option<String>,
@@ -904,8 +904,9 @@ fn update_with_target(
             (Scope::Global, "epic.legendary") if value.is_empty() => {
                 return Err(crate::edit::EditError::InvalidValue {
                     key: "epic.legendary".to_owned(),
-                    reason: "give the path to legendary, or remove the setting with --unset"
-                        .to_owned(),
+                    reason: Text::plain(
+                        "give the path to legendary, or remove the setting with --unset",
+                    ),
                 }
                 .into());
             }

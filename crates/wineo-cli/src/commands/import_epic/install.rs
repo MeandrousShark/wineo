@@ -18,10 +18,10 @@ use super::setup::{self, Found};
 use super::{Args, HOST_ONLY};
 use crate::cancel;
 use crate::commands::art::KeyCheck;
-use crate::commands::gog_support::{usage_error, warn};
+use crate::commands::gog_support::{usage_error, warn, warn_core};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Reply, terminal};
 use crate::style;
@@ -61,7 +61,7 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
         cancellation.result(owned.map_err(anyhow::Error::from))?
     };
     if let Some(warning) = &owned.warning {
-        warn(warning);
+        warn_core(warning);
     }
     let Some(game) = owned.games.iter().find(|game| game.app_name == app) else {
         return Err(InstallError::NotOwned {
@@ -130,7 +130,9 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
         Err(error) if install::left_unfinished(paths, app) => {
             eprintln!(
                 "{}",
-                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                style::error_stderr(
+                    language::error(&error).within(|message| tr!("error-line", message = message))
+                )
             );
             say_finish(app);
             Ok(ExitCode::FAILURE)
@@ -245,7 +247,7 @@ fn print_review(paths: &Paths, plan: &Plan) {
         println!("{line}");
     }
     for warning in plan.warnings() {
-        warn(warning);
+        warn_core(warning);
     }
 }
 
@@ -364,12 +366,12 @@ impl Progress {
 /// Says what the install did, then adds Epic's art and the desktop entries.
 fn report(paths: &Paths, global: &GlobalConfig, plan: &Plan, installed: &Installed) {
     for warning in &installed.warnings {
-        warn(warning);
+        warn_core(warning);
     }
     let name = installed.environment.as_str();
     art(paths, global, plan, name);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
     }
     if installed.resumed {
         println!("{}", tr!("gog-install-finished", name = name));
@@ -414,7 +416,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let transport = match https.https() {
         Ok(transport) => transport,
         Err(error) => {
-            warn(tr!("epic-art-skipped", error = format!("{error:#}")));
+            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)));
             return;
         }
     };
@@ -438,10 +440,12 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
                 println!("{line}");
             }
             for note in &report.notes {
-                warn(note);
+                warn_core(note);
             }
         }
-        Err(error) => warn(tr!("epic-art-skipped", error = format!("{error:#}"))),
+        Err(error) => {
+            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)))
+        }
     }
 }
 

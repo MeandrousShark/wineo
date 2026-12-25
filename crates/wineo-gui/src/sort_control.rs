@@ -12,7 +12,7 @@ use crate::grid::{
     ACTION_MENU_DIVIDER, ACTION_MENU_HEADER_HEIGHT, ACTION_MENU_MARGIN, ACTION_MENU_PADDING,
     ACTION_MENU_SPACING, ACTION_MENU_WIDTH, menu_position,
 };
-use crate::language::tr;
+use crate::language::{Saying, tr};
 #[cfg(test)]
 use crate::library_menu::bounds_of;
 use crate::library_menu::{CHEVRON, anchor_under, check_box, icon, menu_row};
@@ -61,7 +61,7 @@ pub(crate) enum Event {
 /// Checkup can repair the file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Refused {
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     pub(crate) checkup: bool,
 }
 
@@ -293,12 +293,12 @@ pub(crate) fn save(paths: &Paths, watch: &rescan::Watch, field: Field) -> Result
 }
 
 /// How a failed `library.toml` write reads in a notice.
-pub(crate) fn error_text(paths: &Paths, error: &wineo_core::error::Error) -> String {
+pub(crate) fn error_text(paths: &Paths, error: &wineo_core::error::Error) -> Saying {
     match error {
         // Its message already says what to do; the source is the raw
         // parse error, which Checkup shows.
-        wineo_core::error::Error::LibraryUnreadable { .. } => error.to_string(),
-        _ => paths.contract_text(&wineo_core::error::chain(error)),
+        wineo_core::error::Error::LibraryUnreadable { .. } => Saying::top(error),
+        _ => Saying::chain(error).contracted(paths),
     }
 }
 
@@ -493,9 +493,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     | Field::Layout(_)
                     | Field::Group(_)
                     | Field::Column(..)
-                    | Field::AdvancedSettings(_) => tr!("notice-view-not-saved", error = error),
+                    | Field::AdvancedSettings(_) => tr!("notice-view-not-saved", error = &error),
                     Field::Sort(..) | Field::Descending(_) | Field::FavoritesFirst(_) => {
-                        tr!("notice-sort-not-saved", error = error)
+                        tr!("notice-sort-not-saved", error = &error)
                     }
                 };
                 app.feature_notice = Some((notice, std::time::Instant::now() + NOTICE_TIME));

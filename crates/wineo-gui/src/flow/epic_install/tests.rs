@@ -16,7 +16,7 @@ pub(in crate::flow) fn offline() -> Game {
     }
 }
 
-fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<String>, Vec<String>) {
+fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<String>, Vec<Saying>) {
     (vec!["Added Epic art: poster.".to_owned()], Vec::new())
 }
 
@@ -319,7 +319,9 @@ fn working_shows_progress_a_stall_and_cancel() {
     );
     let _ = page.update(Event::Finished(
         generation,
-        Err("Install interrupted. Install it again here to finish it.".to_owned()),
+        Err("Install interrupted. Install it again here to finish it."
+            .to_owned()
+            .into()),
     ));
     assert!(!page.busy());
     let shown = texts(&page);
@@ -361,7 +363,7 @@ fn with_no_legendary_it_asks_first_and_no_cancels_the_install() {
     let _ = page.update(Event::Offer(OfferEvent::Done(
         1,
         Err(Failure::Failed(
-            "the download is no longer there".to_owned(),
+            "the download is no longer there".to_owned().into(),
         )),
     )));
     assert_eq!(page.stage, Stage::Finished);
@@ -521,7 +523,7 @@ fn a_review_that_no_choice_can_fix_shows_only_why() {
     assert!(fatal.fatal);
     let error = fatal.plan.as_ref().unwrap_err().clone();
     let shown = texts(&page_with(&epic, game, fatal));
-    assert!(shown.contains(&error), "{shown:?}");
+    assert!(shown.contains(&error.whole()), "{shown:?}");
     for control in ["Browse...", "Runner", "Arch"] {
         assert!(!shown.contains(&control.to_owned()), "{control}: {shown:?}");
     }
@@ -703,7 +705,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
         let _ = asking.update(Event::Offer(OfferEvent::Done(
             1,
             Err(Failure::Failed(
-                "the download is no longer there".to_owned(),
+                "the download is no longer there".to_owned().into(),
             )),
         )));
         look(&mut sweep, "a failed Legendary download", &asking);
@@ -731,7 +733,8 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             Err(tr!(
                 "store-install-interrupted",
                 hint = finish_hint(&epic.paths, "offline-game")
-            )),
+            )
+            .into()),
         ));
         look(&mut sweep, "interrupted", &page);
         let mut finished = page_with(&epic, offline(), review_one.clone());

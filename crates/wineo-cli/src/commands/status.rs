@@ -13,7 +13,7 @@ use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, label_line};
 use super::{json, library_state};
 use wineo_core::time::{LocalZone, Zone, absolute};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::words::{self, day_label, duration_hm, relative};
 
 #[derive(clap::Args)]
@@ -36,10 +36,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 // like the other commands' warning.
                 eprintln!(
                     "{}",
-                    tr!(
-                        "warning-line",
-                        message = wineo_core::config::default_settings_warning(&err)
-                    )
+                    language::warning_line(&wineo_core::config::default_settings_warning(&err))
                 );
                 GlobalConfig::default()
             });
@@ -47,7 +44,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             let (report, warnings) =
                 EnvironmentReport::load_with_warnings(paths, &global, &environment, &library);
             for warning in warnings {
-                eprintln!("{warning}");
+                eprintln!("{}", language::message(&warning).whole());
             }
             let report = report?;
             if args.json {
@@ -237,12 +234,14 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     if let Some(install) = table::unfinished_install(status.state, &report.kind) {
         let state = words::install_progress(install);
         return match &install.problem {
-            Some(reason) => tr!(
-                "status-header-install-problem",
-                name = name.as_str(),
-                state = state,
-                reason = reason.as_str()
-            ),
+            Some(reason) => language::message(&reason.clone().into()).within(|reason| {
+                tr!(
+                    "status-header-install-problem",
+                    name = name.as_str(),
+                    state = state,
+                    reason = reason
+                )
+            }),
             None => tr!("status-header", name = name.as_str(), state = state),
         };
     }

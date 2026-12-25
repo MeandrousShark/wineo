@@ -116,9 +116,16 @@ fn portable_copies_warn_and_leave_a_broken_destination_library_unchanged() {
         assert!(f.to.environment_config("game").exists());
         assert_eq!(fs::read(f.to.library_file()).unwrap(), broken);
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].starts_with("Can't update library.toml: it can't be read: "));
-        assert!(!warnings[0].contains(".:"), "{warnings:?}");
-        assert!(warnings[0].contains("TOML parse error"), "{warnings:?}");
+        assert!(
+            warnings[0]
+                .to_string()
+                .starts_with("Can't update library.toml: it can't be read: ")
+        );
+        assert!(!warnings[0].to_string().contains(".:"), "{warnings:?}");
+        assert!(
+            warnings[0].to_string().contains("TOML parse error"),
+            "{warnings:?}"
+        );
     }
 }
 
@@ -168,11 +175,13 @@ fn portable_copies_warn_and_clear_a_stale_destination_entry_when_the_source_libr
         assert!(destination.environments["other"].favorite);
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
-            warnings[0].starts_with("Can't read the source library.toml: "),
+            warnings[0]
+                .to_string()
+                .starts_with("Can't read the source library.toml: "),
             "{warnings:?}"
         );
         assert!(
-            warnings[0].ends_with(
+            warnings[0].to_string().ends_with(
                 "The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
             ),
             "{warnings:?}"
@@ -729,7 +738,9 @@ fn portable_copies_carry_progress_and_notes_over_a_stale_destination_entry() {
         // (`portable_copies_save_the_notes_of_a_stale_destination_entry`).
         assert_eq!(warnings.len(), 1, "{warnings:?}");
         assert!(
-            warnings[0].starts_with("The name game had notes from an environment that's gone."),
+            warnings[0]
+                .to_string()
+                .starts_with("The name game had notes from an environment that's gone."),
             "{warnings:?}"
         );
         assert_eq!(library::load(&f.to).environments.get("game"), Some(&copied));

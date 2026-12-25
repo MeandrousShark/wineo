@@ -42,6 +42,11 @@ fn every_call_gives_its_message_what_it_takes() {
 }
 
 #[test]
+fn every_message_is_made_where_its_call_is_checked() {
+    assert_eq!(check::untold_texts(&[&source()]), NONE);
+}
+
+#[test]
 fn no_id_is_a_shared_word_too() {
     assert_eq!(check::distinct(&[CATALOGS, wineo_l10n::SHARED]), NONE);
 }

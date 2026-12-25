@@ -18,7 +18,7 @@ use wineo_core::source::{Facts, Source};
 use wineo_core::trash::PendingScan;
 use wineo_core::{stats, steam};
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::theme::Palette;
 
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -91,7 +91,7 @@ pub(super) struct Card {
     pub(super) busy: bool,
     pub(super) busy_holder: Option<wineo_core::operation::Operation>,
     pub(super) unresolved: bool,
-    pub(super) error: Option<String>,
+    pub(super) error: Option<Saying>,
     /// Raw values, which `view` words in the language showing and against
     /// today's date, so a quiet rescan finds no change and a switch of
     /// language words them again.
@@ -224,8 +224,7 @@ impl Card {
         self.gog_here().is_some_and(|gog| gog.unfinished)
     }
 
-    /// Core's problem, which stays English like its errors, else the
-    /// install's word.
+    /// Core's problem, else the install's word.
     pub(super) fn install_warning(&self) -> Option<String> {
         self.steam
             .as_ref()
@@ -234,8 +233,8 @@ impl Card {
                 steam
                     .install
                     .problem
-                    .clone()
-                    .unwrap_or_else(|| crate::words::install(&steam.install))
+                    .as_ref()
+                    .map_or_else(|| crate::words::install(&steam.install), language::text)
             })
     }
 
@@ -464,9 +463,9 @@ pub(crate) fn trash_blocked() -> String {
 }
 
 /// What a card says when `name` can't load.
-fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: String) -> String {
+fn load_error(paths: &Paths, pending: &PendingScan, name: &str, error: Saying) -> Saying {
     match pending.blocking_unreadable(paths, name) {
-        Some(_) => trash_blocked(),
+        Some(_) => trash_blocked().into(),
         None => error,
     }
 }
@@ -650,11 +649,11 @@ pub(super) fn load_library_on(
                 })();
                 match resolved {
                     Ok(path) => (None, path),
-                    Err(error) => (Some(error.to_string()), None),
+                    Err(error) => (Some(Saying::top(&error)), None),
                 }
             }
             Err(error) => (
-                Some(load_error(paths, pending, &item.name, error.to_string())),
+                Some(load_error(paths, pending, &item.name, Saying::top(error))),
                 None,
             ),
         };
@@ -708,7 +707,7 @@ pub(super) fn load_library_on(
             .unwrap_or_else(|| fallback_played(None));
         let entry = saved.environments.get(&error.name);
         let title = error.name.clone();
-        let message = load_error(paths, pending, &error.name, error.message);
+        let message = load_error(paths, pending, &error.name, error.message.into());
         cards.push(Card {
             seconds: played.seconds,
             playtime_unknown: played.playtime_unknown,

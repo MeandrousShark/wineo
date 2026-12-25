@@ -128,7 +128,7 @@ fn a_file_that_does_not_parse_is_left_out() {
         invalid: vec![wineo_core::themes::InvalidTheme {
             id: "bad".into(),
             path: "bad.toml".into(),
-            error: "line 1".into(),
+            error: wineo_core::text::Text::plain("line 1"),
         }],
     };
     let listed: Vec<_> = customs(&themes).into_iter().map(|theme| theme.id).collect();

@@ -8,9 +8,12 @@ use std::path::Path;
 use wineo_core::key_store::{Key, KeySource, Removed as CoreRemoved, Saved as CoreSaved};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
-pub(super) use wineo_core::error::one_line;
+/// Only the outermost thing `error` says, on one line.
+pub(super) fn one_line(error: impl Into<anyhow::Error>) -> Saying {
+    Saying::top_of(&error.into()).one_line()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Busy {
@@ -58,12 +61,12 @@ pub(crate) trait KeyStatus: Sized {
 #[derive(Debug, Clone)]
 pub(crate) struct Settings<S> {
     pub(crate) status: Option<S>,
-    pub(crate) status_error: Option<String>,
-    pub(crate) warning: Option<String>,
+    pub(crate) status_error: Option<Saying>,
+    pub(crate) warning: Option<Saying>,
     pub(crate) input_open: bool,
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<Saying>,
     pub(crate) result: Option<String>,
 }
 
@@ -86,7 +89,7 @@ impl<S> Default for Settings<S> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Saved<S> {
     pub(crate) status: S,
-    pub(crate) warning: Option<String>,
+    pub(crate) warning: Option<Saying>,
     pub(crate) result: Option<String>,
 }
 
@@ -134,7 +137,7 @@ pub(crate) fn saved<S: KeyStatus>(
             }),
             override_note,
         ),
-        warning,
+        warning: warning.map(Into::into),
         result,
     }
 }

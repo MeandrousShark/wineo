@@ -144,9 +144,14 @@ fn warnings_and_errors_around_cores_text_are_bracketed() {
     let data = data(&f);
     let data = borrowed(&data);
     let mut sweep = Sweep::default();
-    // The broken config's finding is core's, word for word.
+    // The broken config's finding is core's, bracketed like the rest, around
+    // what the TOML parser says word for word.
     let report = wineo_core::validate::check_all(&f.paths()).unwrap();
-    let findings = core_composed(report.problems.into_iter().map(|problem| problem.message));
+    let findings = core_composed(report.problems.into_iter().map(|problem| {
+        let finding = problem.message.to_string();
+        let (_, parser) = finding.split_once(".toml: ").expect("a config finding");
+        parser.to_owned()
+    }));
     let unknown =
         core_composed([
             wineo_core::error::Error::UnknownEnvironment("missing".to_owned()).to_string(),

@@ -25,7 +25,7 @@ fn create(paths: &Paths) -> Vec<String> {
         "hades",
         None,
         false,
-        |warning| warnings.push(warning),
+        |warning| warnings.push(warning.to_string()),
     )
     .unwrap();
     warnings
@@ -130,7 +130,10 @@ fn native_clone_starts_fresh_and_warns_if_library_is_broken() {
     library::set_hidden(&paths, "hades", true).unwrap();
     let review = clone::inspect_native(&paths, "hades", "copy").unwrap();
     let mut warnings = Vec::new();
-    clone::execute_native(&paths, &review, |warning| warnings.push(warning)).unwrap();
+    clone::execute_native(&paths, &review, |warning| {
+        warnings.push(warning.to_string())
+    })
+    .unwrap();
     assert!(warnings.is_empty());
     let entry = &library::load(&paths).environments["copy"];
     assert!(!entry.favorite);
@@ -142,7 +145,10 @@ fn native_clone_starts_fresh_and_warns_if_library_is_broken() {
     fs::write(paths.library_file(), &broken).unwrap();
     let expected_error = cause(&library::fresh(&paths, "another").unwrap_err());
     let review = clone::inspect_native(&paths, "hades", "another").unwrap();
-    clone::execute_native(&paths, &review, |warning| warnings.push(warning)).unwrap();
+    clone::execute_native(&paths, &review, |warning| {
+        warnings.push(warning.to_string())
+    })
+    .unwrap();
     assert!(paths.environment_config("another").exists());
     assert_eq!(warnings.len(), 1);
     assert!(warnings[0].contains(&expected_error));
@@ -269,7 +275,7 @@ fn a_registered_native_environment_over_a_stray_with_notes_saves_them() {
         &paths,
         "hades",
         &wineo_core::import::ImportedSettings::default(),
-        |warning| warnings.push(warning),
+        |warning| warnings.push(warning.to_string()),
     )
     .unwrap();
     assert_notes_saved(&paths, "hades", &warnings);
@@ -284,7 +290,10 @@ fn a_clone_over_a_stray_with_notes_saves_them() {
     stray(&paths, "copy");
     let review = clone::inspect_native(&paths, "hades", "copy").unwrap();
     let mut warnings = Vec::new();
-    clone::execute_native(&paths, &review, |warning| warnings.push(warning)).unwrap();
+    clone::execute_native(&paths, &review, |warning| {
+        warnings.push(warning.to_string())
+    })
+    .unwrap();
     assert_notes_saved(&paths, "copy", &warnings);
     // The source keeps its own.
     assert_eq!(

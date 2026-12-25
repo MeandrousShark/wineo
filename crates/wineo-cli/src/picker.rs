@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use wineo_core::target_path::ExeProblem;
 
 use wineo_core::name;
 use wineo_core::paths::Paths;
@@ -13,7 +14,7 @@ use wineo_core::target_path;
 use wineo_core::targets::{self, Batch, Change, Spec};
 use wineo_core::winpath;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Choice, Input, Picked, Prompt, Reply, numbered};
 use crate::text;
 
@@ -22,10 +23,24 @@ pub fn name_problem(answer: &str) -> Option<String> {
     if answer.is_empty() {
         return Some(tr!("picker-enter-name"));
     }
-    name::problem(answer).map(|reason| tr!("picker-invalid-name", reason = reason))
+    name::problem(answer).map(|reason| tr!("picker-invalid-name", reason = language::text(&reason)))
 }
 
-pub use target_path::{clean_path, native_exe};
+pub use target_path::clean_path;
+
+/// `target_path::native_exe`, with its refusal ready to show.
+pub fn native_exe(
+    paths: &Paths,
+    name: &str,
+    env: &BTreeMap<String, String>,
+    answer: &str,
+) -> Result<String, String> {
+    target_path::native_exe(paths, name, env, answer).map_err(|problem| exe_problem(&problem))
+}
+
+fn exe_problem(problem: &ExeProblem) -> String {
+    language::message(&problem.message()).whole()
+}
 
 /// Where targets are picked from.
 pub struct Place<'a> {
@@ -98,7 +113,7 @@ pub fn pick<I: Input, W: Write>(
         prompt.say(tr!(
             "picker-skipped-shortcut",
             shortcut = shortcut.to_string(),
-            reason = reason.to_string()
+            reason = language::text(&reason.text())
         ))?;
     }
     let mut all = false;
@@ -719,6 +734,7 @@ fn resolve_exe(place: &Place, answer: &str) -> Result<String, String> {
         return native_exe(place.paths, place.name, env, answer);
     }
     target_path::resolve_exe(place.paths, place.wine_prefix.as_deref(), answer)
+        .map_err(|problem| exe_problem(&problem))
 }
 
 fn resolve_cwd(place: &Place, answer: &str) -> Result<Option<String>, String> {
@@ -737,7 +753,7 @@ fn resolve_cwd(place: &Place, answer: &str) -> Result<Option<String>, String> {
     let unix = place
         .paths
         .absolute(answer)
-        .map_err(|err| err.to_string())?;
+        .map_err(|err| language::top(&err).whole())?;
     if !unix.is_dir() {
         return Err(missing());
     }

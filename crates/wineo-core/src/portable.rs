@@ -24,6 +24,7 @@ use crate::snapshot;
 use crate::stage::Stage;
 use crate::stats;
 use crate::templates::{NEWEST_PROTON, Templates};
+use crate::text::{Message, Text};
 
 pub use crate::import::Cancelled as Canceled;
 
@@ -35,7 +36,7 @@ pub enum CopyEvent {
     Publishing,
     /// The folder's global config was passed over for defaults, which the
     /// copied environment is checked against.
-    Warning(String),
+    Warning(Message),
 }
 
 /// Whether files can be reflinked from the source into the folder.
@@ -257,7 +258,7 @@ pub fn execute_reviewed(
     reviewed: &CopyInspection,
     cancel: &Token,
     progress: impl FnMut(ImportProgress),
-    warn: impl FnMut(String),
+    warn: impl FnMut(Message),
 ) -> Result<Environment> {
     execute_reviewed_noting(from, to, global, reviewed, cancel, progress, warn)
 }
@@ -271,7 +272,7 @@ pub fn execute_reviewed_noting(
     reviewed: &CopyInspection,
     cancel: &Token,
     mut progress: impl FnMut(ImportProgress),
-    mut warn: impl FnMut(String),
+    mut warn: impl FnMut(Message),
 ) -> Result<Environment> {
     execute_reviewed_with(from, to, global, reviewed, cancel, |event| match event {
         CopyEvent::Progress(event) => {
@@ -720,7 +721,7 @@ pub fn execute_native(
     to: &Paths,
     reviewed: &NativeCopyInspection,
     cancel: &Token,
-    mut warn: impl FnMut(String),
+    mut warn: impl FnMut(Message),
 ) -> Result<Environment> {
     execute_native_with(from, to, reviewed, cancel, |event| {
         if let CopyEvent::Warning(warning) = event {
@@ -875,22 +876,27 @@ fn transfer_library_entry(
         let reason = if problem.newer_version {
             "it was written by a newer wineo".to_owned()
         } else {
-            problem.reason.trim_end().trim_end_matches('.').to_owned()
+            problem
+                .reason
+                .to_string()
+                .trim_end()
+                .trim_end_matches('.')
+                .to_owned()
         };
-        events(CopyEvent::Warning(format!(
+        events(CopyEvent::Warning(Text::plain(format!(
             "Can't read the source library.toml: {reason}. The copy of {name} didn't keep its favorite, hidden flag, added date, progress, or notes."
-        )));
+        )).into()));
     }
     // The copy is new at the destination, so any entry there under its name
     // is stale and is cleared even when the source couldn't be read.
     let entry = source.environments.get(name).cloned();
     match library::put_saving_notes(to, name, entry.as_ref()) {
-        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning.to_string())),
+        Ok((_, Some(warning))) => events(CopyEvent::Warning(warning)),
         Ok(_) => {}
-        Err(error) => events(CopyEvent::Warning(format!(
+        Err(error) => events(CopyEvent::Warning(Text::plain(format!(
             "Can't update library.toml: {}. The copy of {name} may not keep its favorite, hidden flag, progress, or notes.",
             crate::library_lifecycle::cause(&error)
-        ))),
+        )).into())),
     }
 }
 

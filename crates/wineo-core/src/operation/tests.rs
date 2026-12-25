@@ -584,7 +584,13 @@ fn two_names_for_one_prefix_still_exclude_each_other() {
         .acquire(Operation::Remove, "two", &[&alias])
         .unwrap_err();
     assert!(
-        matches!(&err, Error::Busy { subject, .. } if subject.starts_with("prefix ")),
+        matches!(
+            &err,
+            Error::Busy {
+                subject: Subject::Prefix(_),
+                ..
+            }
+        ),
         "{err}"
     );
     drop(held);
@@ -759,7 +765,13 @@ fn a_config_lock_excludes_another_writer_of_the_same_file() {
     let held = locks.config(&config).unwrap();
     let err = locks.config_lock(&config, 2).unwrap_err();
     assert!(
-        matches!(&err, Error::Busy { subject, .. } if subject.starts_with("config ")),
+        matches!(
+            &err,
+            Error::Busy {
+                subject: Subject::Config(_),
+                ..
+            }
+        ),
         "{err}"
     );
     // Another file has a lock of its own.
@@ -868,7 +880,13 @@ fn prefix_locks_are_shared_across_roots_and_name_locks_are_not() {
         .acquire(Operation::Remove, "else", &[&prefix])
         .unwrap_err();
     assert!(
-        matches!(&err, Error::Busy { subject, .. } if subject.starts_with("prefix ")),
+        matches!(
+            &err,
+            Error::Busy {
+                subject: Subject::Prefix(_),
+                ..
+            }
+        ),
         "{err}"
     );
     // The same name in another root is a different environment.

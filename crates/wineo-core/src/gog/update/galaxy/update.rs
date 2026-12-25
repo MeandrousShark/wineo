@@ -64,6 +64,7 @@ use crate::gog::update::publish::{self, Current, Known, Publisher};
 use crate::gog::update::windows::{self, Event};
 use crate::gog::{names, product};
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// What an update compares the target with.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +100,7 @@ pub enum Planned {
     UpToDate {
         environment: String,
         build: Option<String>,
-        warnings: Vec<String>,
+        warnings: Vec<Message>,
     },
     /// The game is pinned and asked to update, which changes nothing.
     Pinned(Pinned),
@@ -134,7 +135,7 @@ pub struct Plan {
     from: Follow,
     to: Follow,
     notes: Vec<Note>,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
 }
 
 impl Plan {
@@ -330,7 +331,7 @@ impl Plan {
             .collect()
     }
 
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         &self.warnings
     }
 }
@@ -436,10 +437,13 @@ pub fn plan(
     };
     if let Some(adopted) = adopted {
         if adopted.recorded {
-            warnings.push(format!(
-                "Recorded the build {}, which another tool installed.",
-                crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
-            ));
+            warnings.push(
+                Text::plain(format!(
+                    "Recorded the build {}, which another tool installed.",
+                    crate::gog::update::base_build(&adopted.committed).unwrap_or_default()
+                ))
+                .into(),
+            );
         }
         state.committed = Some(adopted.committed);
     }
@@ -605,7 +609,7 @@ pub fn plan(
     // the pin. An update holds the pinned build, and only installs DLC from
     // it, so it carries on only when the pin is what's installed.
     let holding = kind == JournalKind::Update && options.choice.is_keep() && from.pinned.is_some();
-    let pinned_game = |warnings: Vec<String>| -> Planned {
+    let pinned_game = |warnings: Vec<Message>| -> Planned {
         let pinned = from.pinned.clone().unwrap_or_default();
         Planned::Pinned(Pinned {
             environment: name.to_owned(),
@@ -656,9 +660,9 @@ pub fn plan(
         match install::call(session, |client, access| client.owned_ids(access)) {
             Ok(ids) => Some(ids.into_iter().collect::<HashSet<u64>>()),
             Err(error) => {
-                warnings.push(format!(
+                warnings.push(Text::plain(format!(
                     "Couldn't check which DLC you own, so DLC you bought since isn't installed: {error:#}"
-                ));
+                )).into());
                 None
             }
         }
@@ -879,7 +883,7 @@ fn repair_manifest(
     bits: &str,
     branch: Option<&str>,
     password: &Entered,
-    warnings: &mut Vec<String>,
+    warnings: &mut Vec<Message>,
 ) -> Result<(Manifest, Option<Base>, Vec<StoreNeed>)> {
     if let Some(manifest) = stored(paths, state)? {
         let store = manifest
@@ -1097,7 +1101,7 @@ fn select(
             names::dlc_label(title, id, known.as_deref())
         }
     };
-    let planned = |product: &Product, note: Option<String>| PlannedProduct {
+    let planned = |product: &Product, note: Option<Text>| PlannedProduct {
         id: product.id,
         title: if product.id == committed.gog_id {
             Some(title.to_owned())
@@ -1120,7 +1124,7 @@ fn select(
         planned: Vec::new(),
         chosen: Vec::new(),
     };
-    let add = |selected: &mut Selected, product: Product, note: Option<String>| {
+    let add = |selected: &mut Selected, product: Product, note: Option<Text>| {
         if product.status == ProductStatus::Installed {
             let language = product
                 .language
@@ -1133,10 +1137,10 @@ fn select(
     };
     let english = |id: u64, language: &build::Language, wanted: &str| {
         language.english.then(|| {
-            format!(
+            Text::plain(format!(
                 "{} has no Galaxy files in {wanted}, so it installs in English.",
                 label(id)
-            )
+            ))
         })
     };
     let fresh = |id: u64, language: build::Language| {
@@ -1199,7 +1203,10 @@ fn select(
                 add(&mut selected, product, note);
             }
             None => {
-                let note = format!("{} isn't in build {build_id} of {title}.", label(id));
+                let note = Text::plain(format!(
+                    "{} isn't in build {build_id} of {title}.",
+                    label(id)
+                ));
                 let product = Product {
                     id,
                     version: None,
@@ -1360,10 +1367,10 @@ fn resumed(
                         branch: from.branch.clone(),
                         pinned: None,
                     };
-                    warnings.push(format!(
+                    warnings.push(Text::plain(format!(
                         "GOG no longer lists build {began} of {title}, so the update finishes with build {} instead.{pin}",
                         latest.build_id
-                    ));
+                    )).into());
                     retarget = Some(Retarget {
                         from: began.clone(),
                         to: latest.build_id.clone(),
@@ -2214,18 +2221,24 @@ fn run(
     failpoint("galaxy.update.commit.after")?;
     sidecar.pending = None;
     if let Err(error) = record::write(&lock, &sidecar) {
-        warnings.push(format!(
-            "Couldn't tidy {}'s Galaxy record: {error:#}",
-            plan.title
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Couldn't tidy {}'s Galaxy record: {error:#}",
+                plan.title
+            ))
+            .into(),
+        );
     }
     drop(lock);
     drop(guard);
     drop(held);
     if let Err(error) = store::clean(paths) {
-        warnings.push(format!(
-            "Couldn't clean up GOG's redistributables: {error:#}"
-        ));
+        warnings.push(
+            Text::plain(format!(
+                "Couldn't clean up GOG's redistributables: {error:#}"
+            ))
+            .into(),
+        );
     }
     Ok(Updated {
         environment: name.to_owned(),

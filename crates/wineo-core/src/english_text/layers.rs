@@ -5,7 +5,7 @@ use std::io;
 
 use anyhow::{Context, anyhow};
 
-use crate::error::{Error, chain};
+use crate::error::{Error, Work, chain};
 use crate::text::Text;
 
 /// Top only, anyhow's `{:#}`, and `error::chain`.
@@ -170,7 +170,12 @@ fn an_unknown_appinfo_format_is_padded_hex() {
 #[test]
 fn a_flattened_error_has_no_layers() {
     let text = "game: failed to lock /l: Permission denied (os error 13)";
-    shows(|| Error::Unsettled(text.into()), text, text, text);
+    shows(
+        || Error::Unsettled(Text::plain(text).into()),
+        text,
+        text,
+        text,
+    );
     let several = "failed to start\nwine: could not load {kernel32}\n";
     shows(
         || Error::StartFailed(Text::plain(several).into()),
@@ -190,7 +195,7 @@ fn contexts_are_joined_from_the_outside_in() {
         });
         result
             .context("couldn't load a")
-            .context(Error::Canceled("the update"))
+            .context(Error::Canceled(Work::Update))
             .with_context(|| "outer {brace}\nsecond line")
             .unwrap_err()
     };
@@ -214,7 +219,7 @@ fn a_gog_account_error_is_said_once() {
     use crate::gog::account::{AccountError, CallError};
     let keyring = "the keyring failed: locked";
     shows(
-        || AccountError::Store(Error::Keyring("locked".into())),
+        || AccountError::Store(Error::Keyring(Text::plain("locked"))),
         keyring,
         keyring,
         keyring,

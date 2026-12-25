@@ -10,6 +10,7 @@ use super::api::{ApiError, SteamApi};
 use super::{Install, active_steam_id, is_tool};
 use crate::files::write_unique;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 const PATH: &str = "IPlayerService/GetOwnedGames/v1/";
 
@@ -34,7 +35,7 @@ pub enum OwnedError {
     Malformed,
     /// The active account couldn't be chosen.
     #[error("{0}")]
-    Account(String),
+    Account(Text),
 }
 
 /// A failed load with nothing cached to fall back on.
@@ -48,7 +49,7 @@ pub struct Owned {
     pub games: Vec<OwnedGame>,
     /// `Couldn't refresh owned games: REASON` when an old list stands in, or
     /// a note that the new list couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -212,9 +213,9 @@ fn load_inner(
                 games,
             };
             let warning = if save {
-                write_cache(&path, &cache)
-                    .err()
-                    .map(|reason| format!("Couldn't save owned games: {reason}"))
+                write_cache(&path, &cache).err().map(|reason| {
+                    Text::plain(format!("Couldn't save owned games: {reason}")).into()
+                })
             } else {
                 None
             };
@@ -225,7 +226,7 @@ fn load_inner(
         Err(reason) => match cached {
             Some(cache) => Ok(owned(
                 cache.games,
-                Some(format!("Couldn't refresh owned games: {reason}")),
+                Some(Text::plain(format!("Couldn't refresh owned games: {reason}")).into()),
             )),
             None => Err(LoadError(reason)),
         },
@@ -233,7 +234,7 @@ fn load_inner(
 }
 
 /// Applies 0047's tools filter, so Proton and the runtimes never show up.
-fn owned(games: Vec<OwnedGame>, warning: Option<String>) -> Loaded {
+fn owned(games: Vec<OwnedGame>, warning: Option<Message>) -> Loaded {
     Loaded::Owned(Owned {
         games: games
             .into_iter()

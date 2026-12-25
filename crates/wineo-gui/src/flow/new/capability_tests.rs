@@ -400,13 +400,19 @@ fn the_review_refuses_a_folder_crossover_cant_use() {
 
     let empty = root.path().join("empty");
     fs::create_dir(&empty).unwrap();
-    assert_eq!(refused(&empty), Some(text::folder_exists(&empty)));
+    assert_eq!(
+        refused(&empty),
+        Some(Into::into(text::folder_exists(&empty)))
+    );
 
     let bottle = root.path().join("bottle");
     fs::create_dir_all(bottle.join("drive_c")).unwrap();
     fs::write(bottle.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
     fs::write(bottle.join("cxbottle.conf"), "[Bottle]\n").unwrap();
-    assert_eq!(refused(&bottle), Some(text::use_import(&bottle)));
+    assert_eq!(
+        refused(&bottle),
+        Some(Into::into(text::use_import(&bottle)))
+    );
 
     // One another environment already names, though it isn't there yet.
     fs::create_dir_all(paths.environments_dir()).unwrap();
@@ -416,7 +422,7 @@ fn the_review_refuses_a_folder_crossover_cant_use() {
     )
     .unwrap();
     let taken = text::bottle_taken(&fs::canonicalize(root.path()).unwrap().join("new"), "other");
-    assert_eq!(refused(&new), Some(taken));
+    assert_eq!(refused(&new), Some(Into::into(taken)));
 }
 
 #[test]

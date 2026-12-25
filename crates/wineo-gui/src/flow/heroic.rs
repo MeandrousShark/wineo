@@ -28,7 +28,7 @@ use wineo_core::paths::Paths;
 use super::import_grid::{GridKey, ImportGrid};
 use super::{Action, artwork, frame, posters};
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::runner_label::{self, Choice};
 use crate::task;
 use crate::theme::Palette;
@@ -194,7 +194,7 @@ impl ScopeDraft {
         }
     }
 
-    fn resolved(&self) -> Result<Option<GamescopeSetting>, String> {
+    fn resolved(&self) -> Result<Option<GamescopeSetting>, Saying> {
         if !self.dirty {
             return Ok(self.setting.clone());
         }
@@ -243,7 +243,7 @@ fn scope_number_label(index: usize) -> String {
 
 #[derive(Debug, Clone)]
 pub(crate) struct ImportFailure {
-    message: String,
+    message: Saying,
     source_changed: bool,
 }
 
@@ -274,28 +274,28 @@ pub(crate) enum Event {
     OpenSourcePath,
     OpenExisting(String),
     BrowseSource,
-    PickedSource(u64, Result<Option<PathBuf>, String>),
+    PickedSource(u64, Result<Option<PathBuf>, Saying>),
     /// A typed or picked folder checked against the listed ones on disk: the
     /// folder, and the listed folder it is the same as, if any.
     FolderResolved(u64, PathBuf, Option<PathBuf>),
-    SourcesLoaded(u64, Result<Vec<HeroicSource>, String>),
+    SourcesLoaded(u64, Result<Vec<HeroicSource>, Saying>),
     Listed(
         u64,
-        Result<(HeroicListing, HashMap<String, String>), String>,
+        Result<(HeroicListing, HashMap<String, String>), Saying>,
     ),
     Toggle(usize),
     SelectAll,
     SelectNone,
     ImportSelected,
-    Poster(u64, String, Result<(image::Handle, Format), String>),
+    Poster(u64, String, Result<(image::Handle, Format), Saying>),
     /// The delay before the art progress bar shows has passed.
     ProgressDue(u64),
-    Prepared(u64, Result<Box<Prepared>, String>),
-    BatchPrepared(u64, Result<BatchOptions, String>),
+    Prepared(u64, Result<Box<Prepared>, Saying>),
+    BatchPrepared(u64, Result<BatchOptions, Saying>),
     Name(String),
     Executable(String),
     BrowseExecutable,
-    PickedExecutable(u64, Result<Option<PathBuf>, String>),
+    PickedExecutable(u64, Result<Option<PathBuf>, Saying>),
     ArgumentInput(String),
     ArgumentAdd,
     ArgumentRemove(usize),
@@ -317,33 +317,33 @@ pub(crate) enum Event {
     GamescopeArgRemove(usize),
     WorkingDirectory(String),
     BrowseWorkingDirectory,
-    PickedWorkingDirectory(u64, Result<Option<PathBuf>, String>),
+    PickedWorkingDirectory(u64, Result<Option<PathBuf>, Saying>),
     Runner(String),
     /// The answer to using other launchers' builds.
     Offer(bool),
     /// The reply's sequence, the details session it was asked for, and
     /// the runner choices read after saving the answer.
-    Offered(u64, u64, Result<Refreshed, String>),
+    Offered(u64, u64, Result<Refreshed, Saying>),
     Adopt(bool),
     Desktop(bool),
     FetchBatchArt(bool),
     Plan,
-    Planned(u64, Result<Box<Review>, String>),
+    Planned(u64, Result<Box<Review>, Saying>),
     CopyRunner,
     DownloadRunner,
     DownloadBuild(Component, Option<String>),
-    PrerequisiteFinished(u64, Result<String, String>),
+    PrerequisiteFinished(u64, Result<String, Saying>),
     Import,
     Cancel,
     Force,
     Progress(u64, String),
-    GameResult(u64, String, Result<Vec<String>, String>),
+    GameResult(u64, String, Result<Vec<Saying>, Saying>),
     SingleRegistered(u64, Result<Arc<Registered>, ImportFailure>),
-    BatchFinished(u64, Result<(bool, bool), String>),
+    BatchFinished(u64, Result<(bool, bool), Saying>),
     RetryArt,
     SkipArt,
     ArtFinished(u64, artwork::Fetched),
-    FinishedRegistered(u64, Result<Vec<String>, String>),
+    FinishedRegistered(u64, Result<Vec<Saying>, Saying>),
     Art(u64, artwork::Event),
     OpenSettings,
     BackToLibrary,
@@ -380,9 +380,9 @@ pub(crate) struct Page {
     art_changed: bool,
     token: Option<Token>,
     status: String,
-    results: Vec<(String, Result<Vec<String>, String>)>,
-    error: Option<String>,
-    notes: Vec<String>,
+    results: Vec<(String, Result<Vec<Saying>, Saying>)>,
+    error: Option<Saying>,
+    notes: Vec<Saying>,
     leave_prompt: bool,
     action: Option<Action>,
     /// Set while an answer to the offer is being saved.
@@ -691,7 +691,7 @@ impl Page {
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
-            move || heroic_import::sources(&paths, None).map_err(|e| e.to_string()),
+            move || heroic_import::sources(&paths, None).map_err(|e| Saying::top(&e)),
             move |result| Event::SourcesLoaded(generation, result),
         )
     }
@@ -714,12 +714,12 @@ impl Page {
         let paths = self.paths.clone();
         task::blocking(
             move || {
-                let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
-                let listing =
-                    heroic_import::listing(&paths, &global, &source).map_err(|e| e.to_string())?;
+                let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
+                let listing = heroic_import::listing(&paths, &global, &source)
+                    .map_err(|e| Saying::top(&e))?;
                 let mut already = HashMap::new();
                 let mut existing = Vec::new();
-                for name in environment::names(&paths).map_err(|e| e.to_string())? {
+                for name in environment::names(&paths).map_err(|e| Saying::top(&e))? {
                     if let Ok((environment, _)) = Environment::load_for_heroic_match(&paths, &name)
                     {
                         existing.push(environment);
@@ -753,7 +753,7 @@ impl Page {
             return Task::none();
         };
         if let Some(issue) = heroic_import::blocker(&candidate) {
-            self.error = Some(issue.message.clone());
+            self.error = Some(issue.message.clone().into());
             return Task::none();
         }
         self.selected = Some(index);
@@ -966,19 +966,19 @@ impl Page {
 
     fn plan(&mut self) -> Task<Event> {
         if !self.draft.batch && !self.draft.argument_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-argument"));
+            self.error = Some(tr!("flow-heroic-typed-argument").into());
             return Task::none();
         }
         if !self.draft.batch && !self.draft.environment_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-environment"));
+            self.error = Some(tr!("flow-heroic-typed-environment").into());
             return Task::none();
         }
         if !self.draft.batch && !self.draft.gamescope.args_input.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-typed-gamescope"));
+            self.error = Some(tr!("flow-heroic-typed-gamescope").into());
             return Task::none();
         }
         if !self.draft.batch && self.draft.unparsed_arguments.is_some() {
-            self.error = Some(tr!("flow-heroic-arguments-unparsed-error"));
+            self.error = Some(tr!("flow-heroic-arguments-unparsed-error").into());
             return Task::none();
         }
         if !self.draft.batch
@@ -1055,7 +1055,7 @@ impl Page {
                         move || {
                             let global =
                                 GlobalConfig::load(&paths).map_err(|error| ImportFailure {
-                                    message: error.to_string(),
+                                    message: Saying::top(&error),
                                     source_changed: false,
                                 })?;
                             let title = game.title().to_owned();
@@ -1071,11 +1071,11 @@ impl Page {
                             .map(Arc::new)
                             .map_err(|error| ImportFailure {
                                 source_changed: error.is::<heroic_import::ApplyError>(),
-                                message: format!("{error:#}"),
+                                message: Saying::of(&error),
                             })
                         },
                         |error| ImportFailure {
-                            message: error.to_string(),
+                            message: Saying::top(&error),
                             source_changed: false,
                         },
                     ),
@@ -1087,11 +1087,12 @@ impl Page {
                 let (sender, receiver) = unbounded();
                 let work = task::blocking(
                     move || {
-                        let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
+                        let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
                         if let Err(error) = library.record_backfills(&paths) {
                             let _ = sender.unbounded_send(Event::Progress(
                                 generation,
-                                tr!("flow-heroic-backfill", error = error.to_string()),
+                                language::top(&error)
+                                    .within(|error| tr!("flow-heroic-backfill", error = error)),
                             ));
                         }
                         let mut source_changed = false;
@@ -1129,10 +1130,10 @@ impl Page {
                                         }
                                     },
                                 )?;
-                                let mut notes = Vec::new();
-                                notes.extend(registered.warnings.iter().cloned());
+                                let mut notes: Vec<Saying> = Vec::new();
+                                notes.extend(registered.warnings.iter().cloned().map(Into::into));
                                 if let Some(note) = playtime_note(&registered.playtime) {
-                                    notes.push(note);
+                                    notes.push(note.into());
                                 }
                                 let fetch = |identity| {
                                     artwork::fetch_default(
@@ -1140,7 +1141,7 @@ impl Page {
                                     )
                                 };
                                 let app = heroic_id(&game);
-                                notes.extend(finish_batch_game(
+                                let finished = finish_batch_game(
                                     &paths,
                                     &global,
                                     (&name, app),
@@ -1151,14 +1152,15 @@ impl Page {
                                     |phase| {
                                         let _ = sender.unbounded_send(status(Some(phase)));
                                     },
-                                ));
+                                );
+                                notes.extend(finished.into_iter().map(Into::into));
                                 Ok::<_, anyhow::Error>(notes)
                             })()
                             .map_err(|error| {
                                 if error.is::<heroic_import::ApplyError>() {
                                     source_changed = true;
                                 }
-                                format!("{error:#}")
+                                Saying::of(&error)
                             });
                             let _ =
                                 sender.unbounded_send(Event::GameResult(generation, name, result));
@@ -1166,7 +1168,7 @@ impl Page {
                                 break;
                             }
                         }
-                        Ok::<_, String>((source_changed, token.is_canceled()))
+                        Ok::<_, Saying>((source_changed, token.is_canceled()))
                     },
                     move |result| Event::BatchFinished(generation, result),
                 );
@@ -1185,13 +1187,13 @@ impl Page {
         let identity = self.art_identity;
         task::blocking(
             move || {
-                let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
+                let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
                 let name = &registered.environment.name;
                 match finish_entries(&paths, &global, name, &registered, identity) {
                     Ok(changes) => Ok(changes
                         .unwrap_or_default()
                         .into_iter()
-                        .map(|change| crate::settings::desktop_line(&change))
+                        .map(|change| crate::settings::desktop_line(&change).into())
                         .collect()),
                     // A note, since the import itself is done.
                     Err(artwork::EntriesError::LibraryUnreadable(sentence)) => Ok(vec![sentence]),

@@ -11,7 +11,7 @@ use crate::desktop;
 use crate::environment::{self, Environment};
 use crate::gog::folder::{FolderError, FolderLock};
 use crate::paths::Paths;
-use crate::text::{Message, Say, Text, fail, text};
+use crate::text::{Message, Say, fail, text};
 
 use super::digest::{copy_verified, digest, digest_matches};
 use super::identity::{identity, parent, require, sync};
@@ -69,14 +69,10 @@ fn reconcile(paths: &Paths, name: &str) -> Result<Option<Message>> {
     };
     for change in changes {
         if let desktop::Change::Skipped { target, reason } = change {
-            fail!(
-                "core-trash-restore-shortcut-skipped",
-                target,
-                reason = Text::plain(reason)
-            );
+            fail!("core-trash-restore-shortcut-skipped", target, reason);
         }
     }
-    Ok(loaded.warning.map(|warning| Text::plain(warning).into()))
+    Ok(loaded.warning)
 }
 
 pub(super) fn finish_entry(paths: &Paths, manifest: &Manifest) -> Result<()> {

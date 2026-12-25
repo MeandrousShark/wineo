@@ -11,7 +11,7 @@ use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::runners::switch::Switched;
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::panel::PanelError;
 use crate::{App, Message, task};
@@ -54,7 +54,7 @@ pub(crate) struct Switch {
     /// The card whose button is moving environments now.
     running: Option<String>,
     /// Results of cards whose panel wasn't open, shown when it opens.
-    held: HashMap<String, Result<Done, String>>,
+    held: HashMap<String, Result<Done, Saying>>,
 }
 
 impl Switch {
@@ -120,13 +120,13 @@ fn run(
     capabilities: Capabilities,
     offer: &Offer,
     usable: impl Fn(&str) -> bool,
-) -> Result<Done, String> {
+) -> Result<Done, Saying> {
     let now = look(paths, capabilities, &offer.name, usable);
     if now.is_none_or(|now| now.offer != *offer) {
         return Ok(Done::Stale);
     }
     let switched = wineo_core::runners::switch::switch(paths, &offer.from, &offer.to)
-        .map_err(|error| format!("{error:#}"))?;
+        .map_err(|error| Saying::of(&error))?;
     Ok(Done::Moved(words(&switched, &offer.from, &offer.to)))
 }
 
@@ -152,20 +152,24 @@ fn words(switched: &Switched, from: &str, to: &str) -> String {
             .map(|name| tr!("runner-switch-changed", name = name.as_str(), from = from)),
     );
     lines.extend(switched.warned.iter().map(|(name, error)| {
-        tr!(
-            "runner-switch-warned",
-            name = name.as_str(),
-            to = to,
-            error = format!("{error:#}")
-        )
+        language::error(error).within(|error| {
+            tr!(
+                "runner-switch-warned",
+                name = name.as_str(),
+                to = to,
+                error = error
+            )
+        })
     }));
     lines.extend(switched.refused.iter().map(|(name, error)| {
-        tr!(
-            "runner-switch-refused",
-            name = name.as_str(),
-            from = from,
-            error = format!("{error:#}")
-        )
+        language::error(error).within(|error| {
+            tr!(
+                "runner-switch-refused",
+                name = name.as_str(),
+                from = from,
+                error = error
+            )
+        })
     }));
     lines.join("\n")
 }
@@ -264,7 +268,7 @@ impl App {
 
     /// Shows what the switch did in the panel of the card that started it,
     /// or holds it until that panel opens.
-    pub(crate) fn runner_switched(&mut self, result: Result<Done, String>) -> Task<Message> {
+    pub(crate) fn runner_switched(&mut self, result: Result<Done, Saying>) -> Task<Message> {
         let Some(name) = self.runner_switch.running.take() else {
             return Task::none();
         };
@@ -287,7 +291,7 @@ impl App {
 
     /// Puts a result in the shown panel. Only the start error the switch
     /// `answered` is replaced; any other stays.
-    fn show_switched(&mut self, answered: Option<PanelError>, result: Result<Done, String>) {
+    fn show_switched(&mut self, answered: Option<PanelError>, result: Result<Done, Saying>) {
         let answers = answered.is_some() && self.panel_error == answered;
         match result {
             Ok(Done::Moved(note)) => {
@@ -299,8 +303,8 @@ impl App {
             Ok(Done::Stale) => self.panel_note = Some(tr!("runner-switch-stale")),
             Err(text) => match &mut self.panel_error {
                 Some(shown) if !answers => {
-                    shown.text.push('\n');
-                    shown.text.push_str(&text);
+                    let first = std::mem::replace(&mut shown.text, String::new().into());
+                    shown.text = Saying::lines(vec![first, text]);
                 }
                 shown => {
                     *shown = Some(PanelError {

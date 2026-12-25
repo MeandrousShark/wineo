@@ -523,7 +523,7 @@ fn defaults_reject_invalid_settings_with_their_message() {
     plan.resolve(Policy::Defaults);
     assert_eq!(
         plan.skip_reason(),
-        Some(SkipReason::Blocked("cannot be parsed".to_owned()))
+        Some(SkipReason::Blocked(Text::plain("cannot be parsed").into()))
     );
 }
 
@@ -635,7 +635,7 @@ fn missing_settings_block_under_defaults_too() {
     assert_eq!(plan.blocking().count(), 1);
     assert_eq!(
         plan.skip_reason(),
-        Some(SkipReason::Blocked("no executable set".to_owned()))
+        Some(SkipReason::Blocked(Text::plain("no executable set").into()))
     );
 }
 

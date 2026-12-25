@@ -1365,10 +1365,8 @@ impl App {
         }
         if let Some(error) = &self.error {
             strips = strips.push(
-                container(
-                    text(tr!("library-load-failed", error = error.as_str())).color(palette.danger),
-                )
-                .padding(16),
+                container(text(tr!("library-load-failed", error = error)).color(palette.danger))
+                    .padding(16),
             );
         }
         // Not `refreshing`, which flips every background refresh and made the

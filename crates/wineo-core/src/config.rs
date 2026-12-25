@@ -13,7 +13,7 @@ use crate::files;
 pub use crate::gamescope::GamescopeSetting;
 use crate::name;
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 use crate::winetricks;
 
 pub const DEFAULT_RUNNER: &str = "wine";
@@ -48,13 +48,13 @@ impl fmt::Display for Arch {
 }
 
 impl FromStr for Arch {
-    type Err = String;
+    type Err = Text;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s {
             "win64" => Ok(Arch::Win64),
             "win32" => Ok(Arch::Win32),
-            _ => Err(format!("expected win64 or win32, got `{s}`")),
+            _ => Err(Text::plain(format!("expected win64 or win32, got `{s}`"))),
         }
     }
 }
@@ -183,7 +183,7 @@ impl ArtFetch {
 }
 
 impl FromStr for ArtFetch {
-    type Err = String;
+    type Err = Text;
 
     fn from_str(raw: &str) -> std::result::Result<Self, Self::Err> {
         match raw {
@@ -200,7 +200,7 @@ impl FromStr for ArtFetch {
                 .position(|candidate| *candidate == kind)
                 .unwrap();
             if selected[index] {
-                return Err(format!("duplicate art kind: {name}"));
+                return Err(Text::plain(format!("duplicate art kind: {name}")));
             }
             selected[index] = true;
         }
@@ -330,14 +330,14 @@ pub struct Emulation {
 }
 
 impl Emulation {
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         for (key, value) in [
             ("emulator", Some(&self.emulator)),
             ("system", self.system.as_ref()),
             ("rom", Some(&self.rom)),
         ] {
             if value.is_some_and(|value| value.is_empty()) {
-                return Err(format!("Invalid emulation.{key}: empty."));
+                return Err(Text::plain(format!("Invalid emulation.{key}: empty.")));
             }
         }
         Ok(())
@@ -345,8 +345,10 @@ impl Emulation {
 }
 
 /// The refusal for `[emulation]` on a Wine environment.
-pub fn wine_emulation_message(name: &str) -> String {
-    format!("{name} isn't a native environment, so it can't set emulation.")
+pub fn wine_emulation_message(name: &str) -> Text {
+    Text::plain(format!(
+        "{name} isn't a native environment, so it can't set emulation."
+    ))
 }
 
 /// What an environment runs on. A config without `kind` is Wine.
@@ -463,7 +465,7 @@ struct RawEnvironmentConfig {
 }
 
 impl RawEnvironmentConfig {
-    fn into_config(self, name: &str) -> Result<EnvironmentConfig, String> {
+    fn into_config(self, name: &str) -> Result<EnvironmentConfig, Text> {
         let kind_name = self.kind.unwrap_or(KindName::Wine);
         if kind_name != KindName::Proxied
             && let Some(key) = PROXIED_ONLY_KEYS.iter().find(|key| self.has(key))
@@ -594,57 +596,61 @@ impl RawEnvironmentConfig {
     }
 }
 
-fn missing(key: &str) -> String {
-    format!("missing field `{key}`")
+fn missing(key: &str) -> Text {
+    Text::plain(format!("missing field `{key}`"))
 }
 
-fn validate_app_id(app_id: &str) -> Result<(), String> {
+fn validate_app_id(app_id: &str) -> Result<(), Text> {
     if app_id.is_empty() {
-        return Err("Invalid app_id: empty.".to_owned());
+        return Err(Text::plain("Invalid app_id: empty."));
     }
     if app_id.contains('\0') {
-        return Err("Invalid app_id: contains a NUL byte.".to_owned());
+        return Err(Text::plain("Invalid app_id: contains a NUL byte."));
     }
     Ok(())
 }
 
 /// A GOG product id: a number that fits in 64 bits, with no leading zeros.
-pub fn validate_gog_id(gog_id: &str) -> Result<(), String> {
+pub fn validate_gog_id(gog_id: &str) -> Result<(), Text> {
     if gog_id.is_empty() {
-        return Err("Invalid gog_id: empty.".to_owned());
+        return Err(Text::plain("Invalid gog_id: empty."));
     }
     if !gog_id.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!("Invalid gog_id: {gog_id} isn't a number."));
+        return Err(Text::plain(format!(
+            "Invalid gog_id: {gog_id} isn't a number."
+        )));
     }
     // Written exactly as the number, so one game has one spelling.
     if gog_id.parse::<u64>().map(|id| id.to_string()).as_deref() != Ok(gog_id) {
-        return Err(format!("Invalid gog_id: {gog_id} isn't a GOG id."));
+        return Err(Text::plain(format!(
+            "Invalid gog_id: {gog_id} isn't a GOG id."
+        )));
     }
     Ok(())
 }
 
 /// An Epic app name. Only what would make it unreadable or ambiguous is
 /// refused, since wineo never builds a path from it.
-pub fn validate_epic_id(epic_id: &str) -> Result<(), String> {
+pub fn validate_epic_id(epic_id: &str) -> Result<(), Text> {
     if epic_id.is_empty() {
-        return Err("Invalid epic_id: empty.".to_owned());
+        return Err(Text::plain("Invalid epic_id: empty."));
     }
     if epic_id.chars().any(char::is_control) {
-        return Err("Invalid epic_id: it has a control character.".to_owned());
+        return Err(Text::plain("Invalid epic_id: it has a control character."));
     }
     // Written exactly as Epic names it, so one game has one spelling.
     if epic_id.trim() != epic_id {
-        return Err(format!(
+        return Err(Text::plain(format!(
             "Invalid epic_id: {epic_id:?} starts or ends with a space."
-        ));
+        )));
     }
     Ok(())
 }
 
 /// The refusal for `epic_id` beside another store's id: one environment is
 /// one store's game.
-pub fn epic_id_with_message(name: &str, other: &str) -> String {
-    format!("{name} can't set both epic_id and {other}.")
+pub fn epic_id_with_message(name: &str, other: &str) -> Text {
+    Text::plain(format!("{name} can't set both epic_id and {other}."))
 }
 
 /// Keys only a proxied environment can have.
@@ -675,15 +681,15 @@ pub const PROXIED_REFUSED_KEYS: [&str; 18] = [
 ];
 
 /// The refusal for a key a proxied environment can't have.
-pub fn proxied_key_message(name: &str, launcher: Launcher, key: &str) -> String {
-    format!(
+pub fn proxied_key_message(name: &str, launcher: Launcher, key: &str) -> Text {
+    Text::plain(format!(
         "{name} is a {} game, so it can't set {key}.",
         launcher.display_name()
-    )
+    ))
 }
 
 /// The refusal for a proxied-only key on a Wine or native environment.
-pub fn proxied_only_key_message(name: &str, key: &str) -> String {
+pub fn proxied_only_key_message(name: &str, key: &str) -> Text {
     // Every kind's targets take `desktop`, so a top-level one is usually
     // meant for a target.
     let hint = if key == "desktop" {
@@ -691,7 +697,9 @@ pub fn proxied_only_key_message(name: &str, key: &str) -> String {
     } else {
         ""
     };
-    format!("{name} isn't a Steam game, so it can't set {key}.{hint}")
+    Text::plain(format!(
+        "{name} isn't a Steam game, so it can't set {key}.{hint}"
+    ))
 }
 
 /// Keys only a Wine environment can have.
@@ -709,8 +717,8 @@ pub const WINE_ONLY_KEYS: [&str; 10] = [
 ];
 
 /// The refusal for a Wine-only key on a native environment.
-pub fn native_key_message(name: &str, key: &str) -> String {
-    format!("native environment {name} can't set {key}")
+pub fn native_key_message(name: &str, key: &str) -> Text {
+    Text::plain(format!("native environment {name} can't set {key}"))
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -912,17 +920,21 @@ pub struct Loaded {
     pub config: GlobalConfig,
     /// Why the file was passed over for defaults, if it was. Without a line
     /// to show it, the defaults would apply silently.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 /// The one wording for a global config that was passed over for defaults.
-pub fn default_settings_warning(err: &Error) -> String {
-    format!("using default settings: {}", crate::error::chain(err))
+pub fn default_settings_warning(err: &Error) -> Message {
+    text!(
+        "core-config-default-settings",
+        error = Message::of_error(err)
+    )
+    .into()
 }
 
 impl Loaded {
     /// The config, with any warning handed to `sink`.
-    pub fn note_with(self, sink: impl FnOnce(String)) -> GlobalConfig {
+    pub fn note_with(self, sink: impl FnOnce(Message)) -> GlobalConfig {
         if let Some(warning) = self.warning {
             sink(warning);
         }
@@ -930,7 +942,7 @@ impl Loaded {
     }
 
     /// The config, with any warning added to `warnings`.
-    pub fn note(self, warnings: &mut Vec<String>) -> GlobalConfig {
+    pub fn note(self, warnings: &mut Vec<Message>) -> GlobalConfig {
         warnings.extend(self.warning);
         self.config
     }
@@ -1103,7 +1115,7 @@ impl EnvironmentConfig {
         })
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Text> {
         validate_tags(&self.tags)?;
         validate_winetricks(&self.winetricks)?;
         if let Some(emulation) = &self.emulation {
@@ -1117,9 +1129,9 @@ impl EnvironmentConfig {
             Kind::Proxied(_) => {}
         }
         if let Some(bad) = self.targets.keys().find(|name| !name::is_valid(name)) {
-            return Err(format!(
+            return Err(Text::plain(format!(
                 "invalid target name `{bad}`: use letters, digits, `-`, and `_`"
-            ));
+            )));
         }
         let defaults: Vec<&str> = self
             .targets
@@ -1128,23 +1140,23 @@ impl EnvironmentConfig {
             .map(|(name, _)| name.as_str())
             .collect();
         if defaults.len() > 1 {
-            return Err(format!(
+            return Err(Text::plain(format!(
                 "only one target can be the default, found {}",
                 defaults.join(", ")
-            ));
+            )));
         }
         Ok(())
     }
 }
 
-pub fn validate_tags(tags: &[String]) -> Result<(), String> {
+pub fn validate_tags(tags: &[String]) -> Result<(), Text> {
     let mut seen = BTreeSet::new();
     for tag in tags {
         if let Some(reason) = name::problem(tag) {
-            return Err(format!("Invalid tag {tag:?}: {reason}."));
+            return Err(Text::plain(format!("Invalid tag {tag:?}: {reason}.")));
         }
         if !seen.insert(tag) {
-            return Err(format!("Duplicate tag {tag:?}."));
+            return Err(Text::plain(format!("Duplicate tag {tag:?}.")));
         }
     }
     Ok(())
@@ -1155,7 +1167,7 @@ pub const TITLE_MAX_CHARS: usize = 120;
 
 /// Why a title as stored breaks the rules, if it does. Trimming is the
 /// caller's job when it takes what a person typed; see `normalize_title`.
-pub fn title_problem(title: &str) -> Option<String> {
+pub fn title_problem(title: &str) -> Option<Text> {
     let reason = if title.trim().is_empty() {
         "can't be empty".to_owned()
     } else if title.chars().any(char::is_control) {
@@ -1167,11 +1179,11 @@ pub fn title_problem(title: &str) -> Option<String> {
     } else {
         return None;
     };
-    Some(format!("Invalid title: {reason}."))
+    Some(Text::plain(format!("Invalid title: {reason}.")))
 }
 
 /// What a person typed as a title, trimmed and checked.
-pub fn normalize_title(raw: &str) -> Result<String, String> {
+pub fn normalize_title(raw: &str) -> Result<String, Text> {
     let title = raw.trim();
     match title_problem(title) {
         Some(problem) => Err(problem),
@@ -1179,12 +1191,12 @@ pub fn normalize_title(raw: &str) -> Result<String, String> {
     }
 }
 
-pub fn validate_winetricks(verbs: &[String]) -> Result<(), String> {
+pub fn validate_winetricks(verbs: &[String]) -> Result<(), Text> {
     let mut seen = BTreeSet::new();
     for verb in verbs {
-        winetricks::validate_verb(verb).map_err(|err| err.to_string())?;
+        winetricks::validate_verb(verb).map_err(|err| Text::plain(err.to_string()))?;
         if !seen.insert(verb) {
-            return Err(format!("Duplicate winetricks verb {verb:?}."));
+            return Err(Text::plain(format!("Duplicate winetricks verb {verb:?}.")));
         }
     }
     Ok(())
@@ -1282,14 +1294,14 @@ pub(crate) fn deserialize_error(path: &Path, source: toml::de::Error) -> Error {
     }
 }
 
-pub(crate) fn invalid(path: &Path, message: String) -> Error {
+pub(crate) fn invalid(path: &Path, message: impl Into<Message>) -> Error {
     Error::ConfigInvalid {
         path: path.to_owned(),
-        message,
+        message: message.into(),
     }
 }
 
-fn validate_env(env: &BTreeMap<String, String>) -> Result<(), String> {
+fn validate_env(env: &BTreeMap<String, String>) -> Result<(), Text> {
     // Reported ahead of any other bad name, whatever order the keys sort in.
     if env.contains_key("WINEPREFIX") {
         validate_env_key("WINEPREFIX", true)?;
@@ -1300,14 +1312,16 @@ fn validate_env(env: &BTreeMap<String, String>) -> Result<(), String> {
 /// Checks a name for an environment's `[env]` table, so an editor can refuse
 /// it before a save would. Only wine reads `WINEPREFIX`, so a native
 /// environment may set it.
-pub fn validate_env_key(key: &str, wine: bool) -> Result<(), String> {
+pub fn validate_env_key(key: &str, wine: bool) -> Result<(), Text> {
     if wine && key == "WINEPREFIX" {
-        return Err("WINEPREFIX is managed by wineo and can't be set in [env]".to_owned());
+        return Err(Text::plain(
+            "WINEPREFIX is managed by wineo and can't be set in [env]",
+        ));
     }
     validate_env_var(key, "")
 }
 
-fn validate_env_vars(env: &BTreeMap<String, String>) -> Result<(), String> {
+fn validate_env_vars(env: &BTreeMap<String, String>) -> Result<(), Text> {
     for (key, value) in env {
         validate_env_var(key, value)?;
     }
@@ -1315,12 +1329,16 @@ fn validate_env_vars(env: &BTreeMap<String, String>) -> Result<(), String> {
 }
 
 /// Checks that a variable can actually be passed to a process.
-pub fn validate_env_var(key: &str, value: &str) -> Result<(), String> {
+pub fn validate_env_var(key: &str, value: &str) -> Result<(), Text> {
     if key.is_empty() || key.contains(['=', '\0']) {
-        return Err(format!("`{key}` is not a valid environment variable name"));
+        return Err(Text::plain(format!(
+            "`{key}` is not a valid environment variable name"
+        )));
     }
     if value.contains('\0') {
-        return Err(format!("the value of `{key}` contains a NUL byte"));
+        return Err(Text::plain(format!(
+            "the value of `{key}` contains a NUL byte"
+        )));
     }
     Ok(())
 }

@@ -9,7 +9,7 @@ use wineo_core::runtime::State;
 use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{Entry, RemoveEvent};
 
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
 use crate::ui::{accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
@@ -24,7 +24,7 @@ pub(crate) struct Dialog {
     pub(crate) name: String,
     pub(crate) prefix: Option<PathBuf>,
     pub(crate) include_prefix: bool,
-    pub(crate) size: Option<Result<u64, String>>,
+    pub(crate) size: Option<Result<u64, Saying>>,
     pub(crate) measure: Token,
     pub(crate) error: Option<remove_work::RemoveError>,
 }
@@ -785,7 +785,7 @@ impl App {
             let size = match &dialog.size {
                 None => tr!("remove-measuring"),
                 Some(Ok(bytes)) => crate::size::format_bytes(*bytes),
-                Some(Err(error)) => tr!("remove-size-unavailable", error = error.as_str()),
+                Some(Err(error)) => tr!("remove-size-unavailable", error = error),
             };
             content = content
                 .push(focus_button::control(

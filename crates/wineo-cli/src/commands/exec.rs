@@ -19,7 +19,7 @@ use wineo_core::supervisor::Supervisor;
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -161,10 +161,10 @@ fn run_settled(launch: &Launch, stop_timeout: Duration, program: &str) -> anyhow
             child,
             stop_timeout,
             |seen| match seen {
-                Settling::Warning(err) => note(&tr!(
-                    "warning-line",
-                    message = format!("{:#}", anyhow::Error::from(err))
-                )),
+                Settling::Warning(err) => note(
+                    &language::error(&err.into())
+                        .within(|message| tr!("warning-line", message = message)),
+                ),
                 seen => lines.see(&seen, program, note),
             },
         );
@@ -328,10 +328,9 @@ fn cancel_bottle(exec: &mut Bottle) -> anyhow::Result<()> {
         )),
         Ok(Some(launch::BottleCancel::Unconfirmed)) => bail!(tr!("exec-crossover-stop-failed")),
         Ok(Some(launch::BottleCancel::Ended) | None) => {}
-        Err(err) => note(&tr!(
-            "warning-line",
-            message = format!("{:#}", anyhow::Error::from(err))
-        )),
+        Err(err) => note(
+            &language::error(&err.into()).within(|message| tr!("warning-line", message = message)),
+        ),
     }
     Ok(())
 }

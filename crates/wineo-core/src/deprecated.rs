@@ -228,10 +228,11 @@ fn find<N: Node + ?Sized>(file: FileKind, path: &Path, root: &N) -> Result<Vec<F
                 let moved = at.moved();
                 return Err(Error::ConfigInvalid {
                     path: path.to_owned(),
-                    message: format!(
+                    message: Text::plain(format!(
                         "both `{}` and `{}` are set; `{}` is the deprecated name, so remove it",
                         moved.old, moved.new, moved.old
-                    ),
+                    ))
+                    .into(),
                 });
             }
             found.push(at);
@@ -505,13 +506,15 @@ pub fn count_configs(paths: &Paths) -> usize {
 }
 
 /// The line a command prints when any config uses a deprecated key.
-pub fn summary(count: usize) -> Option<String> {
+pub fn summary(count: usize) -> Option<Text> {
     match count {
         0 => None,
-        1 => Some("1 config uses deprecated keys; see wineo validate".to_owned()),
-        count => Some(format!(
-            "{count} configs use deprecated keys; see wineo validate"
+        1 => Some(Text::plain(
+            "1 config uses deprecated keys; see wineo validate",
         )),
+        count => Some(Text::plain(format!(
+            "{count} configs use deprecated keys; see wineo validate"
+        ))),
     }
 }
 

@@ -19,7 +19,7 @@ use wineo_core::library::{self, Guarded, Progress};
 use wineo_core::paths::Paths;
 
 use crate::grid::{ACTION_MENU_MARGIN, ACTION_MENU_PADDING, menu_position_of};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::panel_progress::{choices, label};
 use crate::ui::ScrollStyle;
 use crate::{App, Message, rescan};
@@ -65,14 +65,14 @@ impl Event {
 
 /// One game's write: what the guarded setter said, and the value the file
 /// has once it's over.
-pub(crate) type Written = (Result<Guarded, String>, Option<Progress>);
+pub(crate) type Written = (Result<Guarded, Saying>, Option<Progress>);
 
 #[derive(Debug, Clone)]
 pub(crate) struct Saved {
     /// Each game in the batch, with its `added` when the pick was made.
     pub(crate) games: Vec<(String, Option<Timestamp>)>,
     /// One result per game, in order, or why the worker gave none.
-    pub(crate) results: Result<Vec<Written>, String>,
+    pub(crate) results: Result<Vec<Written>, Saying>,
 }
 
 /// Writes `progress` to each of `games` in turn, each on its own as with
@@ -84,12 +84,12 @@ pub(crate) fn save(
     games: &[(String, Option<Timestamp>)],
     progress: Option<Progress>,
 ) -> Vec<Written> {
-    let results: Vec<Result<Guarded, String>> = games
+    let results: Vec<Result<Guarded, Saying>> = games
         .iter()
         .map(|(name, added)| {
             library::set_progress_for(paths, name, *added, progress).map_err(|error| {
                 // A parse error spans lines, which a notice can't.
-                wineo_core::error::one_line(crate::sort_control::error_text(paths, &error))
+                crate::sort_control::error_text(paths, &error).one_line()
             })
         })
         .collect();
@@ -103,8 +103,8 @@ pub(crate) fn save(
 
 /// The notice for a batch where `failed` of `total` games couldn't be
 /// written, naming them and the first reason.
-fn failure_notice(failed: &[(String, String)], total: usize) -> String {
-    let reason = failed[0].1.as_str();
+fn failure_notice(failed: &[(String, Saying)], total: usize) -> String {
+    let reason = &failed[0].1;
     if total == 1 {
         return tr!(
             "notice-progress-failed",
@@ -232,11 +232,11 @@ impl App {
                 newer_version: problem.newer_version,
                 source: problem.message().into(),
             };
-            let failed: Vec<(String, String)> = self
+            let failed: Vec<(String, Saying)> = self
                 .marked_cards()
                 .into_iter()
                 .filter(|card| card.progress != progress)
-                .map(|card| (card.display_title.clone(), refused.to_string()))
+                .map(|card| (card.display_title.clone(), Saying::top(&refused)))
                 .collect();
             let notice = failure_notice(&failed, failed.len());
             self.flag_notice(notice);

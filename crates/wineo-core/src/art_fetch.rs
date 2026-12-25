@@ -5,7 +5,7 @@ use anyhow::{Result, anyhow, bail};
 use crate::art::{self, Downloaded, Kind, Source, Stored, detect, find, spot_dir};
 use crate::cancel::Token;
 use crate::environment::EnvironmentIdentity;
-use crate::error::Error;
+use crate::error::{Error, Work};
 use crate::paths::Paths;
 use crate::steamgriddb::{Api, Filters, Image, rank};
 
@@ -86,7 +86,7 @@ pub fn fetch_kind_for(
     cancel: &Token,
 ) -> Result<Fetched> {
     if cancel.is_canceled() {
-        return Err(crate::Error::Canceled("download").into());
+        return Err(crate::Error::Canceled(Work::Download).into());
     }
     // First, so a removed environment reads as changed, as it does under
     // the art lock.
@@ -131,13 +131,13 @@ pub fn fetch_game(
     cancel: &Token,
 ) -> Result<Vec<(Kind, Result<Fetched>)>> {
     if cancel.is_canceled() {
-        return Err(Error::Canceled("SteamGridDB game").into());
+        return Err(Error::Canceled(Work::SteamGridDbGame).into());
     }
     art::save_game_for(paths, env, game, expected_identity, Some(cancel))?;
     let mut fetched = Vec::new();
     for &kind in kinds {
         if cancel.is_canceled() {
-            return Err(Error::Canceled("download").into());
+            return Err(Error::Canceled(Work::Download).into());
         }
         let result = fetch_kind_for(
             paths,
@@ -155,7 +155,7 @@ pub fn fetch_game(
     }
     // A cancel during the last kind would otherwise read as that kind failing.
     if cancel.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(Work::Download).into());
     }
     Ok(fetched)
 }
@@ -239,7 +239,7 @@ pub fn use_image(
         bail!("asset {} is not a {} image", image.id, art::accepted(kind));
     };
     if cancel.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(Work::Download).into());
     }
     publish_with_cancel(
         paths,

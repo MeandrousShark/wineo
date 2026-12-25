@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::config::{Arch, Launcher};
 use crate::operation::Operation;
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, count, lines, text};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -23,233 +23,250 @@ pub enum PrefixOwner {
     Launcher(Launcher),
 }
 
-impl std::fmt::Display for NoPrefix {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl NoPrefix {
+    fn text(&self) -> Text {
+        let name = &self.name;
         match self.owner {
-            PrefixOwner::None => write!(
-                f,
-                "{} is a native environment, so it has no prefix",
-                self.name
-            ),
-            PrefixOwner::Launcher(launcher) => write!(
-                f,
-                "{} manages {}'s prefix.",
-                launcher.display_name(),
-                self.name
+            PrefixOwner::None => text!("core-error-native-no-prefix", name),
+            PrefixOwner::Launcher(launcher) => text!(
+                "core-error-proxied-no-prefix",
+                launcher = launcher.display_name(),
+                name
             ),
         }
     }
 }
 
-/// Printed under the parser's message for a key this wineo doesn't know.
-pub const UNKNOWN_KEY_HINT: &str =
-    "A newer version of wineo may have written it; update wineo or remove the key.";
+impl std::fmt::Display for NoPrefix {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
 
-/// Printed under an unsupported `schema_version`.
-pub const NEWER_VERSION_HINT: &str =
-    "A newer version of wineo wrote it; update wineo to use this file.";
+/// What `Error::Canceled` says was canceled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    Artwork,
+    Download,
+    Exec,
+    Hook,
+    Launch,
+    Legendary,
+    LegendaryDownload,
+    PlaytimeImport,
+    PrefixCreation,
+    Removing,
+    /// Waiting for a prefix being copied to go quiet.
+    SourcePrefix,
+    SteamGridDbGame,
+    Stop,
+    Update,
+    UpdateCheck,
+    Winetricks,
+}
 
-#[derive(Debug, thiserror::Error)]
+impl Work {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Artwork => "artwork",
+            Self::Download => "download",
+            Self::Exec => "exec",
+            Self::Hook => "hook",
+            Self::Launch => "launch",
+            Self::Legendary => "legendary",
+            Self::LegendaryDownload => "legendary-download",
+            Self::PlaytimeImport => "playtime-import",
+            Self::PrefixCreation => "prefix-creation",
+            Self::Removing => "removing",
+            Self::SourcePrefix => "source-prefix",
+            Self::SteamGridDbGame => "steamgriddb-game",
+            Self::Stop => "stop",
+            Self::Update => "update",
+            Self::UpdateCheck => "update-check",
+            Self::Winetricks => "winetricks",
+        }
+    }
+}
+
+/// What a lock that's taken protects.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    Environment(String),
+    Prefix(PathBuf),
+    Config(PathBuf),
+    /// By its Steam app ID.
+    SteamApp(String),
+    EmulatedImports,
+}
+
+/// What a running environment has to be stopped for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Before {
+    Anything,
+    Winetricks,
+    Removing,
+}
+
+/// What didn't happen to a piece of artwork.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtOutcome {
+    Stored,
+    Removed,
+}
+
+#[derive(Debug)]
 pub enum Error {
-    #[error("{context}")]
     Io {
         context: Text,
-        #[source]
         source: io::Error,
     },
 
-    #[error("HOME is not set to an absolute path")]
     NoHome,
 
-    #[error("the portable folder path is empty")]
     EmptyPortable,
 
-    #[error("portable prefixes must be directly in {}", .0.display())]
     PrefixOutsidePortable(PathBuf),
 
-    #[error("a portable prefix_root must be {}", .0.display())]
     PortablePrefixRoot(PathBuf),
 
-    #[error("desktop entries aren't supported for portable environments")]
     PortableDesktop,
 
-    #[error("unrelated desktop shortcut at {} was not overwritten", .0.display())]
     DesktopEntryConflict(PathBuf),
 
-    #[error("{} is not valid UTF-8, which config files require", .0.display())]
     NonUtf8Path(PathBuf),
 
-    #[error("invalid name `{0}`: use letters, digits, `-`, and `_`")]
     InvalidName(String),
 
-    #[error("invalid config {}", .path.display())]
     ConfigSyntax {
         path: PathBuf,
-        #[source]
         source: Box<toml::de::Error>,
     },
 
-    /// Not a `#[source]`, so the hint can follow the parser's message when the
+    /// Not a source, so the hint can follow the parser's message when the
     /// chain is printed on one line.
-    #[error("invalid config {}: {}\n{UNKNOWN_KEY_HINT}", .path.display(), .detail.to_string().trim_end())]
     ConfigUnknownKey {
         path: PathBuf,
         detail: Box<toml::de::Error>,
     },
 
-    #[error("invalid config {}", .path.display())]
     ConfigParse {
         path: PathBuf,
-        #[source]
         source: Box<toml_edit::TomlError>,
     },
 
-    #[error("unsupported schema_version {found} in {}\n{NEWER_VERSION_HINT}", .path.display())]
-    SchemaVersion { path: PathBuf, found: String },
+    SchemaVersion {
+        path: PathBuf,
+        found: String,
+    },
 
     /// Shown as is: the GUI puts it under the name field.
-    #[error("Name taken.")]
     ThemeNameTaken,
 
-    #[error("There is no custom theme `{0}`.")]
     UnknownTheme(String),
 
-    #[error("invalid theme id `{0}`")]
     InvalidThemeId(String),
 
     /// Shown as is: the GUI puts it under the name field.
-    #[error("{0}")]
-    InvalidPresetName(String),
+    InvalidPresetName(Text),
 
     /// Carries the name already in use, which may differ in case from what
     /// was asked for and may be an entry that isn't a preset.
-    #[error("The name {0} is taken.")]
     PresetNameTaken(String),
 
-    #[error("There is no preset named {0}.")]
     UnknownPreset(String),
 
-    #[error(
-        "Notes can be at most {} characters long, and these are {}.",
-        with_thousands(crate::library::NOTES_MAX_CHARS),
-        with_thousands(*.length)
-    )]
-    NotesTooLong { length: usize },
+    NotesTooLong {
+        length: usize,
+    },
 
     /// A newer file has no repair to offer, so it gets its own refusal.
-    #[error("{}", library_unreadable_message(*.newer_version))]
     LibraryUnreadable {
         newer_version: bool,
-        #[source]
         source: Box<dyn std::error::Error + Send + Sync>,
     },
 
-    #[error(transparent)]
-    Edit(#[from] crate::edit::EditError),
+    Edit(crate::edit::EditError),
 
-    #[error("invalid config {}: {message}", .path.display())]
-    ConfigInvalid { path: PathBuf, message: String },
+    ConfigInvalid {
+        path: PathBuf,
+        message: Message,
+    },
 
-    #[error("invalid state file {}", .path.display())]
     StateSyntax {
         path: PathBuf,
-        #[source]
         source: Box<toml::de::Error>,
     },
 
-    #[error("{}", busy_message(.subject, *.holder, .holder_label))]
     Busy {
-        subject: String,
+        subject: Subject,
         holder: Option<Operation>,
-        holder_label: &'static str,
+        /// What the holder is doing, or that wineo can't tell who it is.
+        holder_label: Text,
     },
 
-    #[error("could not inspect environments: {}", .0.join(", "))]
     UnreadableEnvironments(Vec<String>),
 
-    #[error("{inner}'s prefix is inside {outer}'s prefix. Move one of them first.")]
-    NestedPrefix { inner: String, outer: String },
+    NestedPrefix {
+        inner: String,
+        outer: String,
+    },
 
-    #[error("{} is already {owner}'s prefix. Pick another directory.", .path.display())]
-    PrefixTaken { path: PathBuf, owner: String },
+    PrefixTaken {
+        path: PathBuf,
+        owner: String,
+    },
 
-    #[error("{0} canceled")]
-    Canceled(&'static str),
+    Canceled(Work),
 
-    #[error("{0} is already running")]
     AlreadyRunning(String),
 
-    #[error("Launch canceled: the before hook exited with code {0}.")]
     BeforeHookFailed(i32),
 
     /// Keeps the underlying error's message and causes, so output matches
     /// what the transport reported.
-    #[error(transparent)]
     Network(Box<dyn std::error::Error + Send + Sync>),
 
-    #[error("environment `{0}` does not exist")]
     UnknownEnvironment(String),
 
-    #[error("environment `{0}` changed before artwork could be written")]
     ArtEnvironmentChanged(String),
 
     /// The environment's id couldn't be confirmed, which isn't the same as
     /// it having been replaced. `outcome` is what didn't happen to the
-    /// artwork, like "stored".
-    #[error("library.toml can't be read. Artwork for `{env}` wasn't {outcome}.")]
-    ArtLibraryUnreadable { env: String, outcome: &'static str },
+    /// artwork.
+    ArtLibraryUnreadable {
+        env: String,
+        outcome: ArtOutcome,
+    },
 
-    #[error("environment `{0}` already exists")]
     EnvironmentExists(String),
 
-    #[error("Proton prefixes are always win64, so --arch win32 can't be used with `{0}`")]
     ProtonWin32(String),
 
-    #[error(
-        "there is no template `{name}`{}",
-        if .available.is_empty() {
-            format!(", and none are installed in {}", .dir.display())
-        } else {
-            format!(", the templates are: {}", .available.join(", "))
-        }
-    )]
     UnknownTemplate {
         name: String,
         available: Vec<String>,
         dir: PathBuf,
     },
 
-    #[error("invalid runner name `{0}`: use letters, digits, `-`, `_`, and `.`")]
     InvalidRunnerName(String),
 
-    #[error("{name} is used by {users}.")]
-    BuildInUse { name: String, users: String },
+    BuildInUse {
+        name: String,
+        users: Vec<crate::build_removal::User>,
+    },
 
-    #[error("{}", unreadable_configs(.name, .errors))]
-    UnreadableConfigs { name: String, errors: Vec<String> },
+    UnreadableConfigs {
+        name: String,
+        errors: Vec<Message>,
+    },
 
-    #[error("{0} is not a managed build and cannot be removed")]
     UnmanagedBuild(String),
 
-    #[error("{name} belongs to {launcher}.")]
     ExternalBuild {
         name: String,
         launcher: crate::external_runners::Source,
     },
 
-    #[error(
-        "runner `{name}` is not installed{}{}",
-        if .installed.is_empty() {
-            format!(", and nothing is installed in {}", .root.display())
-        } else {
-            format!(", installed runners are: {}", .installed.join(", "))
-        },
-        if crate::crossover::is_name(.name) {
-            format!(". {}", crate::crossover::text::LINUX_NOTE)
-        } else {
-            String::new()
-        }
-    )]
     UnknownRunner {
         name: String,
         installed: Vec<String>,
@@ -257,43 +274,36 @@ pub enum Error {
     },
 
     /// A feature this platform's capability list doesn't have.
-    #[error("{}", crate::capabilities::NOT_ON_MACOS)]
     Unavailable,
 
     /// A Wine or Proton runner on macOS.
-    #[error("{}", crate::capabilities::ONLY_CROSSOVER)]
     OnlyCrossOver,
 
     /// About a CrossOver runner, already worded by `crossover::text`.
-    #[error("{0}")]
-    CrossOver(String),
+    CrossOver(Text),
 
     /// The CrossOver app an environment names isn't usable while the other
     /// one is, as `crossover::text::use_other` words it. Its own variant so
     /// the app can offer the switch without reading the words.
-    #[error("{0}")]
-    OtherCrossOver(String),
+    OtherCrossOver(Text),
 
-    #[error("cannot resolve runner alias `{name}`: {reason}")]
-    RunnerAlias { name: String, reason: String },
+    RunnerAlias {
+        name: String,
+        reason: Text,
+        /// No build of its family is installed, which a download fixes.
+        not_installed: bool,
+    },
 
-    #[error("`{name}` is not a wine build: {reason}")]
-    NotARunner { name: String, reason: &'static str },
+    NotARunner {
+        name: String,
+        reason: Text,
+    },
 
-    #[error("invalid {component} name `{name}`: use letters, digits, `-`, `_`, and `.`")]
     InvalidBuildName {
         component: &'static str,
         name: String,
     },
 
-    #[error(
-        "{component} build `{name}` is not installed{}\nGet one with: wineo {component} download",
-        if .installed.is_empty() {
-            format!(", and nothing is installed in {}", .root.display())
-        } else {
-            format!(", installed builds are: {}", .installed.join(", "))
-        }
-    )]
     UnknownBuild {
         component: &'static str,
         name: String,
@@ -301,227 +311,453 @@ pub enum Error {
         root: PathBuf,
     },
 
-    #[error("`{name}` is not a {component} build: {reason}")]
     NotABuild {
         component: &'static str,
         name: String,
-        reason: String,
+        reason: Text,
     },
 
-    #[error(
-        "no {component} builds are installed, so `latest` has nothing to pick. Extract one into {}\nGet one with: wineo {component} download",
-        .root.display()
-    )]
     NoBuilds {
         component: &'static str,
         root: PathBuf,
     },
 
-    #[error("`{0}` was not found on PATH")]
     ProgramNotFound(&'static str),
 
-    #[error(
-        "gamemode is on for `{0}`, but it was not found or is not installed.\nInstall gamemode, or turn it off with `wineo set {0} gamemode=false`"
-    )]
     GamemodeMissing(String),
 
-    #[error(
-        "gamescope is on for `{0}`, but it was not found or is not installed.\nInstall gamescope, or turn it off with `wineo set {0} gamescope=false`"
-    )]
     GamescopeMissing(String),
 
-    #[error(
-        "mangohud is on for `{0}`, but it was not found or is not installed.\nInstall MangoHud, or turn it off with `wineo set {0} mangohud=false`"
-    )]
     MangohudMissing(String),
 
-    #[error("wayland is on for {environment}, but {runner} doesn't support it")]
-    WaylandUnsupported { environment: String, runner: String },
+    WaylandUnsupported {
+        environment: String,
+        runner: String,
+    },
 
-    #[error("{} is larger than 32 MiB", .0.display())]
     ArtTooLarge(PathBuf),
 
-    #[error("{} is not a {accepted} image", .path.display())]
-    ArtFormat { path: PathBuf, accepted: String },
+    ArtFormat {
+        path: PathBuf,
+        accepted: Text,
+    },
 
-    #[error("{} could not be decoded as an image", .path.display())]
     IconDecode {
         path: PathBuf,
-        #[source]
         source: Box<image::ImageError>,
     },
 
-    #[error("`{spot}` has no {kind} art")]
     NoArt {
         spot: String,
         kind: crate::art::Kind,
     },
 
-    #[error("no SteamGridDB key, run `wineo art key` or set WINEO_STEAMGRIDDB_KEY")]
     NoSteamGridDbKey,
 
-    #[error("the keyring failed: {0}")]
-    Keyring(String),
+    Keyring(Text),
 
-    #[error("environment `{environment}` has no target `{target}`")]
-    UnknownTarget { environment: String, target: String },
+    UnknownTarget {
+        environment: String,
+        target: String,
+    },
 
-    #[error(
-        "environment `{0}` has no targets, add one with `wineo set {0} targets.<target>.exe=<path>`"
-    )]
     NoTargets(String),
 
-    #[error(
-        "environment `{environment}` has several targets and none is the default, pick one with --target: {}",
-        .targets.join(", ")
-    )]
     AmbiguousTarget {
         environment: String,
         targets: Vec<String>,
     },
 
-    #[error("`{0}` does not exist")]
     ExeNotFound(String),
 
-    #[error("{0} is native, so its target can't be a Windows program")]
     NativeWindowsTarget(String),
 
-    #[error("{0} is not executable. Run chmod +x on it.")]
     NotExecutable(String),
 
-    #[error("invalid exe `{0}`: use an absolute path or one starting with ~/")]
     RelativeExe(String),
 
-    #[error("`{0}` was not found on PATH")]
     NotOnPath(String),
 
-    #[error("working directory `{0}` does not exist")]
     CwdNotFound(String),
 
-    #[error("expected KEY=VALUE, got `{0}`")]
     InvalidEnvAssignment(String),
 
-    #[error("{0}")]
-    InvalidEnv(String),
+    InvalidEnv(Text),
 
     /// Shown as is: why an emulator's command line couldn't be built.
-    #[error("{0}")]
-    Emulator(String),
+    Emulator(Text),
 
-    #[error("{0}")]
     NoPrefix(NoPrefix),
 
-    #[error("{0} is already running (started from Steam).")]
     SteamAlreadyRunning(String),
 
-    #[error("invalid prefix `{0}`: use an absolute path or one starting with ~/")]
     RelativePrefix(String),
 
-    #[error("{} is not empty and is not a wine prefix", .0.display())]
     NotAPrefix(PathBuf),
 
-    #[error("prefix {} is missing or is not a wine prefix", .0.display())]
     MissingPrefix(PathBuf),
 
-    #[error("{0} is a macOS app. Name the program inside it, in Contents/MacOS, instead.")]
     AppBundle(String),
 
-    #[error("{} holds a {found}, but runner {runner} needs a {needed}", .path.display())]
     PrefixLayout {
         path: PathBuf,
         runner: String,
-        found: &'static str,
-        needed: &'static str,
+        found: Text,
+        needed: Text,
     },
 
-    #[error("prefix {} is missing, and so is {}", .prefix.display(), .parent.display())]
-    PrefixParentMissing { prefix: PathBuf, parent: PathBuf },
+    PrefixParentMissing {
+        prefix: PathBuf,
+        parent: PathBuf,
+    },
 
     /// An empty prefix dir outside the prefix root could be an unmounted
     /// drive's mount point, so it is only built in once the user confirms.
-    #[error("prefix {} is empty", .0.display())]
     EmptyPrefix(PathBuf),
 
     /// Same reason as `EmptyPrefix`: an empty parent could be the mount point.
-    #[error("prefix {} is missing, and {} is empty", .prefix.display(), .parent.display())]
-    EmptyPrefixParent { prefix: PathBuf, parent: PathBuf },
+    EmptyPrefixParent {
+        prefix: PathBuf,
+        parent: PathBuf,
+    },
 
-    #[error("prefix {} is {actual}, not {requested}", .path.display())]
     ArchMismatch {
         path: PathBuf,
         actual: Arch,
         requested: Arch,
     },
 
-    #[error("{name} is running, stop it {action}")]
-    Running { name: String, action: &'static str },
+    Running {
+        name: String,
+        before: Before,
+    },
 
-    #[error("{name} is already running target `{running}`, stop it before starting `{requested}`")]
     DifferentTargetRunning {
         name: String,
         running: String,
         requested: String,
     },
 
-    #[error(
-        "{0}'s last run was lost, so wine may still be running in its prefix. Clean it up with `wineo stop {0}` first"
-    )]
     LostRun(String),
 
-    #[error(
-        "{0}'s last installer did not finish cleanly, so wine may still be running in its prefix. Clean it up with `wineo stop {0}` first"
-    )]
     Unresolved(String),
 
-    #[error("{0}'s prefix changed while this was being prepared, so nothing ran. Try again")]
     Changed(String),
 
-    #[error("{0}")]
     StartFailed(Message),
 
-    #[error("still running after {0} seconds")]
     StillRunning(u64),
 
     /// Whatever was waited on could not be confirmed to have stopped.
-    #[error("{0}")]
-    Unsettled(String),
+    Unsettled(Message),
 
-    #[error("wine failed to create the prefix{}, full output in {}", .reason.as_deref().map(|r| format!(": {r}")).unwrap_or_default(), .log.display())]
     PrefixCreation {
+        /// Wine's own words.
         reason: Option<String>,
         log: PathBuf,
     },
 
-    #[error("wine failed to write the menu builder override, full output in {}", .log.display())]
-    MenuBuilderOverride { log: PathBuf },
+    MenuBuilderOverride {
+        log: PathBuf,
+    },
 
-    #[error("wine failed to set the `{0}` DLL override")]
     DllOverride(String),
 
-    #[error(
-        "`{component}` only means something to wine, and `{environment}` runs on {runner}, which bundles its own"
-    )]
     ComponentOnProton {
         component: &'static str,
         environment: String,
         runner: String,
     },
 
-    #[error(
-        "vkd3d-proton uses DXVK's DXGI rather than shipping its own, so `vkd3d` needs `dxvk` set as well. Set one with `wineo set {0} dxvk=latest`"
-    )]
     Vkd3dNeedsDxvk(String),
 }
 
-fn busy_message(subject: &str, holder: Option<Operation>, label: &str) -> String {
-    if matches!(holder, Some(Operation::Hook(_))) {
-        let subject = subject
-            .strip_prefix("environment `")
-            .and_then(|name| name.strip_suffix('`'))
-            .unwrap_or(subject);
-        format!("{subject} is busy {label}")
-    } else {
-        format!("{subject} is busy: {label}")
+impl Error {
+    /// What it says on its own, without its source. One that stands for
+    /// another error or a message, which `text::layers` reads whole, is its
+    /// plain English here.
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Io { context, .. } => context.clone(),
+            Self::Edit(error) => Text::plain(error.to_string()),
+            Self::Network(error) => Text::plain(error.to_string()),
+            Self::StartFailed(message) | Self::Unsettled(message) => {
+                Text::plain(message.to_string())
+            }
+            Self::CrossOver(text)
+            | Self::OtherCrossOver(text)
+            | Self::InvalidPresetName(text)
+            | Self::InvalidEnv(text)
+            | Self::Emulator(text) => text.clone(),
+            Self::NoHome => text!("core-error-no-home"),
+            Self::EmptyPortable => text!("core-error-portable-empty"),
+            Self::PrefixOutsidePortable(path) => {
+                text!("core-error-portable-prefix-outside", path)
+            }
+            Self::PortablePrefixRoot(path) => text!("core-error-portable-prefix-root", path),
+            Self::PortableDesktop => text!("core-error-portable-desktop"),
+            Self::DesktopEntryConflict(path) => text!("core-error-desktop-entry-conflict", path),
+            Self::NonUtf8Path(path) => text!("core-error-path-not-utf8", path),
+            Self::InvalidName(name) => text!("core-error-name-invalid", name),
+            Self::ConfigSyntax { path, .. } | Self::ConfigParse { path, .. } => {
+                text!("core-error-config-syntax", path)
+            }
+            Self::ConfigUnknownKey { path, detail } => text!(
+                "core-error-config-unknown-key",
+                path,
+                detail = detail.to_string().trim_end()
+            ),
+            Self::SchemaVersion { path, found } => {
+                text!("core-error-config-version", version = found, path)
+            }
+            Self::ThemeNameTaken => text!("core-error-theme-name-taken"),
+            Self::UnknownTheme(id) => text!("core-error-theme-unknown", id),
+            Self::InvalidThemeId(id) => text!("core-error-theme-id-invalid", id),
+            Self::PresetNameTaken(name) => text!("core-error-preset-name-taken", name),
+            Self::UnknownPreset(name) => text!("core-error-preset-unknown", name),
+            Self::NotesTooLong { length } => text!(
+                "core-error-notes-too-long",
+                most = with_thousands(crate::library::NOTES_MAX_CHARS),
+                length = with_thousands(*length)
+            ),
+            Self::LibraryUnreadable {
+                newer_version: true,
+                ..
+            } => text!("core-error-library-newer"),
+            Self::LibraryUnreadable { .. } => text!("core-error-library-unreadable"),
+            Self::ConfigInvalid { path, message } => {
+                text!("core-error-config-invalid", path, problem = message)
+            }
+            Self::StateSyntax { path, .. } => text!("core-error-state-syntax", path),
+            Self::Busy {
+                subject,
+                holder,
+                holder_label,
+            } => busy(subject, *holder, holder_label),
+            Self::UnreadableEnvironments(names) => {
+                text!("core-error-environments-unreadable", names)
+            }
+            Self::NestedPrefix { inner, outer } => text!("core-error-prefix-nested", inner, outer),
+            Self::PrefixTaken { path, owner } => text!("core-error-prefix-taken", path, owner),
+            Self::Canceled(work) => text!("core-error-canceled", what = work.key()),
+            Self::AlreadyRunning(name) => text!("core-error-already-running", name),
+            Self::BeforeHookFailed(code) => text!("core-error-before-hook-failed", code),
+            Self::UnknownEnvironment(name) => text!("core-error-environment-unknown", name),
+            Self::ArtEnvironmentChanged(name) => {
+                text!("core-error-art-environment-changed", name)
+            }
+            Self::ArtLibraryUnreadable { env, outcome } => match outcome {
+                ArtOutcome::Stored => text!("core-error-art-not-stored", name = env),
+                ArtOutcome::Removed => text!("core-error-art-not-removed", name = env),
+            },
+            Self::EnvironmentExists(name) => text!("core-error-environment-exists", name),
+            Self::ProtonWin32(name) => text!("core-error-prefix-proton-win32", name),
+            Self::UnknownTemplate {
+                name,
+                available,
+                dir,
+            } => {
+                if available.is_empty() {
+                    text!("core-error-template-none", name, dir)
+                } else {
+                    text!("core-error-template-unknown", name, available)
+                }
+            }
+            Self::InvalidRunnerName(name) => text!("core-error-runner-name-invalid", name),
+            Self::BuildInUse { name, users } => crate::build_removal::in_use_text(name, users),
+            Self::UnreadableConfigs { name, errors } => text!(
+                "core-error-configs-unreadable",
+                name,
+                count = count(errors.len()),
+                total = errors.len(),
+                errors = lines(errors)
+            ),
+            Self::UnmanagedBuild(name) => text!("core-error-build-unmanaged", name),
+            Self::ExternalBuild { name, launcher } => {
+                text!(
+                    "core-error-build-external",
+                    name,
+                    launcher = launcher.to_string()
+                )
+            }
+            Self::UnknownRunner {
+                name,
+                installed,
+                root,
+            } => match (installed.is_empty(), crate::crossover::is_name(name)) {
+                (true, false) => text!("core-error-runner-none", name, root),
+                (false, false) => text!("core-error-runner-unknown", name, installed),
+                (true, true) => text!("core-error-crossover-none", name, root),
+                (false, true) => text!("core-error-crossover-unknown", name, installed),
+            },
+            Self::Unavailable => crate::capabilities::not_on_macos(),
+            Self::OnlyCrossOver => crate::capabilities::only_crossover(),
+            Self::RunnerAlias { name, reason, .. } => text!("core-error-alias", name, reason),
+            Self::NotARunner { name, reason } => text!("core-error-runner-not", name, reason),
+            Self::InvalidBuildName { component, name } => {
+                text!("core-error-build-name-invalid", component, name)
+            }
+            Self::UnknownBuild {
+                component,
+                name,
+                installed,
+                root,
+            } => {
+                if installed.is_empty() {
+                    text!("core-error-build-none", component, name, root)
+                } else {
+                    text!("core-error-build-unknown", component, name, installed)
+                }
+            }
+            Self::NotABuild {
+                component,
+                name,
+                reason,
+            } => text!("core-error-build-not", name, component, reason),
+            Self::NoBuilds { component, root } => {
+                text!("core-error-build-latest-none", component, root)
+            }
+            Self::ProgramNotFound(program) => text!("core-error-program-not-found", program),
+            Self::NotOnPath(program) => text!("core-error-program-not-found", program),
+            Self::GamemodeMissing(name) => text!("core-error-gamemode-missing", name),
+            Self::GamescopeMissing(name) => text!("core-error-gamescope-missing", name),
+            Self::MangohudMissing(name) => text!("core-error-mangohud-missing", name),
+            Self::WaylandUnsupported {
+                environment,
+                runner,
+            } => text!("core-error-wayland-unsupported", environment, runner),
+            Self::ArtTooLarge(path) => text!("core-error-art-too-large", path),
+            Self::ArtFormat { path, accepted } => text!("core-error-art-format", path, accepted),
+            Self::IconDecode { path, .. } => text!("core-error-icon-decode", path),
+            Self::NoArt { spot, kind } => {
+                text!("core-error-art-none", name = spot, kind = kind.as_str())
+            }
+            Self::NoSteamGridDbKey => text!("core-error-steamgriddb-no-key"),
+            Self::Keyring(reason) => text!("core-error-keyring", reason),
+            Self::UnknownTarget {
+                environment,
+                target,
+            } => text!("core-error-target-unknown", environment, target),
+            Self::NoTargets(environment) => text!("core-error-target-none", environment),
+            Self::AmbiguousTarget {
+                environment,
+                targets,
+            } => text!("core-error-target-ambiguous", environment, targets),
+            Self::ExeNotFound(path) => text!("core-error-exe-not-found", path),
+            Self::NativeWindowsTarget(name) => text!("core-error-exe-native-windows", name),
+            Self::NotExecutable(path) => text!("core-error-exe-not-executable", path),
+            Self::RelativeExe(path) => text!("core-error-exe-relative", path),
+            Self::CwdNotFound(path) => text!("core-error-cwd-not-found", path),
+            Self::InvalidEnvAssignment(text) => text!("core-error-env-assignment", text),
+            Self::NoPrefix(no_prefix) => no_prefix.text(),
+            Self::SteamAlreadyRunning(name) => text!("core-error-already-running-steam", name),
+            Self::RelativePrefix(path) => text!("core-error-prefix-relative", path),
+            Self::NotAPrefix(path) => text!("core-error-prefix-not", path),
+            Self::MissingPrefix(path) => text!("core-error-prefix-missing", path),
+            Self::AppBundle(path) => text!("core-error-exe-app-bundle", path),
+            Self::PrefixLayout {
+                path,
+                runner,
+                found,
+                needed,
+            } => text!("core-error-prefix-layout", path, found, runner, needed),
+            Self::PrefixParentMissing { prefix, parent } => {
+                text!("core-error-prefix-parent-missing", prefix, parent)
+            }
+            Self::EmptyPrefix(path) => text!("core-error-prefix-empty", path),
+            Self::EmptyPrefixParent { prefix, parent } => {
+                text!("core-error-prefix-parent-empty", prefix, parent)
+            }
+            Self::ArchMismatch {
+                path,
+                actual,
+                requested,
+            } => text!(
+                "core-error-prefix-arch",
+                path,
+                actual = actual.as_str(),
+                requested = requested.as_str()
+            ),
+            Self::Running { name, before } => match before {
+                Before::Anything => text!("core-error-running-first", name),
+                Before::Winetricks => text!("core-error-running-winetricks", name),
+                Before::Removing => text!("core-error-running-removing", name),
+            },
+            Self::DifferentTargetRunning {
+                name,
+                running,
+                requested,
+            } => text!("core-error-running-target", name, running, requested),
+            Self::LostRun(name) => text!("core-error-run-lost", name),
+            Self::Unresolved(name) => text!("core-error-installer-unresolved", name),
+            Self::Changed(name) => text!("core-error-prefix-changed", name),
+            Self::StillRunning(seconds) => {
+                text!("core-error-still-running", count = count(*seconds), seconds)
+            }
+            Self::PrefixCreation { reason: None, log } => text!("core-error-prefix-creation", log),
+            Self::PrefixCreation {
+                reason: Some(reason),
+                log,
+            } => text!("core-error-prefix-creation-reason", reason, log),
+            Self::MenuBuilderOverride { log } => text!("core-error-menu-builder", log),
+            Self::DllOverride(dll) => text!("core-error-dll-override", dll),
+            Self::ComponentOnProton {
+                component,
+                environment,
+                runner,
+            } => text!(
+                "core-error-component-on-proton",
+                component,
+                environment,
+                runner
+            ),
+            Self::Vkd3dNeedsDxvk(name) => text!("core-error-vkd3d-needs-dxvk", name),
+        }
+    }
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Io { source, .. } => Some(source),
+            Self::ConfigSyntax { source, .. } | Self::StateSyntax { source, .. } => Some(source),
+            Self::ConfigParse { source, .. } => Some(source),
+            Self::LibraryUnreadable { source, .. } => Some(&**source),
+            Self::IconDecode { source, .. } => Some(source),
+            // These print the error they hold, so what's below is its source.
+            Self::Edit(error) => error.source(),
+            Self::Network(error) => error.source(),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::edit::EditError> for Error {
+    fn from(error: crate::edit::EditError) -> Self {
+        Self::Edit(error)
+    }
+}
+
+/// A hook's holder is "busy running its before hook", and anything else's is
+/// "busy: it is being created".
+fn busy(subject: &Subject, holder: Option<Operation>, doing: &Text) -> Text {
+    let hook = matches!(holder, Some(Operation::Hook(_)));
+    match subject {
+        Subject::Environment(name) if hook => {
+            text!("core-error-busy-environment-hook", name, doing)
+        }
+        Subject::Prefix(path) if hook => text!("core-error-busy-prefix-hook", path, doing),
+        Subject::Environment(name) => text!("core-error-busy-environment", name, doing),
+        Subject::Prefix(path) => text!("core-error-busy-prefix", path, doing),
+        Subject::Config(path) => text!("core-error-busy-config", path, doing),
+        Subject::SteamApp(id) => text!("core-error-busy-steam-app", id, doing),
+        Subject::EmulatedImports => text!("core-error-busy-emulated", doing),
     }
 }
 
@@ -550,26 +786,9 @@ fn with_thousands(n: usize) -> String {
     out
 }
 
-fn library_unreadable_message(newer_version: bool) -> &'static str {
-    if newer_version {
-        "library.toml was written by a newer wineo; update wineo to use it."
-    } else {
-        "Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup."
-    }
-}
-
-/// A summary line, then each config's own error, which already names its file.
-fn unreadable_configs(name: &str, errors: &[String]) -> String {
-    let count = match errors {
-        [_] => "a config".to_owned(),
-        _ => format!("{} configs", errors.len()),
-    };
-    let mut text = format!("{name} is kept, since {count} can't be read");
-    for error in errors {
-        text.push('\n');
-        text.push_str(error);
-    }
-    text
+/// A warning as a line that says it is one, among lines that aren't.
+pub(crate) fn warning_line(warning: &Message) -> Message {
+    text!("core-error-warning", warning).into()
 }
 
 /// Collapses every run of whitespace, newlines included, to one space.

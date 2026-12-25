@@ -497,7 +497,9 @@ fn a_broken_library_does_not_stop_a_migration_and_its_warning_is_returned() {
     let registered = fx.migrated(&migration).registered.unwrap();
     assert_eq!(registered.warnings.len(), 1, "{:?}", registered.warnings);
     assert!(
-        registered.warnings[0].starts_with("Can't update library.toml: it can't be read: "),
+        registered.warnings[0]
+            .to_string()
+            .starts_with("Can't update library.toml: it can't be read: "),
         "{:?}",
         registered.warnings
     );

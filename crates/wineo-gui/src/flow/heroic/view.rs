@@ -12,7 +12,7 @@ use wineo_core::heroic_import::{Entry, Game, Resolution, RunnerSuggestion, SkipR
 use crate::chips::Chips;
 use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, scroll_body};
 use crate::flow::import_grid::{Tile, import_label};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::runner_label::{self, Choice};
 use crate::theme::Palette;
 use crate::ui::{
@@ -41,7 +41,7 @@ impl Page {
                     Tile {
                         title: &candidate.title,
                         poster: self.poster(&candidate.id),
-                        reason: self.ineligible(index),
+                        reason: self.ineligible(index).map(Into::into),
                         note: None,
                         chosen: self.grid.chosen.contains(&candidate.id),
                         focus_ring: self.grid.focus_ring(index),
@@ -308,7 +308,7 @@ impl Page {
                                     body = body.push(
                                         text(tr!(
                                             "flows-heroic-copy-blocked",
-                                            reason = reason.as_str()
+                                            reason = language::message(reason).whole()
                                         ))
                                         .color(palette.warning),
                                     );
@@ -506,11 +506,14 @@ impl Page {
                                             tr!("flow-heroic-how-copy")
                                         }
                                     ),
-                                    Entry::Pending(game) => tr!(
-                                        "flow-heroic-batch-waiting",
-                                        title = game.plan().heroic().title.as_str(),
-                                        reason = game.reason()
-                                    ),
+                                    Entry::Pending(game) => language::message(game.reason())
+                                        .within(|reason| {
+                                            tr!(
+                                                "flow-heroic-batch-waiting",
+                                                title = game.plan().heroic().title.as_str(),
+                                                reason = reason
+                                            )
+                                        }),
                                     Entry::Skipped(game) => tr!(
                                         "flow-heroic-batch-skipped",
                                         title = game.title.as_str(),
@@ -594,11 +597,9 @@ impl Page {
                             tr!("flow-heroic-imported", name = name.as_str())
                         }
                         Ok(_) => tr!("flow-heroic-imported-notes", name = name.as_str()),
-                        Err(error) => tr!(
-                            "flow-import-failed",
-                            what = name.as_str(),
-                            reason = error.as_str()
-                        ),
+                        Err(error) => {
+                            tr!("flow-import-failed", what = name.as_str(), reason = error)
+                        }
                     };
                     body = body.push(text(line).size(13));
                 }
@@ -629,18 +630,19 @@ impl Page {
                     body = body.push(
                         text(match result {
                             Ok(_) => tr!("flow-heroic-imported", name = name.as_str()),
-                            Err(error) => tr!(
-                                "flow-import-failed",
-                                what = name.as_str(),
-                                reason = error.as_str()
-                            ),
+                            Err(error) => {
+                                tr!("flow-import-failed", what = name.as_str(), reason = error)
+                            }
                         })
                         .size(13),
                     );
                     if let Ok(notes) = result {
                         for note in notes {
-                            body = body
-                                .push(text(format!("  {note}")).size(12).color(palette.warning));
+                            body = body.push(
+                                text(format!("  {}", note.whole()))
+                                    .size(12)
+                                    .color(palette.warning),
+                            );
                         }
                     }
                 }
@@ -863,7 +865,7 @@ pub(super) fn skip_reason(reason: &SkipReason) -> String {
         SkipReason::NameTaken(name) => tr!("flow-heroic-skip-taken", name = name.as_str()),
         SkipReason::Blocked(message)
         | SkipReason::Unreadable(message)
-        | SkipReason::Unavailable(message) => message.clone(),
+        | SkipReason::Unavailable(message) => language::message(message).whole(),
     }
 }
 

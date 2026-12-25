@@ -186,7 +186,11 @@ fn the_row_takes_the_address_and_forgets_it() {
         1,
         sequence,
         Some(session),
-        Err("GOG didn't accept that login. Log in again and paste the new address.".to_owned()),
+        Err(
+            "GOG didn't accept that login. Log in again and paste the new address."
+                .to_owned()
+                .into(),
+        ),
     );
     assert!(!format!("{event:?}").contains(CODE));
     let _ = row.update(&paths, context(), event);
@@ -258,7 +262,8 @@ fn the_row_shows_logged_out_and_error_states() {
             sequence,
             Err(
                 "The saved GOG login can't be read. Log in again: wineo import gog --login."
-                    .to_owned(),
+                    .to_owned()
+                    .into(),
             ),
         ),
     );
@@ -318,7 +323,7 @@ fn log_in_and_log_out_each_show_only_when_they_apply() {
 
     // A failed check with nothing known still offers a way in.
     let mut row = Settings {
-        status_error: Some("GOG login check failed".to_owned()),
+        status_error: Some("GOG login check failed".to_owned().into()),
         ..Settings::default()
     };
     assert!(row.shows_login());

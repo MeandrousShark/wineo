@@ -11,7 +11,7 @@ use iced::{Center, Color, ContentFit, Element, Fill, Font, Task, border, mouse};
 use super::frame::{PAGE_MAX_WIDTH, PAGE_PADDING, SCROLL_GUTTER};
 use super::posters;
 use crate::ends::{MIN_LEFT, ends};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::progress::Delayed;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, accent_base, secondary_button};
@@ -80,8 +80,8 @@ impl<Message: Send + 'static> ImportGrid<Message> {
         &mut self,
         cache: PathBuf,
         jobs: Vec<(K, PathBuf)>,
-        decode: fn(&K, &Path, &Path) -> Result<T, String>,
-        message: fn(u64, K, Result<T, String>) -> Message,
+        decode: fn(&K, &Path, &Path) -> Result<T, Saying>,
+        message: fn(u64, K, Result<T, Saying>) -> Message,
     ) -> Task<Message>
     where
         K: Clone + Send + 'static,
@@ -403,8 +403,8 @@ pub(super) fn import_label(count: usize) -> String {
 pub(super) struct Tile<'a> {
     pub title: &'a str,
     pub poster: Option<&'a image::Handle>,
-    pub reason: Option<String>,
-    pub note: Option<String>,
+    pub reason: Option<Saying>,
+    pub note: Option<Saying>,
     pub chosen: bool,
     /// Draws the keyboard focus ring. Pages set it only for focus that came
     /// from the keyboard, so clicking a tile doesn't outline it.
@@ -536,8 +536,13 @@ fn tile<'a, Message: Clone + 'a>(
         // freely wrapping reason would lose its end.
         details = details.push(
             text(
-                crate::tile_title::lines(&reason, TILE_WIDTH, TILE_REASON_SIZE, Font::DEFAULT)
-                    .join("\n"),
+                crate::tile_title::lines(
+                    &reason.whole(),
+                    TILE_WIDTH,
+                    TILE_REASON_SIZE,
+                    Font::DEFAULT,
+                )
+                .join("\n"),
             )
             .size(TILE_REASON_SIZE)
             .height(crate::tile_title::two_line_height(TILE_REASON_SIZE))
@@ -607,7 +612,7 @@ mod tests {
         ] {
             let mut view = tile(
                 Tile {
-                    reason: Some(reason.to_owned()),
+                    reason: Some(reason.to_owned().into()),
                     ..sample_tile("Disco Elysium - The Final Cut")
                 },
                 Palette::DARK,

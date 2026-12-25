@@ -9,7 +9,7 @@ use wineo_core::rom_import::EntryState;
 
 use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, pinned, scroll_body};
 use crate::flow::import_grid::Tile;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::theme::Palette;
 use crate::ui::{
     ListRow, PickListStyle, accent_base, list_group, list_row, list_row_text, secondary_button,
@@ -91,14 +91,14 @@ impl Page {
                     "flow-import-already-imported-tile",
                     name = name.as_str()
                 )),
-                EntryState::Unusable(reason) => Some(reason.clone()),
+                EntryState::Unusable(reason) => Some(language::message(reason).whole()),
             };
             (
                 Tile {
                     title: &entry.title,
                     poster: None,
-                    reason,
-                    note: entry.note.clone(),
+                    reason: reason.map(Into::into),
+                    note: entry.note.clone().map(Into::into),
                     chosen: self.grid.chosen.contains(&super::rom_key(&entry.rom)),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: false,
@@ -421,7 +421,7 @@ impl Page {
                             text(tr!(
                                 "flow-import-failed",
                                 what = failure.title.as_str(),
-                                reason = failure.reason.as_str()
+                                reason = language::message(&failure.reason).whole()
                             ))
                             .color(palette.warning),
                         );
@@ -447,7 +447,7 @@ impl Page {
                             text(tr!(
                                 "flow-import-failed",
                                 what = failure.title.as_str(),
-                                reason = failure.reason.as_str()
+                                reason = language::message(&failure.reason).whole()
                             ))
                             .size(12)
                             .color(palette.warning),

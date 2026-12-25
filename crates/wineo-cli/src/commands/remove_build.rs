@@ -37,7 +37,7 @@ pub fn run(
         // refusal from removal itself.
         let lock = Lock::new(paths, build_kind, name);
         let uses = build_removal::uses(paths, &lock)?;
-        if uses.labels.is_empty() && lock.try_exclusive()?.is_some() {
+        if uses.users.is_empty() && lock.try_exclusive()?.is_some() {
             build_removal::refuse_unreadable(name, &uses.errors)?;
         }
         let size = style::size(size);

@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use super::{EpicLock, Error};
 use crate::cancel::Token;
 use crate::download::{InstallLock, Transport};
-use crate::error::IoContext;
+use crate::error::{IoContext, Work};
 use crate::paths::Paths;
 use crate::text::Text;
 
@@ -151,7 +151,7 @@ pub fn download(
         version: pin.version.to_owned(),
         reason,
     };
-    let canceled = || Error::from(crate::Error::Canceled("Legendary download"));
+    let canceled = || Error::from(crate::Error::Canceled(Work::LegendaryDownload));
     let dir = super::bin_dir(paths);
     super::private_dir(&dir)?;
     let destination = file(paths, pin.version);

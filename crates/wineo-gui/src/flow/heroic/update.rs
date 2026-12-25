@@ -11,7 +11,7 @@ use wineo_core::heroic::{HeroicListing, HeroicSource};
 use wineo_core::heroic_import::{self, RunnerSuggestion};
 
 use crate::flow::{Action, artwork};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 
 use super::{
@@ -392,13 +392,13 @@ impl Page {
 
     fn open_source_path(&mut self) -> Task<Event> {
         if self.source_path.trim().is_empty() {
-            self.error = Some(tr!("flow-heroic-config-needed"));
+            self.error = Some(tr!("flow-heroic-config-needed").into());
             return Task::none();
         }
         match self.paths.absolute(&self.source_path) {
             Ok(path) => self.open_folder(path),
             Err(error) => {
-                self.error = Some(error.to_string());
+                self.error = Some(Saying::top(&error));
                 Task::none()
             }
         }
@@ -469,7 +469,7 @@ impl Page {
 
     fn listed(
         &mut self,
-        result: Result<(HeroicListing, HashMap<String, String>), String>,
+        result: Result<(HeroicListing, HashMap<String, String>), Saying>,
     ) -> Task<Event> {
         match result {
             Ok((listing, already)) => {
@@ -484,7 +484,7 @@ impl Page {
         Task::none()
     }
 
-    fn batch_prepared(&mut self, result: Result<BatchOptions, String>) -> Task<Event> {
+    fn batch_prepared(&mut self, result: Result<BatchOptions, Saying>) -> Task<Event> {
         match result {
             Ok(options) => {
                 self.draft.runner = options.runner.clone();
@@ -496,7 +496,7 @@ impl Page {
         Task::none()
     }
 
-    fn prepared_game(&mut self, result: Result<Box<Prepared>, String>) -> Task<Event> {
+    fn prepared_game(&mut self, result: Result<Box<Prepared>, Saying>) -> Task<Event> {
         match result {
             Ok(prepared) => {
                 let prepared = *prepared;
@@ -541,7 +541,7 @@ impl Page {
         Task::none()
     }
 
-    fn offered(&mut self, session: u64, result: Result<Refreshed, String>) -> Task<Event> {
+    fn offered(&mut self, session: u64, result: Result<Refreshed, Saying>) -> Task<Event> {
         self.answering = false;
         match result {
             Ok(refreshed) if session == self.details_session => self.refreshed(refreshed),
@@ -572,7 +572,7 @@ impl Page {
         Task::none()
     }
 
-    fn planned(&mut self, result: Result<Box<Review>, String>) -> Task<Event> {
+    fn planned(&mut self, result: Result<Box<Review>, Saying>) -> Task<Event> {
         match result {
             Ok(review) => {
                 self.review = Some(*review);

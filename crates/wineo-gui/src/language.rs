@@ -6,7 +6,8 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::sync::Once;
 
-use wineo_core::text::{Message, Worded};
+use wineo_core::paths::Paths;
+use wineo_core::text::{Message, Text, Worded};
 use wineo_l10n::{Catalog, Language, catalog};
 
 pub(crate) const CATALOGS: &[Catalog] = &[
@@ -72,6 +73,260 @@ pub(crate) use wineo_l10n::tr as library_tr;
 pub(crate) fn message(message: &Message) -> Worded {
     register();
     message.worded(wineo_l10n::active())
+}
+
+/// One sentence of core's, in the language in effect.
+pub(crate) fn text(text: &Text) -> String {
+    message(&text.clone().into()).whole()
+}
+
+/// Everything `error` says, like `{error:#}`, in the language in effect.
+pub(crate) fn error(error: &anyhow::Error) -> Worded {
+    message(&Message::of(error))
+}
+
+/// Only the outermost thing `error` says, like `{error}`, in the language in
+/// effect.
+pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
+    message(&Message::top_error(error))
+}
+
+/// Something to show, passed along until it's drawn: the app's own words, or
+/// core's, which each draw puts in the language in effect. It has no
+/// `Display`, so nothing can take core's English for what the screen says.
+#[derive(Debug, Clone)]
+pub(crate) enum Saying {
+    Own(String),
+    Core(Message),
+    /// With the app's own sentence after it, saying what to do.
+    Hinted(Box<Self>, String),
+    /// Ended with a full stop, for one that isn't a sentence of its own.
+    Stopped(Box<Self>),
+    /// Each on a line of its own.
+    Lines(Vec<Self>),
+}
+
+impl Saying {
+    /// Everything `error` says, like `{error:#}`.
+    pub(crate) fn of(error: &anyhow::Error) -> Self {
+        Self::Core(Message::of(error))
+    }
+
+    /// Everything `error` says, for one that isn't anyhow's.
+    pub(crate) fn chain(error: &(dyn std::error::Error + 'static)) -> Self {
+        Self::Core(Message::of_error(error))
+    }
+
+    /// Only the outermost thing `error` says, like `{error}`.
+    pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Self {
+        Self::Core(Message::top_error(error))
+    }
+
+    /// `top` for one of anyhow's.
+    pub(crate) fn top_of(error: &anyhow::Error) -> Self {
+        Self::Core(Message::top(error))
+    }
+
+    /// Each on a line of its own.
+    pub(crate) fn lines(mut lines: Vec<Self>) -> Self {
+        if lines.len() == 1 {
+            lines.remove(0)
+        } else {
+            Self::Lines(lines)
+        }
+    }
+
+    /// With `hint` after it, unless it says that already.
+    pub(crate) fn with_hint(self, hint: String) -> Self {
+        if self.english().contains(&hint) {
+            self
+        } else {
+            Self::Hinted(Box::new(self), hint)
+        }
+    }
+
+    /// What it says with core's part in English, for telling what it holds
+    /// or comparing two without going by a translation. Never shown.
+    fn english(&self) -> String {
+        match self {
+            Self::Own(text) => text.clone(),
+            Self::Core(text) => text.to_string(),
+            Self::Hinted(saying, hint) => hinted(&saying.english(), hint),
+            Self::Stopped(saying) => stopped(&saying.english()),
+            Self::Lines(lines) => lines
+                .iter()
+                .map(Self::english)
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
+
+    /// With paths in the home folder as `~`.
+    pub(crate) fn contracted(self, paths: &Paths) -> Self {
+        match self {
+            Self::Own(text) => Self::Own(paths.contract_text(&text)),
+            Self::Core(text) => Self::Core(text.contracted(paths)),
+            Self::Hinted(saying, hint) => Self::Hinted(
+                Box::new(saying.contracted(paths)),
+                paths.contract_text(&hint),
+            ),
+            Self::Stopped(saying) => Self::Stopped(Box::new(saying.contracted(paths))),
+            Self::Lines(lines) => Self::Lines(
+                lines
+                    .into_iter()
+                    .map(|line| line.contracted(paths))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// On one line, with every run of whitespace a single space.
+    pub(crate) fn one_line(self) -> Self {
+        match self {
+            Self::Own(text) => Self::Own(wineo_core::error::one_line(text)),
+            Self::Core(text) => Self::Core(text.one_line()),
+            lines => Self::Own(wineo_core::error::one_line(lines.whole())),
+        }
+    }
+
+    pub(crate) fn worded(&self) -> Worded {
+        match self {
+            Self::Own(text) => text.clone().into(),
+            Self::Core(text) => message(text),
+            Self::Hinted(saying, hint) => saying.worded().within(|text| hinted(&text, hint)).into(),
+            Self::Stopped(saying) => saying.worded().within(|text| stopped(&text)).into(),
+            Self::Lines(lines) => lines
+                .iter()
+                .map(Self::whole)
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into(),
+        }
+    }
+
+    pub(crate) fn whole(&self) -> String {
+        self.worded().whole()
+    }
+}
+
+fn hinted(text: &str, hint: &str) -> String {
+    format!("{} {hint}", stopped(text))
+}
+
+/// `text` as a finished sentence, for another to follow it.
+pub(crate) fn stopped(text: &str) -> String {
+    let sep = if text.ends_with('.') { "" } else { "." };
+    format!("{text}{sep}")
+}
+
+/// Read as the screen shows it, in the test's own language.
+#[cfg(test)]
+mod shown {
+    use super::Saying;
+
+    impl std::fmt::Display for Saying {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(&self.whole())
+        }
+    }
+
+    impl Saying {
+        pub(crate) fn as_str(&self) -> &str {
+            self
+        }
+    }
+
+    impl PartialEq<str> for Saying {
+        fn eq(&self, other: &str) -> bool {
+            self.whole() == other
+        }
+    }
+
+    impl PartialEq<&str> for Saying {
+        fn eq(&self, other: &&str) -> bool {
+            self.whole() == *other
+        }
+    }
+
+    impl PartialEq<String> for Saying {
+        fn eq(&self, other: &String) -> bool {
+            self.whole() == *other
+        }
+    }
+
+    impl PartialEq<Saying> for String {
+        fn eq(&self, other: &Saying) -> bool {
+            *self == other.whole()
+        }
+    }
+
+    impl PartialEq<Saying> for &str {
+        fn eq(&self, other: &Saying) -> bool {
+            *self == other.whole()
+        }
+    }
+
+    /// Tests read it like the string it draws. It leaks one a read, which a
+    /// test run can afford.
+    impl std::ops::Deref for Saying {
+        type Target = str;
+
+        fn deref(&self) -> &str {
+            Box::leak(self.whole().into_boxed_str())
+        }
+    }
+}
+
+/// By what they say, however each was put together.
+impl PartialEq for Saying {
+    fn eq(&self, other: &Self) -> bool {
+        self.english() == other.english()
+    }
+}
+
+impl Eq for Saying {}
+
+impl From<String> for Saying {
+    fn from(text: String) -> Self {
+        Self::Own(text)
+    }
+}
+
+impl From<&str> for Saying {
+    fn from(text: &str) -> Self {
+        Self::Own(text.to_owned())
+    }
+}
+
+impl From<Message> for Saying {
+    fn from(message: Message) -> Self {
+        Self::Core(message)
+    }
+}
+
+impl From<Text> for Saying {
+    fn from(text: Text) -> Self {
+        Self::Core(text.into())
+    }
+}
+
+/// For `tr!`, inside a sentence of the app's own.
+impl From<&Saying> for wineo_l10n::FluentValue<'_> {
+    fn from(saying: &Saying) -> Self {
+        saying.whole().into()
+    }
+}
+
+impl<'a> iced::widget::text::IntoFragment<'a> for &Saying {
+    fn into_fragment(self) -> iced::widget::text::Fragment<'a> {
+        self.whole().into()
+    }
+}
+
+impl<'a> iced::widget::text::IntoFragment<'a> for Saying {
+    fn into_fragment(self) -> iced::widget::text::Fragment<'a> {
+        self.whole().into()
+    }
 }
 
 /// What text caches key on: the language in effect on this thread, which a

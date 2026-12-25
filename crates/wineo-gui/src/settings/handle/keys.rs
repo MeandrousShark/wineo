@@ -1,5 +1,6 @@
 //! The SteamGridDB and Steam key rows.
 
+use crate::language::Saying;
 use iced::Task;
 use wineo_core::paths::Paths;
 
@@ -82,7 +83,7 @@ impl Page {
         paths: &Paths,
         generation: u64,
         sequence: u64,
-        result: Result<steamgriddb::Status, String>,
+        result: Result<steamgriddb::Status, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -93,7 +94,7 @@ impl Page {
         let available = match result {
             Ok(status) => {
                 let available = status.available();
-                self.steamgriddb.warning = status.warning(paths);
+                self.steamgriddb.warning = status.warning(paths).map(Into::into);
                 self.steamgriddb.status = Some(status);
                 self.steamgriddb.status_error = None;
                 available
@@ -113,7 +114,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steamgriddb::Saved, String>,
+        result: Result<steamgriddb::Saved, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -154,7 +155,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steamgriddb::Removed, String>,
+        result: Result<steamgriddb::Removed, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -249,14 +250,14 @@ impl Page {
         paths: &Paths,
         generation: u64,
         sequence: u64,
-        result: Result<steam_key::Status, String>,
+        result: Result<steam_key::Status, Saying>,
     ) -> Step {
         if generation != self.generation || !self.global || sequence != self.steam_key_sequence {
             return Step::none();
         }
         match result {
             Ok(status) => {
-                self.steam_key.warning = status.warning(paths);
+                self.steam_key.warning = status.warning(paths).map(Into::into);
                 self.steam_key.status = Some(status);
                 self.steam_key.status_error = None;
             }
@@ -270,7 +271,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steam_key::Saved, String>,
+        result: Result<steam_key::Saved, Saying>,
     ) -> Step {
         if generation != self.generation
             || !self.global
@@ -309,7 +310,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steam_key::Removed, String>,
+        result: Result<steam_key::Removed, Saying>,
     ) -> Step {
         if generation != self.generation
             || !self.global

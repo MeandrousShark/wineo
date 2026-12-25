@@ -18,7 +18,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steamgriddb::{self, Api, Game};
 
 use crate::art_page::kind_key;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{PickListStyle, secondary_button};
@@ -37,20 +37,20 @@ const ICON_SIZE: u32 = 56;
 pub(crate) enum Event {
     Path(Kind, String),
     Browse(Kind),
-    Picked(Kind, u64, Result<Option<PathBuf>, String>),
-    Preview(Kind, u64, Result<image::Handle, String>),
+    Picked(Kind, u64, Result<Option<PathBuf>, Saying>),
+    Preview(Kind, u64, Result<image::Handle, Saying>),
     Clear(Kind),
     ManualEntry(bool),
-    Configured(u64, Result<ArtFetch, String>),
+    Configured(u64, Result<ArtFetch, Saying>),
     Fetch(bool),
     SearchText(String),
     Search,
-    Searched(u64, Result<Vec<Game>, String>),
+    Searched(u64, Result<Vec<Game>, Saying>),
     Game(Match),
     Fetched(
         Kind,
         u64,
-        Result<Option<(Arc<art::Downloaded>, image::Handle)>, String>,
+        Result<Option<(Arc<art::Downloaded>, image::Handle)>, Saying>,
     ),
 }
 
@@ -72,7 +72,7 @@ struct Local {
     sequence: u64,
     chooser_sequence: u64,
     preview: Option<image::Handle>,
-    error: Option<String>,
+    error: Option<Saying>,
     checking: bool,
     /// Set when the flow chose this file rather than the user.
     prefilled: Option<Prefilled>,
@@ -82,7 +82,7 @@ struct Local {
 struct Prefilled {
     /// The source name recorded instead of the file's own.
     original: String,
-    note: String,
+    note: Saying,
 }
 
 #[derive(Clone, Default)]
@@ -90,7 +90,7 @@ struct Remote {
     image: Option<Arc<art::Downloaded>>,
     preview: Option<image::Handle>,
     loading: bool,
-    error: Option<String>,
+    error: Option<Saying>,
     none_found: bool,
 }
 
@@ -110,7 +110,7 @@ pub(crate) struct Draft {
     // Mirrors fetch_sequence so running blocking jobs can see they are stale.
     fetch_generation: Arc<AtomicU64>,
     fetch_handles: BTreeMap<Kind, iced::task::Handle>,
-    error: Option<String>,
+    error: Option<Saying>,
     configuration_sequence: u64,
     manual_entry: bool,
     /// Kinds the user chose or removed a file for, which a prefill must not
@@ -134,7 +134,7 @@ impl Draft {
             move || {
                 // A fallback to defaults isn't reported here, since the checkup
                 // already lists it as `global_config_invalid`.
-                let loaded = GlobalConfig::load_or_default(&paths).map_err(|e| e.to_string())?;
+                let loaded = GlobalConfig::load_or_default(&paths).map_err(|e| Saying::top(&e))?;
                 Ok(loaded.config.art.fetch)
             },
             move |result| Event::Configured(sequence, result),
@@ -272,7 +272,8 @@ impl Draft {
                         self.error = self
                             .matches
                             .is_empty()
-                            .then(|| tr!("flow-artwork-no-matches"));
+                            .then(|| tr!("flow-artwork-no-matches"))
+                            .map(Into::into);
                         return self.start_fetches();
                     }
                     Err(error) => self.error = Some(error),
@@ -389,7 +390,7 @@ impl Draft {
         local.checking = false;
         local.prefilled = Some(Prefilled {
             original,
-            note: note.into(),
+            note: note.into().into(),
         });
     }
 
@@ -424,10 +425,10 @@ impl Draft {
         draft
     }
 
-    pub(crate) fn validate(&self) -> Result<(), String> {
+    pub(crate) fn validate(&self) -> Result<(), Saying> {
         for (kind, local) in &self.local {
             if local.checking {
-                return Err(tr!("flow-artwork-checking", kind = kind_key(*kind)));
+                return Err(tr!("flow-artwork-checking", kind = kind_key(*kind)).into());
             }
             if !local.path.is_empty()
                 && let Some(error) = &local.error
@@ -435,12 +436,13 @@ impl Draft {
                 return Err(tr!(
                     "flow-artwork-kind-error",
                     kind = kind_key(*kind),
-                    error = error.as_str()
-                ));
+                    error = error
+                )
+                .into());
             }
         }
         if self.fetch && self.selected.is_none() {
-            return Err(tr!("flow-artwork-choose-match"));
+            return Err(tr!("flow-artwork-choose-match").into());
         }
         if self.remote.iter().any(|(kind, remote)| {
             remote.loading
@@ -449,7 +451,7 @@ impl Draft {
                     .get(kind)
                     .is_none_or(|local| local.path.is_empty())
         }) {
-            return Err(tr!("flows-fetching-art"));
+            return Err(tr!("flows-fetching-art").into());
         }
         Ok(())
     }
@@ -486,17 +488,17 @@ impl Draft {
             if local.path.is_empty() {
                 continue;
             }
-            let could_not = |error: String| {
-                tr!(
+            let could_not = |error: Saying| {
+                Saying::from(tr!(
                     "flow-artwork-could-not-store",
                     kind = kind_key(*kind),
-                    error = error
-                )
+                    error = &error
+                ))
             };
             let path = match resolve(Some(paths), &local.path).and_then(|path| {
                 art::check_manual_file(&path, *kind)
                     .map(|()| path)
-                    .map_err(|error| error.to_string())
+                    .map_err(|error| Saying::top(&error))
             }) {
                 Ok(path) => path,
                 Err(error) => {
@@ -537,7 +539,8 @@ impl Draft {
             && let Some(game) = &self.selected
             && !kinds.is_empty()
         {
-            let failed = |error: String| tr!("flow-artwork-fetch-failed", error = error);
+            let failed =
+                |error: Saying| Saying::from(tr!("flow-artwork-fetch-failed", error = &error));
             let saved = match take(&mut held, paths, name) {
                 Ok(identity) => art::save_game_for(paths, name, game.0.id, identity, None)
                     .map(|()| identity)
@@ -606,8 +609,9 @@ impl Draft {
                         tr!(
                             "flow-artwork-could-not-fetch",
                             kind = kind_key(kind),
-                            error = error
+                            error = &error
                         )
+                        .into()
                     })),
                 }
             } else if self
@@ -741,7 +745,7 @@ impl Draft {
             } else if let Some(error) = &local.error {
                 notes.push(Note::Error(error));
             } else if let Some(prefilled) = &local.prefilled {
-                notes.push(Note::Info(prefilled.note.clone()));
+                notes.push(Note::Info(prefilled.note.whole()));
             }
         }
         if !self.is_selected(kind)
@@ -837,7 +841,7 @@ impl Draft {
 #[derive(Debug, PartialEq, Eq)]
 enum Note<'a> {
     Info(String),
-    Error(&'a str),
+    Error(&'a Saying),
 }
 
 fn note_view(note: Note<'_>, palette: Palette) -> Element<'_, Event> {
@@ -898,12 +902,12 @@ fn outline(status: button::Status, selected: bool, palette: Palette) -> Color {
 /// name core would refuse, or a missing environment, gets no identity, and
 /// that error each time.
 fn take(
-    held: &mut Option<Result<EnvironmentIdentity, String>>,
+    held: &mut Option<Result<EnvironmentIdentity, Saying>>,
     paths: &Paths,
     name: &str,
-) -> Result<EnvironmentIdentity, String> {
+) -> Result<EnvironmentIdentity, Saying> {
     held.get_or_insert_with(|| {
-        EnvironmentIdentity::acquire_existing(paths, name).map_err(|error| error.to_string())
+        EnvironmentIdentity::acquire_existing(paths, name).map_err(|error| Saying::top(&error))
     })
     .clone()
 }
@@ -919,15 +923,15 @@ fn preview_bounds(kind: Kind) -> (u32, u32) {
     }
 }
 
-fn resolve(paths: Option<&Paths>, value: &str) -> Result<PathBuf, String> {
+fn resolve(paths: Option<&Paths>, value: &str) -> Result<PathBuf, Saying> {
     match paths {
-        Some(paths) => paths.config_path(value).map_err(|e| e.to_string()),
+        Some(paths) => paths.config_path(value).map_err(|e| Saying::top(&e)),
         None if Path::new(value).is_absolute() => Ok(PathBuf::from(value)),
-        None => Err(tr!("flow-artwork-absolute-path")),
+        None => Err(tr!("flow-artwork-absolute-path").into()),
     }
 }
 
-fn preview(path: &Path, kind: Kind) -> Result<image::Handle, String> {
+fn preview(path: &Path, kind: Kind) -> Result<image::Handle, Saying> {
     preview_with_format(path, kind).map(|(handle, _)| handle)
 }
 
@@ -935,15 +939,15 @@ fn preview(path: &Path, kind: Kind) -> Result<image::Handle, String> {
 pub(crate) fn preview_with_format(
     path: &Path,
     kind: Kind,
-) -> Result<(image::Handle, art::Format), String> {
+) -> Result<(image::Handle, art::Format), Saying> {
     use std::io::Read;
-    let file = std::fs::File::open(path).map_err(|e| e.to_string())?;
+    let file = std::fs::File::open(path).map_err(|e| Saying::top(&e))?;
     let mut bytes = Vec::new();
     file.take(art::MAX_BYTES + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| Saying::top(&e))?;
     if bytes.len() as u64 > art::MAX_BYTES {
-        return Err(too_big());
+        return Err(too_big().into());
     }
     let handle = preview_bytes(&bytes, kind)?;
     let format = art::detect(&bytes).ok_or_else(|| unsupported(kind))?;
@@ -963,14 +967,14 @@ pub(super) fn unsupported(kind: Kind) -> String {
     tr!("flow-artwork-unsupported", kind = kind_key(kind))
 }
 
-fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
+fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, Saying> {
     let format = art::detect(bytes)
         .filter(|format| kind.accepts(*format))
         .ok_or_else(|| unsupported(kind))?;
     let (max_width, max_height) = preview_bounds(kind);
     if format == art::Format::Svg {
         let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         let size = tree.size();
         let scale = (max_width as f32 / size.width())
             .min(max_height as f32 / size.height())
@@ -997,7 +1001,7 @@ fn preview_bytes(bytes: &[u8], kind: Kind) -> Result<image::Handle, String> {
         Ok(image::Handle::from_rgba(width, height, rgba))
     } else {
         let decoded = ::image::load_from_memory(bytes)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| Saying::top(&e))?
             .thumbnail(max_width, max_height)
             .into_rgba8();
         Ok(image::Handle::from_rgba(
@@ -1014,7 +1018,7 @@ fn fetch_preview(
     kind: Kind,
     generation: &AtomicU64,
     sequence: u64,
-) -> Result<Option<(Arc<art::Downloaded>, image::Handle)>, String> {
+) -> Result<Option<(Arc<art::Downloaded>, image::Handle)>, Saying> {
     let stale = || generation.load(Ordering::Relaxed) != sequence;
     if stale() {
         return Ok(None);
@@ -1024,14 +1028,14 @@ fn fetch_preview(
         |key| std::env::var_os(key),
         &SystemKeyring::steamgriddb(),
     )
-    .map_err(|e| e.to_string())?;
-    let https = Https::new().map_err(|e| e.to_string())?;
+    .map_err(|e| Saying::top(&e))?;
+    let https = Https::new().map_err(|e| Saying::top_of(&e))?;
     if stale() {
         return Ok(None);
     }
     let api = Api::new(&https, &key.value);
     let language = steamgriddb::language(|key| std::env::var_os(key));
-    let chosen = art_fetch::choose(&api, game, kind, &language).map_err(|e| e.to_string())?;
+    let chosen = art_fetch::choose(&api, game, kind, &language).map_err(|e| Saying::top_of(&e))?;
     decode_if_current(generation, sequence, chosen, |downloaded| {
         let preview = preview_bytes(&downloaded.bytes, kind)?;
         Ok((Arc::new(downloaded), preview))
@@ -1043,29 +1047,29 @@ fn decode_if_current<T, U>(
     generation: &AtomicU64,
     sequence: u64,
     chosen: Option<T>,
-    decode: impl FnOnce(T) -> Result<U, String>,
-) -> Result<Option<U>, String> {
+    decode: impl FnOnce(T) -> Result<U, Saying>,
+) -> Result<Option<U>, Saying> {
     if generation.load(Ordering::Relaxed) != sequence {
         return Ok(None);
     }
     chosen.map(decode).transpose()
 }
 
-pub(crate) fn search(paths: &Paths, term: &str) -> Result<Vec<Game>, String> {
+pub(crate) fn search(paths: &Paths, term: &str) -> Result<Vec<Game>, Saying> {
     search_with(paths, term, &Lazy::new())
 }
 
-fn search_with(paths: &Paths, term: &str, https: &Lazy<Https>) -> Result<Vec<Game>, String> {
+fn search_with(paths: &Paths, term: &str, https: &Lazy<Https>) -> Result<Vec<Game>, Saying> {
     let key = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
         &SystemKeyring::steamgriddb(),
     )
-    .map_err(|e| e.to_string())?;
-    let https = https.https().map_err(|e| e.to_string())?;
+    .map_err(|e| Saying::top(&e))?;
+    let https = https.https().map_err(|e| Saying::top_of(&e))?;
     Api::new(https, &key.value)
         .search(term)
-        .map_err(|e| e.to_string())
+        .map_err(|e| Saying::top_of(&e))
 }
 
 fn fetch(
@@ -1080,8 +1084,8 @@ fn fetch(
         |key| std::env::var_os(key),
         &SystemKeyring::steamgriddb(),
     )
-    .map_err(|e| e.to_string())
-    .and_then(|key| Ok((https.https().map_err(|e| e.to_string())?, key)));
+    .map_err(|e| Saying::top(&e))
+    .and_then(|key| Ok((https.https().map_err(|e| Saying::top_of(&e))?, key)));
     match connected {
         Ok((https, key)) => {
             let api = Api::new(https, &key.value);
@@ -1129,8 +1133,9 @@ fn fetch_with(
                 tr!(
                     "flow-artwork-could-not-fetch",
                     kind = kind_key(kind),
-                    error = error
+                    error = &error
                 )
+                .into()
             })),
         }
     }
@@ -1154,15 +1159,15 @@ pub(crate) fn fetch_default(
             |key| std::env::var_os(key),
             &SystemKeyring::steamgriddb(),
         )
-        .map_err(|e| e.to_string())?;
-        let https = https.https().map_err(|e| e.to_string())?;
+        .map_err(|e| Saying::top(&e))?;
+        let https = https.https().map_err(|e| Saying::top_of(&e))?;
         Ok((Box::new(https.clone()) as Box<dyn Transport>, key.value))
     })
 }
 
 /// The connection art is fetched over and the key to use on it, which tests
 /// replace so nothing reaches SteamGridDB.
-pub(crate) type Connect<'a> = &'a dyn Fn() -> Result<(Box<dyn Transport>, String), String>;
+pub(crate) type Connect<'a> = &'a dyn Fn() -> Result<(Box<dyn Transport>, String), Saying>;
 
 /// `fetch_default` over `connect`. The identity is the flow's own, or when
 /// no creation step handed one over, the one the environment shows before
@@ -1184,17 +1189,15 @@ pub(crate) fn fetch_default_over(
     };
     let loaded = match GlobalConfig::load_or_default(paths) {
         Ok(loaded) => loaded,
-        Err(error) => return unwritten(Err(FetchError::Other(error.to_string()))),
+        Err(error) => return unwritten(Err(FetchError::Other(Saying::top(&error)))),
     };
     // Reported through the same notes as every other outcome here.
     let mut notes: Vec<String> = loaded
         .warning
         .iter()
         .map(|warning| {
-            tr!(
-                "flow-artwork-warning",
-                warning = wineo_core::error::one_line(warning)
-            )
+            language::message(&warning.clone().one_line())
+                .within(|warning| tr!("flow-artwork-warning", warning = warning))
         })
         .collect();
     let kinds = loaded.config.art.fetch.kinds();
@@ -1202,9 +1205,9 @@ pub(crate) fn fetch_default_over(
         return unwritten(Ok(notes));
     }
     if token.is_canceled() {
-        return unwritten(Err(FetchError::Other(
-            wineo_core::error::Error::Canceled("artwork").to_string(),
-        )));
+        return unwritten(Err(FetchError::Other(Saying::top(
+            &wineo_core::error::Error::Canceled(wineo_core::error::Work::Artwork),
+        ))));
     }
     let (held, owned) = match identity {
         Some(identity) => (identity, true),
@@ -1215,7 +1218,7 @@ pub(crate) fn fetch_default_over(
                     Err(error) => error,
                     Ok(()) => wineo_core::Error::UnknownEnvironment(name.to_owned()),
                 };
-                return unwritten(Err(FetchError::Other(error.to_string())));
+                return unwritten(Err(FetchError::Other(Saying::top(&error))));
             }
         },
     };
@@ -1234,7 +1237,7 @@ pub(crate) fn fetch_default_over(
     };
     let api = Api::new(&*transport, &key);
     let game = match api.search(title).map(|games| games.into_iter().next()) {
-        Err(error) => return unmatched(Err(FetchError::Other(error.to_string()))),
+        Err(error) => return unmatched(Err(FetchError::Other(Saying::top_of(&error)))),
         Ok(None) => {
             notes.push(tr!("flow-artwork-no-match", title = title));
             return unmatched(Ok(notes));
@@ -1242,9 +1245,9 @@ pub(crate) fn fetch_default_over(
         Ok(Some(game)) => game,
     };
     if token.is_canceled() {
-        return unmatched(Err(FetchError::Other(
-            wineo_core::error::Error::Canceled("artwork").to_string(),
-        )));
+        return unmatched(Err(FetchError::Other(Saying::top(
+            &wineo_core::error::Error::Canceled(wineo_core::error::Work::Artwork),
+        ))));
     }
     let identity = if owned {
         held
@@ -1299,8 +1302,8 @@ pub(crate) const TARGET_NOT_ADDED: Outcome = Outcome::TargetNotAdded;
 /// environment they hold: replaced, for an id, or changed, for the
 /// fingerprint kept when the environment has no id. `outcome` says what
 /// wasn't done, like `NOT_STORED`.
-pub(crate) fn changed_message(name: &str, id: bool, outcome: Outcome) -> String {
-    if id {
+pub(crate) fn changed_message(name: &str, id: bool, outcome: Outcome) -> Saying {
+    let sentence = if id {
         tr!(
             "flow-artwork-replaced",
             name = name,
@@ -1312,7 +1315,8 @@ pub(crate) fn changed_message(name: &str, id: bool, outcome: Outcome) -> String 
             name = name,
             outcome = outcome.sentence()
         )
-    }
+    };
+    sentence.into()
 }
 
 /// What the add flows and the Art page say when an icon was stored but the
@@ -1333,8 +1337,8 @@ pub(crate) enum FetchError {
         id: bool,
     },
     /// `library.toml` can't be read: its sentence, then any other failures.
-    LibraryUnreadable(String),
-    Other(String),
+    LibraryUnreadable(Saying),
+    Other(Saying),
 }
 
 impl FetchError {
@@ -1346,8 +1350,8 @@ impl FetchError {
     /// names the environment and its artwork.
     pub(crate) fn note(&self) -> String {
         match self {
-            Self::Other(error) => tr!("flow-artwork-note", error = error.as_str()),
-            error => error.to_string(),
+            Self::Other(error) => tr!("flow-artwork-note", error = error),
+            error => error.saying().whole(),
         }
     }
 
@@ -1362,7 +1366,7 @@ impl FetchError {
     fn from_error(
         error: &anyhow::Error,
         held_id: bool,
-        describe: impl FnOnce(String) -> String,
+        describe: impl FnOnce(Saying) -> Saying,
     ) -> Self {
         match error
             .chain()
@@ -1373,22 +1377,22 @@ impl FetchError {
                 id: held_id,
             },
             Some(unreadable @ wineo_core::Error::ArtLibraryUnreadable { .. }) => {
-                Self::LibraryUnreadable(unreadable.to_string())
+                Self::LibraryUnreadable(Saying::top(unreadable))
             }
-            _ => Self::Other(describe(error.to_string())),
+            _ => Self::Other(describe(Saying::top_of(error))),
         }
     }
 
     fn from_core(
         error: wineo_core::Error,
         held_id: bool,
-        describe: impl FnOnce(String) -> String,
+        describe: impl FnOnce(Saying) -> Saying,
     ) -> Self {
         Self::from_error(&anyhow::Error::from(error), held_id, describe)
     }
 
     /// Rewords an `Other` failure, leaving the sorted kinds as they are.
-    fn described(self, describe: impl FnOnce(String) -> String) -> Self {
+    fn described(self, describe: impl FnOnce(Saying) -> Saying) -> Self {
         match self {
             Self::Other(error) => Self::Other(describe(error)),
             error => error,
@@ -1402,7 +1406,7 @@ impl FetchError {
             return Some(changed.clone());
         }
         let mut unreadable = None;
-        let mut lines: Vec<String> = Vec::new();
+        let mut lines: Vec<Saying> = Vec::new();
         for failure in failures {
             match failure {
                 Self::LibraryUnreadable(line) => {
@@ -1415,43 +1419,39 @@ impl FetchError {
         match unreadable {
             Some(sentence) => {
                 lines.insert(0, sentence);
-                Some(Self::LibraryUnreadable(lines.join("\n")))
+                Some(Self::LibraryUnreadable(Saying::lines(lines)))
             }
             None if lines.is_empty() => None,
-            None => Some(Self::Other(lines.join("\n"))),
+            None => Some(Self::Other(Saying::lines(lines))),
         }
     }
 
     /// This failure with the desktop entries' after it, in one message.
     pub(crate) fn with_entries(self, entries: &EntriesError) -> Self {
         match (self, entries) {
-            (Self::Other(error), EntriesError::Failed(entry)) => Self::Other(tr!(
-                "flow-artwork-with-entry",
-                error = error.as_str(),
-                entry = entry.as_str()
-            )),
+            (Self::Other(error), EntriesError::Failed(entry)) => {
+                Self::Other(tr!("flow-artwork-with-entry", error = &error, entry = entry).into())
+            }
             (Self::LibraryUnreadable(error), EntriesError::Failed(entry)) => {
-                Self::LibraryUnreadable(tr!(
-                    "flow-artwork-with-entry",
-                    error = error.as_str(),
-                    entry = entry.as_str()
-                ))
+                Self::LibraryUnreadable(
+                    tr!("flow-artwork-with-entry", error = &error, entry = entry).into(),
+                )
             }
             (
                 Self::Other(error) | Self::LibraryUnreadable(error),
                 EntriesError::LibraryUnreadable(entry),
-            ) => Self::LibraryUnreadable(format!("{error}\n{entry}")),
+            ) => Self::LibraryUnreadable(Saying::lines(vec![error, entry.clone()])),
             // Changed leaves the entries alone, so they can't have failed.
             (changed @ Self::Changed { .. }, _) => changed,
         }
     }
 }
 
-impl std::fmt::Display for FetchError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl FetchError {
+    pub(crate) fn saying(&self) -> Saying {
         match self {
-            Self::Changed { env, id } => f.write_str(&changed_message(env, *id, NOT_STORED)),
-            Self::LibraryUnreadable(message) | Self::Other(message) => f.write_str(message),
+            Self::Changed { env, id } => changed_message(env, *id, NOT_STORED),
+            Self::LibraryUnreadable(message) | Self::Other(message) => message.clone(),
         }
     }
 }
@@ -1461,14 +1461,21 @@ impl std::fmt::Display for FetchError {
 pub(crate) enum EntriesError {
     /// Skipped after an icon was stored, since `library.toml` can't be read
     /// to tell whether the environment is still the same one.
-    LibraryUnreadable(String),
-    Failed(String),
+    LibraryUnreadable(Saying),
+    Failed(Saying),
 }
 
-impl std::fmt::Display for EntriesError {
+#[cfg(test)]
+impl std::fmt::Display for FetchError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.saying().whole())
+    }
+}
+
+impl EntriesError {
+    pub(crate) fn saying(&self) -> &Saying {
         match self {
-            Self::LibraryUnreadable(message) | Self::Failed(message) => f.write_str(message),
+            Self::LibraryUnreadable(message) | Self::Failed(message) => message,
         }
     }
 }
@@ -1643,11 +1650,11 @@ fn entries_for(
     match currency {
         None | Some(Currency::Current) => desktop::apply(paths, name, false)
             .map(|_| ())
-            .map_err(|error| EntriesError::Failed(error.to_string())),
+            .map_err(|error| EntriesError::Failed(Saying::top(&error))),
         Some(Currency::Changed) => Ok(()),
-        Some(Currency::LibraryUnreadable) if say && desktop::supported(paths).is_ok() => {
-            Err(EntriesError::LibraryUnreadable(entries_unreadable(name)))
-        }
+        Some(Currency::LibraryUnreadable) if say && desktop::supported(paths).is_ok() => Err(
+            EntriesError::LibraryUnreadable(entries_unreadable(name).into()),
+        ),
         Some(Currency::LibraryUnreadable) => Ok(()),
     }
 }

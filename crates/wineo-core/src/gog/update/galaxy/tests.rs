@@ -842,7 +842,7 @@ fn game_local_dependencies_join_the_folder_and_others_the_store() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("NOPE"))
+            .any(|warning| warning.to_string().contains("NOPE"))
     );
     fx.install();
     assert_installed(&fx);
@@ -1059,7 +1059,7 @@ fn without_pending_a_build_no_longer_listed_is_retargeted_to_the_latest() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("200"))
+            .any(|warning| warning.to_string().contains("200"))
     );
     let info_file = format!("goggame-{GAME}.info");
     let expected: usize = plan

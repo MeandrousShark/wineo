@@ -27,8 +27,13 @@ use message::Parts;
 
 /// Core's catalogs, for a front end to register beside its own.
 pub const CATALOGS: &[Catalog] = &[
+    catalog!("en-US", "build.ftl"),
+    catalog!("en-US", "config.ftl"),
+    catalog!("en-US", "error.ftl"),
     catalog!("en-US", "library.ftl"),
+    catalog!("en-US", "operation.ftl"),
     catalog!("en-US", "supervisor.ftl"),
+    catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
 ];
 
@@ -60,9 +65,10 @@ macro_rules! fail {
 }
 pub(crate) use fail;
 
-/// One sentence of core's. It prints as English.
+/// One sentence of core's. It prints as English. Boxed, since most errors
+/// hold one.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Text(Words);
+pub struct Text(Box<Words>);
 
 /// What a `Text` holds, apart so that a report can carry it whole while a
 /// `Text` anywhere else serializes as its English.
@@ -90,6 +96,8 @@ pub enum Arg {
     #[doc(hidden)]
     Message(Parts),
     List(Vec<Arg>),
+    /// Each on a new line, so the message has them at its very end.
+    Lines(Vec<Arg>),
 }
 
 /// A `Text` inside another.
@@ -102,6 +110,14 @@ pub struct Nested(Words);
 /// argument of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Count(u64);
+
+/// `items`, each on a line of its own after the sentence, which nothing
+/// follows and which stands alone when there are none.
+pub struct Lines<'a, T>(&'a [T]);
+
+pub(crate) fn lines<T: ToArg>(items: &[T]) -> Lines<'_, T> {
+    Lines(items)
+}
 
 /// `n`, any unsigned integer, as a message's plural selector.
 pub fn count(n: impl Unsigned) -> Count {
@@ -138,13 +154,13 @@ impl Text {
     /// `text!` is how a sentence is made, so the guard over its ids and
     /// arguments sees every one.
     pub(crate) fn new(id: &'static str, args: Vec<(&'static str, Arg)>) -> Self {
-        Self(Words::Named {
+        Self(Box::new(Words::Named {
             id: id.into(),
             args: args
                 .into_iter()
                 .map(|(name, arg)| (name.into(), arg))
                 .collect(),
-        })
+        }))
     }
 
     /// Text from outside wineo, like the system's or another program's, which
@@ -152,7 +168,7 @@ impl Text {
     /// its catalogs, one that isn't yet is plain too. Nothing becomes plain
     /// without this call, so what's left can be found.
     pub fn plain(text: impl Into<String>) -> Self {
-        Self(Words::Plain(text.into()))
+        Self(Box::new(Words::Plain(text.into())))
     }
 }
 
@@ -208,6 +224,14 @@ impl Arg {
             Self::List(items) => {
                 let items: Option<Vec<String>> = items.iter().map(|item| item.say(voice)).collect();
                 Some(items?.join(", "))
+            }
+            Self::Lines(items) => {
+                let mut lines = String::new();
+                for item in items {
+                    lines.push('\n');
+                    lines.push_str(&item.say(voice)?);
+                }
+                Some(lines)
             }
         }
     }
@@ -272,7 +296,7 @@ impl ToArg for Count {
 
 impl ToArg for Text {
     fn to_arg(&self) -> Arg {
-        Arg::Text(Nested(self.0.clone()))
+        Arg::Text(Nested((*self.0).clone()))
     }
 }
 
@@ -292,6 +316,12 @@ impl<T: ToArg> ToArg for [T] {
 impl<T: ToArg> ToArg for Vec<T> {
     fn to_arg(&self) -> Arg {
         self.as_slice().to_arg()
+    }
+}
+
+impl<T: ToArg> ToArg for Lines<'_, T> {
+    fn to_arg(&self) -> Arg {
+        Arg::Lines(self.0.iter().map(ToArg::to_arg).collect())
     }
 }
 

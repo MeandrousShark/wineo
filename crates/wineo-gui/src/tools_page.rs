@@ -18,7 +18,7 @@ use wineo_core::runtime::Runtime;
 use wineo_core::winetricks::{self, EnsureEvent, EnsureOutput, WinetricksEvent};
 
 use crate::chips::{self, Chips};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -45,7 +45,7 @@ pub(crate) enum Event {
     Settings,
     Program(String),
     Browse,
-    Picked(u64, Result<Option<PathBuf>, String>),
+    Picked(u64, Result<Option<PathBuf>, Saying>),
     Argument(String),
     AddArgument,
     RemoveArgument(usize),
@@ -65,7 +65,7 @@ pub(crate) enum Event {
     Cancel,
     Force,
     Refresh,
-    Loaded(u64, Result<Vec<(String, bool)>, String>),
+    Loaded(u64, Result<Vec<(String, bool)>, Saying>),
     Progress(u64, String),
     Output(u64, String),
     LogStarted(u64),
@@ -108,7 +108,7 @@ enum Work {
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {
     canceled: bool,
-    message: String,
+    message: Saying,
 }
 
 pub(crate) struct Page {
@@ -124,10 +124,10 @@ pub(crate) struct Page {
     verb: String,
     extras: Vec<String>,
     extra: String,
-    declared: Result<Vec<(String, bool)>, String>,
+    declared: Result<Vec<(String, bool)>, Saying>,
     status: Option<String>,
     result: Option<String>,
-    error: Option<String>,
+    error: Option<Saying>,
     output: String,
     log: LogView,
     token: Option<Token>,
@@ -274,7 +274,7 @@ impl Page {
                         );
                         self.error = None;
                     }
-                    Err(error) => self.error = Some(error),
+                    Err(error) => self.error = Some(error.into()),
                 }
             }
             Event::RemoveVariable(key) if !self.busy() => {
@@ -286,7 +286,7 @@ impl Page {
                     self.verbs.push(std::mem::take(&mut self.verb));
                     self.error = None;
                 }
-                Err(error) => self.error = Some(error.to_string()),
+                Err(error) => self.error = Some(Saying::top_of(&error)),
             },
             Event::RemoveVerb(index) if !self.busy() && index < self.verbs.len() => {
                 self.verbs.remove(index);
@@ -330,7 +330,7 @@ impl Page {
                     Ok(Some(code)) => tr!("tools-winetricks-exited", code = code),
                     Ok(None) => tr!("tools-installed-missing"),
                     Err(error) if error.canceled => tr!("tools-canceled"),
-                    Err(error) => tr!("tools-failed", error = error.message.as_str()),
+                    Err(error) => tr!("tools-failed", error = &error.message),
                 });
                 return if self.kind == Kind::Winetricks {
                     self.refresh(paths)
@@ -400,7 +400,7 @@ impl Page {
         self.error = None;
         if matches!(work, Work::Exec) {
             if self.program.trim().is_empty() {
-                self.error = Some(tr!("tools-choose-program-error"));
+                self.error = Some(tr!("tools-choose-program-error").into());
                 return Task::none();
             }
             if let Err(error) = check_exec(paths, &self.name, &self.program, &self.variables) {
@@ -409,13 +409,13 @@ impl Page {
             }
         }
         if matches!(work, Work::Run) && self.verbs.is_empty() && self.extras.is_empty() {
-            self.error = Some(tr!("tools-add-verb-error"));
+            self.error = Some(tr!("tools-add-verb-error").into());
             return Task::none();
         }
         if matches!(work, Work::Run) && self.kind == Kind::Winetricks {
             for verb in &self.verbs {
                 if let Err(error) = winetricks::validate_verb(verb) {
-                    self.error = Some(error.to_string());
+                    self.error = Some(Saying::top_of(&error));
                     return Task::none();
                 }
             }
@@ -484,12 +484,12 @@ impl Page {
                         canceled: error
                             .downcast_ref::<Error>()
                             .is_some_and(|error| matches!(error, Error::Canceled(_))),
-                        message: error.to_string(),
+                        message: Saying::top_of(&error),
                     })
                 },
                 |error| Failure {
                     canceled: false,
-                    message: error.to_string(),
+                    message: Saying::top(&error),
                 },
             ),
             move |result| Event::Finished(generation, result),
@@ -603,7 +603,7 @@ impl Page {
                         error: (!self.verb.is_empty())
                             .then(|| winetricks::validate_verb(&self.verb).err())
                             .flatten()
-                            .map(|error| error.to_string()),
+                            .map(|error| Saying::top_of(&error)),
                         on_input: Box::new(Event::Verb),
                         on_add: Event::AddVerb,
                         on_remove: Box::new(Event::RemoveVerb),
@@ -728,18 +728,18 @@ fn check_exec(
     name: &str,
     program: &str,
     variables: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+) -> Result<(), Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     let runner = Runners::new(paths, &global)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
         .resolve(
             &environment
                 .wine()
-                .map_err(|error| error.to_string())?
+                .map_err(|error| Saying::top(&error))?
                 .runner,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     launch::Launch::check_exec_with_resolution(
         paths,
         &global,
@@ -749,26 +749,26 @@ fn check_exec(
         variables,
         launch::ExecResolution::ExplicitPaths,
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| Saying::top(&error))
 }
 
-fn declared(paths: &Paths, name: &str) -> Result<Vec<(String, bool)>, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+fn declared(paths: &Paths, name: &str) -> Result<Vec<(String, bool)>, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     let runner = Runners::new(paths, &global)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
         .resolve(
             &environment
                 .wine()
-                .map_err(|error| error.to_string())?
+                .map_err(|error| Saying::top(&error))?
                 .runner,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     let prefix = environment
         .prefix(paths)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     let installed =
-        winetricks::installed(&runner.wine_prefix(&prefix)).map_err(|error| error.to_string())?;
+        winetricks::installed(&runner.wine_prefix(&prefix)).map_err(|error| Saying::top(&error))?;
     Ok(environment
         .config
         .winetricks
@@ -791,6 +791,10 @@ fn send_exec(
         }
         ExecEvent::Started => Some(Event::Progress(generation, tr!("tools-running"))),
         ExecEvent::OutputLine(line) => Some(Event::Output(generation, line)),
+        ExecEvent::Notice(notice) => Some(Event::Output(
+            generation,
+            language::message(&notice).whole(),
+        )),
         ExecEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
         ExecEvent::Killing => Some(Event::Progress(generation, tr!("tools-stopping-now"))),
         ExecEvent::Exited { .. } => None,
@@ -831,7 +835,7 @@ fn send_ensure(
             }
             WinetricksEvent::Warning(note) => Some(Event::Output(
                 generation,
-                tr!("tools-warning", note = note.as_str()),
+                tr!("tools-warning", note = language::message(&note).whole()),
             )),
             WinetricksEvent::Done(_) => None,
         },
@@ -972,6 +976,7 @@ mod language_tests {
             // Core's refusal, which stays English like its errors.
             let refused = wineo_core::config::validate_env_key("WINEPREFIX", true)
                 .expect_err("core refuses WINEPREFIX");
+            let refused_words = refused.to_string();
             let data = [
                 "notes",
                 "C:/setup.exe",
@@ -984,7 +989,7 @@ mod language_tests {
                 "output line",
                 "test failure",
                 "no winetricks",
-                refused.as_str(),
+                refused_words.as_str(),
             ];
             let mut sweep = Sweep::default();
             for kind in [Kind::Exec, Kind::Winetricks] {
@@ -1039,7 +1044,7 @@ mod language_tests {
                     Ok(None),
                     Err(Failure {
                         canceled: true,
-                        message: String::new(),
+                        message: String::new().into(),
                     }),
                     Err(Failure {
                         canceled: false,

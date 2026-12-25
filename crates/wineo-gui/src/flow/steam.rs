@@ -1,6 +1,7 @@
 use crate::ui::text_input;
 use std::collections::HashMap;
 use std::path::PathBuf;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::keyboard::{self, Key};
@@ -20,7 +21,7 @@ use wineo_core::steam_import::{self, Applying, EntryState, Failure, OwnedData, W
 use super::frame;
 use super::import_grid::{GridKey, ImportGrid, Tile};
 use super::{Action, posters};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{accent_base, secondary_button};
@@ -75,7 +76,7 @@ impl Note {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum OwnedNote {
     NoKey,
-    Problem(String),
+    Problem(Saying),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -128,17 +129,17 @@ pub(crate) enum Event {
     Cancel,
     Force,
     BackToLibrary,
-    Listed(u64, Result<Listing, String>),
+    Listed(u64, Result<Listing, Saying>),
     /// Fetches the owned games again instead of using the saved list.
     Refresh,
     OpenSteamKey,
-    OwnedListed(u64, Result<(OwnedData, Listing), String>),
-    Poster(u64, PosterKey, Result<image::Handle, String>),
+    OwnedListed(u64, Result<(OwnedData, Listing), Saying>),
+    Poster(u64, PosterKey, Result<image::Handle, Saying>),
     /// The delay before the art progress bar shows has passed.
     ProgressDue(u64),
     Planned(u64, Review),
     Progress(u64, String),
-    Finished(u64, Result<Report, String>),
+    Finished(u64, Result<Report, Saying>),
 }
 
 pub(crate) struct Page {
@@ -160,7 +161,7 @@ pub(crate) struct Page {
     report: Option<Report>,
     token: Option<Token>,
     status: String,
-    error: Option<String>,
+    error: Option<Saying>,
     action: Option<Action>,
     /// Lists only these app ids, for a review the library's banner opened. It
     /// goes straight to the review and leaves the owned list alone, and Back
@@ -404,7 +405,7 @@ impl Page {
                         failures: vec![Failure {
                             app_id: String::new(),
                             name: tr!("flow-steam-import-name"),
-                            reason: error.to_string(),
+                            reason: CoreMessage::top_error(&error),
                         }],
                         ..Review::default()
                     })
@@ -535,7 +536,9 @@ impl Page {
                     Ok((owned, listing)) => {
                         self.owned_note = match &owned {
                             OwnedData::NoKey => Some(OwnedNote::NoKey),
-                            other => other.problem().map(OwnedNote::Problem),
+                            other => other
+                                .problem()
+                                .map(|problem| OwnedNote::Problem(problem.into())),
                         };
                         self.owned = Some(owned);
                         self.grid.chosen.retain(|app_id| {
@@ -631,7 +634,7 @@ impl Page {
                         .get(&(game.app_id.clone(), !game.installed))
                         .and_then(Option::as_ref),
                     reason: None,
-                    note: game.note.map(Note::words),
+                    note: game.note.map(Note::words).map(Into::into),
                     chosen: self.grid.chosen.contains(&game.app_id),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: !game.installed,
@@ -788,7 +791,7 @@ impl Page {
                             text(tr!(
                                 "flow-import-failed",
                                 what = failure.app_id.as_str(),
-                                reason = failure.reason.as_str()
+                                reason = language::message(&failure.reason).whole()
                             ))
                             .color(palette.warning),
                         );
@@ -817,14 +820,18 @@ impl Page {
                             text(tr!(
                                 "flow-import-failed",
                                 what = failure.app_id.as_str(),
-                                reason = failure.reason.as_str()
+                                reason = language::message(&failure.reason).whole()
                             ))
                             .size(12)
                             .color(palette.warning),
                         );
                     }
                     for warning in &report.warnings {
-                        body = body.push(text(warning).size(12).color(palette.warning));
+                        body = body.push(
+                            text(language::message(warning).whole())
+                                .size(12)
+                                .color(palette.warning),
+                        );
                     }
                 }
             }
@@ -879,7 +886,7 @@ impl Page {
 }
 
 /// The installed games, limited to `only` when given.
-fn load_listing_only(paths: &Paths, only: Option<&[String]>) -> Result<Listing, String> {
+fn load_listing_only(paths: &Paths, only: Option<&[String]>) -> Result<Listing, Saying> {
     let mut listing = load_listing(paths)?;
     if let Some(only) = only {
         listing.games.retain(|game| only.contains(&game.app_id));
@@ -887,19 +894,19 @@ fn load_listing_only(paths: &Paths, only: Option<&[String]>) -> Result<Listing, 
     Ok(listing)
 }
 
-fn load_listing(paths: &Paths) -> Result<Listing, String> {
+fn load_listing(paths: &Paths) -> Result<Listing, Saying> {
     load_listing_with(paths, &OwnedData::Unloaded)
 }
 
 /// Installed games first, then owned games Steam doesn't have on disk, when
 /// the owned list is loaded.
-fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, String> {
+fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(tr!("flow-steam-portable-refusal"));
+        return Err(tr!("flow-steam-portable-refusal").into());
     }
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let entries =
-        steam_import::listing(paths, &global, owned.games()).map_err(|error| error.to_string())?;
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let entries = steam_import::listing(paths, &global, owned.games())
+        .map_err(|error| Saying::top_of(&error))?;
     let install = steam::active_for(paths, &global);
     let mut listing = Listing::default();
     for entry in entries {
@@ -917,7 +924,7 @@ fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, String
                 listing.issues.push(tr!(
                     "flow-steam-unreadable",
                     id = entry.app_id.as_str(),
-                    reason = reason.as_str()
+                    reason = language::message(reason).whole()
                 ));
                 continue;
             }
@@ -945,9 +952,9 @@ fn load_owned(
     paths: &Paths,
     refresh: bool,
     load: impl FnOnce(&Paths, &GlobalConfig, bool) -> anyhow::Result<OwnedData>,
-) -> Result<(OwnedData, Listing), String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let owned = load(paths, &global, refresh).map_err(|error| error.to_string())?;
+) -> Result<(OwnedData, Listing), Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let owned = load(paths, &global, refresh).map_err(|error| Saying::top_of(&error))?;
     let listing = load_listing_with(paths, &owned)?;
     Ok((owned, listing))
 }
@@ -968,7 +975,7 @@ fn plan_review(
                     name: name
                         .clone()
                         .unwrap_or_else(|| default_name(&game.title, None)),
-                    reason: error.to_string(),
+                    reason: CoreMessage::top_error(&error),
                 }
             }));
             return review;
@@ -992,7 +999,7 @@ fn plan_review(
             failures: vec![Failure {
                 app_id: String::new(),
                 name: tr!("flow-steam-import-name"),
-                reason: error.to_string(),
+                reason: CoreMessage::top(&error),
             }],
             ..Review::default()
         },
@@ -1005,15 +1012,15 @@ fn run_import(
     owned: &OwnedData,
     token: &Token,
     mut progress: impl FnMut(String),
-) -> Result<Report, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+) -> Result<Report, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     steam_import::apply_batch(paths, &global, owned.games(), review, token, |applying| {
         if let Applying::Starting(plan) = applying {
             progress(tr!("flow-import-importing-one", title = plan.title()));
         }
         Ok(())
     })
-    .map_err(|error| error.to_string())
+    .map_err(|error| Saying::top_of(&error))
 }
 
 #[cfg(test)]

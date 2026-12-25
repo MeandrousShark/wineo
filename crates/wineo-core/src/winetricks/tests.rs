@@ -423,7 +423,7 @@ fn token_cancel_child() {
         result
             .unwrap_err()
             .downcast_ref::<Error>()
-            .is_some_and(|err| matches!(err, Error::Canceled("winetricks")))
+            .is_some_and(|err| matches!(err, Error::Canceled(crate::error::Work::Winetricks)))
     );
     assert!(!prefix.join("partial").exists());
     assert!(

@@ -18,7 +18,7 @@ use toml_edit::{DocumentMut, Item, Table, Value};
 use crate::cancel::Token;
 use crate::config;
 use crate::environment::{Currency, Environment, EnvironmentIdentity};
-use crate::error::{Error, IoContext, Result};
+use crate::error::{ArtOutcome, Error, IoContext, Result, Work};
 use crate::files;
 use crate::name;
 use crate::operation::{ConfigGuard, Locks};
@@ -69,13 +69,13 @@ impl fmt::Display for Kind {
 }
 
 impl FromStr for Kind {
-    type Err = String;
+    type Err = Text;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Kind::ALL
             .into_iter()
             .find(|kind| kind.as_str() == s)
-            .ok_or_else(|| format!("expected icon, grid, hero, or logo, got `{s}`"))
+            .ok_or_else(|| Text::plain(format!("expected icon, grid, hero, or logo, got `{s}`")))
     }
 }
 
@@ -510,7 +510,7 @@ fn manual_format(kind: Kind, bytes: &[u8], file: &Path) -> Result<Format> {
         .filter(|format| kind.accepts(*format))
         .ok_or_else(|| Error::ArtFormat {
             path: file.to_owned(),
-            accepted: accepted(kind),
+            accepted: Text::plain(accepted(kind)),
         })
 }
 
@@ -526,7 +526,7 @@ pub(crate) fn check_environment_identity(
         Currency::Changed => Err(Error::ArtEnvironmentChanged(env.to_owned())),
         Currency::LibraryUnreadable => Err(Error::ArtLibraryUnreadable {
             env: env.to_owned(),
-            outcome: "stored",
+            outcome: ArtOutcome::Stored,
         }),
     }
 }
@@ -540,7 +540,7 @@ fn check_environment_identity_to_remove(
     check_environment_identity(paths, env, expected_identity).map_err(|error| match error {
         Error::ArtLibraryUnreadable { env, .. } => Error::ArtLibraryUnreadable {
             env,
-            outcome: "removed",
+            outcome: ArtOutcome::Removed,
         },
         error => error,
     })
@@ -606,7 +606,7 @@ pub(crate) fn publish_source(
     test_hook("art.lock");
     let guard = Locks::new(paths).config(&art_dir.join(ART_FILE))?;
     if cancel.is_some_and(Token::is_canceled) {
-        return Err(Error::Canceled("download"));
+        return Err(Error::Canceled(Work::Download));
     }
     check_environment_identity(paths, env, expected_identity)?;
     check_spot(paths, env, target)?;
@@ -643,7 +643,7 @@ pub(crate) fn publish_source(
     // The last check, right before publishing: once the file is in place,
     // its record is saved too, so the two never disagree.
     if cancel.is_some_and(Token::is_canceled) {
-        return Err(Error::Canceled("download"));
+        return Err(Error::Canceled(Work::Download));
     }
     let published = if old.contains(&path) {
         staged.persist(&path).map(drop)
@@ -699,7 +699,7 @@ pub fn save_game_for(
     let art_dir = paths.art_dir(env);
     let guard = Locks::new(paths).config(&art_dir.join(ART_FILE))?;
     if cancel.is_some_and(Token::is_canceled) {
-        return Err(Error::Canceled("SteamGridDB game"));
+        return Err(Error::Canceled(Work::SteamGridDbGame));
     }
     // Before the existence check, so a removed environment reads as changed
     // like it does for every other art write.
@@ -709,7 +709,7 @@ pub fn save_game_for(
     #[cfg(test)]
     test_hook("art.save_game");
     if cancel.is_some_and(Token::is_canceled) {
-        return Err(Error::Canceled("SteamGridDB game"));
+        return Err(Error::Canceled(Work::SteamGridDbGame));
     }
     art.set_game(Some(game))?;
     art.save()?;
@@ -1419,7 +1419,7 @@ impl ArtConfig {
             config::parse_config(path, text, crate::deprecated::FileKind::Art)?;
         let mut art = raw
             .validate()
-            .map_err(|message| config::invalid(path, message))?;
+            .map_err(|message| config::invalid(path, Text::plain(message)))?;
         art.deprecated = deprecated;
         Ok(art)
     }
@@ -1624,8 +1624,12 @@ impl ArtFile {
     }
 
     fn integer(&self, key: &str, id: u64) -> Result<i64> {
-        i64::try_from(id)
-            .map_err(|_| config::invalid(&self.path, format!("`{key}` is out of range: {id}")))
+        i64::try_from(id).map_err(|_| {
+            config::invalid(
+                &self.path,
+                Text::plain(format!("`{key}` is out of range: {id}")),
+            )
+        })
     }
 }
 

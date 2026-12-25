@@ -449,7 +449,7 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
             assert_eq!((name, id, title), ("rimworld", 1094900565, "RimWorld"));
             Extras {
                 lines: vec!["Imported 41 h of GOG playtime.".to_owned()],
-                notes: vec!["Skipped SteamGridDB art: no key".to_owned()],
+                notes: vec!["Skipped SteamGridDB art: no key".to_owned().into()],
                 icon: false,
             }
         },
@@ -517,7 +517,7 @@ fn a_cancel_during_the_extras_stops_them_and_keeps_the_migration() {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                     }
                     Extras {
-                        notes: vec!["Skipped GOG artwork: canceled.".to_owned()],
+                        notes: vec!["Skipped GOG artwork: canceled.".to_owned().into()],
                         ..Extras::default()
                     }
                 },
@@ -581,7 +581,7 @@ fn working_cancels_and_a_failed_migration_returns_to_the_review() {
     let generation = page.generation;
     let _ = page.update(Event::Finished(
         generation,
-        Err("Import canceled.".to_owned()),
+        Err("Import canceled.".to_owned().into()),
     ));
     assert!(!page.busy());
     assert_eq!(page.step, Step::Review);
@@ -657,7 +657,7 @@ fn checking_is_dropped_on_back_and_prerequisites_cancel_like_heroic() {
     let generation = page.generation;
     let _ = page.update(Event::PrerequisiteFinished(
         generation,
-        Err("Canceled".to_owned()),
+        Err("Canceled".to_owned().into()),
     ));
     assert!(!page.busy());
     assert_eq!(page.step, Step::Review);
@@ -1192,14 +1192,14 @@ fn load(
     token: &Token,
     server: Option<&crate::gog_fake::Server>,
     covers: &'static Covers,
-) -> Vec<(String, Result<image::Handle, String>)> {
+) -> Vec<(String, Result<image::Handle, Saying>)> {
     let mut sent = Vec::new();
     store_posters::run(
         paths,
         jobs,
         token,
         || {
-            let server = server.ok_or_else(|| "no network in this test".to_owned())?;
+            let server = server.ok_or_else(|| Saying::from("no network in this test"))?;
             Ok(Network {
                 client: server.client(),
                 transport: Box::new(CoversRef(covers)),
@@ -1380,7 +1380,7 @@ fn a_failed_listing_loads_no_posters() {
     let fx = Fixture::new();
     let (mut page, _) = Page::new(fx.paths.clone());
     let generation = page.generation;
-    let _ = page.update(Event::Listed(generation, Err("nope".to_owned())));
+    let _ = page.update(Event::Listed(generation, Err("nope".to_owned().into())));
     assert!(page.posters.token.is_none());
     assert!(page.poster_jobs().is_empty());
 }
@@ -1899,7 +1899,10 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
         let _ = page.update(Event::Cancel);
         sweep.look("canceling", page.view(Palette::DARK), size, &data);
         let generation = page.generation;
-        let _ = page.update(Event::Finished(generation, Err(tr!("gog-import-canceled"))));
+        let _ = page.update(Event::Finished(
+            generation,
+            Err(tr!("gog-import-canceled").into()),
+        ));
         sweep.look("a failed migration", page.view(Palette::DARK), size, &data);
         let prepared = fx.prepared(RIMWORLD);
         let report = run(
@@ -1910,7 +1913,7 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             |_, _, _, _, _, _| Extras {
                 lines: playtime.clone(),
                 // The app's own note, around core's word on the key.
-                notes: vec![tr!("store-skipped-steamgriddb", error = "no key")],
+                notes: vec![tr!("store-skipped-steamgriddb", error = "no key").into()],
                 icon: false,
             },
         )

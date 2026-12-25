@@ -10,27 +10,28 @@ use super::galaxy::present::Wording;
 use super::{GameError, Pending, Progress, Reason, Status, Updated, galaxy, install};
 use crate::gog::folder::{JournalKind, Track};
 use crate::gog::names;
+use crate::text::{Message, Text};
 use crate::units;
 
 impl Reason {
     /// Why an update can't be applied, or can't be told, as a sentence.
-    pub fn note(&self) -> String {
+    pub fn note(&self) -> Message {
         self.note_for(Wording::Cli)
     }
 
     /// `note`, worded for `wording`. Only a pin differs: the app undoes it
     /// with its Version picker, not a flag.
-    pub fn note_for(&self, wording: Wording) -> String {
+    pub fn note_for(&self, wording: Wording) -> Message {
         match self {
-            Self::Galaxy { name, branch: None } => format!(
+            Self::Galaxy { name, branch: None } => Text::plain(format!(
                 "GOG has no Galaxy build of this game that wineo can update. Move it to offline installers with: wineo update {name} --reinstall --track installer"
-            ),
+)).into(),
             Self::Galaxy {
                 name,
                 branch: Some(branch),
-            } => format!(
+            } => Text::plain(format!(
                 "GOG has no Galaxy build of this game on branch {branch} that wineo can update. Return to the default branch with: wineo update {name} --default-branch"
-            ),
+)).into(),
             Self::Pinned {
                 name,
                 build,
@@ -42,14 +43,12 @@ impl Reason {
                     .map(|version| format!(" ({version})"))
                     .unwrap_or_default();
                 match wording {
-                    Wording::Cli => format!(
+                    Wording::Cli => Text::plain(format!(
                         "Pinned to build {build}{version}. Run wineo update {name} --latest to follow its branch again."
-                    ),
-                    Wording::App => {
-                        format!(
-                            "Pinned to build {build}{version}. Use Change to follow its branch again."
-                        )
-                    }
+)).into(),
+                    Wording::App => Text::plain(format!(
+"Pinned to build {build}{version}. Use Change to follow its branch again."
+)).into(),
                 }
             }
             Self::CantCompare(why) | Self::Password(why) => why.clone(),
@@ -60,12 +59,12 @@ impl Reason {
 impl Status {
     /// The note a pinned game carries: the reason when a newer build waits,
     /// else the same words, so the pin is visible while nothing is newer.
-    pub fn pin_note(&self) -> Option<String> {
+    pub fn pin_note(&self) -> Option<Message> {
         self.pin_note_for(Wording::Cli)
     }
 
     /// `pin_note`, worded for `wording`.
-    pub fn pin_note_for(&self, wording: Wording) -> Option<String> {
+    pub fn pin_note_for(&self, wording: Wording) -> Option<Message> {
         if let Some(reason @ Reason::Pinned { .. }) = &self.reason {
             return Some(reason.note_for(wording));
         }

@@ -14,6 +14,7 @@ use crate::heroic::{
 };
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
+use crate::text::{Message, Text};
 
 use super::native::exe_problem;
 use super::{GamePlan, NativePlan, Options, Policy, SkipReason, Warning};
@@ -301,7 +302,7 @@ pub struct PendingGame {
     version: Option<String>,
     /// The resolve error's own message, hint included, reused as the skip
     /// reason if the build doesn't turn up.
-    reason: String,
+    reason: Message,
 }
 
 impl PendingGame {
@@ -309,7 +310,7 @@ impl PendingGame {
         plan: GamePlan,
         component: Component,
         version: Option<String>,
-        reason: String,
+        reason: Message,
     ) -> Self {
         Self {
             plan,
@@ -333,7 +334,7 @@ impl PendingGame {
         self.version.as_deref()
     }
 
-    pub fn reason(&self) -> &str {
+    pub fn reason(&self) -> &Message {
         &self.reason
     }
 
@@ -345,9 +346,9 @@ impl PendingGame {
             Ok(Some(missing)) => {
                 self.component = missing.component;
                 self.version = missing.version.clone();
-                self.reason = missing.message();
+                self.reason = Text::plain(missing.message()).into();
             }
-            Err(error) => self.reason = error.to_string(),
+            Err(error) => self.reason = Message::top_error(&error),
         }
     }
 }
@@ -718,7 +719,10 @@ fn plan_native(
         })
     };
     if let Some(issue) = native_blocker(candidate) {
-        return skip(default, SkipReason::Blocked(issue.message.clone()));
+        return skip(
+            default,
+            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
+        );
     }
     let imported = match library.inspect_native(&candidate.id) {
         Ok(imported) => imported,
@@ -736,14 +740,17 @@ fn plan_native(
         .iter()
         .find(|issue| issue.kind == HeroicIssueKind::Invalid)
     {
-        return skip(default, SkipReason::Blocked(issue.message.clone()));
+        return skip(
+            default,
+            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
+        );
     }
     let name = default;
     if taken(&name) {
         return skip(name.clone(), SkipReason::NameTaken(name));
     }
     if let Some(problem) = exe_problem(paths, global, &name, &imported.env, &imported.exe) {
-        return skip(name, SkipReason::Blocked(problem));
+        return skip(name, SkipReason::Blocked(Text::plain(problem).into()));
     }
     Entry::Ready(Game::Native(NativePlan::new(imported, name)))
 }
@@ -754,8 +761,8 @@ fn plan_native(
 /// the library, then the game's place in it, then the global settings.
 struct LazyLibrary<'a> {
     source: &'a HeroicSource,
-    library: OnceCell<Result<Library, String>>,
-    global: OnceCell<Result<Global, String>>,
+    library: OnceCell<Result<Library, Message>>,
+    global: OnceCell<Result<Global, Message>>,
 }
 
 impl<'a> LazyLibrary<'a> {
@@ -767,7 +774,7 @@ impl<'a> LazyLibrary<'a> {
         }
     }
 
-    fn inputs(&self, id: &str) -> Result<Inputs<'_>, String> {
+    fn inputs(&self, id: &str) -> Result<Inputs<'_>, Message> {
         let library = self
             .library
             .get_or_init(|| {
@@ -777,33 +784,35 @@ impl<'a> LazyLibrary<'a> {
                         library.entries()?;
                         Ok(library)
                     })
-                    .map_err(|error| format!("{error:#}"))
+                    .map_err(|error| Message::top_error(&error))
             })
             .as_ref()
             .map_err(Clone::clone)?;
-        library.entry(id).map_err(|error| format!("{error:#}"))?;
+        library
+            .entry(id)
+            .map_err(|error| Message::top_error(&error))?;
         let global = self
             .global
             .get_or_init(|| {
                 self.source
                     .read_global()
-                    .map_err(|error| format!("{error:#}"))
+                    .map_err(|error| Message::top_error(&error))
             })
             .as_ref()
             .map_err(Clone::clone)?;
         Ok(Inputs { library, global })
     }
 
-    fn inspect(&self, id: &str) -> Result<HeroicImport, String> {
+    fn inspect(&self, id: &str) -> Result<HeroicImport, Message> {
         self.source
             .inspect_in(self.inputs(id)?, id)
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| Message::top_error(&error))
     }
 
-    fn inspect_native(&self, id: &str) -> Result<HeroicNativeImport, String> {
+    fn inspect_native(&self, id: &str) -> Result<HeroicNativeImport, Message> {
         self.source
             .inspect_native_in(self.inputs(id)?, id)
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| Message::top_error(&error))
     }
 }
 
@@ -840,7 +849,7 @@ fn plan_windows(
         return skip(
             default,
             candidate.title.clone(),
-            SkipReason::Blocked(issue.message.clone()),
+            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
         );
     }
     let imported = match library.inspect(&candidate.id) {
@@ -889,7 +898,11 @@ fn plan_windows(
     ) {
         Ok(plan) => plan,
         Err(error) => {
-            return skip(default, title, SkipReason::Unreadable(format!("{error:#}")));
+            return skip(
+                default,
+                title,
+                SkipReason::Unreadable(Text::plain(format!("{error:#}")).into()),
+            );
         }
     };
     plan.resolve(Policy::Defaults);
@@ -912,9 +925,13 @@ fn plan_windows(
             plan,
             missing.component,
             missing.version.clone(),
-            missing.message(),
+            Text::plain(missing.message()).into(),
         ))),
-        Err(error) => skip(name, title, SkipReason::Unavailable(format!("{error:#}"))),
+        Err(error) => skip(
+            name,
+            title,
+            SkipReason::Unavailable(Text::plain(format!("{error:#}")).into()),
+        ),
     }
 }
 

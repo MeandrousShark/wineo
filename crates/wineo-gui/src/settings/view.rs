@@ -23,7 +23,7 @@ use super::switch::switch;
 use super::{Editor, Event, Page, TargetEdit, View, tabs};
 use crate::chips::{Chips, input_style};
 use crate::fold_row::fold_row;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::panel::error_box;
 use crate::theme::Palette;
 use crate::ui::{
@@ -265,7 +265,7 @@ impl Page {
 /// An error, with Open Checkup beside it when Checkup can repair what
 /// caused it.
 fn refusal<'a>(
-    error: &'a str,
+    error: &'a Saying,
     checkup: bool,
     id: &'static str,
     palette: Palette,
@@ -1385,10 +1385,10 @@ pub(super) struct KeyRow<'a> {
     label: String,
     status: String,
     override_note: Option<String>,
-    warning: Option<String>,
-    status_error: Option<&'a str>,
+    warning: Option<Saying>,
+    status_error: Option<&'a Saying>,
     result: Option<&'a str>,
-    error: Option<&'a str>,
+    error: Option<&'a Saying>,
     hint: Option<String>,
     /// Whether a key is saved, so only the button that applies shows. None
     /// while unknown, or when a variable's key could hide a saved one,
@@ -1460,10 +1460,11 @@ fn provider_row<'a, S: KeyStatus>(
                 .status
                 .as_ref()
                 .and_then(|status| status.warning(paths))
+                .map(Into::into)
         }),
-        status_error: settings.status_error.as_deref(),
+        status_error: settings.status_error.as_ref(),
         result: settings.result.as_deref(),
-        error: settings.error.as_deref(),
+        error: settings.error.as_ref(),
         hint: parts.hint,
         saved: settings
             .status
@@ -1544,12 +1545,15 @@ impl KeyRow<'_> {
     pub(super) fn texts(&self) -> Vec<String> {
         let mut texts = vec![self.label.clone(), self.status.clone()];
         texts.extend(self.override_note.clone());
-        texts.extend(self.warning.clone());
+        texts.extend(self.warning.as_ref().map(Saying::whole));
         texts.extend(
-            [self.status_error, self.result, self.error]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned),
+            [
+                self.status_error.map(Saying::whole),
+                self.result.map(str::to_owned),
+                self.error.map(Saying::whole),
+            ]
+            .into_iter()
+            .flatten(),
         );
         texts.extend(self.busy_label());
         texts.extend(self.hint.clone());
@@ -1710,12 +1714,15 @@ pub(super) fn gog_texts(settings: &super::gog::Settings) -> Vec<String> {
             settings.status_error.is_some(),
         ),
     ];
-    texts.extend(settings.warning.clone());
+    texts.extend(settings.warning.as_ref().map(Saying::whole));
     texts.extend(
-        [&settings.status_error, &settings.result, &settings.error]
-            .into_iter()
-            .flatten()
-            .cloned(),
+        [
+            settings.status_error.as_ref().map(Saying::whole),
+            settings.result.clone(),
+            settings.error.as_ref().map(Saying::whole),
+        ]
+        .into_iter()
+        .flatten(),
     );
     texts.extend(settings.busy.map(|busy| busy.label().to_owned()));
     if settings.input_open {
@@ -2637,7 +2644,7 @@ fn add_target(
             found = found.push(muted(tr!("settings-add-no-prefix")));
         }
         Some(Scan::Failed(error)) => {
-            found = found.push(text(error.as_str()).size(13).color(palette.danger));
+            found = found.push(text(error.whole()).size(13).color(palette.danger));
         }
         Some(Scan::Programs {
             programs,
@@ -2729,7 +2736,7 @@ fn add_target(
         .style(move |_, status| input_style(palette, status));
     let mut notes: Vec<Element<'_, Message>> = Vec::new();
     if let Some(error) = &editor.add_error {
-        notes.push(text(error.as_str()).size(12).color(palette.danger).into());
+        notes.push(text(error.whole()).size(12).color(palette.danger).into());
     }
     if let Some(name) = editor.duplicate_target() {
         notes.push(
@@ -2878,7 +2885,7 @@ fn list_chips(editor: &Editor, list: List, locked: bool, palette: Palette) -> El
             List::Tags => tr!("settings-tags-placeholder"),
         }
         .into(),
-        error: list.problem(items, input),
+        error: list.problem(items, input).map(Into::into),
         on_input: Box::new(move |value| send(Event::ListInput(list, value))),
         on_add: send(Event::ListAdd(list)),
         on_remove: Box::new(move |index| send(Event::ListRemove(list, index))),

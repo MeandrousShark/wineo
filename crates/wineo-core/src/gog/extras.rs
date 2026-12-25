@@ -26,6 +26,7 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::stats::{self, Imported};
 use crate::steamgriddb::{Api, download_image};
+use crate::text::{Message, Text};
 
 #[derive(Debug, thiserror::Error)]
 pub enum ExtrasError {
@@ -81,7 +82,7 @@ pub struct Report {
     pub playtime: Option<Playtime>,
     pub art: Vec<Filled>,
     /// Anything skipped or failed, ready to show as warnings.
-    pub notes: Vec<String>,
+    pub notes: Vec<Message>,
 }
 
 impl Report {
@@ -203,22 +204,28 @@ pub fn import_with(
 
     let mut report = Report::default();
     match (session, identity) {
-        (Some(_), _) if token.is_canceled() => report.notes.push(canceled("GOG playtime")),
+        (Some(_), _) if token.is_canceled() => report
+            .notes
+            .push(Text::plain(canceled("GOG playtime")).into()),
         (Some(session), Some(identity)) => {
             playtime(paths, request, session, identity, token, &mut report)
         }
         _ => report
             .notes
-            .push("Skipped GOG playtime: not logged in to GOG.".to_owned()),
+            .push(Text::plain("Skipped GOG playtime: not logged in to GOG.").into()),
     }
     match (client, identity) {
-        (Ok(_), _) if token.is_canceled() => report.notes.push(canceled("GOG artwork")),
+        (Ok(_), _) if token.is_canceled() => report
+            .notes
+            .push(Text::plain(canceled("GOG artwork")).into()),
         (Ok(client), Some(identity)) => {
             artwork(paths, request, client, identity, token, &mut report)
         }
         // No kinds were asked for.
         (Ok(_), None) => {}
-        (Err(error), _) => report.notes.push(format!("Skipped GOG artwork: {error}.")),
+        (Err(error), _) => report
+            .notes
+            .push(Text::plain(format!("Skipped GOG artwork: {error}.")).into()),
     }
     Ok(report)
 }
@@ -236,7 +243,9 @@ fn playtime(
     // GOG's answer can't be interrupted, so a cancel that came meanwhile is
     // honored here, before anything is written.
     if token.is_canceled() {
-        report.notes.push(canceled("GOG playtime"));
+        report
+            .notes
+            .push(Text::plain(canceled("GOG playtime")).into());
         return;
     }
     let minutes = match answer {
@@ -244,13 +253,13 @@ fn playtime(
         Ok(None) => {
             report
                 .notes
-                .push(format!("GOG has no playtime for {}.", request.title));
+                .push(Text::plain(format!("GOG has no playtime for {}.", request.title)).into());
             return;
         }
         Err(error) => {
             report
                 .notes
-                .push(format!("Couldn't import GOG playtime: {error}"));
+                .push(Text::plain(format!("Couldn't import GOG playtime: {error}")).into());
             return;
         }
     };
@@ -260,23 +269,31 @@ fn playtime(
     else {
         report
             .notes
-            .push("Couldn't import GOG playtime: the total is out of range.".to_owned());
+            .push(Text::plain("Couldn't import GOG playtime: the total is out of range.").into());
         return;
     };
     match raise_baseline(paths, request.name, gog_seconds, identity, token) {
         Ok(Ok(playtime)) => report.playtime = Some(playtime),
-        Err(_) if token.is_canceled() => report.notes.push(canceled("GOG playtime")),
-        Ok(Err(Currency::LibraryUnreadable)) => report.notes.push(format!(
-            "Skipped GOG playtime: library.toml can't be read, so {} couldn't be checked.",
-            request.name
-        )),
-        Ok(Err(_)) => report.notes.push(format!(
-            "Skipped GOG playtime: {} changed while it was being fetched.",
-            request.name
-        )),
+        Err(_) if token.is_canceled() => report
+            .notes
+            .push(Text::plain(canceled("GOG playtime")).into()),
+        Ok(Err(Currency::LibraryUnreadable)) => report.notes.push(
+            Text::plain(format!(
+                "Skipped GOG playtime: library.toml can't be read, so {} couldn't be checked.",
+                request.name
+            ))
+            .into(),
+        ),
+        Ok(Err(_)) => report.notes.push(
+            Text::plain(format!(
+                "Skipped GOG playtime: {} changed while it was being fetched.",
+                request.name
+            ))
+            .into(),
+        ),
         Err(error) => report
             .notes
-            .push(format!("Couldn't save GOG playtime: {error}")),
+            .push(Text::plain(format!("Couldn't save GOG playtime: {error}")).into()),
     }
 }
 
@@ -298,7 +315,7 @@ fn raise_baseline(
     let _lock = Locks::new(paths).config(&paths.environment_config(name))?;
     // A cancel that came while waiting for the lock still writes nothing.
     if token.is_canceled() {
-        return Err(crate::Error::Canceled("playtime import"));
+        return Err(crate::Error::Canceled(crate::error::Work::PlaytimeImport));
     }
     match identity.is_current(paths, name) {
         Currency::Current => {}
@@ -311,7 +328,7 @@ fn raise_baseline(
     crate::art::test_hook("extras.raise_baseline");
     // The last check, right before the append.
     if token.is_canceled() {
-        return Err(crate::Error::Canceled("playtime import"));
+        return Err(crate::Error::Canceled(crate::error::Work::PlaytimeImport));
     }
     if after_seconds > before_seconds {
         stats::set_imported(
@@ -349,7 +366,7 @@ fn artwork(
             Ok(Some(_)) => {}
             Err(error) => report
                 .notes
-                .push(format!("Skipped {kind} artwork: {error}")),
+                .push(Text::plain(format!("Skipped {kind} artwork: {error}")).into()),
         }
     }
     if missing.is_empty() {
@@ -361,14 +378,16 @@ fn artwork(
         Err(error) => {
             report
                 .notes
-                .push(format!("Couldn't get GOG artwork: {error}"));
+                .push(Text::plain(format!("Couldn't get GOG artwork: {error}")).into());
             return;
         }
     };
     let mut lacking = Vec::new();
     for kind in missing {
         if token.is_canceled() {
-            report.notes.push(canceled(&format!("{kind} artwork")));
+            report
+                .notes
+                .push(Text::plain(canceled(&format!("{kind} artwork"))).into());
             continue;
         }
         let Some(url) = link(&links, kind) else {
@@ -377,7 +396,9 @@ fn artwork(
         };
         match store(paths, request, kind, url, identity, token) {
             Err(_) if token.is_canceled() => {
-                report.notes.push(canceled(&format!("{kind} artwork")));
+                report
+                    .notes
+                    .push(Text::plain(canceled(&format!("{kind} artwork"))).into());
             }
             Ok(true) => report.art.push(Filled {
                 kind,
@@ -387,7 +408,7 @@ fn artwork(
             Ok(false) => {}
             Err(error) => report
                 .notes
-                .push(format!("Couldn't fetch GOG {kind} artwork: {error}")),
+                .push(Text::plain(format!("Couldn't fetch GOG {kind} artwork: {error}")).into()),
         }
     }
     steamgriddb(paths, request, &lacking, identity, token, report);
@@ -504,7 +525,7 @@ pub(crate) fn fill_from_steamgriddb(
     identity: EnvironmentIdentity,
     token: &Token,
     filled: &mut Vec<Filled>,
-    notes: &mut Vec<String>,
+    notes: &mut Vec<Message>,
 ) {
     if kinds.is_empty() {
         return;
@@ -513,14 +534,14 @@ pub(crate) fn fill_from_steamgriddb(
     // otherwise be reported instead of the cancel.
     if token.is_canceled() {
         for kind in kinds {
-            notes.push(canceled(&format!("{kind} artwork")));
+            notes.push(Text::plain(canceled(&format!("{kind} artwork"))).into());
         }
         return;
     }
     let name = lookup.name;
     let title = lookup.title;
     let api = Api::new(lookup.transport, lookup.key);
-    let mut note = |text: String| notes.push(text);
+    let mut note = |text: String| notes.push(Text::plain(text).into());
     let game = match art::saved_game(paths, name) {
         Ok(Some(game)) => game,
         Ok(None) => {

@@ -1,5 +1,6 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
+use wineo_core::text::Text;
 
 use wineo_core::config::GlobalConfig;
 use wineo_core::paths::Paths;
@@ -7,7 +8,7 @@ use wineo_core::steam_install::{self, Action, End, Follow, Outcome, Update};
 
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 #[derive(clap::Args)]
@@ -31,7 +32,7 @@ pub fn act(paths: &Paths, name: &str, follow: bool, action: Action) -> anyhow::R
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
     match outcome.note() {
-        Some(note) => println!("{note}"),
+        Some(note) => println!("{}", language::text(&note)),
         None if !follow => match action {
             Action::Install => println!("{}", tr!("install-asked", name = name)),
             Action::Uninstall => println!("{}", tr!("uninstall-asked", name = name)),
@@ -112,7 +113,10 @@ fn line(action: Action, title: &str, update: &Update) -> Option<String> {
             None => tr!("install-progress", title = title),
         }),
         Update::Uninstalling => Some(tr!("uninstall-progress", title = title)),
-        Update::Unreadable(reason) => Some(tr!("install-unreadable", reason = reason.as_str())),
+        Update::Unreadable(reason) => Some(
+            language::message(&reason.clone().into())
+                .within(|reason| tr!("install-unreadable", reason = reason)),
+        ),
         Update::Finished | Update::SteamCanceled => None,
     }
 }
@@ -130,7 +134,7 @@ struct Screen {
 struct Key {
     kind: std::mem::Discriminant<Update>,
     percent: Option<u8>,
-    reason: Option<String>,
+    reason: Option<Text>,
 }
 
 impl Screen {

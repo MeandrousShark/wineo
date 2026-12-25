@@ -3,6 +3,8 @@
 //! wineo checks what it did, as an install does.
 
 use std::process::ExitCode;
+use wineo_core::text::Message;
+use wineo_core::text::Worded;
 
 use serde_json::{Value, json};
 use wineo_core::config::GlobalConfig;
@@ -15,13 +17,14 @@ use wineo_core::epic::update::{
 use wineo_core::paths::Paths;
 
 use super::Args;
-use crate::commands::gog_support::{update_label, warn};
+use crate::commands::gog_support::hinted;
+use crate::commands::gog_support::{update_label, warn, warn_core};
 use crate::commands::import_epic::install::{Progress, stall};
 use crate::commands::import_epic::setup::{self, Found};
 use crate::commands::import_epic::{self, list};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Reply, terminal};
 use crate::style;
 
@@ -60,26 +63,26 @@ pub(super) fn has_games(paths: &Paths) -> anyhow::Result<bool> {
 pub(super) fn offered(
     paths: &Paths,
     refresh: bool,
-) -> anyhow::Result<(Result<Owned, String>, list::Warnings)> {
+) -> anyhow::Result<(Result<Owned, Message>, list::Warnings)> {
     let global = GlobalConfig::load(paths)?;
     let mut warnings = Vec::new();
     let found = match setup::find(paths, &global) {
         Ok(found) => found,
         Err(error) if stopped(&error) => return Err(error),
-        Err(error) => return Ok((Err(format!("{error:#}")), warnings)),
+        Err(error) => return Ok((Err(Message::of(&error)), warnings)),
     };
     let owned = match found {
         Found::Usable(legendary) => match list::load(&legendary, refresh) {
             Ok(owned) => Ok(owned),
             Err(error) if stopped(&error) => return Err(error),
-            Err(error) => Err(format!("{error:#}")),
+            Err(error) => Err(Message::of(&error)),
         },
         Found::Unusable { missing } => match wineo_core::epic::owned::cached(paths) {
             Some(owned) => {
                 warnings.push(list::saved_list_warning(missing.as_ref()));
                 Ok(owned)
             }
-            None => Err(list::not_listed(missing.as_ref()).to_string()),
+            None => Err(Message::top_error(&list::not_listed(missing.as_ref()))),
         },
     };
     if let Ok(owned) = &owned {
@@ -87,21 +90,21 @@ pub(super) fn offered(
             owned
                 .warning
                 .iter()
-                .map(|warning| (warning.clone(), warning.clone())),
+                .map(|warning| (warning.to_string(), language::message(warning).whole())),
         );
     }
     Ok((owned, warnings))
 }
 
 /// Every Epic game's status against `offered`.
-pub(super) fn check_all(paths: &Paths, offered: &Result<Owned, String>) -> anyhow::Result<Batch> {
-    core_update::check_all(paths, offered.as_ref().map_err(String::as_str))
+pub(super) fn check_all(paths: &Paths, offered: &Result<Owned, Message>) -> anyhow::Result<Batch> {
+    core_update::check_all(paths, offered.as_ref())
 }
 
 /// `wineo update --check NAME` for an Epic game. A failure is the error.
 pub(super) fn check_one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
     let (offered, warnings) = offered(paths, args.refresh)?;
-    let status = core_update::check(paths, name, offered.as_ref().map_err(String::as_str))?;
+    let status = core_update::check(paths, name, offered.as_ref())?;
     for (_, shown) in &warnings {
         warn(shown);
     }
@@ -178,7 +181,7 @@ pub(super) fn table_row(status: &Status) -> [String; 4] {
 pub(super) fn notes(status: &Status) -> Vec<String> {
     let mut notes = Vec::new();
     if let Some(reason) = &status.reason {
-        notes.push(format!("  {reason}"));
+        notes.push(format!("  {}", language::message(reason).whole()));
     }
     if let (Some(work), Some(command)) = (status.unfinished, status.finish_command()) {
         notes.push(format!("  {}", finish_line(work, &command)));
@@ -306,7 +309,7 @@ pub(super) fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<Exit
             setup::obtain(paths, &global, &import_args(args))?.expect("only a dry run stops");
         let owned = list::load(&legendary, args.refresh)?;
         if let Some(warning) = &owned.warning {
-            warn(warning);
+            warn_core(warning);
         }
         (Some(legendary), owned)
     };
@@ -341,8 +344,8 @@ pub(super) fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<Exit
 pub(super) struct All {
     pub ready: Vec<Plan>,
     pub skipped: Vec<String>,
-    pub failures: Vec<(String, String)>,
-    pub warnings: Vec<String>,
+    pub failures: Vec<(String, Worded)>,
+    pub warnings: Vec<Message>,
     legendary: Option<Box<Legendary>>,
 }
 
@@ -356,7 +359,7 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
     if games.is_empty() {
         return Ok(all);
     }
-    let fail_all = |all: &mut All, message: String| {
+    let fail_all = |all: &mut All, message: Worded| {
         for (name, _) in &games {
             all.failures.push((name.clone(), message.clone()));
         }
@@ -367,7 +370,7 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
             Ok(None) => return Ok(all),
             Err(error) if stopped(&error) => return Err(error),
             Err(error) => {
-                fail_all(&mut all, format!("{error:#}"));
+                fail_all(&mut all, language::error(&error));
                 return Ok(all);
             }
         }
@@ -386,7 +389,7 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
             }
             Err(error) if stopped(&error) => return Err(error),
             Err(error) => {
-                fail_all(&mut all, format!("{error:#}"));
+                fail_all(&mut all, language::error(&error));
                 return Ok(all);
             }
         }
@@ -394,7 +397,8 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
     all.warnings.extend(owned.warning.iter().cloned());
     let batch = core_update::check_all(paths, Ok(&owned))?;
     for error in batch.errors {
-        all.failures.push((error.environment, error.message));
+        all.failures
+            .push((error.environment, language::message(&error.message)));
     }
     for status in &batch.statuses {
         let name = &status.environment;
@@ -413,11 +417,9 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
             None if status.applicable => {}
             None => {
                 if let Some(reason) = &status.reason {
-                    all.skipped.push(tr!(
-                        "update-skipped",
-                        name = name.as_str(),
-                        reason = reason.as_str()
-                    ));
+                    all.skipped.push(language::message(reason).within(|reason| {
+                        tr!("update-skipped", name = name.as_str(), reason = reason)
+                    }));
                 }
                 continue;
             }
@@ -425,7 +427,7 @@ pub(super) fn plan_all(paths: &Paths, args: &Args) -> anyhow::Result<All> {
         match core_update::plan(paths, name, Some(&owned), false) {
             Ok(Planned::Ready(plan)) => all.ready.push(*plan),
             Ok(Planned::UpToDate) => {}
-            Err(error) => all.failures.push((name.clone(), format!("{error:#}"))),
+            Err(error) => all.failures.push((name.clone(), language::error(&error))),
         }
     }
     Ok(all)
@@ -548,16 +550,7 @@ fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<Up
         Err(error) => match left {
             Some(work) => {
                 let command = core_update::finish_command(plan.environment(), "", work);
-                let message = format!("{error:#}");
-                if message.contains(&command) {
-                    return Err(error);
-                }
-                let sep = if message.ends_with('.') { "" } else { "." };
-                Err(anyhow::anyhow!(tr!(
-                    "gog-finish-hint",
-                    message = format!("{message}{sep}"),
-                    command = command
-                )))
+                Err(hinted(error, command))
             }
             None => Err(error),
         },
@@ -591,7 +584,9 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
     if updated.program_changed {
         // The entry's window class and icon come from the program.
         if let Err(error) = crate::commands::art::apply_desktop(paths, &updated.environment) {
-            warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+            warn(
+                language::error(&error).within(|error| tr!("update-desktop-failed", error = error)),
+            );
         }
     }
     if updated.program_changed
@@ -612,6 +607,6 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
         );
     }
     for warning in &updated.warnings {
-        warn(warning);
+        warn_core(warning);
     }
 }

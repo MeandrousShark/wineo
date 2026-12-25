@@ -43,7 +43,7 @@ fn a_poster_that_cant_be_stored_is_a_note() {
     fs::create_dir(home.paths.global_config()).unwrap();
     let error = wineo_core::config::GlobalConfig::load(&home.paths).unwrap_err();
     assert_eq!(
-        home.fixed(poster_failed(error)),
+        home.fixed(poster_failed(&error)),
         "Heroic poster: failed to read /CONFIG/config.toml"
     );
 }
@@ -53,11 +53,17 @@ fn heroics_playtime_says_why_it_wasnt_kept() {
     let note = |playtime| playtime_note(&playtime).map(|note| note.to_string());
     assert_eq!(note(Playtime::Imported), None);
     assert_eq!(
-        note(Playtime::Unreadable("one: two".into())).unwrap(),
+        note(Playtime::Unreadable(
+            wineo_core::text::Text::plain("one: two").into()
+        ))
+        .unwrap(),
         "Heroic playtime could not be read: one: two"
     );
     assert_eq!(
-        note(Playtime::NotRecorded("one: two".into())).unwrap(),
+        note(Playtime::NotRecorded(
+            wineo_core::text::Text::plain("one: two").into()
+        ))
+        .unwrap(),
         "Heroic playtime could not be recorded: one: two"
     );
 }

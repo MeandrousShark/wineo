@@ -64,7 +64,7 @@ fn cleanup_in_steps<'scope>(
     steps: std::sync::mpsc::Sender<&'static str>,
 ) -> (
     std::sync::mpsc::Sender<()>,
-    std::thread::ScopedJoinHandle<'scope, Vec<String>>,
+    std::thread::ScopedJoinHandle<'scope, Vec<Message>>,
 ) {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let handle = scope.spawn(move || {
@@ -2275,6 +2275,7 @@ fn cleanup_keeps_packages_while_a_state_cant_be_read() {
     assert_eq!(cached(&fx, RIMWORLD), 1);
     assert!(
         warnings[0]
+            .to_string()
             .starts_with("Kept the downloaded GOG packages in case another game needs them: "),
         "{warnings:?}"
     );

@@ -19,6 +19,7 @@ use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::runners::Runners;
+use crate::text::Text;
 
 use super::SkipReason;
 
@@ -189,7 +190,7 @@ pub struct Options {
 #[derive(Debug, thiserror::Error)]
 pub enum PlanError {
     #[error("invalid environment name: {0}")]
-    InvalidName(String),
+    InvalidName(Text),
     #[error("Executable path cannot be empty")]
     EmptyExecutable,
     #[error("{0}")]
@@ -479,7 +480,9 @@ impl GamePlan {
                 && finding.issue.kind == HeroicIssueKind::Invalid
                 && finding.issue.field.as_deref() != Some("launcherArgs")
         }) {
-            return Some(SkipReason::Blocked(finding.issue.message.clone()));
+            return Some(SkipReason::Blocked(
+                Text::plain(finding.issue.message.clone()).into(),
+            ));
         }
         if self.findings.iter().any(|finding| {
             finding.is_active() && finding.issue.field.as_deref() == Some("launcherArgs")
@@ -488,7 +491,7 @@ impl GamePlan {
         }
         self.blocking()
             .next()
-            .map(|finding| SkipReason::Blocked(finding.issue.message.clone()))
+            .map(|finding| SkipReason::Blocked(Text::plain(finding.issue.message.clone()).into()))
     }
 
     /// What's worth knowing before applying, in the order to show it.

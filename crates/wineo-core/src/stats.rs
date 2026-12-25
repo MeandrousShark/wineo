@@ -25,7 +25,7 @@ use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runtime::{Runtime, State};
 use crate::steam;
-use crate::text::Text;
+use crate::text::{Message, Text};
 use crate::time::{LocalZone, Zone};
 
 /// How a session came to an end.
@@ -159,7 +159,7 @@ pub struct Log {
     pub imported: Option<Imported>,
     /// One message per line that was skipped, so a torn last line never loses
     /// the rest of the log.
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 /// Reads and parses the log at `path`. A missing file reads as empty.
@@ -181,11 +181,14 @@ fn parse(path: &Path, text: &str) -> Log {
         match serde_json::from_str::<Line>(line) {
             Ok(Line::Session(session)) => log.sessions.push(session),
             Ok(Line::Imported(ImportedLine { imported })) => log.imported = Some(imported),
-            Err(err) => log.warnings.push(format!(
-                "skipping unreadable line {} in {}: {err}",
-                number + 1,
-                path.display()
-            )),
+            Err(err) => log.warnings.push(
+                Text::plain(format!(
+                    "skipping unreadable line {} in {}: {err}",
+                    number + 1,
+                    path.display()
+                ))
+                .into(),
+            ),
         }
     }
     log
@@ -324,7 +327,7 @@ impl Source {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OverviewError {
     pub name: String,
-    pub message: String,
+    pub message: Message,
 }
 
 /// Every readable environment's playtime and the totals for a library view.
@@ -342,7 +345,7 @@ pub struct Overview {
     pub steam_games: usize,
     /// Steam games whose playtime could not be read.
     pub unknown_steam_games: usize,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     pub errors: Vec<OverviewError>,
     pub now: Timestamp,
     pub tz: LocalZone,
@@ -423,7 +426,7 @@ fn overview_inner(
                 Err(err) => {
                     rows.errors.push(OverviewError {
                         name,
-                        message: format!("{:#}", anyhow::Error::from(err)),
+                        message: Message::of_error(&err),
                     });
                     continue;
                 }
@@ -447,7 +450,7 @@ struct Rows<'a> {
     tz: LocalZone,
     rows: Vec<(String, Summary)>,
     tags: BTreeMap<String, Vec<String>>,
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     errors: Vec<OverviewError>,
 }
 
@@ -503,7 +506,7 @@ impl<'a> Rows<'a> {
             }
             Err(err) => self.errors.push(OverviewError {
                 name,
-                message: format!("{:#}", anyhow::Error::from(err)),
+                message: Message::of_error(&err),
             }),
         }
     }
@@ -786,7 +789,7 @@ pub fn summary(
     name: &str,
     now: Timestamp,
     tz: &dyn Zone,
-) -> Result<(Summary, Vec<String>)> {
+) -> Result<(Summary, Vec<Message>)> {
     let (summary, _, warnings) = summary_with_log(paths, name, now, tz)?;
     Ok((summary, warnings))
 }
@@ -799,7 +802,7 @@ pub(crate) fn summary_for_config(
     config: &crate::config::EnvironmentConfig,
     now: Timestamp,
     tz: &dyn Zone,
-) -> Result<(Summary, Vec<String>)> {
+) -> Result<(Summary, Vec<Message>)> {
     let (summary, _, warnings) =
         summary_of(paths, name, Some(config), &SteamFiles::new(paths), now, tz)?;
     Ok((summary, warnings))
@@ -811,7 +814,7 @@ pub fn summary_with_log(
     name: &str,
     now: Timestamp,
     tz: &dyn Zone,
-) -> Result<(Summary, Option<Log>, Vec<String>)> {
+) -> Result<(Summary, Option<Log>, Vec<Message>)> {
     let config = lenient_config(paths, name);
     summary_of(
         paths,
@@ -845,7 +848,7 @@ fn summary_of(
     steam: &SteamFiles<'_>,
     now: Timestamp,
     tz: &dyn Zone,
-) -> Result<(Summary, Option<Log>, Vec<String>)> {
+) -> Result<(Summary, Option<Log>, Vec<Message>)> {
     if let Some(summary) = steam_summary(config, steam) {
         return Ok((summary, None, Vec::new()));
     }
@@ -869,7 +872,7 @@ fn summary_cached(
     cache: &mut Cache,
     now: Timestamp,
     tz: &dyn Zone,
-) -> Result<(Summary, Vec<String>)> {
+) -> Result<(Summary, Vec<Message>)> {
     if let Some(summary) = steam_summary(config, steam) {
         return Ok((summary, Vec::new()));
     }

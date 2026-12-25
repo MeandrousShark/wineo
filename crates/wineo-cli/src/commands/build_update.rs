@@ -3,6 +3,7 @@
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
+use wineo_core::text::Message;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use serde::Serialize;
@@ -14,7 +15,7 @@ use wineo_core::download::{Client, Progress, Provider};
 use wineo_core::paths::Paths;
 
 use super::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::{cancel, style, text};
 
 #[derive(clap::Args)]
@@ -119,11 +120,13 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
             // A canceled batch says so once, not once per family it skipped.
             Outcome::Failed(error) if stopped && cancel::core(error) => {}
             Outcome::Failed(error) => {
-                let message = tr!(
-                    "build-update-download-failed",
-                    name = release.installed_name.as_str(),
-                    error = format!("{error:#}")
-                );
+                let message = language::error(error).within(|error| {
+                    tr!(
+                        "build-update-download-failed",
+                        name = release.installed_name.as_str(),
+                        error = error
+                    )
+                });
                 eprintln!(
                     "{}",
                     style::error_stderr(tr!("error-line", message = message.as_str()))
@@ -267,17 +270,21 @@ fn check_failures(report: &Report) -> Vec<(&'static str, String)> {
 /// What a person reads for a family that couldn't be checked.
 fn failure_text(provider: Provider, error: &anyhow::Error) -> String {
     if error.is::<NotInstalled>() {
-        tr!(
-            "build-update-not-installed",
-            error = error.to_string(),
-            command = super::download::invocation(provider)
-        )
+        language::message(&Message::top(error)).within(|error| {
+            tr!(
+                "build-update-not-installed",
+                error = error,
+                command = super::download::invocation(provider)
+            )
+        })
     } else {
-        tr!(
-            "build-update-check-failed",
-            provider = provider.label(),
-            error = format!("{error:#}")
-        )
+        language::error(error).within(|error| {
+            tr!(
+                "build-update-check-failed",
+                provider = provider.label(),
+                error = error
+            )
+        })
     }
 }
 
@@ -401,7 +408,7 @@ fn older_builds_line(paths: &Paths, global: &GlobalConfig, updated: &[Provider])
         .iter()
         .filter(|(provider, name)| {
             uses.get(&(kind(*provider), name.clone()))
-                .is_some_and(|uses| uses.labels.is_empty())
+                .is_some_and(|uses| uses.users.is_empty())
         })
         .map(|(provider, name)| (*provider, name.as_str()))
         .collect();

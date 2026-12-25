@@ -11,7 +11,7 @@ use super::table::label_line;
 use super::{json, table};
 use wineo_core::time::{LocalZone, Zone};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text::{self, pad_left};
 use crate::words::{day_label, duration_hm};
 
@@ -73,7 +73,7 @@ fn overview(
         },
     )?;
     for warning in &overview.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     if json_output {
         let errors: Vec<CollectionError> = overview
@@ -105,7 +105,11 @@ fn overview(
         });
     }
     for error in &overview.errors {
-        eprintln!("{}", tr!("error-line", message = error.message.as_str()));
+        eprintln!(
+            "{}",
+            language::message(&error.message)
+                .within(|message| tr!("error-line", message = message))
+        );
     }
     if overview.rows.is_empty() && !tags.is_empty() {
         println!(
@@ -268,7 +272,7 @@ fn named(
     Environment::ensure_exists(paths, name)?;
     let (summary, log, warnings) = stats::summary_with_log(paths, name, now, tz)?;
     for warning in &warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     if json_output {
         let sessions_log = include_sessions
@@ -390,28 +394,34 @@ fn import_heroic(paths: &Paths) -> anyhow::Result<ExitCode> {
     for result in stats::import_heroic_all(paths, &sources)? {
         match result {
             HeroicImportResult::EnvironmentError { name, error } => {
-                let message = tr!(
-                    "stats-heroic-unreadable-environment",
-                    name = name.as_str(),
-                    error = format!("{:#}", anyhow::Error::from(error))
-                );
+                let message = language::error(&error.into()).within(|error| {
+                    tr!(
+                        "stats-heroic-unreadable-environment",
+                        name = name.as_str(),
+                        error = error
+                    )
+                });
                 eprintln!("{}", tr!("warning-line", message = message));
                 failed = true;
             }
             HeroicImportResult::PlaytimeError { name, error } => {
-                let message = tr!(
-                    "stats-heroic-unreadable-playtime",
-                    name = name.as_str(),
-                    error = format!("{:#}", anyhow::Error::from(error))
-                );
+                let message = language::error(&error.into()).within(|error| {
+                    tr!(
+                        "stats-heroic-unreadable-playtime",
+                        name = name.as_str(),
+                        error = error
+                    )
+                });
                 eprintln!("{}", tr!("warning-line", message = message));
             }
             HeroicImportResult::ImportError { name, error } => {
-                let message = tr!(
-                    "stats-heroic-import-failed",
-                    name = name.as_str(),
-                    error = format!("{:#}", anyhow::Error::from(error))
-                );
+                let message = language::error(&error.into()).within(|error| {
+                    tr!(
+                        "stats-heroic-import-failed",
+                        name = name.as_str(),
+                        error = error
+                    )
+                });
                 eprintln!("{}", tr!("warning-line", message = message));
                 failed = true;
             }

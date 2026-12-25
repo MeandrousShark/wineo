@@ -153,7 +153,7 @@ fn logged_out_or_without_legendary_it_says_why_and_shows_the_saved_list() {
     );
     assert_eq!(listing.games.len(), 5);
     let python = wineo_core::epic::Error::Python.to_string();
-    let listing = listing_from(&epic.paths, Found::Unusable(python), &Token::new()).unwrap();
+    let listing = listing_from(&epic.paths, Found::Unusable(python.into()), &Token::new()).unwrap();
     assert_eq!(
         listing.notes,
         ["Epic needs Python 3.10 or newer to run Legendary. This is the saved list."]
@@ -344,7 +344,7 @@ fn posters_come_from_epics_box_art_once_and_a_game_without_any_keeps_its_text() 
         &epic.paths,
         jobs,
         &Token::new(),
-        || Err("no network".to_owned()),
+        || Err("no network".to_owned().into()),
         |id, poster| again.push((id, poster.is_ok())),
     );
     assert!(
@@ -408,7 +408,7 @@ fn the_listings_answer_ends_its_job_even_after_a_newer_listing() {
     let _ = page.list();
     let second = page.generation;
     assert!(page.list_job.running());
-    let _ = page.update(Event::Listed(first, Err("late".to_owned())));
+    let _ = page.update(Event::Listed(first, Err("late".to_owned().into())));
     assert!(page.list_job.running(), "the newer one still runs");
     assert!(page.error.is_none(), "a stale answer shows nothing");
     let _ = page.update(Event::Listed(second, Ok(Listing::default())));
@@ -440,7 +440,7 @@ fn a_cover_that_cant_be_decoded_is_dropped_so_the_next_load_fetches_it() {
         &epic.paths,
         vec![job],
         &Token::new(),
-        || Err("no network".to_owned()),
+        || Err("no network".to_owned().into()),
         |id, poster| shown.push((id, poster.is_ok())),
     );
     assert_eq!(shown, [("AppOffline".to_owned(), false)]);
@@ -470,7 +470,7 @@ fn finish_install_from_a_card_returns_to_that_card_and_checks_it_again() {
         1,
         Box::new(epic_install::Event::Prepared(
             1,
-            Err("Not logged in.".to_owned()),
+            Err("Not logged in.".to_owned().into()),
         )),
     ));
     let _ = page.update(Event::Installing(
@@ -545,7 +545,10 @@ fn the_epic_games_page_is_all_from_catalogs() {
         let python = wineo_core::epic::Error::Python.to_string();
         for (place, found) in [
             ("without Legendary", missing),
-            ("with an unusable Python", Found::Unusable(python.clone())),
+            (
+                "with an unusable Python",
+                Found::Unusable(python.clone().into()),
+            ),
         ] {
             let listing = listing_from(&logged_out.paths, found, &Token::new()).unwrap();
             let (mut page, _) = Page::new(logged_out.paths.clone());
@@ -562,7 +565,7 @@ fn the_epic_games_page_is_all_from_catalogs() {
         let generation = failed.generation;
         // Core's refusal for a portable session.
         let refusal = wineo_core::epic::install::HOST_ONLY;
-        let _ = failed.update(Event::Listed(generation, Err(refusal.to_owned())));
+        let _ = failed.update(Event::Listed(generation, Err(refusal.to_owned().into())));
         sweep.look(
             "a list that failed",
             failed.view_at(Palette::DARK, 900.0),

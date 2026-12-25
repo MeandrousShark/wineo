@@ -20,7 +20,7 @@ use crate::import::{self, ImportProgress};
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::stats;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 use super::{GamePlan, NativePlan};
 
@@ -39,9 +39,9 @@ pub enum Playtime {
     None,
     Imported,
     /// Heroic's playtime couldn't be read. Holds why.
-    Unreadable(String),
+    Unreadable(Message),
     /// The environment's play log couldn't be written. Holds why.
-    NotRecorded(String),
+    NotRecorded(Message),
 }
 
 /// An environment that's registered, with its desktop entries still to write.
@@ -51,7 +51,7 @@ pub struct Registered {
     /// The new environment's identity, for its art step to carry.
     pub identity: Option<EnvironmentIdentity>,
     pub playtime: Playtime,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     runner: Option<Runner>,
     destination: Option<PathBuf>,
 }
@@ -218,11 +218,11 @@ pub(super) fn import_playtime(
             };
             match stats::set_imported(paths, name, imported) {
                 Ok(()) => Playtime::Imported,
-                Err(error) => Playtime::NotRecorded(format!("{:#}", anyhow::Error::from(error))),
+                Err(error) => Playtime::NotRecorded(Message::of(&error.into())),
             }
         }
         Ok(None) => Playtime::None,
-        Err(error) => Playtime::Unreadable(format!("{:#}", anyhow::Error::from(error))),
+        Err(error) => Playtime::Unreadable(Message::of(&error.into())),
     }
 }
 

@@ -62,7 +62,7 @@ fn steamgriddb_key_work_does_not_block_unrelated_saves() {
             page.generation,
             sequence,
             input_session,
-            Err("SteamGridDB rejected the key".to_owned()),
+            Err("SteamGridDB rejected the key".to_owned().into()),
         ),
     );
 
@@ -246,7 +246,9 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
             page.generation,
             sequence,
             session,
-            Err("Couldn't check the key: Steam rejected the Web API key".to_owned()),
+            Err("Couldn't check the key: Steam rejected the Web API key"
+                .to_owned()
+                .into()),
         ),
     );
     assert!(page.steam_key.busy.is_none());
@@ -1076,7 +1078,7 @@ fn saved(page: &mut Page, paths: &Paths, lines: &[&str], failed: Option<&str>) {
     page.saving = true;
     let report = Report {
         lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-        failed: failed.map(str::to_owned),
+        failed: failed.map(str::to_owned).map(Into::into),
         checkup: false,
         created: Vec::new(),
     };
@@ -1538,7 +1540,7 @@ fn a_kind_mismatch_at_save_gets_the_gui_wording() {
     };
     assert_eq!(
         load::save(&paths, "game", &edits),
-        Err(load::kind_mismatch())
+        Err(load::kind_mismatch().into())
     );
 }
 
@@ -2366,7 +2368,7 @@ fn open_global_app(paths: &Paths) -> App {
     app
 }
 
-fn steam_saved(ok: bool) -> Result<steam_key::Saved, String> {
+fn steam_saved(ok: bool) -> Result<steam_key::Saved, Saying> {
     if ok {
         Ok(steam_key::Saved {
             status: steam_key::Status {
@@ -2377,7 +2379,9 @@ fn steam_saved(ok: bool) -> Result<steam_key::Saved, String> {
             result: Some("Saved the Steam Web API key to the keyring".to_owned()),
         })
     } else {
-        Err("Couldn't check the key: Steam rejected the Web API key".to_owned())
+        Err("Couldn't check the key: Steam rejected the Web API key"
+            .to_owned()
+            .into())
     }
 }
 
@@ -2683,7 +2687,7 @@ fn failed_key_save_result_returns_with_an_empty_input_and_error() {
         generation,
         sequence,
         input_session,
-        Err("SteamGridDB rejected the key".to_owned()),
+        Err("SteamGridDB rejected the key".to_owned().into()),
     )));
     let _ = app.update(Message::Section(Section::Settings));
 
@@ -3908,9 +3912,14 @@ fn a_portable_page_refuses_desktop_entries() {
 #[test]
 fn a_save_that_fell_back_to_default_settings_says_so() {
     let applied = settings::Applied {
-        warnings: vec!["using default settings: invalid config /c.toml:\nbad".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain(
+                "using default settings: invalid config /c.toml:\nbad".to_owned(),
+            )
+            .into(),
+        ],
         desktop: vec![wineo_core::desktop::Change::Warning(
-            "again\nlater".to_owned(),
+            wineo_core::text::Text::plain("again\nlater".to_owned()).into(),
         )],
         ..Default::default()
     };

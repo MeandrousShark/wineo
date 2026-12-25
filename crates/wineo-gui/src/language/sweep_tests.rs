@@ -506,7 +506,8 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
         wineo_core::steam::AppState::Unavailable("/mnt/steam".into()),
     )
     .problem
-    .expect("core says why");
+    .expect("core says why")
+    .to_string();
     let data = [&data[..], &[unavailable.as_str()]].concat();
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();

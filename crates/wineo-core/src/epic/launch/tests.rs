@@ -352,7 +352,7 @@ fn a_cancel_is_a_canceled_launch() {
     assert!(
         matches!(
             error.downcast_ref::<crate::Error>(),
-            Some(crate::Error::Canceled("launch"))
+            Some(crate::Error::Canceled(crate::error::Work::Launch))
         ),
         "{error:#}"
     );

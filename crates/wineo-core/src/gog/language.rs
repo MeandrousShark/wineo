@@ -2,6 +2,8 @@
 //! to the installer language code GOG's product details use (`en`, `de`).
 //! State files record GOG's code, never the tag.
 
+use crate::text::Text;
+
 /// What `gog.language` is when unset.
 pub const DEFAULT: &str = "en-US";
 
@@ -98,10 +100,10 @@ pub const FORM_HINT: &str = "use a locale tag like en-US";
 /// with a 2 or 3 letter language and no repeated variant or extension
 /// singleton. Which languages exist is not checked, since GOG decides what it
 /// offers.
-pub fn validate(tag: &str) -> Result<(), String> {
+pub fn validate(tag: &str) -> Result<(), Text> {
     parse(tag)
         .map(drop)
-        .ok_or_else(|| format!("Invalid gog.language: {FORM_HINT}."))
+        .ok_or_else(|| Text::plain(format!("Invalid gog.language: {FORM_HINT}.")))
 }
 
 /// Tags where GOG's code isn't the lowercase language subtag, as
@@ -122,7 +124,7 @@ const GOG_CODES: &[(&str, Option<&str>, &str)] = &[
 ];
 
 /// GOG's installer language code for a locale tag, case-insensitively.
-pub fn installer_code(tag: &str) -> Result<String, String> {
+pub fn installer_code(tag: &str) -> Result<String, Text> {
     validate(tag)?;
     let tag = parse(tag).expect("validated above");
     let found = GOG_CODES.iter().find(|(language, region, _)| {

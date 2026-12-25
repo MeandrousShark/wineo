@@ -370,7 +370,7 @@ fn hooks_cancel_escalates_when_process_inspection_is_unknown() {
         // Killed, but with nothing to inspect it can't be called stopped.
         let unconfirmed = wait_for_exit(&spawned.child, &token, timeout, |_| None);
         assert!(
-            matches!(&unconfirmed, Err(Error::Unsettled(message)) if message == UNCONFIRMED),
+            matches!(&unconfirmed, Err(Error::Unsettled(message)) if *message == UNCONFIRMED),
             "{unconfirmed:?}"
         );
         let status = spawned.child.wait().unwrap();
@@ -473,7 +473,7 @@ fn hooks_already_canceled_token_starts_nothing() {
             Duration::ZERO,
             Output::Inherit
         ),
-        Err(Error::Canceled("hook"))
+        Err(Error::Canceled(crate::error::Work::Hook))
     ));
     assert!(!root.path().join("started").exists());
 }
@@ -722,7 +722,7 @@ fn a_started_hook_that_gave_up_is_dropped_without_another_wait() {
     let stopped = running.stop(Duration::from_secs(30), true, || false);
     let elapsed = started.elapsed();
     assert!(
-        matches!(&stopped, Err(Error::Unsettled(message)) if message == STARTED_UNCONFIRMED),
+        matches!(&stopped, Err(Error::Unsettled(message)) if *message == STARTED_UNCONFIRMED),
         "{stopped:?}"
     );
     // Two bounds and their polling. A third would take ten seconds more, so

@@ -263,8 +263,11 @@ fn every_step_sits_inside_the_dialog_padding() {
     let failure = Failure {
         app_id: "12210".to_owned(),
         name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
-        reason: "Steam no longer lists the install folder for this game, so it can't be imported"
-            .to_owned(),
+        reason: wineo_core::text::Text::plain(
+            "Steam no longer lists the install folder for this game, so it can't be imported"
+                .to_owned(),
+        )
+        .into(),
     };
     page.review = Some(Review {
         ready: Vec::new(),
@@ -276,7 +279,12 @@ fn every_step_sits_inside_the_dialog_padding() {
         total: 3,
         already: vec!["portal-2".to_owned()],
         failures: vec![failure],
-        warnings: vec!["Desktop entry: the menu folder couldn't be written".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain(
+                "Desktop entry: the menu folder couldn't be written".to_owned(),
+            )
+            .into(),
+        ],
         canceled: true,
     });
     // The smallest dialog the window allows, a small one, and the widest.
@@ -535,7 +543,7 @@ fn summary_keeps_apply_time_skips_out_of_the_total() {
         failures: vec![Failure {
             app_id: "3".to_owned(),
             name: "gamma".to_owned(),
-            reason: "broken manifest".to_owned(),
+            reason: wineo_core::text::Text::plain("broken manifest".to_owned()).into(),
         }],
         ..Report::default()
     };
@@ -718,7 +726,9 @@ fn a_failed_fetch_without_a_cache_lists_installed_games_and_says_why() {
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Couldn't get owned games: can't reach Steam".to_owned()
+            "Couldn't get owned games: can't reach Steam"
+                .to_owned()
+                .into()
         ))
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -741,14 +751,16 @@ fn refresh_forces_a_fetch_and_falls_back_to_the_cache() {
     assert!(page.owned_loading);
     assert_ne!(page.owned_generation, first);
     // An answer from before the refresh can't land on top of it.
-    let _ = page.update(Event::OwnedListed(first, Err("stale".to_owned())));
+    let _ = page.update(Event::OwnedListed(first, Err("stale".to_owned().into())));
     assert!(page.owned_loading);
     let result = load_owned(&paths, true, owned_with_key(true));
     let _ = page.update(Event::OwnedListed(page.owned_generation, result));
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Couldn't refresh owned games: can't reach Steam".to_owned()
+            "Couldn't refresh owned games: can't reach Steam"
+                .to_owned()
+                .into()
         ))
     );
     let games = &page.listing.as_ref().unwrap().games;
@@ -767,7 +779,9 @@ fn several_accounts_with_none_most_recent_show_that_error() {
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Steam doesn't say which account was used last".to_owned()
+            "Steam doesn't say which account was used last"
+                .to_owned()
+                .into()
         ))
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -968,7 +982,7 @@ fn a_banner_review_whose_games_are_gone_says_so() {
 }
 
 /// What the page's listing task would answer.
-fn page_listing(paths: &Paths, page: &Page) -> Result<Listing, String> {
+fn page_listing(paths: &Paths, page: &Page) -> Result<Listing, Saying> {
     load_listing_only(paths, page.only.as_deref())
 }
 
@@ -987,7 +1001,7 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
     let failure = Failure {
         app_id: "12210".to_owned(),
         name: "alpha".to_owned(),
-        reason: "Steam no longer lists it".to_owned(),
+        reason: wineo_core::text::Text::plain("Steam no longer lists it".to_owned()).into(),
     };
     page.review = Some(Review {
         ready: Vec::new(),
@@ -1085,7 +1099,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
         let failure = Failure {
             app_id: "12210".to_owned(),
             name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
-            reason: reason.to_owned(),
+            reason: wineo_core::text::Text::plain(reason.to_owned()).into(),
         };
         page.review = Some(Review {
             ready: Vec::new(),
@@ -1097,7 +1111,12 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             total: 3,
             already: vec!["portal-2".to_owned()],
             failures: vec![failure],
-            warnings: vec!["Desktop entry: the menu folder couldn't be written".to_owned()],
+            warnings: vec![
+                wineo_core::text::Text::plain(
+                    "Desktop entry: the menu folder couldn't be written".to_owned(),
+                )
+                .into(),
+            ],
             canceled: true,
         });
         for step in [

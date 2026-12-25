@@ -9,7 +9,7 @@ use wineo_core::config::{self, EnvironmentConfig, HooksSetting, Kind, Target};
 use wineo_core::gamescope::{self, GamescopeSetting};
 use wineo_core::{name, targets, winpath};
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 
 /// The on/off launch settings an environment can override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +282,7 @@ impl List {
             List::Tags => config::validate_tags(&all),
         }
         .err()
+        .map(|text| language::text(&text))
     }
 }
 
@@ -301,7 +302,7 @@ pub(crate) fn env_problem(key: &str, value: &str, wine: bool, others: &[&str]) -
     if let Err(error) =
         config::validate_env_key(key, wine).and_then(|()| config::validate_env_var(key, value))
     {
-        return Some(error);
+        return Some(language::text(&error));
     }
     others
         .contains(&key)
@@ -1002,7 +1003,9 @@ impl Form {
             return Some(vkd3d_needs_dxvk());
         }
         if let Some(Some(title)) = self.title_edit() {
-            return wineo_core::config::normalize_title(&title).err();
+            return wineo_core::config::normalize_title(&title)
+                .err()
+                .map(|text| language::text(&text));
         }
         None
     }
@@ -1194,7 +1197,10 @@ impl Form {
             return None;
         }
         if let Some(reason) = name::problem(name) {
-            return Some(tr!("settings-target-invalid-name", reason = reason));
+            return Some(tr!(
+                "settings-target-invalid-name",
+                reason = language::text(&reason)
+            ));
         }
         if self.draft.targets.contains_key(name) {
             return Some(tr!("settings-target-exists", name = name));
@@ -1216,12 +1222,12 @@ impl Form {
             self.draft.targets.contains_key(taken) || self.loaded.targets.contains_key(taken)
         })
     }
-    pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), String> {
+    pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), Saying> {
         if name.is_empty() {
-            return Err(tr!("settings-target-enter-name"));
+            return Err(tr!("settings-target-enter-name").into());
         }
         if let Some(problem) = self.new_target_problem(name) {
-            return Err(problem);
+            return Err(problem.into());
         }
         self.draft.targets.insert(name.to_owned(), values);
         Ok(())
@@ -1240,11 +1246,11 @@ impl Form {
         &mut self,
         component: Component,
         build: Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Saying> {
         let draft = &mut self.draft;
         match component {
             Component::Dxvk if build.is_none() && draft.vkd3d.is_some() => {
-                return Err(vkd3d_needs_dxvk());
+                return Err(vkd3d_needs_dxvk().into());
             }
             Component::Dxvk => draft.dxvk = build,
             Component::Vkd3d => draft.vkd3d = build,
@@ -1252,9 +1258,9 @@ impl Form {
         Ok(())
     }
     /// Unsets a build, which is all a Proton environment can do with one.
-    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), String> {
+    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), Saying> {
         match component {
-            Component::Dxvk if self.draft.vkd3d.is_some() => Err(remove_vkd3d_first()),
+            Component::Dxvk if self.draft.vkd3d.is_some() => Err(remove_vkd3d_first().into()),
             Component::Dxvk => {
                 self.draft.dxvk = None;
                 Ok(())

@@ -578,7 +578,7 @@ fn a_name_over_the_title_limit_is_refused_until_it_is_shortened() {
     // Create stays off with the reason beside it.
     let task = page.update(Event::Settled(page.check_sequence));
     assert!(is_none(task));
-    let refused = Err(Hold::Problem(Problem::Error(message.clone())));
+    let refused = Err(Hold::Problem(Problem::Error(message.clone().into())));
     assert_eq!(page.checked().map(|_| ()), refused);
     let _ = page.update(Event::Create);
     assert_eq!(page.stage, Stage::Details);
@@ -814,7 +814,7 @@ fn a_failed_installer_still_offers_what_it_installed() {
     assert!(
         report
             .notes
-            .contains(&"Installer reported an error (code 3)".to_owned()),
+            .contains(&"Installer reported an error (code 3)".to_owned().into()),
         "{:?}",
         report.notes
     );
@@ -835,9 +835,11 @@ fn a_canceled_installer_skips_the_programs_and_points_to_settings() {
     assert!(!report.offer_programs, "{:?}", report.notes);
     assert!(report.programs.is_empty());
     assert!(
-        report
-            .notes
-            .contains(&"Installer canceled. Add a target in Settings.".to_owned()),
+        report.notes.contains(
+            &"Installer canceled. Add a target in Settings."
+                .to_owned()
+                .into()
+        ),
         "{:?}",
         report.notes
     );
@@ -1014,7 +1016,7 @@ fn a_late_answer_to_the_offer_always_rechecks_the_summary() {
     // A reply from an earlier answer is ignored.
     let _ = page.update(Event::Offered(
         page.offer_sequence.wrapping_sub(1),
-        Err("old".to_owned()),
+        Err("old".to_owned().into()),
     ));
     assert!(page.error.is_none());
 }
@@ -1332,7 +1334,7 @@ fn back_is_at_the_top_and_create_is_pinned_at_the_bottom_with_its_reason() {
         "{}/prefixes/test-game is occupied and is not a compatible prefix",
         "/a-very-long-folder-name".repeat(6)
     );
-    occupied.summary.as_mut().unwrap().found = Err(Problem::Error(error.clone()));
+    occupied.summary.as_mut().unwrap().found = Err(Problem::Error(error.clone().into()));
     let mut pages = Vec::from(pages);
     // The strip cuts it; the Summary has all of it.
     let pinned = cut(error.clone());
@@ -1535,7 +1537,10 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
             identity,
         });
         if token.is_canceled() {
-            return Fetched::answer(Err(FetchError::Other("canceled".to_owned())), identity);
+            return Fetched::answer(
+                Err(FetchError::Other("canceled".to_owned().into())),
+                identity,
+            );
         }
         Fetched::answer(answer.clone(), identity)
     });
@@ -1678,7 +1683,7 @@ fn skip_back_and_esc_cancel_the_fetch_and_land_on_finished() {
         let report = page.report.as_ref().unwrap();
         assert_eq!(report.art_error, None, "{how}");
         assert!(
-            report.notes.contains(&"Artwork skipped".to_owned()),
+            report.notes.contains(&"Artwork skipped".to_owned().into()),
             "{how}: {:?}",
             report.notes
         );
@@ -1716,7 +1721,7 @@ fn the_desktop_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
     token.cancel();
     assert_eq!(
         fetch_art(&paths, "game", "Game", None, &token, &fetcher).0,
-        Err(FetchError::Other("canceled".to_owned()))
+        Err(FetchError::Other("canceled".to_owned().into()))
     );
     assert!(entries().is_empty(), "a skip writes nothing more");
 
@@ -1730,7 +1735,7 @@ fn the_desktop_entry_is_reapplied_after_a_fetch_but_not_after_a_skip() {
 #[test]
 fn retry_artwork_fetches_again_through_the_same_skip() {
     let (mut page, calls) = registered(true);
-    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned())));
+    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned().into())));
     page.fetcher = fetcher;
     let task = page.finish();
     drive(&mut page, task, true);
@@ -1751,15 +1756,19 @@ fn retry_artwork_fetches_again_through_the_same_skip() {
     assert_eq!(call_count(&calls), 0);
     let report = page.report.as_ref().unwrap();
     assert_eq!(report.art_error, None);
-    assert!(report.notes.contains(&"Artwork skipped".to_owned()));
+    assert!(report.notes.contains(&"Artwork skipped".to_owned().into()));
 
     // A retry that gets through clears the error and keeps the notes.
-    page.report.as_mut().unwrap().art_error = Some(FetchError::Other("offline".to_owned()));
+    page.report.as_mut().unwrap().art_error = Some(FetchError::Other("offline".to_owned().into()));
     let task = page.update(Event::RetryArt);
     drive(&mut page, task, true);
     let report = page.report.as_ref().unwrap();
     assert_eq!(report.art_error, None);
-    assert!(report.notes.contains(&"No logo artwork found".to_owned()));
+    assert!(
+        report
+            .notes
+            .contains(&"No logo artwork found".to_owned().into())
+    );
     assert_eq!(call_count(&retried), 2);
 }
 
@@ -1882,9 +1891,11 @@ fn a_canceled_installer_fetches_only_if_it_registered() {
         page.stage = Stage::Working;
         let mut report = page.report.clone().unwrap();
         report.registered = registered_env;
-        report
-            .notes
-            .push("Installer canceled. Add a target in Settings.".to_owned());
+        report.notes.push(
+            "Installer canceled. Add a target in Settings."
+                .to_owned()
+                .into(),
+        );
         let task = page.update(Event::Done(page.generation, report));
         drive(&mut page, task, true);
         assert_eq!(page.stage, Stage::Finished);
@@ -1941,7 +1952,7 @@ fn finished_buttons_wrap_in_small_dialogs() {
     use crate::layout_probe::{bounds_at, probe};
     let (mut page, _) = registered(false);
     page.report.as_mut().unwrap().playable = true;
-    page.report.as_mut().unwrap().art_error = Some(FetchError::Other("offline".to_owned()));
+    page.report.as_mut().unwrap().art_error = Some(FetchError::Other("offline".to_owned().into()));
     let _ = page.finish();
     // The body's children: the title, the library line, the artwork error,
     // Retry, Skip, the launch checkbox, then Open settings, Choose
@@ -2529,7 +2540,7 @@ fn details_title_has_no_change_link_and_the_choice_page_shows_no_details_error()
     assert!(labeled(&texts(&page, size), "Change").is_empty());
 
     let error = "Could not open the file picker";
-    page.error = Some(error.to_owned());
+    page.error = Some(error.to_owned().into());
     assert_eq!(labeled(&texts(&page, size), error).len(), 1);
     let _ = page.back();
     assert!(labeled(&texts(&page, size), error).is_empty());
@@ -2691,7 +2702,9 @@ fn create_waits_for_the_check_a_download_and_valid_fields() {
                 let _ = page.update(Event::Settled(page.check_sequence));
             },
             Hold::Problem(Problem::Error(
-                "Invalid title: can't contain control characters.".to_owned(),
+                "Invalid title: can't contain control characters."
+                    .to_owned()
+                    .into(),
             )),
             2,
         ),
@@ -2739,8 +2752,8 @@ fn ctrl_enter_while_checking_does_nothing_and_never_fires_later() {
 
 #[test]
 fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
-    let quiet = |reason: &str| Some(Problem::Untouched(reason.to_owned()));
-    let loud = |reason: &str| Some(Problem::Error(reason.to_owned()));
+    let quiet = |reason: &str| Some(Problem::Untouched(reason.to_owned().into()));
+    let loud = |reason: &str| Some(Problem::Error(reason.to_owned().into()));
     let mut page = choosing();
     let _ = page.update(Event::Start(Kind::Windows, Source::Installer));
     assert_eq!(page.problem(), quiet("Enter a name"));
@@ -2783,11 +2796,11 @@ fn reasons_for_untouched_fields_are_quiet_until_they_are_touched() {
     let palette = Palette::DARK;
     let shown = |problem| hold_text(Hold::Problem(problem), palette).1;
     assert_eq!(
-        shown(Problem::Untouched("Enter a name".to_owned())),
+        shown(Problem::Untouched("Enter a name".to_owned().into())),
         palette.muted
     );
     assert_eq!(
-        shown(Problem::Error("Enter a name".to_owned())),
+        shown(Problem::Error("Enter a name".to_owned().into())),
         palette.danger
     );
     assert_eq!(hold_text(Hold::Checking, palette).1, palette.muted);
@@ -2994,7 +3007,7 @@ fn a_download_and_its_failure_return_to_details_and_check_again() {
     let checks = page.check_sequence;
     let _ = page.update(Event::Downloaded(
         page.generation,
-        Err("offline".to_owned()),
+        Err("offline".to_owned().into()),
     ));
     assert_eq!(page.stage, Stage::Details);
     assert_eq!(page.draft.runner, "GE-Proton11-4");
@@ -3090,7 +3103,7 @@ fn a_failed_answer_to_the_offer_checks_again_and_lets_create_go() {
     let before = page.check_sequence;
     let _ = page.update(Event::Offered(
         page.offer_sequence,
-        Err("disk full".to_owned()),
+        Err("disk full".to_owned().into()),
     ));
     assert_eq!(page.error.as_deref(), Some("disk full"));
     assert!(!page.answering);
@@ -3132,7 +3145,7 @@ fn a_retried_download_clears_the_last_failure() {
     let _ = page.update(Event::Download(Provider::GeProton));
     let _ = page.update(Event::Downloaded(
         page.generation,
-        Err("offline".to_owned()),
+        Err("offline".to_owned().into()),
     ));
     assert_eq!(page.error.as_deref(), Some("offline"));
     land(&mut page, missing_runner());
@@ -3230,7 +3243,7 @@ fn long_unbroken_names_and_errors_wrap_in_small_dialogs() {
     ];
     for (review, note) in cases {
         let mut page = summarized(review);
-        page.error = Some(error.clone());
+        page.error = Some(error.clone().into());
         for (width, height) in [(280.0, 240.0), (400.0, 300.0)] {
             let size = iced::Size::new(width, height);
             let mut view = page.view_with_key_availability(Palette::DARK, true);
@@ -3293,7 +3306,7 @@ fn canceling_a_download_returns_to_details_and_checks_again() {
         let checks = page.check_sequence;
         let _ = page.update(Event::Downloaded(
             page.generation,
-            Err("Download canceled".to_owned()),
+            Err("Download canceled".to_owned().into()),
         ));
         assert_eq!(page.stage, Stage::Details, "{how}");
         assert!(page.token.is_none(), "{how}");
@@ -3404,7 +3417,7 @@ fn a_canceled_download_shows_no_error_but_a_failed_one_does() {
     let _ = page.update(Event::Cancel);
     let _ = page.update(Event::Downloaded(
         page.generation,
-        Err("Download canceled".to_owned()),
+        Err("Download canceled".to_owned().into()),
     ));
     assert_eq!(page.stage, Stage::Details);
     assert!(page.error.is_none());
@@ -3414,7 +3427,7 @@ fn a_canceled_download_shows_no_error_but_a_failed_one_does() {
     let _ = page.update(Event::Download(Provider::GeProton));
     let _ = page.update(Event::Downloaded(
         page.generation,
-        Err("offline".to_owned()),
+        Err("offline".to_owned().into()),
     ));
     assert_eq!(labeled(&texts(&page, size), "offline").len(), 1);
 }
@@ -3900,7 +3913,7 @@ fn the_fetch_and_finished_pages_fit_small_dialogs() {
     let (mut finished, _) = registered(false);
     let report = finished.report.as_mut().unwrap();
     report.playable = true;
-    report.notes = vec!["A note about the creation that runs long ".repeat(4)];
+    report.notes = vec!["A note about the creation that runs long ".repeat(4).into()];
     let _ = finished.finish();
     assert_eq!(finished.stage, Stage::Finished);
     for (label, page) in [("fetch", &fetching), ("finished", &finished)] {
@@ -3926,7 +3939,7 @@ fn failed_add(error: &str) -> Page {
     assert_eq!(page.stage, Stage::Working);
     let _ = page.update(Event::TargetAdded(
         page.generation,
-        Err(error.to_owned()),
+        Err(error.to_owned().into()),
         None,
     ));
     assert_eq!(page.stage, Stage::Target);
@@ -4335,7 +4348,7 @@ fn a_replacement_during_the_fetch_offers_only_skip() {
         let shown = finished_texts(&page);
         let message =
             crate::flow::artwork::changed_message("hades", id, crate::flow::artwork::NOT_STORED);
-        assert!(shown.contains(&message), "id {id}: {shown:?}");
+        assert!(shown.contains(&message.whole()), "id {id}: {shown:?}");
         assert!(
             !shown.contains(&"Retry artwork".to_owned()),
             "id {id}: {shown:?}"
@@ -4352,12 +4365,12 @@ fn a_replacement_during_the_fetch_offers_only_skip() {
         let _ = page.update(Event::SkipArt);
         let report = page.report.as_ref().unwrap();
         assert_eq!(report.art_error, None, "id {id}");
-        assert!(report.notes.contains(&"Artwork skipped".to_owned()));
+        assert!(report.notes.contains(&"Artwork skipped".to_owned().into()));
     }
 
     // Any other failure still offers Retry.
     let (mut page, _) = registered(true);
-    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned())));
+    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned().into())));
     page.fetcher = fetcher;
     let task = page.finish();
     drive(&mut page, task, true);
@@ -4381,7 +4394,7 @@ fn retry_reuses_the_identity_the_flow_holds() {
     )
     .unwrap();
     page.report.as_mut().unwrap().identity = created;
-    let (fetcher, calls) = fake_fetcher(Err(FetchError::Other("offline".to_owned())));
+    let (fetcher, calls) = fake_fetcher(Err(FetchError::Other("offline".to_owned().into())));
     page.fetcher = fetcher;
     let task = page.finish();
     drive(&mut page, task, true);
@@ -4427,7 +4440,7 @@ fn retry_reuses_the_identity_the_flow_holds() {
         move |_, _, _, identity, _| {
             calls.lock().unwrap().push(identity);
             Fetched::answer(
-                Err(FetchError::Other("offline".to_owned())),
+                Err(FetchError::Other("offline".to_owned().into())),
                 identity.or(taken),
             )
         }
@@ -4634,7 +4647,7 @@ fn a_replacement_during_the_target_stage_on_an_id_says_replaced() {
 fn a_target_add_that_hands_back_no_identity_keeps_the_flows() {
     let (mut page, created) = on_target_on_the_fingerprint_fallback();
     page.stage = Stage::Working;
-    for result in [Err("gone".to_owned()), Ok(Vec::new())] {
+    for result in [Err("gone".into()), Ok(Vec::new())] {
         page.stage = Stage::Working;
         let _ = page.update(Event::TargetAdded(page.generation, result, None));
         assert_eq!(page.report.as_ref().unwrap().identity, Some(created));
@@ -4668,7 +4681,7 @@ fn a_library_that_cant_be_read_says_so_and_offers_retry_in_the_new_flow() {
     let sentence = "library.toml can't be read. Artwork for `hades` wasn't stored.";
     assert_eq!(
         page.report.as_ref().unwrap().art_error,
-        Some(FetchError::LibraryUnreadable(sentence.to_owned()))
+        Some(FetchError::LibraryUnreadable(sentence.to_owned().into()))
     );
     let shown = finished_texts(&page);
     assert!(shown.contains(&sentence.to_owned()), "{shown:?}");
@@ -4726,13 +4739,13 @@ fn the_flow_reads_in_pirate_english_from_the_choice_page_to_finished() {
         }
         assert_eq!(
             page.validate(),
-            Err("The name be needin' letters or digits.".to_owned())
+            Err("The name be needin' letters or digits.".to_owned().into())
         );
 
         let _ = page.update(Event::Name("Hades".to_owned()));
         assert_eq!(
             page.validate(),
-            Err("Pick an executable or installer".to_owned())
+            Err("Pick an executable or installer".to_owned().into())
         );
         land(&mut page, ready_review());
         let summary = shown(&page);

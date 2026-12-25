@@ -12,7 +12,7 @@ use super::account::{AccountError, CallError, Session};
 use crate::error::IoContext;
 use crate::files::{self, write_unique};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 /// How long a fetched list is used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -22,7 +22,7 @@ pub struct Owned {
     pub games: Vec<OwnedProduct>,
     /// `Couldn't refresh owned GOG games: REASON` when an old list stands
     /// in, or a note that the new list couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -92,7 +92,9 @@ fn load_at(session: &mut Session, refresh: bool, now: i64) -> Result<Owned, Load
                 .while_current(|| write_cache(&path, &cache))
                 .map_err(LoadError::Account)?
                 .err()
-                .map(|reason| format!("Couldn't save owned GOG games: {reason}"));
+                .map(|reason| {
+                    Text::plain(format!("Couldn't save owned GOG games: {reason}")).into()
+                });
             Ok(Owned {
                 games: cache.games,
                 warning,
@@ -104,7 +106,9 @@ fn load_at(session: &mut Session, refresh: bool, now: i64) -> Result<Owned, Load
                 session.while_current(|| ()).map_err(LoadError::Account)?;
                 Ok(Owned {
                     games: cache.games,
-                    warning: Some(format!("Couldn't refresh owned GOG games: {reason}")),
+                    warning: Some(
+                        Text::plain(format!("Couldn't refresh owned GOG games: {reason}")).into(),
+                    ),
                 })
             }
             None => Err(error),

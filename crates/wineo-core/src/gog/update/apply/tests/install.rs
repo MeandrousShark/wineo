@@ -279,7 +279,10 @@ fn broken_library_does_not_block_native_gog_install() {
     let installed = fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
     assert!(fx.paths.environment_config("rimworld").exists());
     assert!(installed.warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -329,7 +332,7 @@ fn a_language_gog_doesnt_offer_falls_back_to_english() {
     let royalty = &plan.products()[1];
     assert_eq!(royalty.language.as_deref(), Some("en"));
     assert_eq!(
-        royalty.note.as_deref(),
+        royalty.note.as_ref().map(ToString::to_string).as_deref(),
         Some("Royalty (1233017772) has no Linux installer in fr-FR, so it installs in English.")
     );
 
@@ -554,7 +557,9 @@ fn without_the_owned_ids_the_game_installs_without_dlc() {
     assert_eq!(plan.products().len(), 1);
     assert_eq!(plan.warnings().len(), 1);
     assert!(
-        plan.warnings()[0].starts_with("Couldn't check which DLC you own, so none is installed:"),
+        plan.warnings()[0]
+            .to_string()
+            .starts_with("Couldn't check which DLC you own, so none is installed:"),
         "{:?}",
         plan.warnings()
     );
@@ -572,7 +577,7 @@ fn a_dlc_with_no_linux_installer_is_recorded_unavailable() {
     assert_eq!(ideology.status, ProductStatus::Unavailable);
     assert_eq!(ideology.download_size, 0);
     assert_eq!(
-        ideology.note.as_deref(),
+        ideology.note.as_ref().map(ToString::to_string).as_deref(),
         Some("Ideology (1827857764) has no Linux installer.")
     );
     fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
@@ -622,7 +627,7 @@ fn a_dlc_failing_before_changing_files_leaves_the_game_launchable() {
             installed
                 .warnings
                 .iter()
-                .any(|warning| warning.starts_with(&prefix)),
+                .any(|warning| warning.to_string().starts_with(&prefix)),
             "{:?}",
             installed.warnings
         );
@@ -707,7 +712,7 @@ fn a_crash_between_the_state_and_the_config_is_finished_by_installing_again() {
     let messages: Vec<(&str, bool)> = report
         .problems
         .iter()
-        .map(|problem| (problem.message.as_str(), problem.fix.is_some()))
+        .map(|problem| (problem.message.english(), problem.fix.is_some()))
         .collect();
     assert_eq!(messages, [(unfinished, false)]);
     assert!(!folder::release_missing_owner(&fx.paths, &fx.folder, &|| false).unwrap());

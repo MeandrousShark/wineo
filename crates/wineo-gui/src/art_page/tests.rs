@@ -1147,7 +1147,9 @@ fn saving_a_game_checks_identity_under_the_art_lock() {
     });
     assert_eq!(
         result,
-        Err("environment changed before its game could be saved".to_owned())
+        Err("environment changed before its game could be saved"
+            .to_owned()
+            .into())
     );
     assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
 }
@@ -1234,8 +1236,10 @@ fn rich_page(row_error: &str) -> (tempfile::TempDir, Page) {
             },
         );
     }
-    page.row_errors
-        .insert((page.showing.clone(), Kind::Logo), row_error.to_owned());
+    page.row_errors.insert(
+        (page.showing.clone(), Kind::Logo),
+        row_error.to_owned().into(),
+    );
     (root, page)
 }
 
@@ -1715,7 +1719,10 @@ fn a_write_says_the_library_couldnt_be_read_rather_than_that_it_changed() {
         );
         assert!(!outcome.changed());
         let outcome_word = if path.is_some() { "stored" } else { "removed" };
-        assert_eq!(outcome.error, Some(library_unreadable(outcome_word)));
+        assert_eq!(
+            outcome.error,
+            Some(Into::into(library_unreadable(outcome_word)))
+        );
     }
     let transport = ImageApi {
         bytes: fs::read(&source).unwrap(),
@@ -1732,7 +1739,10 @@ fn a_write_says_the_library_couldnt_be_read_rather_than_that_it_changed() {
         &Token::new(),
     );
     assert!(!outcome.changed());
-    assert_eq!(outcome.error, Some(library_unreadable("stored")));
+    assert_eq!(
+        outcome.error,
+        Some(Into::into(library_unreadable("stored")))
+    );
     assert!(transport.urls.borrow().is_empty(), "it downloaded anyway");
 }
 
@@ -1764,7 +1774,10 @@ fn a_library_breaking_mid_download_says_so() {
     );
     assert!(calls >= 2, "{calls}");
     assert!(!outcome.changed());
-    assert_eq!(outcome.error, Some(library_unreadable("stored")));
+    assert_eq!(
+        outcome.error,
+        Some(Into::into(library_unreadable("stored")))
+    );
     assert!(!paths.art_dir("game").join("grid.png").exists());
 }
 
@@ -1929,7 +1942,7 @@ fn entries_left_for_an_unreadable_library_are_said_only_off_a_portable_root() {
         let expected = (!portable).then(|| {
             "library.toml can't be read. The desktop entries for `game` weren't updated.".to_owned()
         });
-        assert_eq!(said, expected, "portable {portable}");
+        assert_eq!(said, expected.map(Into::into), "portable {portable}");
         assert!(
             fs::read_dir(paths.applications_dir()).map_or(true, |mut dir| dir.next().is_none()),
             "portable {portable}"
@@ -2153,7 +2166,7 @@ fn fill_answers() -> crate::flow::artwork::canned::Canned {
     Canned(Arc::new(answers), None)
 }
 
-fn fill(paths: &Paths, page: &Page, token: &Token) -> (WriteOutcome, Vec<(Kind, String)>) {
+fn fill(paths: &Paths, page: &Page, token: &Token) -> (WriteOutcome, Vec<(Kind, Saying)>) {
     fill_missing_for(
         paths,
         "game",
@@ -2198,7 +2211,7 @@ fn a_fill_stores_only_kinds_without_art_in_the_environment() {
     assert!(notes[0].1.contains("failed"), "{notes:?}");
     assert_eq!(
         notes[1],
-        (Kind::Logo, "No logo artwork found for Hades".to_owned())
+        (Kind::Logo, "No logo artwork found for Hades".into())
     );
     assert!(
         !paths.art_dir("game").join("alt").exists(),
@@ -2325,6 +2338,7 @@ fn a_canceled_fill_still_says_its_desktop_entries_failed() {
             "download canceled\n{}",
             Guarded::Entries.unreadable("game")
         ))
+        .map(Into::into)
     );
 }
 
@@ -2520,8 +2534,8 @@ fn a_fill_result_reloads_and_puts_each_kinds_note_on_its_own_row() {
         identity: None,
     };
     let notes = vec![
-        (Kind::Hero, "boom".to_owned()),
-        (Kind::Logo, "No logo artwork found for Hades".to_owned()),
+        (Kind::Hero, "boom".into()),
+        (Kind::Logo, "No logo artwork found for Hades".into()),
     ];
     let loads = page.load_sequence;
     let step = page.update_with_key_availability(
@@ -2664,7 +2678,10 @@ fn a_fill_says_the_library_couldnt_be_read_and_stores_nothing() {
     break_library(&paths);
     let (outcome, notes) = fill(&paths, &page, &Token::new());
     assert!(!outcome.changed() && notes.is_empty());
-    assert_eq!(outcome.error, Some(library_unreadable("stored")));
+    assert_eq!(
+        outcome.error,
+        Some(Into::into(library_unreadable("stored")))
+    );
     assert!(!paths.art_dir("game").join("icon.png").exists());
     assert_eq!(art::saved_game(&paths, "game").unwrap(), None);
 }
@@ -2703,7 +2720,9 @@ fn a_lookup_without_a_usable_key_stays_apart_from_other_failures() {
 
     let (_root, paths, _page) = fixture();
     for answer in [
-        Err(steamgriddb::KeyringError::Failed("denied".into())),
+        Err(steamgriddb::KeyringError::Failed(
+            wineo_core::text::Text::plain("denied"),
+        )),
         Err(steamgriddb::KeyringError::Unavailable),
         Ok(Some(" ".into())),
         Ok(None),
@@ -2739,7 +2758,7 @@ fn only_a_result_the_page_applies_says_the_key_works() {
         |visit, sequence| Event::Picker(visit, art_picker::Event::Listed(sequence, Ok(Vec::new())));
     let outcome = |error: Option<&str>| WriteOutcome {
         changed: false,
-        error: error.map(str::to_owned),
+        error: error.map(str::to_owned).map(Into::into),
         identity: None,
     };
     let used = |sequence, error| Event::Used(sequence, visit, (None, Kind::Grid), outcome(error));

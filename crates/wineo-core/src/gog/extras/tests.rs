@@ -1,3 +1,4 @@
+use crate::text::Message;
 use std::fs;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -184,7 +185,7 @@ fn art_notes(report: &Report) -> Vec<&str> {
     report
         .notes
         .iter()
-        .map(String::as_str)
+        .map(Message::english)
         .filter(|note| !note.starts_with("Skipped GOG playtime"))
         .collect()
 }
@@ -352,7 +353,9 @@ fn a_playtime_failure_is_a_note_and_leaves_the_baseline() {
     assert_eq!(report.playtime, None);
     assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
     assert!(
-        report.notes[0].starts_with("Couldn't import GOG playtime: GOG playtime request failed"),
+        report.notes[0]
+            .to_string()
+            .starts_with("Couldn't import GOG playtime: GOG playtime request failed"),
         "{:?}",
         report.notes
     );
@@ -399,7 +402,9 @@ fn a_login_that_is_gone_is_a_note_without_failing() {
     let report = go(&fixture, Some(&mut session), &server, &images(), &ALL).unwrap();
     assert_eq!(report.playtime, None);
     assert!(
-        report.notes[0].starts_with("Couldn't import GOG playtime: Log in to GOG again"),
+        report.notes[0]
+            .to_string()
+            .starts_with("Couldn't import GOG playtime: Log in to GOG again"),
         "{:?}",
         report.notes
     );
@@ -415,7 +420,7 @@ fn a_total_too_large_to_hold_is_a_note() {
     let report = go(&fixture, Some(&mut session), &server, &images(), &ALL).unwrap();
     assert_eq!(report.playtime, None);
     assert!(
-        report.notes[0].contains("out of range"),
+        report.notes[0].to_string().contains("out of range"),
         "{:?}",
         report.notes
     );
@@ -438,7 +443,7 @@ fn an_environment_replaced_while_fetching_gets_no_playtime() {
     let report = go(&fixture, Some(&mut session), &server, &images(), &ALL).unwrap();
     assert_eq!(report.playtime, None);
     assert!(
-        report.notes[0].contains("changed while"),
+        report.notes[0].to_string().contains("changed while"),
         "{:?}",
         report.notes
     );
@@ -831,7 +836,9 @@ fn a_failed_art_request_is_a_note_and_never_falls_back() {
     assert!(report.art.is_empty());
     assert_eq!(report.notes.len(), 1, "{:?}", report.notes);
     assert!(
-        report.notes[0].starts_with("Couldn't get GOG artwork: GOG artwork request failed"),
+        report.notes[0]
+            .to_string()
+            .starts_with("Couldn't get GOG artwork: GOG artwork request failed"),
         "{:?}",
         report.notes
     );
@@ -851,7 +858,12 @@ fn no_note_shows_a_token_or_a_url_with_a_query() {
     let mut session = fixture.session(&server.base);
     let report = go(&fixture, Some(&mut session), &server, &images(), &ALL).unwrap();
     assert_eq!(report.notes.len(), 2);
-    let shown = report.notes.join("\n");
+    let shown = report
+        .notes
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
     for secret in ["ACCESS", "REFRESH", "127.0.0.1", "?", &USER.to_string()] {
         assert!(!shown.contains(secret), "{secret} in {shown}");
     }
@@ -927,7 +939,9 @@ fn a_gog_client_that_cant_be_built_skips_art_with_a_note() {
     assert!(report.art.is_empty());
     assert_eq!(report.notes.len(), 2, "{:?}", report.notes);
     assert!(
-        report.notes[1].starts_with("Skipped GOG artwork"),
+        report.notes[1]
+            .to_string()
+            .starts_with("Skipped GOG artwork"),
         "{:?}",
         report.notes
     );
@@ -1215,7 +1229,8 @@ fn a_cancel_during_a_download_keeps_what_was_done_and_writes_nothing_more() {
         report
             .notes
             .iter()
-            .all(|note| note.starts_with("Skipped ") && note.ends_with(" artwork: canceled.")),
+            .all(|note| note.to_string().starts_with("Skipped ")
+                && note.to_string().ends_with(" artwork: canceled.")),
         "{:?}",
         report.notes
     );
@@ -1255,7 +1270,8 @@ fn a_cancel_during_a_download_never_reaches_steamgriddb_for_the_icon_gog_lacks()
         report
             .notes
             .iter()
-            .all(|note| note.starts_with("Skipped ") && note.ends_with(" artwork: canceled.")),
+            .all(|note| note.to_string().starts_with("Skipped ")
+                && note.to_string().ends_with(" artwork: canceled.")),
         "{:?}",
         report.notes
     );
@@ -1453,7 +1469,7 @@ fn a_cancel_while_waiting_for_the_config_lock_writes_no_playtime() {
     assert!(
         report
             .notes
-            .contains(&"Skipped GOG playtime: canceled.".to_owned()),
+            .contains(&Text::plain("Skipped GOG playtime: canceled.").into()),
         "{:?}",
         report.notes
     );

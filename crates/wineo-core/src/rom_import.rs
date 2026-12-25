@@ -17,6 +17,7 @@ use crate::launch::{self, WINDOWS_EXTENSIONS};
 use crate::name;
 use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
+use crate::text::{Message, Text};
 use crate::winpath;
 
 mod scan;
@@ -53,7 +54,7 @@ pub enum EntryState {
     /// Some environment's `[emulation] rom` is this ROM.
     AlreadyImported(String),
     /// Why it can't be imported.
-    Unusable(String),
+    Unusable(Message),
 }
 
 /// One game in a listing.
@@ -390,7 +391,9 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         .into_iter()
         .map(|(rom, folder_game)| {
             let state = if rom.to_str().is_none() {
-                EntryState::Unusable(format!("{} isn't valid UTF-8.", rom.display()))
+                EntryState::Unusable(
+                    Text::plain(format!("{} isn't valid UTF-8.", rom.display())).into(),
+                )
             } else if let Some(name) = imported.get(&rom) {
                 EntryState::AlreadyImported(name.clone())
             } else {
@@ -556,7 +559,7 @@ pub struct Failure {
     pub title: String,
     /// The name it was given, when planning got that far.
     pub name: Option<String>,
-    pub reason: String,
+    pub reason: Message,
 }
 
 /// A game some environment already has.
@@ -637,7 +640,7 @@ pub fn plan_batch(
                 rom: entry.rom,
                 title: entry.title,
                 name: Some(name),
-                reason: format!("{error:#}"),
+                reason: Text::plain(format!("{error:#}")).into(),
             }),
         }
     }
@@ -723,7 +726,7 @@ pub struct Applied {
     pub environment: Environment,
     /// The new environment's identity, for its art step to carry.
     pub identity: Option<EnvironmentIdentity>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 #[derive(Debug)]
@@ -787,16 +790,13 @@ pub fn apply(paths: &Paths, plan: &Plan, cancel: &Token) -> anyhow::Result<Apply
 fn retroarch_quit_file<'a>(
     paths: &Paths,
     mut plans: impl Iterator<Item = &'a Plan>,
-) -> Option<String> {
+) -> Option<Message> {
     if !plans.any(|plan| plan.emulator == Emulator::RetroArch.id()) {
         return None;
     }
     match GlobalConfig::load(paths) {
         Ok(global) => emulator::refresh_quit_file(paths, global.retroarch.quit_with_game()),
-        Err(error) => Some(format!(
-            "Can't write RetroArch's quit file: {}.",
-            crate::error::chain(&error)
-        )),
+        Err(error) => Some(emulator::quit_file_warning(&error)),
     }
 }
 
@@ -826,9 +826,8 @@ fn apply_with(
     crate::import::check_cancelled(cancel)?;
     let environment = crate::import::write_native_config(paths, &name, &text)?;
     let mut warnings = Vec::new();
-    let stamped = crate::library_lifecycle::fresh_warning(paths, &name, |warning| {
-        warnings.push(warning.to_string())
-    });
+    let stamped =
+        crate::library_lifecycle::fresh_warning(paths, &name, |warning| warnings.push(warning));
     let identity = EnvironmentIdentity::created(paths, &name, stamped);
     Ok(ApplyOutcome::Imported(Applied {
         environment,
@@ -853,7 +852,7 @@ pub struct BatchReport {
     pub total: usize,
     pub already: Vec<String>,
     pub failures: Vec<Failure>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     pub canceled: bool,
 }
 
@@ -913,7 +912,7 @@ pub fn apply_batch(
                 rom: plan.rom,
                 title: plan.title,
                 name: Some(plan.name),
-                reason: format!("{error:#}"),
+                reason: Text::plain(format!("{error:#}")).into(),
             }),
         }
     }

@@ -47,6 +47,7 @@ use crate::gog::folder::{FolderState, Platform, Track};
 use crate::gog::migrate::host_only;
 use crate::gog::product;
 use crate::paths::Paths;
+use crate::text::{Message, Text};
 
 /// The branch a game follows and the build it's pinned to, as its record
 /// says: the default branch, unpinned, when there's no record to read.
@@ -179,7 +180,7 @@ impl Planned {
         }
     }
 
-    pub fn warnings(&self) -> &[String] {
+    pub fn warnings(&self) -> &[Message] {
         match self {
             Self::Installer(plan) => plan.warnings(),
             Self::Galaxy(plan) => plan.warnings(),
@@ -192,7 +193,7 @@ impl Planned {
     }
 
     /// Why each product falls back to English or is unavailable.
-    pub fn notes(&self) -> Vec<&str> {
+    pub fn notes(&self) -> Vec<&Text> {
         match self {
             Self::Installer(plan) => notes(plan.products().iter().map(|product| &product.note)),
             Self::Galaxy(plan) => notes(plan.products().iter().map(|product| &product.note)),
@@ -208,8 +209,8 @@ impl Planned {
     }
 }
 
-fn notes<'a>(notes: impl Iterator<Item = &'a Option<String>>) -> Vec<&'a str> {
-    notes.filter_map(|note| note.as_deref()).collect()
+fn notes<'a>(notes: impl Iterator<Item = &'a Option<Text>>) -> Vec<&'a Text> {
+    notes.filter_map(Option::as_ref).collect()
 }
 
 /// The track an install of `request.gog_id` takes: the one an interrupted

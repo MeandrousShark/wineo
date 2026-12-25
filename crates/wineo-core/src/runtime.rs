@@ -17,14 +17,14 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Launcher;
-use crate::error::{Error, IoContext, Result, chain};
+use crate::error::{Before, Error, IoContext, Result};
 use crate::files::{self, write_atomic};
 use crate::launch::{Host, Overrides};
 use crate::operation::Operation;
 use crate::paths::Paths;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Killed, Runner};
-use crate::text::Text;
+use crate::text::{Message, Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -364,13 +364,13 @@ pub enum LostRunCleanup {
     NotLost,
     /// What the run started had already exited. `warning` is set if its
     /// session could not be logged.
-    Gone { warning: Option<String> },
+    Gone { warning: Option<Message> },
     /// What the run left behind was killed. `warning` is set if its session
     /// could not be logged.
-    Killed { warning: Option<String> },
+    Killed { warning: Option<Message> },
     /// Ownership or cleanup could not be confirmed, so the state is kept.
     /// `warning` is the error behind it, when there is one.
-    Unresolved { warning: Option<String> },
+    Unresolved { warning: Option<Message> },
 }
 
 /// What cleaning up after a lost run did with its started hook. It is apart
@@ -397,13 +397,13 @@ pub enum HookCleanup {
 }
 
 impl HookCleanup {
-    pub fn warning(&self) -> Option<String> {
+    pub fn warning(&self) -> Option<Message> {
         match self {
-            Self::Unverified { group } => Some(format!(
+            Self::Unverified { group } => Some(Text::plain(format!(
                 "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
-            )),
-            Self::Outlived => Some(crate::hooks::STARTED_OUTLIVED.to_owned()),
-            Self::Unconfirmed => Some(crate::hooks::STARTED_UNCONFIRMED.to_owned()),
+            )).into()),
+            Self::Outlived => Some(Text::plain(crate::hooks::STARTED_OUTLIVED).into()),
+            Self::Unconfirmed => Some(Text::plain(crate::hooks::STARTED_UNCONFIRMED).into()),
             Self::None | Self::Gone | Self::Killed => None,
         }
     }
@@ -792,7 +792,7 @@ impl Runtime {
         if self.is_running()? {
             return Err(Error::Running {
                 name: name.to_owned(),
-                action: "first",
+                before: Before::Anything,
             });
         }
         match self.status() {
@@ -853,7 +853,7 @@ impl Runtime {
             Err(err) => {
                 return Ok(LostRun {
                     run: LostRunCleanup::Unresolved {
-                        warning: Some(chain(&err)),
+                        warning: Some(Message::of_error(&err)),
                     },
                     hook: HookCleanup::None,
                 });
@@ -870,7 +870,7 @@ impl Runtime {
             Err(err) => {
                 return Ok(LostRun {
                     run: LostRunCleanup::Unresolved {
-                        warning: Some(chain(&err)),
+                        warning: Some(Message::of_error(&err)),
                     },
                     hook: HookCleanup::None,
                 });
@@ -884,7 +884,7 @@ impl Runtime {
         if cleanup.is_err()
             && let Some(warning) = hook.warning()
         {
-            self.log_warning(&warning);
+            self.log_warning(&warning.to_string());
         }
         Ok(LostRun {
             run: cleanup?,
@@ -912,7 +912,7 @@ impl Runtime {
         stats_log: &Path,
         wait_group: impl Fn(&crate::process::Identity, runner::Graces) -> Result<()> + Send + 'static,
     ) -> Result<LostRunCleanup> {
-        let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
+        let unresolved = |warning: Option<Message>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
             // Steam playtime comes from Steam, so wineo records no sessions
             // for Steam games, lost or not (docs/stats.md, "Steam playtime").
@@ -945,7 +945,7 @@ impl Runtime {
             GroupOwnership::Owned => {
                 match identity.signal_if_owned(rustix::process::Signal::KILL) {
                     Ok(ownership) => ownership,
-                    Err(err) => return unresolved(Some(chain(&err))),
+                    Err(err) => return unresolved(Some(Message::of_error(&err))),
                 }
             }
         };
@@ -964,7 +964,7 @@ impl Runtime {
             match runner.kill(prefix, run.group) {
                 Ok(Killed::Untracked) => return unresolved(None),
                 Ok(Killed::Done | Killed::Gone) => {}
-                Err(err) => return unresolved(Some(chain(&err))),
+                Err(err) => return unresolved(Some(Message::of_error(&err))),
             }
         }
         // A lost group's leader is dead or dying, so a member still exiting
@@ -979,7 +979,7 @@ impl Runtime {
                 wait_group(&identity, graces)
             })
         {
-            return unresolved(Some(chain(&err)));
+            return unresolved(Some(Message::of_error(&err)));
         }
         // The state write is what makes this idempotent: it stops any retry
         // from seeing the run as lost again, so it must go first and its
@@ -999,7 +999,7 @@ impl Runtime {
             ),
         )
         .err()
-        .map(|err| chain(&err));
+        .map(|err| Message::of_error(&err));
         Ok(if group == GroupOwnership::Gone && !left_running {
             LostRunCleanup::Gone { warning }
         } else {
@@ -1008,11 +1008,11 @@ impl Runtime {
     }
 
     /// What to tell someone when a lost run could not be cleaned up.
-    pub fn unresolved_run_message(&self, name: &str) -> String {
-        format!(
+    pub fn unresolved_run_message(&self, name: &str) -> Text {
+        Text::plain(format!(
             "wineo could not confirm ownership of {name}'s last run. Verify its processes have stopped, then remove {} to clear this block",
             self.state_path().display()
-        )
+        ))
     }
 
     /// Adds a warning to the latest run's log, as the supervisor words its
@@ -1237,12 +1237,15 @@ fn wait_settled_bounded(
     });
     match settled.recv_timeout(timeout) {
         Ok(result) => result,
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Unsettled(format!(
-            "cleanup did not settle within {} ms",
-            timeout.as_millis()
-        ))),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Unsettled(
+            Text::plain(format!(
+                "cleanup did not settle within {} ms",
+                timeout.as_millis()
+            ))
+            .into(),
+        )),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::Unsettled(
-            "cleanup settlement check stopped unexpectedly".to_owned(),
+            Text::plain("cleanup settlement check stopped unexpectedly").into(),
         )),
     }
 }

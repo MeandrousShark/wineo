@@ -318,13 +318,8 @@ fn check_links(links: &[LinkEntry]) -> Result<(), LayoutError> {
         .iter()
         .map(|link| (link.path.as_str(), link.target.as_str()))
         .collect();
-    package::check_link_targets(&map).map_err(|error| {
-        // The resolver names the link it was checking.
-        let path = links
-            .iter()
-            .find(|link| error.to_string().contains(&link.path))
-            .map_or_else(String::new, |link| link.path.clone());
-        LayoutError::LinkOutside { path }
+    package::check_link_targets(&map).map_err(|bad| LayoutError::LinkOutside {
+        path: bad.path.to_owned(),
     })
 }
 
