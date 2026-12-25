@@ -815,7 +815,7 @@ fn icon_art(paths: &Paths, environment: &str, target: &str) -> Result<IconLookup
         return Ok(IconLookup::None);
     };
     let path = resolved.found.path;
-    let bytes = fs::read(&path).context(|| text!("core-app-read", path))?;
+    let bytes = fs::read(&path).context(|| text!("core-files-read", path))?;
     let mut hash = format!("{:x}", Sha256::digest(&bytes));
     hash.truncate(16);
     Ok(IconLookup::Art(IconArt {
@@ -986,7 +986,7 @@ fn icon_name(environment: &str, target: &str) -> String {
 fn remove_file(path: &Path) -> Result<()> {
     files::remove_if_present(path)
         .map(drop)
-        .context(|| text!("core-app-remove", path))
+        .context(|| text!("core-files-remove", path))
 }
 
 /// The icon theme directories wineo may have put an icon in. Which sizes exist
@@ -1121,7 +1121,7 @@ impl Scratch {
             .icon_scratch_dir()
             .join(std::process::id().to_string());
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).context(|| text!("core-app-create", path = dir))?;
+        fs::create_dir_all(&dir).context(|| text!("core-files-create", path = dir))?;
         Ok(Self(dir))
     }
 

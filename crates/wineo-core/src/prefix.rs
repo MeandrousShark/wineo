@@ -14,7 +14,7 @@ use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
 use crate::runner::{Family, Runner};
-use crate::text::{Text, text};
+use crate::text::text;
 
 const CHILD_POLL: Duration = Duration::from_millis(25);
 
@@ -58,11 +58,39 @@ impl Layout {
         }
     }
 
-    pub fn describe(self) -> Text {
+    /// What `core-error-prefix-layout` picks its words by.
+    pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Wine => text!("core-prefix-layout-wine"),
-            Self::Proton => text!("core-prefix-layout-proton"),
-            Self::Bottle => text!("core-prefix-layout-bottle"),
+            Self::Wine => "wine",
+            Self::Proton => "proton",
+            Self::Bottle => "bottle",
+        }
+    }
+}
+
+/// What a runner needs instead of the layout a folder has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Needed {
+    Wine,
+    Proton,
+    Bottle,
+    /// Wine's or Proton's, for a runner known only by its name.
+    Either,
+    /// Wine's where Proton's was found: "needs a Wine one".
+    WineOne,
+    /// Proton's where Wine's was found.
+    ProtonOne,
+}
+
+impl Needed {
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Wine => "wine",
+            Self::Proton => "proton",
+            Self::Bottle => "bottle",
+            Self::Either => "either",
+            Self::WineOne => "wine-one",
+            Self::ProtonOne => "proton-one",
         }
     }
 }
@@ -106,14 +134,14 @@ pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
 pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
     let crossover = crate::crossover::names_crossover(runner);
     let (found, needed) = match layout(dir) {
-        Some(Layout::Bottle) if !crossover => (Layout::Bottle, text!("core-prefix-layout-either")),
-        Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
+        Some(Layout::Bottle) if !crossover => (Layout::Bottle, Needed::Either),
+        Some(found) if crossover && found != Layout::Bottle => (found, Needed::Bottle),
         _ => return Ok(()),
     };
     Err(Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.to_owned(),
-        found: found.describe(),
+        found,
         needed,
     })
 }
@@ -122,14 +150,16 @@ pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
 /// and naming both in full when a bottle is one of them.
 pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: Layout) -> Error {
     let needed = match (found, needed) {
-        (Layout::Bottle, _) | (_, Layout::Bottle) => needed.describe(),
-        (_, Layout::Wine) => text!("core-prefix-layout-wine-one"),
-        (_, Layout::Proton) => text!("core-prefix-layout-proton-one"),
+        (_, Layout::Bottle) => Needed::Bottle,
+        (Layout::Bottle, Layout::Wine) => Needed::Wine,
+        (Layout::Bottle, Layout::Proton) => Needed::Proton,
+        (_, Layout::Wine) => Needed::WineOne,
+        (_, Layout::Proton) => Needed::ProtonOne,
     };
     Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.name().to_owned(),
-        found: found.describe(),
+        found,
         needed,
     }
 }
@@ -169,9 +199,9 @@ pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
 /// Reads the arch wine records in the registry header, e.g. `#arch=win64`.
 pub fn detect_arch(dir: &Path) -> Result<Option<Arch>> {
     let path = dir.join("system.reg");
-    let file = File::open(&path).context(|| text!("core-app-read", path))?;
+    let file = File::open(&path).context(|| text!("core-files-read", path))?;
     for line in BufReader::new(file).lines().take(10) {
-        let line = line.context(|| text!("core-app-read", path))?;
+        let line = line.context(|| text!("core-files-read", path))?;
         if let Some(arch) = line.strip_prefix("#arch=") {
             return Ok(arch.trim().parse().ok());
         }
@@ -256,7 +286,7 @@ pub fn build_plan(
             return Err(Error::NotAPrefix(dir.to_owned()));
         }
         Err(err) => {
-            return Err(err).context(|| text!("core-app-read", path = dir));
+            return Err(err).context(|| text!("core-files-read", path = dir));
         }
     }
     Ok(BuildPlan::Build)
@@ -275,16 +305,16 @@ pub fn prepare_dir(dir: &Path) -> Result<bool> {
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             if let Some(parent) = dir.parent() {
-                fs::create_dir_all(parent).context(|| text!("core-app-create", path = parent))?;
+                fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             }
             match fs::create_dir(dir) {
                 Ok(()) => Ok(true),
                 // Created by someone else in the meantime, so never ours to clean up.
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => prepare_dir(dir),
-                Err(err) => Err(err).context(|| text!("core-app-create", path = dir)),
+                Err(err) => Err(err).context(|| text!("core-files-create", path = dir)),
             }
         }
-        Err(err) => Err(err).context(|| text!("core-app-read", path = dir)),
+        Err(err) => Err(err).context(|| text!("core-files-read", path = dir)),
     }
 }
 
@@ -312,7 +342,7 @@ pub fn create(
     let mut started = false;
     let result = (|| {
         if let Output::Inherit = output {
-            File::create(log).context(|| text!("core-app-create", path = log))?;
+            File::create(log).context(|| text!("core-files-create", path = log))?;
         }
         // umu creates the prefix when it is handed an empty program, and waits for
         // it. Proton prefixes are always win64, so WINEARCH means nothing there.
@@ -334,10 +364,12 @@ pub fn create(
         command.stdin(Stdio::null()).process_group(0);
         if let Output::Log(path) = output {
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent).context(|| text!("core-app-create", path = parent))?;
+                fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             }
-            let file = File::create(path).context(|| text!("core-app-create", path))?;
-            let stderr = file.try_clone().context(|| text!("core-app-open", path))?;
+            let file = File::create(path).context(|| text!("core-files-create", path))?;
+            let stderr = file
+                .try_clone()
+                .context(|| text!("core-files-open", path))?;
             command.stdout(file).stderr(stderr);
         }
         events(PrefixEvent::Started {
@@ -346,7 +378,7 @@ pub fn create(
         started = true;
         let child = command.spawn().context(|| {
             text!(
-                "core-prefix-run",
+                "core-process-run",
                 program = if runner.is_crossover() {
                     "cxbottle"
                 } else {
@@ -460,7 +492,9 @@ pub(crate) fn wait_for_child(
         }
     };
     let group = child.id();
-    let status = child.wait().context(|| text!("core-prefix-wait"))?;
+    let status = child
+        .wait()
+        .context(|| text!("core-process-wait", program = "wineboot"))?;
     match ended {
         Ended::Exited => Ok(status),
         Ended::Stopped => Err(Error::Canceled(Work::PrefixCreation)),
@@ -500,7 +534,7 @@ pub fn disable_menu_builder(
             .create(true)
             .append(true)
             .open(log)
-            .context(|| text!("core-app-open", path = log))?;
+            .context(|| text!("core-files-open", path = log))?;
     }
     let mut command = runner.command(dir, &[])?;
     command.args([
@@ -518,17 +552,21 @@ pub fn disable_menu_builder(
     command.stdin(Stdio::null()).process_group(0);
     if let Output::Log(path) = output {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).context(|| text!("core-app-create", path = parent))?;
+            fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
         }
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
-            .context(|| text!("core-app-open", path))?;
-        let stderr = file.try_clone().context(|| text!("core-app-open", path))?;
+            .context(|| text!("core-files-open", path))?;
+        let stderr = file
+            .try_clone()
+            .context(|| text!("core-files-open", path))?;
         command.stdout(file).stderr(stderr);
     }
-    let child = command.spawn().context(|| text!("core-prefix-reg-add"))?;
+    let child = command
+        .spawn()
+        .context(|| text!("core-process-run", program = "wine reg add"))?;
     crate::process::quiet_core_dumps(&child);
     let status = wait_for_child(child, token, || runner.kill(dir, None).map(|_| ()))?;
     if status.success() {

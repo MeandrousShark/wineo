@@ -4,7 +4,6 @@
 
 ## Starting.
 
-core-launch-start = failed to start { $name }
 # $name is the variable's.
 core-launch-env-managed = { $name } is managed by wineo and can't be overridden
 # $error is that the prefix, or the folder it's in, is missing or empty.

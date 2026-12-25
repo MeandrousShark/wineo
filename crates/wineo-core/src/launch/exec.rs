@@ -170,12 +170,7 @@ fn run_settled(
         .stderr(Stdio::from(log.try_clone()?))
         .process_group(0)
         .spawn()
-        .say(|| {
-            text!(
-                "core-supervisor-launcher",
-                launcher = launch.host.launcher()
-            )
-        })?;
+        .say(|| text!("core-process-start", program = launch.host.launcher()))?;
     crate::process::quiet_core_dumps(&child);
     events(ExecEvent::Started);
     let mut failed = None;
@@ -472,12 +467,7 @@ fn run(
         .stderr(Stdio::from(log.try_clone()?))
         .process_group(0)
         .spawn()
-        .say(|| {
-            text!(
-                "core-supervisor-launcher",
-                launcher = launch.host.launcher()
-            )
-        })?;
+        .say(|| text!("core-process-start", program = launch.host.launcher()))?;
     crate::process::quiet_core_dumps(&child);
     events(ExecEvent::Started);
     let mut escalation = Escalation::new(Duration::from_secs(stop_timeout.into()), None);

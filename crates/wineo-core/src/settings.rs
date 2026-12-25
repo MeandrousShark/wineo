@@ -883,7 +883,7 @@ fn update_with_target(
     // Read under the lock, so a change or a removal that lands in the meantime
     // is built on or refused rather than overwritten.
     let guard = Locks::new(paths).config(&path)?;
-    let text = files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?;
+    let text = files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?;
     if text.is_none()
         && let ConfigFile::Environment(env) = file
     {

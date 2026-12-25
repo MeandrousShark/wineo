@@ -100,7 +100,7 @@ impl Manifest {
     fn read(wine_prefix: &Path) -> Result<Self> {
         let path = wine_prefix.join(MANIFEST);
         let Some(text) =
-            files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Ok(Self::default());
         };
@@ -115,7 +115,7 @@ impl Manifest {
         if self.components.is_empty() {
             return files::remove_if_present(&path)
                 .map(drop)
-                .context(|| text!("core-app-remove", path));
+                .context(|| text!("core-files-remove", path));
         }
         let text = toml::to_string(self).expect("the manifest always serializes");
         write_atomic(&path, &text)
@@ -348,7 +348,7 @@ fn add(runner: &Runner, wine_prefix: &Path, manifest: &mut Manifest, build: &Bui
         sources.insert(0, (build.dir().join(wide_dir), wide_dest));
     }
     for (source, dest) in sources {
-        fs::create_dir_all(&dest).context(|| text!("core-app-create", path = dest))?;
+        fs::create_dir_all(&dest).context(|| text!("core-files-create", path = dest))?;
         for dll in dlls(&source)? {
             let from = source.join(&dll);
             let to = dest.join(&dll);
@@ -386,10 +386,10 @@ fn remove(
         let path = wine_prefix.join(file);
         if entry.backups.contains(file) {
             let backup = backup_path(&path);
-            fs::rename(&backup, &path).context(|| text!("core-app-restore", path))?;
+            fs::rename(&backup, &path).context(|| text!("core-files-restore", path))?;
         } else {
             // Already gone is the state this is trying to reach.
-            files::remove_if_present(&path).context(|| text!("core-app-remove", path))?;
+            files::remove_if_present(&path).context(|| text!("core-files-remove", path))?;
         }
     }
     for dll in component.overrides() {
@@ -414,10 +414,10 @@ fn destinations(wine_prefix: &Path) -> (Option<PathBuf>, PathBuf) {
 /// a manifest is stable. Whatever is there is copied, so a build that adds or
 /// drops a DLL still installs correctly.
 fn dlls(dir: &Path) -> Result<Vec<String>> {
-    let entries = fs::read_dir(dir).context(|| text!("core-app-read", path = dir))?;
+    let entries = fs::read_dir(dir).context(|| text!("core-files-read", path = dir))?;
     let mut names = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| text!("core-app-read", path = dir))?;
+        let entry = entry.context(|| text!("core-files-read", path = dir))?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else { continue };
         if name.to_ascii_lowercase().ends_with(".dll") && entry.path().is_file() {
@@ -455,7 +455,7 @@ fn set_override(runner: &Runner, wine_prefix: &Path, dll: &str) -> Result<()> {
             "/f",
         ])
         .status()
-        .context(|| text!("core-prefix-reg-add"))?;
+        .context(|| text!("core-process-run", program = "wine reg add"))?;
     if status.success() {
         Ok(())
     } else {

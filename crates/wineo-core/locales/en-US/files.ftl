@@ -12,6 +12,9 @@ core-files-delete = failed to delete { $path }
 core-files-move = failed to move { $path }
 core-files-sync = failed to sync { $path }
 core-files-resolve = failed to resolve { $path }
+core-files-restore = failed to restore { $path }
+core-files-rotate = failed to rotate { $path }
+core-files-clear = failed to clear { $path }
 core-files-no-name = the path has no file name
 core-files-no-temp-name = no free temp file name
 

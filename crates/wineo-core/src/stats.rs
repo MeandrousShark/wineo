@@ -96,17 +96,17 @@ enum Line {
 /// append.
 fn append_line(path: &Path, line: &impl Serialize) -> Result<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).context(|| text!("core-app-create", path = parent))?;
+        fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
     }
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(path)
-        .context(|| text!("core-app-open", path))?;
+        .context(|| text!("core-files-open", path))?;
     let mut text = serde_json::to_string(line).expect("a log line always serializes");
     text.push('\n');
     file.write_all(text.as_bytes())
-        .context(|| text!("core-app-write", path))
+        .context(|| text!("core-files-write", path))
 }
 
 /// Appends one session line to the log at `path`.
@@ -127,12 +127,12 @@ pub fn set_imported(paths: &Paths, name: &str, imported: Imported) -> Result<()>
 pub(crate) fn copy_log(from: &Paths, to: &Paths, name: &str) -> Result<Option<PathBuf>> {
     let source = from.stats_log(name);
     let Some(bytes) =
-        files::read_optional(&source).context(|| text!("core-app-read", path = source))?
+        files::read_optional(&source).context(|| text!("core-files-read", path = source))?
     else {
         return Ok(None);
     };
     let destination = to.stats_log(name);
-    publish_new(&destination, &bytes).context(|| text!("core-app-write", path = destination))?;
+    publish_new(&destination, &bytes).context(|| text!("core-files-write", path = destination))?;
     Ok(Some(destination))
 }
 
@@ -163,7 +163,7 @@ pub struct Log {
 /// Reads and parses the log at `path`. A missing file reads as empty.
 pub fn read(path: &Path) -> Result<Log> {
     let Some(text) =
-        files::read_to_string_optional(path).context(|| text!("core-app-read", path))?
+        files::read_to_string_optional(path).context(|| text!("core-files-read", path))?
     else {
         return Ok(Log::default());
     };
@@ -239,7 +239,7 @@ impl Cache {
             self.parses += 1;
         }
         let Some((bytes, stamp)) =
-            files::read_stamped(path).context(|| text!("core-app-read", path))?
+            files::read_stamped(path).context(|| text!("core-files-read", path))?
         else {
             return Ok(Arc::new(Log::default()));
         };

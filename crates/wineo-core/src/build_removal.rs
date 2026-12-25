@@ -18,7 +18,7 @@ use crate::paths::Paths;
 use crate::runners::Runners;
 use crate::runtime::{Runtime, State};
 use crate::templates::Templates;
-use crate::text::{Message, Text, text};
+use crate::text::{Message, Text, list, text};
 
 /// Listing skips and reports unreadable configs, like an environment overview.
 /// Removal refuses on them instead, see `refuse_unreadable`.
@@ -365,7 +365,10 @@ pub(crate) fn in_use_text(name: &str, users: &[User]) -> Text {
         [users @ .., last] => text!(
             "core-build-in-use-many",
             name,
-            users = users.iter().map(User::text).collect::<Vec<_>>(),
+            users = list(
+                &users.iter().map(User::text).collect::<Vec<_>>(),
+                text!("core-list-comma")
+            ),
             last = last.text()
         ),
     }

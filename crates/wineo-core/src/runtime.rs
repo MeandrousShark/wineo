@@ -573,7 +573,7 @@ impl Runtime {
         }
         let path = self.lock_path();
         let pid = std::process::id();
-        let failed = || text!("core-app-write", path);
+        let failed = || text!("core-files-write", path);
         // The old pid goes before the start time beside it changes, and the
         // new one comes after, so neither is ever read with the other's.
         file.set_len(0).context(failed)?;
@@ -674,21 +674,21 @@ impl Runtime {
                 return Ok((String::new(), (0, 0)));
             }
             Err(err) => {
-                return Err(err).context(|| text!("core-app-read", path));
+                return Err(err).context(|| text!("core-files-read", path));
             }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
             .and_then(|_| written(&file))
             .map(|written| (text, written))
-            .context(|| text!("core-app-read", path))
+            .context(|| text!("core-files-read", path))
     }
 
     fn read_start(&self) -> Result<String> {
         let path = self.start_path();
         files::read_to_string_optional(&path)
             .map(Option::unwrap_or_default)
-            .context(|| text!("core-app-read", path))
+            .context(|| text!("core-files-read", path))
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -737,7 +737,7 @@ impl Runtime {
     pub fn read_state(&self) -> Result<Option<RunState>> {
         let path = self.state_path();
         let Some(text) =
-            files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Ok(None);
         };
@@ -760,7 +760,7 @@ impl Runtime {
     pub fn read_operation(&self) -> Result<Option<OperationState>> {
         let path = self.operation_path();
         let Some(text) =
-            files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Ok(None);
         };
@@ -781,7 +781,7 @@ impl Runtime {
         let path = self.operation_path();
         files::remove_if_present(&path)
             .map(drop)
-            .context(|| text!("core-app-remove", path))
+            .context(|| text!("core-files-remove", path))
     }
 
     /// Refuses work that needs the prefix to itself: a run going on, a run
@@ -1034,32 +1034,32 @@ impl Runtime {
 
     /// Moves the latest log aside and opens a fresh one for a new run.
     pub fn rotate_log(&self) -> Result<File> {
-        fs::create_dir_all(&self.dir).context(|| text!("core-app-create", path = self.dir))?;
+        fs::create_dir_all(&self.dir).context(|| text!("core-files-create", path = self.dir))?;
         let (log, previous) = (self.log_path(), self.previous_log_path());
         match fs::rename(&log, &previous) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
             Err(err) => {
-                return Err(err).context(|| text!("core-app-rotate", path = log));
+                return Err(err).context(|| text!("core-files-rotate", path = log));
             }
         }
         OpenOptions::new()
             .create(true)
             .append(true)
             .open(&log)
-            .context(|| text!("core-app-open", path = log))
+            .context(|| text!("core-files-open", path = log))
     }
 
     fn open_lock(&self) -> Result<File> {
         let path = self.lock_path();
-        fs::create_dir_all(&self.dir).context(|| text!("core-app-create", path = self.dir))?;
+        fs::create_dir_all(&self.dir).context(|| text!("core-files-create", path = self.dir))?;
         OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(&path)
-            .context(|| text!("core-app-open", path))
+            .context(|| text!("core-files-open", path))
     }
 
     /// Returns false if another open file holds a conflicting lock.
@@ -1068,7 +1068,7 @@ impl Runtime {
             Ok(()) => Ok(true),
             Err(Errno::WOULDBLOCK) => Ok(false),
             Err(err) => Err(io::Error::from(err))
-                .context(|| text!("core-app-lock", path = self.lock_path())),
+                .context(|| text!("core-files-lock", path = self.lock_path())),
         }
     }
 

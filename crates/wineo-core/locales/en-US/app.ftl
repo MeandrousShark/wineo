@@ -2,21 +2,6 @@
 # desktop entries say. $path is a whole path, shown as it is, and $error is the
 # system's or a parser's own words unless a comment says otherwise.
 
-## What couldn't be done with a file or a folder. The system's own words come
-## after it.
-
-core-app-read = failed to read { $path }
-core-app-inspect = failed to inspect { $path }
-core-app-create = failed to create { $path }
-core-app-resolve = failed to resolve { $path }
-core-app-write = failed to write { $path }
-core-app-remove = failed to remove { $path }
-core-app-restore = failed to restore { $path }
-core-app-rotate = failed to rotate { $path }
-core-app-open = failed to open { $path }
-core-app-lock = failed to lock { $path }
-core-app-clear = failed to clear { $path }
-
 ## What an environment's report says.
 
 core-app-steam-not-found = Steam isn't found

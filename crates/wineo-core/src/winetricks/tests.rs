@@ -58,6 +58,11 @@ fn verbs(names: &[&str]) -> Vec<String> {
 
 #[test]
 fn verbs_are_joined_however_many_there_are() {
+    let joined = |verbs: &[String]| {
+        let failed = failed_verbs("game", verbs).to_string();
+        let verbs = failed.strip_prefix("winetricks failed installing ");
+        verbs.unwrap().strip_suffix(" for game").unwrap().to_owned()
+    };
     assert_eq!(joined(&verbs(&["a"])).to_string(), "a");
     assert_eq!(joined(&verbs(&["a", "b"])).to_string(), "a and b");
     assert_eq!(

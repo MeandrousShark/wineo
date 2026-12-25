@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::config::{Arch, Launcher};
 use crate::operation::Operation;
-use crate::text::{Message, Text, count, lines, text};
+use crate::text::{Message, Text, count, lines, list, text};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -402,8 +402,8 @@ pub enum Error {
     PrefixLayout {
         path: PathBuf,
         runner: String,
-        found: Text,
-        needed: Text,
+        found: crate::prefix::Layout,
+        needed: crate::prefix::Needed,
     },
 
     PrefixParentMissing {
@@ -535,7 +535,10 @@ impl Error {
                 holder_label,
             } => busy(subject, *holder, holder_label),
             Self::UnreadableEnvironments(names) => {
-                text!("core-error-environments-unreadable", names)
+                text!(
+                    "core-error-environments-unreadable",
+                    names = list(names, text!("core-list-comma"))
+                )
             }
             Self::NestedPrefix { inner, outer } => text!("core-error-prefix-nested", inner, outer),
             Self::PrefixTaken { path, owner } => text!("core-error-prefix-taken", path, owner),
@@ -560,7 +563,11 @@ impl Error {
                 if available.is_empty() {
                     text!("core-error-template-none", name, dir)
                 } else {
-                    text!("core-error-template-unknown", name, available)
+                    text!(
+                        "core-error-template-unknown",
+                        name,
+                        available = list(available, text!("core-list-comma"))
+                    )
                 }
             }
             Self::InvalidRunnerName(name) => text!("core-error-runner-name-invalid", name),
@@ -586,9 +593,17 @@ impl Error {
                 root,
             } => match (installed.is_empty(), crate::crossover::is_name(name)) {
                 (true, false) => text!("core-error-runner-none", name, root),
-                (false, false) => text!("core-error-runner-unknown", name, installed),
+                (false, false) => text!(
+                    "core-error-runner-unknown",
+                    name,
+                    installed = list(installed, text!("core-list-comma"))
+                ),
                 (true, true) => text!("core-error-crossover-none", name, root),
-                (false, true) => text!("core-error-crossover-unknown", name, installed),
+                (false, true) => text!(
+                    "core-error-crossover-unknown",
+                    name,
+                    installed = list(installed, text!("core-list-comma"))
+                ),
             },
             Self::Unavailable => crate::capabilities::not_on_macos(),
             Self::OnlyCrossOver => crate::capabilities::only_crossover(),
@@ -606,7 +621,12 @@ impl Error {
                 if installed.is_empty() {
                     text!("core-error-build-none", component, name, root)
                 } else {
-                    text!("core-error-build-unknown", component, name, installed)
+                    text!(
+                        "core-error-build-unknown",
+                        component,
+                        name,
+                        installed = list(installed, text!("core-list-comma"))
+                    )
                 }
             }
             Self::NotABuild {
@@ -642,7 +662,11 @@ impl Error {
             Self::AmbiguousTarget {
                 environment,
                 targets,
-            } => text!("core-error-target-ambiguous", environment, targets),
+            } => text!(
+                "core-error-target-ambiguous",
+                environment,
+                targets = list(targets, text!("core-list-comma"))
+            ),
             Self::ExeNotFound(path) => text!("core-error-exe-not-found", path),
             Self::NativeWindowsTarget(name) => text!("core-error-exe-native-windows", name),
             Self::NotExecutable(path) => text!("core-error-exe-not-executable", path),
@@ -660,7 +684,13 @@ impl Error {
                 runner,
                 found,
                 needed,
-            } => text!("core-error-prefix-layout", path, found, runner, needed),
+            } => text!(
+                "core-error-prefix-layout",
+                path,
+                found = found.key(),
+                runner,
+                needed = needed.key()
+            ),
             Self::PrefixParentMissing { prefix, parent } => {
                 text!("core-error-prefix-parent-missing", prefix, parent)
             }

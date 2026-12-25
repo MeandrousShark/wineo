@@ -428,3 +428,56 @@ fn check_new_points_a_bottle_at_import() {
     fake_prefix(&wine);
     check_new(&Runner::fake("wine"), &wine).unwrap();
 }
+
+#[test]
+fn a_wrong_layout_is_named_as_the_runner_needs_it() {
+    let dir = Path::new("/p");
+    let wine = Runner::fake("wine");
+    use super::Layout::{Bottle, Proton, Wine};
+    for (found, needed, said) in [
+        (
+            Wine,
+            Proton,
+            "a Wine prefix, but runner wine needs a Proton one",
+        ),
+        (
+            Wine,
+            Bottle,
+            "a Wine prefix, but runner wine needs a CrossOver bottle",
+        ),
+        (
+            Proton,
+            Wine,
+            "a Proton prefix, but runner wine needs a Wine one",
+        ),
+        (
+            Proton,
+            Bottle,
+            "a Proton prefix, but runner wine needs a CrossOver bottle",
+        ),
+        (
+            Bottle,
+            Wine,
+            "a CrossOver bottle, but runner wine needs a Wine prefix",
+        ),
+        (
+            Bottle,
+            Proton,
+            "a CrossOver bottle, but runner wine needs a Proton prefix",
+        ),
+    ] {
+        let error = layout_error(dir, &wine, found, needed);
+        assert_eq!(error.to_string(), format!("/p holds {said}"));
+    }
+
+    let l = layout();
+    let bottle = l.root.join("bottle");
+    fake_bottle(&bottle);
+    assert_eq!(
+        check_layout_named("gone", &bottle).unwrap_err().to_string(),
+        format!(
+            "{} holds a CrossOver bottle, but runner gone needs a Wine or Proton prefix",
+            bottle.display()
+        )
+    );
+}

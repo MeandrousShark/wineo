@@ -62,7 +62,7 @@ impl Log {
         let limit = u64::from(limit_mb) * BYTES_PER_MB;
         let len = file
             .metadata()
-            .context(|| text!("core-app-read", path = self.path))?
+            .context(|| text!("core-files-read", path = self.path))?
             .len();
         if len < limit {
             return Ok(false);
@@ -87,10 +87,10 @@ impl Log {
         let _held = self.hold(&resets, true)?;
         let count = self.load(&resets)?;
         file.set_len(0)
-            .context(|| text!("core-app-clear", path = self.path))?;
+            .context(|| text!("core-files-clear", path = self.path))?;
         self.store(&resets, count + 1)?;
         let mut writer = file;
-        writeln!(writer, "{note}").context(|| text!("core-app-write", path = self.path))
+        writeln!(writer, "{note}").context(|| text!("core-files-write", path = self.path))
     }
 
     /// Reads with the log held against a reset. `read` is given the current
@@ -99,7 +99,7 @@ impl Log {
         let resets = self.open_resets()?;
         let _held = self.hold(&resets, false)?;
         let count = self.load(&resets)?;
-        read(count).context(|| text!("core-app-read", path = self.path))
+        read(count).context(|| text!("core-files-read", path = self.path))
     }
 
     fn open_resets(&self) -> Result<File> {
@@ -109,7 +109,7 @@ impl Log {
             .read(true)
             .write(true)
             .open(&self.resets)
-            .context(|| text!("core-app-open", path = self.resets))
+            .context(|| text!("core-files-open", path = self.resets))
     }
 
     /// Blocking, so a reset waits its turn behind a reader rather than
@@ -122,7 +122,7 @@ impl Log {
         };
         flock(file, operation)
             .map_err(io::Error::from)
-            .context(|| text!("core-app-lock", path = self.resets))?;
+            .context(|| text!("core-files-lock", path = self.resets))?;
         Ok(Held(file))
     }
 
@@ -133,7 +133,7 @@ impl Log {
         let mut reader = file;
         reader
             .read_to_string_at(&mut text)
-            .context(|| text!("core-app-read", path = self.resets))?;
+            .context(|| text!("core-files-read", path = self.resets))?;
         Ok(text.trim().parse().unwrap_or(0))
     }
 
@@ -141,7 +141,7 @@ impl Log {
         let text = format!("{count}\n");
         file.set_len(0)
             .and_then(|()| std::os::unix::fs::FileExt::write_all_at(file, text.as_bytes(), 0))
-            .context(|| text!("core-app-write", path = self.resets))
+            .context(|| text!("core-files-write", path = self.resets))
     }
 }
 

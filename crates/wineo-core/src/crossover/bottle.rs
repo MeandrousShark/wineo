@@ -180,7 +180,7 @@ pub(crate) fn restore(runner: &Runner, dir: &Path) -> Result<()> {
         .stdin(Stdio::null())
         .process_group(0)
         .output()
-        .context(|| text!("core-runners-run", command = "cxbottle"))?;
+        .context(|| text!("core-process-run", program = "cxbottle"))?;
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         let reason = stderr.lines().rev().find(|line| !line.trim().is_empty());
@@ -201,7 +201,7 @@ pub(crate) fn in_use(runner: &Runner, dir: &Path) -> Result<bool> {
         .stderr(Stdio::null())
         .process_group(0)
         .status()
-        .context(|| text!("core-runners-run", command = "wineserver -k0"))?;
+        .context(|| text!("core-process-run", program = "wineserver -k0"))?;
     match status.code() {
         Some(0) => Ok(true),
         Some(1) => Ok(false),

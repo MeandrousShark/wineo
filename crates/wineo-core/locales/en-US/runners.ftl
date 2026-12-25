@@ -18,16 +18,11 @@ core-runners-skip-no-file = no { $file }
 
 ## Running Wine's programs, and waiting for them to stop.
 
-# $command is a command, like wineserver -w.
-core-runners-run = failed to run { $command }
-core-runners-wait = failed to wait for { $command }
 # $status is the system's own words, like exit status: 1.
 core-runners-wineserver-failed = wineserver -w failed ({ $status })
 core-runners-wineserver-signal = wineserver -w was ended by signal { $signal }
 core-runners-signal-group = failed to signal process group { $group }
 core-runners-signal-tracked = failed to signal tracked process group
-core-runners-group-no-identity = no complete process identity was recorded
-core-runners-group-unconfirmed = process-group ownership could not be confirmed
 core-runners-group-unconfirmed-late = process-group ownership could not be confirmed in time
 core-runners-group-uninspected = process-group members could not be inspected
 
@@ -73,10 +68,8 @@ core-runners-crossover-win32 = CrossOver has no 32-bit bottles, so --arch win32 
 
 core-runners-winetricks-lost = { $name }'s last run was lost, clean it up with `wineo stop { $name }` first
 core-runners-winetricks-failed = winetricks failed for { $name }
-# $verbs is one verb, or several joined by the message below it.
+# $verbs is one verb, or several with core-list-and between them.
 core-runners-winetricks-failed-verbs = winetricks failed installing { $verbs } for { $name }
-# $before is one verb or this same message again, for three or more.
-core-runners-winetricks-and = { $before } and { $after }
 core-runners-winetricks-verb-empty = Invalid winetricks verb: can't be empty.
 # $verb has its quotes already.
 core-runners-winetricks-verb-whitespace = Invalid winetricks verb { $verb }: can't contain whitespace.

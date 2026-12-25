@@ -523,7 +523,7 @@ fn write_on(
     let path = paths.environment_config(environment);
     let guard = Locks::new(paths).config(&path)?;
     let Some(text) =
-        files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
+        files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
     else {
         return Err(Error::UnknownEnvironment(environment.to_owned()));
     };

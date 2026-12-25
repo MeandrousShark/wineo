@@ -3,7 +3,7 @@
 use super::*;
 
 const CARRIED: &str = "
-core-library-create = CREATE { $path }
+core-files-create = CREATE { $path }
 core-trash-config-missing = NO CONFIG
 core-files-config-dangling = DANGLES TO { $path }
 core-error-config-invalid = CONFIG { $path }: { $problem }
@@ -13,7 +13,7 @@ core-build-family-missing = NO { $family }
 #[test]
 fn a_sentence_inside_a_system_error_is_worded_once() {
     let error = Error::Io {
-        context: text!("core-library-create", path = Path::new("/a")),
+        context: text!("core-files-create", path = Path::new("/a")),
         source: io::Error::new(
             io::ErrorKind::InvalidData,
             text!("core-trash-config-missing"),

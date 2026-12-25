@@ -30,7 +30,7 @@ use crate::process::{self, Escalation};
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
 use crate::runtime::Runtime;
-use crate::text::{Message, Say, Text, fail, text};
+use crate::text::{Message, Say, Text, fail, list, text};
 
 const MANAGED: [&str; 3] = ["WINEPREFIX", "WINE", "WINESERVER"];
 const MANAGED_PROTON: [&str; 1] = ["WINEPREFIX"];
@@ -500,22 +500,22 @@ fn install_missing_with_output(
             return Err(err);
         }
         let remaining = missing_for(runner, prefix, wanted)?;
-        let verbs = match remaining.as_slice() {
-            [] => joined(&missing),
-            remaining => joined(remaining),
+        let verbs = if remaining.is_empty() {
+            &missing
+        } else {
+            &remaining
         };
-        fail!("core-runners-winetricks-failed-verbs", verbs, name);
+        return Err(failed_verbs(name, verbs).into());
     }
     Ok(())
 }
 
-/// Verbs as a sentence names them: `a and b and c`.
-fn joined(verbs: &[String]) -> Text {
-    verbs
-        .iter()
-        .map(Text::plain)
-        .reduce(|before, after| text!("core-runners-winetricks-and", before, after))
-        .expect("a failed install names a verb")
+pub(crate) fn failed_verbs(name: &str, verbs: &[String]) -> Text {
+    text!(
+        "core-runners-winetricks-failed-verbs",
+        verbs = list(verbs, text!("core-list-and")),
+        name
+    )
 }
 
 fn unconfirmed() -> Text {
@@ -660,7 +660,7 @@ fn run_with_output(
 
     let mut child = command
         .spawn()
-        .say(|| text!("core-runners-run", command = "winetricks"))?;
+        .say(|| text!("core-process-run", program = "winetricks"))?;
     let identity = runner
         .is_proton()
         .then(|| process::Identity::of(child.id()))
@@ -736,7 +736,7 @@ fn run_with_output(
     )?;
     let status = child
         .wait()
-        .say(|| text!("core-runners-wait", command = "winetricks"))?;
+        .say(|| text!("core-process-wait", program = "winetricks"))?;
     events(WinetricksEvent::Done(status));
     if token.is_canceled() {
         return Err(Error::Canceled(Work::Winetricks).into());

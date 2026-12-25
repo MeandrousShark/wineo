@@ -89,7 +89,7 @@ impl Paths {
                 None => root,
             };
             let root = resolve(
-                &std::path::absolute(&root).context(|| text!("core-app-resolve", path = root))?,
+                &std::path::absolute(&root).context(|| text!("core-files-resolve", path = root))?,
             );
             // Dotted, so it never collides with the runtime dir of an XDG
             // environment, and keyed by root so two folders never share state.
@@ -504,7 +504,7 @@ impl Paths {
 
     /// Expands `~` and resolves relative paths against the current directory.
     pub fn absolute(&self, path: &str) -> Result<PathBuf> {
-        std::path::absolute(self.expand(path)).context(|| text!("core-app-resolve", path))
+        std::path::absolute(self.expand(path)).context(|| text!("core-files-resolve", path))
     }
 
     /// Turns a path back into its config form, writing paths under the home

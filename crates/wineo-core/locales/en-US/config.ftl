@@ -23,6 +23,13 @@ core-config-epic-id-space = Invalid epic_id: { $id } starts or ends with a space
 # $other is a key like epic_id.
 core-config-epic-id-with = { $name } can't set both epic_id and { $other }.
 # $tag is in quotes already, and $reason says why, like "can't be empty".
+# What's wrong with a name or a tag, after what it is, as in "Invalid tag
+# "a b": spaces not allowed.".
+core-config-name-empty = can't be empty
+# $characters is a list of characters, each in backticks, or
+# core-config-name-spaces, with core-list-and between them.
+core-config-name-characters = { $characters } not allowed
+core-config-name-spaces = spaces
 core-config-tag-invalid = Invalid tag { $tag }: { $reason }.
 core-config-tag-twice = Duplicate tag { $tag }.
 core-config-title-empty = Invalid title: can't be empty.
@@ -66,17 +73,39 @@ core-config-value-hooks-true = hooks takes a [hooks] table or false, not true
 core-config-value-command = empty command
 core-config-value-gamescope = gamescope takes a [gamescope] table or false
 core-config-value-gamescope-true = gamescope takes a [gamescope] table or false, not true
-# $field is filter, scaler, or window, as the file has it.
-core-config-value-unknown = unknown { $field } `{ $text }`
+core-config-value-unknown =
+    { $field ->
+        [filter] unknown filter `{ $text }`
+        [scaler] unknown scaler `{ $text }`
+       *[window] unknown window `{ $text }`
+    }
 core-config-value-table = `{ $key }` exists but isn't a table
 core-config-value-nul = value contains a NUL byte
 core-config-value-bool = expected `true` or `false`, got `{ $text }`
 core-config-value-count = expected a non-negative integer, got `{ $text }`
 core-config-value-arch = expected `win64` or `win32`, got `{ $text }`
 core-config-value-list = expected a list like ["-a", "-b"]
-# $found is a TOML type, like integer.
-core-config-value-array = expected an array of strings, got a { $found }
-core-config-value-items = array items must be strings, got a { $found }
+# $found is the TOML type of what was given.
+core-config-value-array =
+    { $found ->
+        [string] expected an array of strings, got a string
+        [integer] expected an array of strings, got a integer
+        [float] expected an array of strings, got a float
+        [boolean] expected an array of strings, got a boolean
+        [datetime] expected an array of strings, got a datetime
+        [array] expected an array of strings, got a array
+       *[inline-table] expected an array of strings, got a inline table
+    }
+core-config-value-items =
+    { $found ->
+        [string] array items must be strings, got a string
+        [integer] array items must be strings, got a integer
+        [float] array items must be strings, got a float
+        [boolean] array items must be strings, got a boolean
+        [datetime] array items must be strings, got a datetime
+        [array] array items must be strings, got a array
+       *[inline-table] array items must be strings, got a inline table
+    }
 core-config-value-legendary = give the path to legendary, or remove the setting with --unset
 
 ## Targets, the programs an environment runs. $target and $name are a

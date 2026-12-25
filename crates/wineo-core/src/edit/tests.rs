@@ -984,3 +984,45 @@ fn global_retroarch_quit_with_game_sets_and_unsets_without_losing_comments() {
         Err(EditError::UnknownKey(_))
     ));
 }
+
+// -- the words for what was given --
+
+#[test]
+fn a_value_of_the_wrong_type_is_named_by_its_type() {
+    for (value, found) in [
+        ("'a'", "string"),
+        ("5", "integer"),
+        ("1.5", "float"),
+        ("true", "boolean"),
+        ("1979-05-27", "datetime"),
+        ("[]", "array"),
+        ("{ a = 1 }", "inline table"),
+    ] {
+        // As toml_edit names it, which is what these sentences always said.
+        assert_eq!(value.parse::<Value>().unwrap().type_name(), found);
+        let refused = |raw: &str| {
+            let err = set(&mut parse(""), Scope::Environment, "tags", raw).unwrap_err();
+            err.to_string()
+        };
+        if found != "array" {
+            let whole = refused(value);
+            let said = format!("expected an array of strings, got a {found}");
+            assert!(whole.ends_with(&said), "{whole}");
+        }
+        if found != "string" {
+            let item = refused(&format!("[{value}]"));
+            let said = format!("array items must be strings, got a {found}");
+            assert!(item.ends_with(&said), "{item}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_gamescope_choice_is_named_by_its_field() {
+    for field in ["filter", "scaler", "window"] {
+        let key = format!("gamescope.{field}");
+        let err = set(&mut parse(""), Scope::Environment, &key, "nope").unwrap_err();
+        let said = format!("unknown {field} `nope`");
+        assert!(err.to_string().ends_with(&said), "{err}");
+    }
+}

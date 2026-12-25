@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context, anyhow};
 use wineo_l10n::{find, with_catalog};
 
-use super::{Message, Say, Text, Worded, count};
+use super::{Message, Say, Text, Worded, count, list};
 use crate::error::{Error, IoContext, chain};
 use crate::paths::Paths;
 
@@ -30,17 +30,18 @@ fn missing() -> io::Error {
 
 const NOT_FOUND: &str = "No such file or directory (os error 2)";
 
-const BASIC: &str = "
+const BASIC: &str = r#"
 core-trash-config-missing = NO CONFIG
 core-trash-inspecting = LOOKING { $path }
 core-trash-syncing = SYNC { $path }
 core-trash-id-invalid = BAD { $id }
 core-trash-remove-shared = { $names } SHARE { $path }
+core-list-comma = { ", " }
 core-trash-remove-lost = LOST { $name }
 core-trash-manifest-unreadable = { $file } UNREAD: { $error }
-core-library-create = CREATE { $path }
+core-files-create = CREATE { $path }
 core-error-library-unreadable = Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup.
-";
+"#;
 
 #[test]
 fn a_text_prints_its_english() {
@@ -53,7 +54,7 @@ fn a_text_prints_its_english() {
         text!(
             "core-trash-remove-shared",
             path = Path::new("/p"),
-            names = vec!["a", "b"],
+            names = list(&["a", "b"], text!("core-list-comma")),
         )
         .to_string(),
         "prefix /p is also used by a, b"
@@ -101,7 +102,10 @@ fn a_sentence_is_worded_with_everything_in_it() {
     let list = text!(
         "core-trash-remove-shared",
         path = Path::new("/p"),
-        names = vec![text!("core-trash-config-missing"), Text::plain("b")]
+        names = list(
+            &[text!("core-trash-config-missing"), Text::plain("b")],
+            text!("core-list-comma")
+        )
     );
     assert_eq!(said(BASIC, &list.into()), "NO CONFIG, b SHARE /p");
 }
@@ -111,7 +115,7 @@ fn a_sentence_is_worded_with_everything_in_it() {
 #[test]
 fn every_layer_is_worded_in_its_place() {
     let failed: Result<(), Error> = IoContext::context(Err(missing()), || {
-        text!("core-library-create", path = Path::new("/a"))
+        text!("core-files-create", path = Path::new("/a"))
     });
     let error = failed
         .say(|| text!("core-trash-inspecting", path = Path::new("/b")))
@@ -154,7 +158,7 @@ fn the_top_is_only_the_outermost_sentence() {
     assert_eq!(top.to_string(), error.to_string());
     assert_eq!(said(BASIC, &top), "LOST game");
     let error = Error::Io {
-        context: text!("core-library-create", path = Path::new("/a")),
+        context: text!("core-files-create", path = Path::new("/a")),
         source: missing(),
     };
     assert_eq!(said(BASIC, &Message::top_error(&error)), "CREATE /a");
@@ -203,7 +207,7 @@ fn a_stored_message_reads_the_same_twice() {
 
 fn io(path: &str) -> Error {
     Error::Io {
-        context: text!("core-library-create", path = Path::new(path)),
+        context: text!("core-files-create", path = Path::new(path)),
         source: missing(),
     }
 }
@@ -345,17 +349,17 @@ fn a_message_is_never_half_worded() {
     let english = message.to_string();
     for catalog in [
         // Missing, outside or inside.
-        "core-trash-config-missing =\n    .gone = x\ncore-library-create = CREATE { $path }",
-        "core-trash-config-missing = NO CONFIG\ncore-library-create =\n    .gone = x",
+        "core-trash-config-missing =\n    .gone = x\ncore-files-create = CREATE { $path }",
+        "core-trash-config-missing = NO CONFIG\ncore-files-create =\n    .gone = x",
         // Asks for something it isn't given.
-        "core-trash-config-missing = NO CONFIG\ncore-library-create = CREATE { $where }",
+        "core-trash-config-missing = NO CONFIG\ncore-files-create = CREATE { $where }",
     ] {
         assert_eq!(said(catalog, &message), english, "{catalog}");
     }
     // One that leaves out its argument is still that language's.
     assert_eq!(
         said(
-            "core-trash-config-missing = NO CONFIG\ncore-library-create = CREATE",
+            "core-trash-config-missing = NO CONFIG\ncore-files-create = CREATE",
             &message
         ),
         format!("NO CONFIG: CREATE: {NOT_FOUND}")
@@ -377,8 +381,8 @@ fn a_language_that_leaves_core_out_shows_its_english() {
 
 #[test]
 fn finishing_touches_are_done_to_every_wording() {
-    let catalog = "core-library-create = CREATE { $path }..\n    now. ";
-    let message = |path| Message::from(text!("core-library-create", path = Path::new(path)));
+    let catalog = "core-files-create = CREATE { $path }..\n    now. ";
+    let message = |path| Message::from(text!("core-files-create", path = Path::new(path)));
     let stopped = text!("core-library-restore", name = "a", error = message("/p"));
     assert_eq!(
         Message::from(stopped).without_stop().to_string(),
@@ -477,7 +481,7 @@ fn an_excerpt_survives_every_translation() {
     let bare = "core-trash-manifest-unreadable = NOTHING
 core-trash-config-missing = NO CONFIG
 core-trash-remove-lost = LOST
-core-library-create = CREATE";
+core-files-create = CREATE";
     assert_eq!(worded(bare, &deep).whole(), format!("NOTHING\n{notes}"));
     // English has them where they always were.
     let gone = "core-trash-config-missing =\n    .gone = x";
@@ -645,7 +649,46 @@ fn a_message_too_deep_to_read_back_cant_be_encoded() {
 fn a_path_that_isnt_text_cant_be_encoded() {
     use std::os::unix::ffi::OsStrExt;
     let path = Path::new(std::ffi::OsStr::from_bytes(b"/a\xff"));
-    let message = Message::from(text!("core-library-create", path));
+    let message = Message::from(text!("core-files-create", path));
     assert_eq!(message.encode(), None);
     assert_eq!(message.to_string(), "failed to create /a\u{fffd}");
+}
+
+#[test]
+fn a_language_picks_what_goes_between_a_lists_items() {
+    const OWN: &str = r#"
+core-trash-remove-shared = { $names } SHARE { $path }
+core-list-comma = { " / " }
+core-list-and = { " & " }
+"#;
+    let shared = |names: &[&str], between| {
+        let path = Path::new("/p");
+        Message::from(text!(
+            "core-trash-remove-shared",
+            path,
+            names = list(names, between)
+        ))
+    };
+    let commas = shared(&["a", "b", "c"], text!("core-list-comma"));
+    let ands = shared(&["a", "b", "c"], text!("core-list-and"));
+    assert_eq!(commas.to_string(), "prefix /p is also used by a, b, c");
+    assert_eq!(ands.to_string(), "prefix /p is also used by a and b and c");
+    assert_eq!(said(OWN, &commas), "a / b / c SHARE /p");
+    assert_eq!(said(OWN, &ands), "a & b & c SHARE /p");
+
+    // Without it the sentence stays English, unless there's nothing to part.
+    const NONE: &str = "core-trash-remove-shared = { $names } SHARE { $path }";
+    assert_eq!(said(NONE, &commas), commas.to_string());
+    let one = shared(&["a"], text!("core-list-comma"));
+    assert_eq!(said(NONE, &one), "a SHARE /p");
+    let empty = shared(&[], text!("core-list-comma"));
+    assert_eq!(said(NONE, &empty), " SHARE /p");
+
+    // From a newer wineo, with something else between.
+    let line = commas.encode().unwrap();
+    assert_eq!(Message::decode(&line).unwrap(), commas);
+    let later = line.replace("core-list-comma", "core-list-later");
+    assert_ne!(later, line);
+    let back = Message::decode(&later).unwrap();
+    assert_eq!(said(OWN, &back), commas.to_string());
 }

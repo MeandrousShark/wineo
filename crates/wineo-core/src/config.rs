@@ -13,7 +13,7 @@ use crate::files;
 pub use crate::gamescope::GamescopeSetting;
 use crate::name;
 use crate::paths::Paths;
-use crate::text::{Message, Text, text};
+use crate::text::{Message, Text, list, text};
 use crate::winetricks;
 
 pub const DEFAULT_RUNNER: &str = "wine";
@@ -948,7 +948,7 @@ impl GlobalConfig {
         let path = paths.global_config();
         #[cfg(any(test, feature = "test-support"))]
         crate::read_log::note(&path);
-        match files::read_to_string_optional(&path).context(|| text!("core-app-read", path))? {
+        match files::read_to_string_optional(&path).context(|| text!("core-files-read", path))? {
             Some(text) => Self::parse(&path, &text),
             None => Ok(Self::default()),
         }
@@ -1130,7 +1130,10 @@ impl EnvironmentConfig {
             .map(|(name, _)| name.as_str())
             .collect();
         if defaults.len() > 1 {
-            return Err(text!("core-config-target-defaults", targets = defaults));
+            return Err(text!(
+                "core-config-target-defaults",
+                targets = list(&defaults, text!("core-list-comma"))
+            ));
         }
         Ok(())
     }
@@ -1184,10 +1187,7 @@ pub fn normalize_title(raw: &str) -> Result<String, Text> {
 pub fn validate_winetricks(verbs: &[String]) -> Result<(), Text> {
     let mut seen = BTreeSet::new();
     for verb in verbs {
-        winetricks::validate_verb(verb).map_err(|err| {
-            err.downcast::<Text>()
-                .unwrap_or_else(|err| Text::plain(err.to_string()))
-        })?;
+        winetricks::check_verb(verb)?;
         if !seen.insert(verb) {
             return Err(text!(
                 "core-config-winetricks-twice",

@@ -891,6 +891,19 @@ fn parse_arch_value(key: &str, raw: &str) -> Result<Value, EditError> {
     Ok(Value::from(raw.to_string()))
 }
 
+/// `value`'s type, as the messages that name it pick it.
+fn toml_type(value: &Value) -> &'static str {
+    match value {
+        Value::String(_) => "string",
+        Value::Integer(_) => "integer",
+        Value::Float(_) => "float",
+        Value::Boolean(_) => "boolean",
+        Value::Datetime(_) => "datetime",
+        Value::Array(_) => "array",
+        Value::InlineTable(_) => "inline-table",
+    }
+}
+
 fn parse_args_value(key: &str, raw: &str) -> Result<Value, EditError> {
     // The TOML parser's own message ("invalid float" and such) doesn't help here.
     let value: Value = raw.parse().map_err(|_| EditError::InvalidValue {
@@ -900,14 +913,14 @@ fn parse_args_value(key: &str, raw: &str) -> Result<Value, EditError> {
     let Value::Array(array) = value else {
         return Err(EditError::InvalidValue {
             key: key.to_string(),
-            reason: text!("core-config-value-array", found = value.type_name()),
+            reason: text!("core-config-value-array", found = toml_type(&value)),
         });
     };
     for item in array.iter() {
         if item.as_str().is_none() {
             return Err(EditError::InvalidValue {
                 key: key.to_string(),
-                reason: text!("core-config-value-items", found = item.type_name()),
+                reason: text!("core-config-value-items", found = toml_type(item)),
             });
         }
     }

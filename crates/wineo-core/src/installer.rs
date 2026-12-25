@@ -379,7 +379,7 @@ fn run_parts(
     let mut child = match command(&launch, output).and_then(|mut command| {
         command
             .spawn()
-            .context(|| text!("core-supervisor-launcher", launcher = runner.launcher()))
+            .context(|| text!("core-process-start", program = runner.launcher()))
     }) {
         Ok(child) => child,
         Err(err) => {
@@ -502,10 +502,10 @@ fn command(launch: &Launch, output: Output) -> Result<Command> {
     command.stdin(Stdio::null()).process_group(0);
     if let Output::Log(path) = output {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).context(|| text!("core-app-create", path = dir))?;
+            fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         }
-        let log = File::create(path).context(|| text!("core-app-create", path))?;
-        let stderr = log.try_clone().context(|| text!("core-app-open", path))?;
+        let log = File::create(path).context(|| text!("core-files-create", path))?;
+        let stderr = log.try_clone().context(|| text!("core-files-open", path))?;
         command.stdout(log).stderr(stderr);
     }
     Ok(command)
@@ -631,12 +631,12 @@ pub fn unresolved_builds(paths: &Paths) -> Result<Vec<(String, build_lock::Kind,
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => {
-            return Err(err).context(|| text!("core-app-read", path = root));
+            return Err(err).context(|| text!("core-files-read", path = root));
         }
     };
     let mut references = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| text!("core-app-read", path = root))?;
+        let entry = entry.context(|| text!("core-files-read", path = root))?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };

@@ -71,7 +71,7 @@ fn change_tags_with_target(
     let (_, path) = config_path(paths, file)?;
     let guard = Locks::new(paths).config(&path)?;
     let text = files::read_to_string_optional(&path)
-        .context(|| text!("core-app-read", path))?
+        .context(|| text!("core-files-read", path))?
         .ok_or_else(|| Error::UnknownEnvironment(name.to_owned()))?;
     config::check_schema(&path, &text)?;
     // A config that can't be read is an error even when the tag is already

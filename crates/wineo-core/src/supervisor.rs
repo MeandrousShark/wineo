@@ -464,9 +464,7 @@ impl Supervisor {
                             && matches!(settle, Settle::Idle)
                             && host.idles_unwatched(identity.as_ref()) =>
                     {
-                        break Err(Error::Unsettled(
-                            text!("core-supervisor-no-identity").into(),
-                        ));
+                        break Err(Error::Unsettled(text!("core-process-no-identity").into()));
                     }
                     Event::Idle(result) => break result,
                     Event::Stop => {
@@ -487,7 +485,7 @@ impl Supervisor {
                             Ok(GroupOwnership::Owned | GroupOwnership::Gone) => {}
                             Ok(GroupOwnership::Unknown) => {
                                 watched(Watched::Notice(Notice::Warning(Error::Unsettled(
-                                    text!("core-supervisor-owner-unknown").into(),
+                                    text!("core-process-unconfirmed").into(),
                                 ))))
                             }
                             Err(err) => watched(Watched::Notice(Notice::Warning(err))),
@@ -798,7 +796,7 @@ pub fn start(exe: &Path, portable: Option<&Path>, spec: &Spec) -> Result<Started
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context(|| text!("core-supervisor-run", path = exe))?;
+        .context(|| text!("core-process-run", program = exe))?;
     let mut stdin = child.stdin.take().expect("stdin is piped");
     // If this fails the supervisor died early, and the missing report says so.
     let _ = stdin.write_all(text.as_bytes());
@@ -939,7 +937,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
     let log_path = runtime.log_path();
     let clone_log = || {
         log.try_clone()
-            .context(|| text!("core-supervisor-log-open", path = &log_path))
+            .context(|| text!("core-files-open", path = &log_path))
     };
     let hook_output = || Ok(hooks::Output::File(clone_log()?));
     if matches!(spec.launch.host, Host::Proxied { .. }) {
@@ -997,12 +995,7 @@ fn serve_run(reporter: &mut Reporter) -> Result<()> {
         .stderr(clone_log()?)
         .process_group(0)
         .spawn()
-        .context(|| {
-            text!(
-                "core-supervisor-launcher",
-                launcher = spec.launch.host.launcher()
-            )
-        });
+        .context(|| text!("core-process-start", program = spec.launch.host.launcher()));
     let child = spawned?;
     let mut state = RunState::running(
         RunMode::Detached,
@@ -2059,6 +2052,44 @@ done
         assert_eq!(pseudo(&plain), "no wine: here");
     }
 
+    const MANY_VERBS: &str = "WINEO_TEST_MANY_VERBS";
+
+    /// In a process of its own, since it registers core's catalogs, which
+    /// other tests here count on being left out.
+    #[test]
+    fn a_long_list_of_verbs_reaches_the_starter_whole() {
+        let name = "supervisor::tests::a_long_list_of_verbs_reaches_the_starter_whole";
+        if std::env::var_os(MANY_VERBS).is_none() {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name, "--nocapture"])
+                .env(MANY_VERBS, "1")
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{said}");
+            assert!(said.contains("1 passed"), "{said}");
+            return;
+        }
+        wineo_l10n::register(crate::text::CATALOGS);
+        let verbs: Vec<String> = (0..200).map(|n| format!("verb{n}")).collect();
+        let error = crate::winetricks::failed_verbs("game", &verbs).into();
+        let line = Report::Failed(Message::of(&error)).to_line();
+        assert!(line.starts_with("failed-message {"), "{line}");
+        let shown = shown_for(&line);
+        assert_eq!(
+            shown.to_string(),
+            format!(
+                "winetricks failed installing {} for game",
+                verbs.join(" and ")
+            )
+        );
+        let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+        let worded = shown.worded(pseudo).whole();
+        assert!(worded.starts_with("[ŵîñéţŕîçķš"), "{worded}");
+        assert!(worded.contains(&verbs.join("[ and ]")), "{worded}");
+        assert!(worded.len() < 2 * line.len(), "{}", worded.len());
+    }
+
     #[test]
     fn a_report_that_cant_be_read_is_never_shown() {
         const GONE: &str = "the supervisor exited without reporting back (exit status: 0)";
@@ -2093,7 +2124,7 @@ done
     fn a_message_that_cant_be_encoded_is_sent_in_english() {
         use std::os::unix::ffi::OsStrExt;
         let path = Path::new(std::ffi::OsStr::from_bytes(b"/a\n\xff"));
-        let message = Message::from(text!("core-supervisor-run", path));
+        let message = Message::from(text!("core-process-run", program = path));
         assert_eq!(
             Report::Failed(message).to_line(),
             "failed failed to run /a \u{fffd}\n"

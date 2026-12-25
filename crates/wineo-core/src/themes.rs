@@ -420,7 +420,7 @@ pub fn rename(paths: &Paths, id: &str, new_name: &str) -> Result<bool> {
 pub fn delete(paths: &Paths, id: &str) -> Result<bool> {
     let path = theme_path(paths, id)?;
     let _guard = lock(paths)?;
-    crate::files::remove_if_present(&path).context(|| text!("core-app-remove", path))
+    crate::files::remove_if_present(&path).context(|| text!("core-files-remove", path))
 }
 
 /// Writes an edited document, stamping `schema_version` on a hand-made file
@@ -441,7 +441,7 @@ fn editable(path: &Path, id: &str) -> Result<DocumentMut> {
             return Err(Error::UnknownTheme(id.to_owned()));
         }
         Err(error) => {
-            return Err(error).context(|| text!("core-app-read", path));
+            return Err(error).context(|| text!("core-files-read", path));
         }
     };
     let document = text

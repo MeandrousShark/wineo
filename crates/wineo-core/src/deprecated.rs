@@ -450,7 +450,7 @@ pub fn rename_in_place(paths: &Paths, config: &Config) -> Result<bool> {
     let path = config.path(paths);
     let guard = Locks::new(paths).config(&path)?;
     let Some(text) =
-        files::read_to_string_optional(&path).context(|| text!("core-app-read", path))?
+        files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
     else {
         return Ok(false);
     };

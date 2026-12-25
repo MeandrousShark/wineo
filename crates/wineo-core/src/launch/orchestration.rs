@@ -1005,7 +1005,7 @@ pub fn start(
         };
         events(LaunchEvent::Starting);
         match supervisor::start(exe, paths.portable_root(), &spec)
-            .say(|| text!("core-launch-start", name))?
+            .say(|| text!("core-process-start", program = name))?
         {
             Started::Running(_) => {
                 events(LaunchEvent::Started);
