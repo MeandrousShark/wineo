@@ -1022,7 +1022,6 @@ fn a_copy_that_stops_or_loses_something_is_worded_whole() {
     use crate::text::said_in;
     const OWN: &str = "
 core-list-comma = { \" + \" }
-core-download-taken = { $path } IS TAKEN
 core-portable-left = { $error }, SEE { $paths }
 core-portable-overlap = { $path } MEETS { $folder }
 core-portable-library-newer = TOO NEW FOR { $name }
@@ -1075,6 +1074,28 @@ core-error-config-syntax = BAD { $path }
     let text = warned(None, Some("[broken\n"));
     assert!(text.starts_with("UNWRITTEN (BROKEN: BAD /"), "{text}");
     assert!(text.ends_with("expected `]`) FOR game"), "{text}");
+}
+
+#[test]
+fn a_librarys_reason_loses_its_space_and_then_its_stops() {
+    for (reason, shown) in [
+        ("why .", "why "),
+        ("why..\n", "why"),
+        ("why. .", "why. "),
+        ("why", "why"),
+    ] {
+        let problem = library::Problem {
+            reason: Text::plain(reason),
+            line: None,
+            newer_version: false,
+        };
+        assert_eq!(
+            library_unread("game", &problem).to_string(),
+            format!(
+                "Can't read the source library.toml: {shown}. The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+            )
+        );
+    }
 }
 
 mod english_text;

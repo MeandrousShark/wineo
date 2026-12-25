@@ -831,6 +831,21 @@ fn emit_import_progress(events: &mut impl FnMut(CopyEvent), event: ImportProgres
     }
 }
 
+/// The warning for a source library.toml that couldn't give the copy its entry.
+fn library_unread(name: &str, problem: &library::Problem) -> Message {
+    if problem.newer_version {
+        return text!("core-portable-library-newer", name).into();
+    }
+    // Only a parser's own words end in space, so there's no wording to lose.
+    let english = problem.reason.to_string();
+    let reason = match english.trim_end() {
+        trimmed if trimmed == english => problem.reason.clone(),
+        trimmed => Text::plain(trimmed),
+    };
+    let error = Message::from(reason).without_stop();
+    text!("core-portable-library-unreadable", error, name).into()
+}
+
 fn transfer_library_entry(
     from: &Paths,
     to: &Paths,
@@ -839,13 +854,7 @@ fn transfer_library_entry(
 ) {
     let source = library::load(from);
     if let Some(problem) = &source.problem {
-        let warning = if problem.newer_version {
-            text!("core-portable-library-newer", name)
-        } else {
-            let error = Message::from(problem.reason.clone()).without_end();
-            text!("core-portable-library-unreadable", error, name)
-        };
-        events(CopyEvent::Warning(warning.into()));
+        events(CopyEvent::Warning(library_unread(name, problem)));
     }
     // The copy is new at the destination, so any entry there under its name
     // is stale and is cleared even when the source couldn't be read.
