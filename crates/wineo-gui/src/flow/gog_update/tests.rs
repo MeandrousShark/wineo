@@ -408,6 +408,8 @@ fn canceling_during_a_download_changes_nothing() {
     assert_eq!(failure, Failure::Canceled { journal: false }, "{said:?}");
     assert_eq!(failure.message("rimworld"), "Update canceled.");
     assert_eq!(said[0], started);
+    let shown = wineo_l10n::with_language("en-x-pseudo", || said[0].whole());
+    assert!(!shown.contains("Downloading"), "{shown}");
     assert!(!said.iter().any(|line| *line == finished), "{said:?}");
     assert!(
         !said.iter().any(|line| line.starts_with("Verifying")),

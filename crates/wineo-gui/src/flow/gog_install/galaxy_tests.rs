@@ -619,9 +619,18 @@ fn an_installers_label_is_worded_when_its_drawn() {
     let known = event_line(event(9), &labels).unwrap();
     let unknown = event_line(event(10), &labels).unwrap();
     assert_eq!(known, "Running DLC (9)'s installer");
-    let shown = wineo_l10n::with_language("en-x-pseudo", || [known.whole(), unknown.whole()]);
+    let error = wineo_core::Error::EnvironmentExists("game".to_owned());
+    let warned = event_line(
+        WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))),
+        &labels,
+    )
+    .unwrap();
+    assert!(warned.contains("already exists"), "{warned}");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || {
+        [known.whole(), unknown.whole(), warned.whole()]
+    });
     for shown in shown {
-        for english in ["Running", "DLC", "installer"] {
+        for english in ["Running", "DLC", "installer", "already exists"] {
             assert!(!shown.contains(english), "{english:?} in {shown}");
         }
     }

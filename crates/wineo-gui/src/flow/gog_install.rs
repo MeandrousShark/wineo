@@ -2198,6 +2198,13 @@ pub(super) mod tests {
             "{lines:?}"
         );
         assert!(lines.contains(&"Adding GOG playtime and art for RimWorld...".into()));
+        let shown = wineo_l10n::with_language("en-x-pseudo", || {
+            lines.iter().map(Saying::whole).collect::<Vec<_>>()
+        });
+        assert!(
+            !shown.iter().any(|line| line.contains("Downloading")),
+            "{shown:?}"
+        );
         assert_eq!(done.lines, ["Installed RimWorld as rimworld."]);
         assert!(done.programs.is_none());
         let folder = world.games().join("RimWorld");
