@@ -100,6 +100,8 @@ pub(crate) enum Saying {
     Core(Message),
     /// With the app's own sentence after it, saying what to do.
     Hinted(Box<Self>, String),
+    /// `Hinted` with a hint each draw words too.
+    Followed(Box<Self>, Box<Self>),
     /// Ended with a full stop, for one that isn't a sentence of its own.
     Stopped(Box<Self>),
     /// Each on a line of its own.
@@ -161,6 +163,20 @@ impl Saying {
         Self::Made(Made(Arc::new(sentence)))
     }
 
+    /// This inside a sentence of the app's own.
+    pub(crate) fn framed(
+        self,
+        sentence: impl Fn(String) -> String + Send + Sync + 'static,
+    ) -> Self {
+        Self::made(move || self.worded().inside(&sentence))
+    }
+
+    /// The app's own sentence, which each draw makes again, for one that's
+    /// made away from the view.
+    pub(crate) fn said(sentence: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        Self::made(move || sentence().into())
+    }
+
     /// Whether there is nothing to show.
     pub(crate) fn is_empty(&self) -> bool {
         matches!(self, Self::Own(text) if text.is_empty())
@@ -179,12 +195,13 @@ impl Saying {
         }
     }
 
-    /// With `hint` after it, unless it says that already.
-    pub(crate) fn with_hint(self, hint: String) -> Self {
-        if self.english().contains(&hint) {
-            self
-        } else {
-            Self::Hinted(Box::new(self), hint)
+    /// With `hint` after it, unless it has one already. A sentence that has
+    /// its hint inside it can't be told apart here, so whoever makes that one
+    /// adds no other.
+    pub(crate) fn with_hint(self, hint: impl Into<Self>) -> Self {
+        match self {
+            Self::Hinted(..) | Self::Followed(..) => self,
+            saying => Self::Followed(Box::new(saying), Box::new(hint.into())),
         }
     }
 
@@ -196,6 +213,9 @@ impl Saying {
             Self::Own(text) => text.clone(),
             Self::Core(text) => text.to_string(),
             Self::Hinted(saying, hint) => hinted(&stopped_english(&saying.english()), hint),
+            Self::Followed(saying, hint) => {
+                hinted(&stopped_english(&saying.english()), &hint.english())
+            }
             Self::Stopped(saying) => stopped_english(&saying.english()),
             Self::Lines(lines) => lines
                 .iter()
@@ -216,6 +236,10 @@ impl Saying {
                 Box::new(saying.contracted(paths)),
                 paths.contract_text(&hint),
             ),
+            Self::Followed(saying, hint) => Self::Followed(
+                Box::new(saying.contracted(paths)),
+                Box::new(hint.contracted(paths)),
+            ),
             Self::Stopped(saying) => Self::Stopped(Box::new(saying.contracted(paths))),
             Self::Lines(lines) => Self::Lines(
                 lines
@@ -226,7 +250,7 @@ impl Saying {
             Self::OneLine(saying) => Self::OneLine(Box::new(saying.contracted(paths))),
             Self::Made(Made(sentence)) => {
                 let paths = paths.clone();
-                Self::made(move || sentence().inside(|text| paths.contract_text(&text)))
+                Self::made(move || sentence().contracted(&paths))
             }
         }
     }
@@ -247,6 +271,9 @@ impl Saying {
             Self::Hinted(saying, hint) => {
                 saying.worded().inside(|text| hinted(&stopped(&text), hint))
             }
+            Self::Followed(saying, hint) => saying
+                .worded()
+                .inside(|text| hinted(&stopped(&text), &hint.whole())),
             Self::Stopped(saying) => saying.worded().inside(|text| stopped(&text)),
             Self::Lines(lines) => Worded::lines(lines.iter().map(Self::worded)),
             Self::OneLine(saying) => saying.worded().one_line(),

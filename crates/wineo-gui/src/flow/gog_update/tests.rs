@@ -904,3 +904,52 @@ fn an_installers_failure_is_worded_when_its_drawn() {
         }
     });
 }
+
+/// Made on a worker that spoke Pirate, then drawn there and in English.
+#[test]
+fn a_partway_updates_hint_follows_the_language_and_comes_once() {
+    use super::super::gog_install::tests::{World, disco, inno};
+    use wineo_core::gog::update::windows::set_graphical_session;
+    let world = World::new();
+    set_graphical_session(Some(true));
+    world.disco("1", "", true);
+    world.installed(&disco(), &inno()).unwrap();
+    world.disco("2", &world.fails_once(4), true);
+    let name = "disco-elysium";
+    let planned = plan_with_options(
+        &world.paths,
+        &world.keyring,
+        world.server.client(),
+        name,
+        Options {
+            refresh: true,
+            ..Options::default()
+        },
+        &Token::new(),
+    );
+    let Planned::Update(pending) = planned.unwrap() else {
+        panic!("expected an update");
+    };
+    let failure = wineo_l10n::with_language("en-x-pirate", || {
+        apply_with(
+            &world.paths,
+            &world.keyring,
+            world.server.client(),
+            &pending,
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_err()
+    });
+    set_graphical_session(None);
+    let hint = || tr!("store-finish-update-hint", name = name);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = failure.message(name);
+        assert_eq!(shown.matches(&hint()).count(), 1, "{shown}");
+        assert_eq!(shown.matches(name).count(), 1, "{shown}");
+    });
+    assert_eq!(
+        failure.message(name),
+        "Disco Elysium's installer stopped partway (exit code 4). Use Finish update on disco-elysium to finish it."
+    );
+}

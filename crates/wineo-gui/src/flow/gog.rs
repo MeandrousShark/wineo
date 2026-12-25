@@ -1374,7 +1374,7 @@ fn run(
     let outcome = migrate::apply(paths, &global, &prepared.source, migration, token, |_| {})
         .map_err(|error| {
             if token.is_canceled() {
-                tr!("gog-import-canceled").into()
+                Saying::said(|| tr!("gog-import-canceled"))
             } else {
                 Saying::of(&error)
             }
@@ -1408,10 +1408,12 @@ fn run(
             .extend(registered.warnings.iter().cloned().map(Into::into));
     }
     let icon = if token.is_canceled() {
-        report.warnings.push(tr!("gog-skipped-canceled").into());
+        report
+            .warnings
+            .push(Saying::said(|| tr!("gog-skipped-canceled")));
         false
     } else {
-        progress(tr!("gog-adding-extras", title = title.as_str()).into());
+        progress(adding_extras(&title));
         match migration.game().id.parse::<u64>() {
             Ok(gog_id) => {
                 let extras = extras(paths, &global, &migrated.environment, gog_id, &title, token);
@@ -1432,18 +1434,12 @@ fn run(
                     .map(Into::into),
             ),
             Err(error) => report.warnings.push(
-                language::top(&error)
-                    .within(|error| tr!("flows-desktop-entry-error", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("flows-desktop-entry-error", error = error)),
             ),
         },
         None if icon && wineo_core::desktop::supported(paths).is_ok() => {
             if let Err(error) = wineo_core::desktop::apply(paths, &migrated.environment, false) {
-                report.warnings.push(
-                    language::top(&error)
-                        .within(|error| tr!("store-desktop-entries-failed", error = error))
-                        .into(),
-                );
+                report.warnings.push(entries_failed(Saying::top(&error)));
             }
         }
         None => {}
@@ -1490,6 +1486,17 @@ pub(super) struct Extras {
     icon: bool,
 }
 
+/// The status line while GOG's playtime and art are added.
+pub(super) fn adding_extras(title: &str) -> Saying {
+    let title = title.to_owned();
+    Saying::said(move || tr!("gog-adding-extras", title = title.as_str()))
+}
+
+/// Desktop entries that couldn't be written once a game was in.
+pub(super) fn entries_failed(error: Saying) -> Saying {
+    error.framed(|error| tr!("store-desktop-entries-failed", error = error))
+}
+
 impl From<extras::Report> for Extras {
     fn from(report: extras::Report) -> Self {
         Self {
@@ -1519,18 +1526,14 @@ pub(super) fn import_extras(
             Ok(session) => session,
             Err(error) => {
                 out.notes.push(
-                    language::top(&error)
-                        .within(|error| tr!("gog-skipped-playtime", error = error))
-                        .into(),
+                    Saying::top(&error).framed(|error| tr!("gog-skipped-playtime", error = error)),
                 );
                 None
             }
         },
         Err(error) => {
             out.notes.push(
-                language::top(&error)
-                    .within(|error| tr!("gog-skipped-playtime", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("gog-skipped-playtime", error = error)),
             );
             None
         }
@@ -1539,9 +1542,8 @@ pub(super) fn import_extras(
         Ok(transport) => transport,
         Err(error) => {
             out.notes.push(
-                language::error(&error)
-                    .within(|error| tr!("gog-skipped-playtime-and-art", error = error))
-                    .into(),
+                Saying::of(&error)
+                    .framed(|error| tr!("gog-skipped-playtime-and-art", error = error)),
             );
             return out;
         }
@@ -1554,9 +1556,7 @@ pub(super) fn import_extras(
         Ok(key) => key.map(|key| key.value),
         Err(error) => {
             out.notes.push(
-                language::top(&error)
-                    .within(|error| tr!("store-skipped-steamgriddb", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("store-skipped-steamgriddb", error = error)),
             );
             None
         }
@@ -1579,11 +1579,9 @@ pub(super) fn import_extras(
             out.notes.extend(imported.notes);
             out.icon = imported.icon;
         }
-        Err(error) => out.notes.push(
-            language::error(&error)
-                .within(|error| tr!("gog-extras-failed", error = error))
-                .into(),
-        ),
+        Err(error) => out
+            .notes
+            .push(Saying::of(&error).framed(|error| tr!("gog-extras-failed", error = error))),
     }
     out
 }
