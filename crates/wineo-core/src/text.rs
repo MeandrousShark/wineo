@@ -37,6 +37,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "gog-galaxy.ftl"),
     catalog!("en-US", "gog-package.ftl"),
     catalog!("en-US", "gog-update.ftl"),
+    catalog!("en-US", "heroic.ftl"),
     catalog!("en-US", "heroic-args.ftl"),
     catalog!("en-US", "keys.ftl"),
     catalog!("en-US", "launch.ftl"),

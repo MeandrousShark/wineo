@@ -11,7 +11,7 @@ use crate::flow::Action;
 use crate::language::{self, Saying, tr};
 use crate::task;
 
-use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_note};
+use super::{Event, ImportFailure, Page, Review, Step, artwork, playtime_saying};
 
 impl Page {
     pub(super) fn prerequisite_finished(&mut self, result: Result<String, Saying>) -> Task<Event> {
@@ -47,8 +47,8 @@ impl Page {
             Ok(registered) => {
                 self.notes
                     .extend(registered.warnings.iter().cloned().map(Into::into));
-                if let Some(note) = playtime_note(&registered.playtime) {
-                    self.notes.push(note.into());
+                if let Some(note) = playtime_saying(&registered.playtime) {
+                    self.notes.push(note);
                 }
                 let title = match &self.review {
                     Some(Review::Single { game, .. }) => game.title(),

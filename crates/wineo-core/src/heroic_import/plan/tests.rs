@@ -108,7 +108,7 @@ fn issue(kind: HeroicIssueKind, field: &str, message: &str) -> HeroicIssue {
     HeroicIssue {
         kind,
         field: Some(field.to_owned()),
-        message: message.to_owned(),
+        message: Text::plain(message).into(),
     }
 }
 
@@ -224,7 +224,7 @@ fn review_evidence_survives_bulk_defaults_and_reaches_the_log() {
     ];
     imported.settings_review.unsupported.push(ReviewItem {
         field: "wrapperOptions".to_owned(),
-        detail: "ignored".to_owned(),
+        detail: Text::plain("ignored").into(),
     });
     let mut plan = planned(root.path(), imported, &runner);
     plan.resolve(Policy::Defaults);
@@ -300,7 +300,7 @@ fn covered_proton_settings_are_suppressed() {
         ));
         imported.settings_review.unsupported.push(ReviewItem {
             field: field.to_owned(),
-            detail: "true".to_owned(),
+            detail: Text::plain("true").into(),
         });
     }
     let plan_proton = planned(root.path(), imported, &proton);
@@ -673,7 +673,7 @@ fn warnings_come_in_the_order_they_are_shown() {
         plan.warnings(),
         vec![
             Warning::SharedPrefix(shared),
-            Warning::UmuDisabled("umu is off".to_owned()),
+            Warning::UmuDisabled(Text::plain("umu is off").into()),
             Warning::AntiCheatNotImported,
             Warning::Omitted(1),
             Warning::Dropped(1),
@@ -789,6 +789,7 @@ fn a_missing_build_is_told_apart_from_other_failures() {
     assert!(
         missing
             .message()
+            .to_string()
             .contains("Get one with: wineo dxvk download"),
         "{}",
         missing.message()
@@ -938,4 +939,27 @@ fn environment_entries_parse_to_a_map_and_the_first_bad_entry_decides() {
         parse_environment(["WINEPREFIX=/x", "NOPE"]),
         Err(PlanError::ManagedEnvironment(name)) if name == "WINEPREFIX"
     ));
+}
+
+#[test]
+fn games_that_share_a_prefix_are_worded_in_one_sentence() {
+    const OWN: &str = r#"
+core-heroic-shared-adopted = { $games } ({ $total }) MOVE IN TOO
+core-heroic-shared-copied = { $games } ({ $total }) STAY
+core-heroic-shared-game = { $title } AS { $id }
+core-list-comma = { "; " }
+"#;
+    let shared = ["one", "two"].map(|id| HeroicSharedPrefix {
+        id: id.to_owned(),
+        title: format!("Game {id}"),
+    });
+    let said = |adopt, verbose| {
+        let lines = shared_prefix_lines(&shared, adopt, verbose);
+        crate::text::said_in(OWN, lines[0].clone())
+    };
+    assert_eq!(said(true, false), "Game one; Game two (2) MOVE IN TOO");
+    assert_eq!(
+        said(false, true),
+        "Game one AS one; Game two AS two (2) STAY"
+    );
 }

@@ -41,7 +41,7 @@ impl Page {
                     Tile {
                         title: &candidate.title,
                         poster: self.poster(&candidate.id),
-                        reason: self.ineligible(index).map(Into::into),
+                        reason: self.ineligible(index),
                         note: None,
                         chosen: self.grid.chosen.contains(&candidate.id),
                         focus_ring: self.grid.focus_ring(index),
@@ -125,7 +125,11 @@ impl Page {
             Step::Games => {
                 if let Some(listing) = &self.listing {
                     for issue in &listing.issues {
-                        body = body.push(text(&issue.message).size(12).color(palette.warning));
+                        body = body.push(
+                            text(language::message(&issue.message).whole())
+                                .size(12)
+                                .color(palette.warning),
+                        );
                     }
                     let count = self.grid.chosen.len();
                     let idle = !self.busy();
@@ -397,7 +401,7 @@ impl Page {
                                         )
                                     }) {
                                         body = body.push(
-                                            text(&finding.issue.message)
+                                            text(language::message(&finding.issue.message).whole())
                                                 .size(13)
                                                 .color(palette.warning),
                                         );

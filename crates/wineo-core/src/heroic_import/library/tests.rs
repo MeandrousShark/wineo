@@ -7,6 +7,7 @@ use super::*;
 use crate::config::Defaults;
 use crate::heroic_import::plan::tests::{fake_proton_runner, fake_wine_runner, paths};
 use crate::test_snapshot::{assert_unchanged, snapshot_tree};
+use crate::text::Text;
 
 fn candidate(kind: HeroicGameKind, issues: Vec<HeroicIssue>) -> HeroicCandidate {
     HeroicCandidate {
@@ -25,7 +26,7 @@ fn issue(kind: HeroicIssueKind, field: &str, message: &str) -> HeroicIssue {
     HeroicIssue {
         kind,
         field: Some(field.to_owned()),
-        message: message.to_owned(),
+        message: Text::plain(message).into(),
     }
 }
 
@@ -829,7 +830,10 @@ fn a_listing_marks_a_native_game_whose_exe_cannot_run() {
             .iter()
             .any(|issue| issue.kind == HeroicIssueKind::Missing
                 && issue.field.as_deref() == Some("executable")
-                && issue.message.starts_with("executable not found: ")),
+                && issue
+                    .message
+                    .to_string()
+                    .starts_with("executable not found: ")),
         "{issues:?}"
     );
     assert!(blocker(&listing.candidates[0]).is_some());

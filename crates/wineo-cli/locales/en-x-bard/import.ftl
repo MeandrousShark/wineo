@@ -135,6 +135,8 @@ import-heroic-would-offer-build =
 
 ## Heroic's review blocks. Labels are names of settings.
 
+heroic-label-after-hook = after hook
+heroic-label-before-hook = before hook
 heroic-label-arguments = arguments
 heroic-label-dxvk = dxvk
 heroic-label-env = env

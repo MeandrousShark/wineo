@@ -14,7 +14,7 @@ use crate::heroic::{
 };
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
-use crate::text::{Message, Text};
+use crate::text::{Message, fail};
 
 use super::native::exe_problem;
 use super::{GamePlan, NativePlan, Options, Policy, SkipReason, Warning};
@@ -346,7 +346,7 @@ impl PendingGame {
             Ok(Some(missing)) => {
                 self.component = missing.component;
                 self.version = missing.version.clone();
-                self.reason = Text::plain(missing.message()).into();
+                self.reason = missing.message();
             }
             Err(error) => self.reason = Message::top_error(&error),
         }
@@ -580,10 +580,9 @@ fn plan_candidates(
         Some(name) => Some((name, Runners::new(paths, global)?.resolve(name)?)),
         None => None,
     };
-    anyhow::ensure!(
-        runner.is_some() || windows.is_empty(),
-        "a runner is needed to import Windows games"
-    );
+    if runner.is_none() && !windows.is_empty() {
+        fail!("core-heroic-plan-runner-needed");
+    }
 
     let mut existing = existing_environments(paths)?;
     let mut already = Vec::new();
@@ -719,10 +718,7 @@ fn plan_native(
         })
     };
     if let Some(issue) = native_blocker(candidate) {
-        return skip(
-            default,
-            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
-        );
+        return skip(default, SkipReason::Blocked(issue.message.clone()));
     }
     let imported = match library.inspect_native(&candidate.id) {
         Ok(imported) => imported,
@@ -740,17 +736,14 @@ fn plan_native(
         .iter()
         .find(|issue| issue.kind == HeroicIssueKind::Invalid)
     {
-        return skip(
-            default,
-            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
-        );
+        return skip(default, SkipReason::Blocked(issue.message.clone()));
     }
     let name = default;
     if taken(&name) {
         return skip(name.clone(), SkipReason::NameTaken(name));
     }
     if let Some(problem) = exe_problem(paths, global, &name, &imported.env, &imported.exe) {
-        return skip(name, SkipReason::Blocked(Text::plain(problem).into()));
+        return skip(name, SkipReason::Blocked(problem));
     }
     Entry::Ready(Game::Native(NativePlan::new(imported, name)))
 }
@@ -849,7 +842,7 @@ fn plan_windows(
         return skip(
             default,
             candidate.title.clone(),
-            SkipReason::Blocked(Text::plain(issue.message.clone()).into()),
+            SkipReason::Blocked(issue.message.clone()),
         );
     }
     let imported = match library.inspect(&candidate.id) {
@@ -898,11 +891,7 @@ fn plan_windows(
     ) {
         Ok(plan) => plan,
         Err(error) => {
-            return skip(
-                default,
-                title,
-                SkipReason::Unreadable(Text::plain(format!("{error:#}")).into()),
-            );
+            return skip(default, title, SkipReason::Unreadable(Message::of(&error)));
         }
     };
     plan.resolve(Policy::Defaults);
@@ -925,12 +914,12 @@ fn plan_windows(
             plan,
             missing.component,
             missing.version.clone(),
-            Text::plain(missing.message()).into(),
+            missing.message(),
         ))),
         Err(error) => skip(
             name,
             title,
-            SkipReason::Unavailable(Text::plain(format!("{error:#}")).into()),
+            SkipReason::Unavailable(Message::top_error(&error)),
         ),
     }
 }

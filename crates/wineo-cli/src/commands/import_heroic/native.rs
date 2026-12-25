@@ -102,9 +102,10 @@ fn summary(paths: &Paths, imported: &HeroicNativeImport, name: &str) -> String {
             )
         })
         .map(|issue| {
+            let said = language::message(&issue.message).whole();
             style::warning(match &issue.field {
-                Some(field) => format!("{field}: {}", issue.message),
-                None => issue.message.clone(),
+                Some(field) => format!("{field}: {said}"),
+                None => said,
             })
         })
         .collect();

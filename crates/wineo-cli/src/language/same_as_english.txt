@@ -135,6 +135,8 @@ import-heroic-mode-adopt
 import-heroic-mode-copy
 heroic-global-gamemode
 heroic-gamemode
+heroic-label-after-hook
+heroic-label-before-hook
 heroic-label-arguments
 heroic-label-dxvk
 heroic-label-env

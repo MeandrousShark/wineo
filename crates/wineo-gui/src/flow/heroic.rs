@@ -36,7 +36,8 @@ use crate::theme::Palette;
 use work::store_heroic_poster;
 use work::{
     BatchPoster, CopyProgress, Hook, apply_game, batch_options, finish_batch_game, finish_entries,
-    heroic_id, hook_paths, import_status, plan_review, prepare_game, quote_args, refresh,
+    heroic_id, hook_paths, import_status, plan_review, playtime_saying, prepare_game, quote_args,
+    refresh,
 };
 pub(super) use work::{
     Prerequisite, install_prerequisite, playtime_note, review_warnings, runner_choices, suggest,
@@ -860,15 +861,12 @@ impl Page {
     }
 
     /// Why the game at `index` can't be picked, or None when it can.
-    fn ineligible(&self, index: usize) -> Option<String> {
+    fn ineligible(&self, index: usize) -> Option<Saying> {
         let candidate = self.listing.as_ref()?.candidates.get(index)?;
         if let Some(name) = self.already.get(&candidate.id) {
-            return Some(tr!(
-                "flow-import-already-imported-tile",
-                name = name.as_str()
-            ));
+            return Some(tr!("flow-import-already-imported-tile", name = name.as_str()).into());
         }
-        heroic_import::blocker(candidate).map(|issue| issue.message.clone())
+        heroic_import::blocker(candidate).map(|issue| issue.message.clone().into())
     }
 
     /// The ids of every game that can be picked.
@@ -1132,8 +1130,8 @@ impl Page {
                                 )?;
                                 let mut notes: Vec<Saying> = Vec::new();
                                 notes.extend(registered.warnings.iter().cloned().map(Into::into));
-                                if let Some(note) = playtime_note(&registered.playtime) {
-                                    notes.push(note.into());
+                                if let Some(note) = playtime_saying(&registered.playtime) {
+                                    notes.push(note);
                                 }
                                 let fetch = |identity| {
                                     artwork::fetch_default(

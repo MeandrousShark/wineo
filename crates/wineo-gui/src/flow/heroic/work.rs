@@ -704,17 +704,26 @@ pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<String> {
     }
 }
 
+/// `playtime_saying` worded now, for GOG's flow.
 pub(crate) fn playtime_note(playtime: &Playtime) -> Option<String> {
+    playtime_saying(playtime).map(|note| note.whole())
+}
+
+pub(super) fn playtime_saying(playtime: &Playtime) -> Option<Saying> {
+    let note = |reason: &wineo_core::text::Message, sentence: fn(String) -> String| {
+        let reason = reason.clone();
+        Some(Saying::made(move || {
+            language::message(&reason).within(sentence).into()
+        }))
+    };
     match playtime {
         Playtime::None | Playtime::Imported => None,
-        Playtime::Unreadable(reason) => Some(tr!(
-            "flow-heroic-playtime-unreadable",
-            reason = language::message(reason).whole()
-        )),
-        Playtime::NotRecorded(reason) => Some(tr!(
-            "flow-heroic-playtime-not-recorded",
-            reason = language::message(reason).whole()
-        )),
+        Playtime::Unreadable(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-unreadable", reason = reason)
+        }),
+        Playtime::NotRecorded(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-not-recorded", reason = reason)
+        }),
     }
 }
 

@@ -15,7 +15,7 @@ use crate::error::{Error, Result};
 use crate::files;
 use crate::gamescope::{Filter, Gamescope, GamescopeSetting, Scaler, Window};
 use crate::hooks::Phase;
-use crate::text::Text;
+use crate::text::{Message, Text, text};
 
 mod gog;
 
@@ -145,7 +145,7 @@ impl HeroicSource {
         };
         let object = value
             .as_object()
-            .ok_or_else(|| invalid_json(&path, "expected an object"))?;
+            .ok_or_else(|| invalid_json(&path, text!("core-heroic-json-object")))?;
         let Some(entry) = object.get(game_id).and_then(Value::as_object) else {
             return Ok(None);
         };
@@ -184,7 +184,7 @@ impl HeroicSource {
     pub(crate) fn read_library(&self) -> Result<Library> {
         let path = self.library_path();
         let bytes = read_optional_bytes(&path)?
-            .ok_or_else(|| missing_file(&path, "file does not exist"))?;
+            .ok_or_else(|| missing_file(&path, text!("core-heroic-missing-file")))?;
         let root = parse_json(&path, &bytes)?;
         let file = file_fingerprint(path.clone(), Some(&bytes));
         Ok(Library { path, root, file })
@@ -204,14 +204,14 @@ impl HeroicSource {
             let Some(entry) = value.as_object() else {
                 listing.issues.push(HeroicIssue::invalid(
                     Some(path),
-                    "library entry is not an object",
+                    text!("core-heroic-issue-entry-object"),
                 ));
                 continue;
             };
             let Some(raw_id) = string_field(entry, &["app_name", "id"]) else {
                 listing.issues.push(HeroicIssue::invalid(
                     Some(path),
-                    "library entry has no string app_name",
+                    text!("core-heroic-issue-entry-id"),
                 ));
                 continue;
             };
@@ -232,7 +232,7 @@ impl HeroicSource {
             if !valid_game_id(raw_id) {
                 candidate.issues.push(HeroicIssue::invalid(
                     Some("id".to_owned()),
-                    "game id contains a path separator, traversal, control character, or is empty",
+                    text!("core-heroic-issue-id"),
                 ));
             }
             match candidate.kind {
@@ -240,23 +240,23 @@ impl HeroicSource {
                 HeroicGameKind::Native if platform(entry) != Some("linux") => {
                     candidate.issues.push(HeroicIssue::unsupported(
                         Some("platform".to_owned()),
-                        "only Linux native games can be imported",
+                        text!("core-heroic-issue-linux-list"),
                     ))
                 }
                 HeroicGameKind::Native => {}
                 HeroicGameKind::Browser => candidate.issues.push(HeroicIssue::unsupported(
                     Some("browserUrl".to_owned()),
-                    "browser games do not have a Wine prefix",
+                    text!("core-heroic-issue-browser"),
                 )),
                 HeroicGameKind::Unknown => candidate.issues.push(HeroicIssue::unsupported(
                     Some("platform".to_owned()),
-                    "Heroic did not identify this as a Windows game",
+                    text!("core-heroic-issue-platform"),
                 )),
             }
             if string_field(entry, &["runner"]) != Some("sideload") {
                 candidate.issues.push(HeroicIssue::unsupported(
                     Some("runner".to_owned()),
-                    "only manually added sideloaded games are supported",
+                    text!("core-heroic-issue-sideload-list"),
                 ));
             }
             if candidate.issues.is_empty() && candidate.kind == HeroicGameKind::Native {
@@ -267,7 +267,7 @@ impl HeroicSource {
                     }
                     Err(error) => candidate.issues.push(HeroicIssue::invalid(
                         Some("settings".to_owned()),
-                        error.to_string(),
+                        Message::top_error(&error),
                     )),
                 }
             } else if candidate.issues.is_empty() {
@@ -279,7 +279,7 @@ impl HeroicSource {
                     }
                     Err(error) => candidate.issues.push(HeroicIssue::invalid(
                         Some("settings".to_owned()),
-                        error.to_string(),
+                        Message::top_error(&error),
                     )),
                 }
             }
@@ -354,7 +354,7 @@ impl HeroicSource {
         } else {
             Err(invalid_json(
                 &self.game_config_path(game_id),
-                "invalid game id",
+                text!("core-heroic-json-game-id"),
             ))
         }
     }
@@ -377,7 +377,7 @@ impl HeroicSource {
         if game_kind(entry) != HeroicGameKind::Native || platform(entry) != Some("linux") {
             issues.push(HeroicIssue::unsupported(
                 Some("platform".to_owned()),
-                "only Linux native games import as native environments",
+                text!("core-heroic-issue-linux"),
             ));
         }
         if matches!(store, Store::Sideload(_))
@@ -385,11 +385,11 @@ impl HeroicSource {
         {
             issues.push(HeroicIssue::unsupported(
                 Some("runner".to_owned()),
-                "only manually added sideloaded games can be imported",
+                text!("core-heroic-issue-sideload"),
             ));
         }
         let base_exe = executable(entry)
-            .ok_or_else(|| missing_file(&game_path, "sideload entry has no executable"))?;
+            .ok_or_else(|| missing_file(&game_path, text!("core-heroic-missing-executable")))?;
         let target_exe = effective
             .get("targetExe")
             .and_then(Value::as_str)
@@ -399,11 +399,11 @@ impl HeroicSource {
         let (exe, relative_exe) = self.expand_path_buf(&target_exe);
         review
             .carried
-            .push(review_item("targetExe", exe.display().to_string()));
+            .push(review_item("targetExe", plain(exe.display())));
         if relative_exe {
             issues.push(HeroicIssue::needs_attention(
                 Some("targetExe".to_owned()),
-                "executable path was relative and was resolved against Heroic config",
+                text!("core-heroic-issue-exe-relative"),
             ));
         }
         let launcher_args = effective
@@ -414,19 +414,19 @@ impl HeroicSource {
             Ok(args) => {
                 review.carried.push(review_item(
                     "launcherArgs",
-                    format!("{launcher_args:?} -> {args:?}"),
+                    plain(format!("{launcher_args:?} -> {args:?}")),
                 ));
                 args
             }
             Err(error) => {
                 issues.push(HeroicIssue::invalid(
                     Some("launcherArgs".to_owned()),
-                    format!("invalid Heroic quoting: {error}"),
+                    text!("core-heroic-issue-quoting", error),
                 ));
-                review.needs_attention.push(review_item(
-                    "launcherArgs",
-                    format!("{launcher_args:?} could not be parsed"),
-                ));
+                review.needs_attention.push(review_item("launcherArgs", {
+                    let arguments = format!("{launcher_args:?}");
+                    text!("core-heroic-review-arguments", arguments)
+                }));
                 Vec::new()
             }
         };
@@ -443,7 +443,7 @@ impl HeroicSource {
         if let Some(value) = gamemode {
             review
                 .carried
-                .push(review_item("useGameMode", value.to_string()));
+                .push(review_item("useGameMode", plain(value)));
         }
         let mangohud = imported_toggle(&effective, "showMangohud", &mut review);
         let gamescope = imported_gamescope(&effective, &mut issues, &mut review);
@@ -517,7 +517,7 @@ impl HeroicSource {
         if !valid_game_id(game_id) {
             return Err(invalid_json(
                 &self.game_config_path(game_id),
-                "invalid game id",
+                text!("core-heroic-json-game-id"),
             ));
         }
         fingerprint_files([
@@ -534,7 +534,7 @@ impl HeroicSource {
         if !valid_game_id(game_id) {
             return Err(invalid_json(
                 &self.game_config_path(game_id),
-                "invalid game id",
+                text!("core-heroic-json-game-id"),
             ));
         }
         let files = expected.files.iter().map(|file| file.path.clone());
@@ -588,9 +588,9 @@ impl HeroicSource {
         if !supported_schema_root(&game_root) {
             return Err(invalid_json(
                 &game_path,
-                format!(
-                    "unsupported Heroic game config version {}",
-                    schema_version(&game_root).unwrap_or_default()
+                text!(
+                    "core-heroic-json-game-version",
+                    version = schema_version(&game_root).unwrap_or_default()
                 ),
             ));
         }
@@ -625,7 +625,7 @@ impl HeroicSource {
         if kind != HeroicGameKind::Windows {
             issues.push(HeroicIssue::unsupported(
                 Some("platform".to_owned()),
-                "only Windows sideloads can be imported",
+                text!("core-heroic-issue-windows"),
             ));
         }
         if matches!(store, Store::Sideload(_))
@@ -633,7 +633,7 @@ impl HeroicSource {
         {
             issues.push(HeroicIssue::unsupported(
                 Some("runner".to_owned()),
-                "only manually added sideloaded games can be imported",
+                text!("core-heroic-issue-sideload"),
             ));
         }
 
@@ -642,47 +642,47 @@ impl HeroicSource {
             .and_then(Value::as_str)
             .filter(|value| !value.is_empty())
             .map(|value| self.expand_path(value).0)
-            .ok_or_else(|| missing_file(&game_path, "Heroic has no winePrefix for this game"))?;
+            .ok_or_else(|| missing_file(&game_path, text!("core-heroic-missing-prefix")))?;
         let runner = parse_runner(&effective, &self.home, &mut issues, &mut review)
-            .ok_or_else(|| missing_file(&game_path, "Heroic has no usable wineVersion"))?;
+            .ok_or_else(|| missing_file(&game_path, text!("core-heroic-missing-runner")))?;
         let prefix = normalize_heroic_prefix(prefix, runner.kind);
         let prefix_layout = detect_prefix_layout(&prefix);
         if !prefix.exists() {
             issues.push(HeroicIssue::missing(
                 Some("winePrefix".to_owned()),
-                format!("prefix {} does not exist", prefix.display()),
+                text!("core-heroic-issue-prefix-missing", path = prefix),
             ));
         } else if prefix_layout == PrefixLayout::Invalid {
             issues.push(HeroicIssue::missing(
                 Some("winePrefix".to_owned()),
-                "prefix is missing system.reg or drive_c",
+                text!("core-heroic-issue-prefix-incomplete"),
             ));
         } else if crate::import::holds_other_prefixes(&prefix) {
             issues.push(HeroicIssue::invalid(
                 Some("winePrefix".to_owned()),
-                "prefix holds other prefixes; choose the game's own prefix",
+                text!("core-heroic-issue-prefix-holds-others"),
             ));
         } else if prefix_layout == PrefixLayout::Both {
             issues.push(HeroicIssue::conflict(
                 Some("winePrefix".to_owned()),
-                "prefix contains both direct and nested Proton registry markers",
+                text!("core-heroic-issue-prefix-both"),
             ));
         }
         review
             .carried
-            .push(review_item("winePrefix", prefix.display().to_string()));
+            .push(review_item("winePrefix", plain(prefix.display())));
 
         if (runner.kind == HeroicRunnerKind::Proton && prefix_layout == PrefixLayout::Wine)
             || (runner.kind == HeroicRunnerKind::Wine && prefix_layout == PrefixLayout::Proton)
         {
             issues.push(HeroicIssue::conflict(
                 Some("wineVersion".to_owned()),
-                "Heroic runner kind does not match prefix layout",
+                text!("core-heroic-issue-runner-layout"),
             ));
         }
 
         let base_exe = executable(entry)
-            .ok_or_else(|| missing_file(&game_path, "sideload entry has no executable"))?;
+            .ok_or_else(|| missing_file(&game_path, text!("core-heroic-missing-executable")))?;
         let target_exe = effective
             .get("targetExe")
             .and_then(Value::as_str)
@@ -692,11 +692,11 @@ impl HeroicSource {
         let (exe, relative_exe) = self.expand_path_buf(&target_exe);
         review
             .carried
-            .push(review_item("targetExe", exe.display().to_string()));
+            .push(review_item("targetExe", plain(exe.display())));
         if relative_exe {
             issues.push(HeroicIssue::needs_attention(
                 Some("targetExe".to_owned()),
-                "executable path was relative and was resolved against Heroic config",
+                text!("core-heroic-issue-exe-relative"),
             ));
         }
 
@@ -708,19 +708,19 @@ impl HeroicSource {
             Ok(args) => {
                 review.carried.push(review_item(
                     "launcherArgs",
-                    format!("{launcher_args:?} -> {args:?}"),
+                    plain(format!("{launcher_args:?} -> {args:?}")),
                 ));
                 args
             }
             Err(error) => {
                 issues.push(HeroicIssue::invalid(
                     Some("launcherArgs".to_owned()),
-                    format!("invalid Heroic quoting: {error}"),
+                    text!("core-heroic-issue-quoting", error),
                 ));
-                review.needs_attention.push(review_item(
-                    "launcherArgs",
-                    format!("{launcher_args:?} could not be parsed"),
-                ));
+                review.needs_attention.push(review_item("launcherArgs", {
+                    let arguments = format!("{launcher_args:?}");
+                    text!("core-heroic-review-arguments", arguments)
+                }));
                 Vec::new()
             }
         };
@@ -728,7 +728,7 @@ impl HeroicSource {
         if let Some(cwd) = &cwd {
             review
                 .carried
-                .push(review_item("workingDirectory", cwd.display().to_string()));
+                .push(review_item("workingDirectory", plain(cwd.display())));
         }
         let explicit_env = parse_environment(
             effective.get("enviromentOptions"),
@@ -747,7 +747,7 @@ impl HeroicSource {
         if let Some(value) = gamemode {
             review
                 .carried
-                .push(review_item("useGameMode", value.to_string()));
+                .push(review_item("useGameMode", plain(value)));
         }
         let mangohud = imported_toggle(&effective, "showMangohud", &mut review);
         let gamescope = imported_gamescope(&effective, &mut issues, &mut review);
@@ -766,10 +766,10 @@ impl HeroicSource {
         if runner.kind == HeroicRunnerKind::Proton
             && bool_setting(&overrides, "disableUMU") == Some(true)
         {
-            let detail = "Heroic disabled umu; wineo uses umu for Proton";
+            let detail = text!("core-heroic-issue-umu");
             issues.push(HeroicIssue::unsupported(
                 Some("disableUMU".to_owned()),
-                detail,
+                detail.clone(),
             ));
             review.unsupported.push(review_item("disableUMU", detail));
         }
@@ -778,11 +778,10 @@ impl HeroicSource {
             HeroicRunnerKind::Wine | HeroicRunnerKind::System
         ) && bool_setting(&effective, "autoInstallDxvkNvapi") == Some(true)
         {
-            let detail =
-                "Wine NVAPI requires dxvk-nvapi DLLs; enabling variables does not install them";
+            let detail = text!("core-heroic-issue-nvapi");
             issues.push(HeroicIssue::needs_attention(
                 Some("autoInstallDxvkNvapi".to_owned()),
-                detail,
+                detail.clone(),
             ));
             review
                 .needs_attention
@@ -793,10 +792,7 @@ impl HeroicSource {
             external_dependencies.push(runner_source.clone());
             review.needs_attention.push(review_item(
                 "wineVersion",
-                format!(
-                    "runner is currently stored outside wineo at {}",
-                    runner_source.display()
-                ),
+                text!("core-heroic-review-runner", path = runner_source),
             ));
         }
         if !path_is_within(&exe, &prefix) {
@@ -809,7 +805,7 @@ impl HeroicSource {
             }
             review.needs_attention.push(review_item(
                 "folder_name",
-                format!("external game files remain at {}", folder.display()),
+                text!("core-heroic-review-files", path = folder),
             ));
         }
         if let Some(saves) = effective.get("savesPath").and_then(Value::as_str) {
@@ -819,13 +815,13 @@ impl HeroicSource {
             }
             review.needs_attention.push(review_item(
                 "savesPath",
-                format!("external saves remain at {}", saves.display()),
+                text!("core-heroic-review-saves", path = saves),
             ));
         }
         if !external_dependencies.is_empty() {
             issues.push(HeroicIssue::external(
                 Some("external files".to_owned()),
-                "game files or saves remain outside the imported prefix",
+                text!("core-heroic-issue-external"),
             ));
         }
 
@@ -901,9 +897,9 @@ impl HeroicSource {
         if !supported_global_schema_root(&root) {
             return Err(invalid_json(
                 &path,
-                format!(
-                    "unsupported Heroic global config version {}",
-                    version.unwrap_or_default()
+                text!(
+                    "core-heroic-json-global-version",
+                    version = version.unwrap_or_default()
                 ),
             ));
         }
@@ -974,7 +970,7 @@ pub(crate) struct Inputs<'a> {
 impl Library {
     pub(crate) fn entries(&self) -> Result<&Vec<Value>> {
         library_entries(&self.root)
-            .ok_or_else(|| invalid_json(&self.path, "expected a games array"))
+            .ok_or_else(|| invalid_json(&self.path, text!("core-heroic-json-games")))
     }
 
     pub(crate) fn entry(&self, game_id: &str) -> Result<&Map<String, Value>> {
@@ -982,7 +978,7 @@ impl Library {
             .iter()
             .filter_map(Value::as_object)
             .find(|entry| string_field(entry, &["app_name", "id"]) == Some(game_id))
-            .ok_or_else(|| missing_file(&self.path, "game id is not in sideload library"))
+            .ok_or_else(|| missing_file(&self.path, text!("core-heroic-missing-game")))
     }
 }
 
@@ -1107,11 +1103,13 @@ pub enum HeroicIssueKind {
 pub struct HeroicIssue {
     pub kind: HeroicIssueKind,
     pub field: Option<String>,
-    pub message: String,
+    /// Written as its English.
+    #[serde(deserialize_with = "message_from_english")]
+    pub message: Message,
 }
 
 impl HeroicIssue {
-    fn new(kind: HeroicIssueKind, field: Option<String>, message: impl Into<String>) -> Self {
+    fn new(kind: HeroicIssueKind, field: Option<String>, message: impl Into<Message>) -> Self {
         Self {
             kind,
             field,
@@ -1119,27 +1117,27 @@ impl HeroicIssue {
         }
     }
 
-    fn invalid(field: Option<String>, message: impl Into<String>) -> Self {
+    fn invalid(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::Invalid, field, message)
     }
 
-    fn unsupported(field: Option<String>, message: impl Into<String>) -> Self {
+    fn unsupported(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::Unsupported, field, message)
     }
 
-    fn needs_attention(field: Option<String>, message: impl Into<String>) -> Self {
+    fn needs_attention(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::NeedsAttention, field, message)
     }
 
-    fn conflict(field: Option<String>, message: impl Into<String>) -> Self {
+    fn conflict(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::Conflict, field, message)
     }
 
-    fn missing(field: Option<String>, message: impl Into<String>) -> Self {
+    fn missing(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::Missing, field, message)
     }
 
-    fn external(field: Option<String>, message: impl Into<String>) -> Self {
+    fn external(field: Option<String>, message: impl Into<Message>) -> Self {
         Self::new(HeroicIssueKind::External, field, message)
     }
 }
@@ -1147,7 +1145,20 @@ impl HeroicIssue {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReviewItem {
     pub field: String,
-    pub detail: String,
+    /// Written as its English.
+    #[serde(deserialize_with = "message_from_english")]
+    pub detail: Message,
+}
+
+fn message_from_english<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Message, D::Error> {
+    String::deserialize(deserializer).map(|english| plain(english).into())
+}
+
+/// A review detail that is nobody's words, like a path or a setting's value.
+fn plain(detail: impl std::fmt::Display) -> Text {
+    Text::plain(detail.to_string())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1167,7 +1178,7 @@ impl SettingsReview {
                 self.carried
                     .iter()
                     .find(|item| item.field == hook_field(phase))
-                    .map(|item| (phase, display_control_escaped(&item.detail)))
+                    .map(|item| (phase, display_control_escaped(&item.detail.to_string())))
             })
             .collect()
     }
@@ -1210,8 +1221,8 @@ pub struct InputFingerprint {
 }
 
 /// Parse Heroic's launcher argument string without invoking a shell.
-pub fn parse_launcher_args(value: &str) -> std::result::Result<Vec<String>, String> {
-    crate::heroic_args::parse(value).map_err(|error| error.to_string())
+pub fn parse_launcher_args(value: &str) -> std::result::Result<Vec<String>, Text> {
+    crate::heroic_args::parse(value)
 }
 
 /// Which of Heroic's stores a game is inspected from.
@@ -1274,7 +1285,7 @@ fn combine_fingerprints(files: Vec<InputFileFingerprint>) -> InputFingerprint {
     }
 }
 
-fn review_item(field: impl Into<String>, detail: impl Into<String>) -> ReviewItem {
+fn review_item(field: impl Into<String>, detail: impl Into<Message>) -> ReviewItem {
     ReviewItem {
         field: field.into(),
         detail: detail.into(),
@@ -1439,13 +1450,13 @@ fn parse_runner(
     if kind == HeroicRunnerKind::Unknown {
         issues.push(HeroicIssue::unsupported(
             Some("wineVersion.type".to_owned()),
-            format!("Heroic runner type {type_name} is not Wine or Proton"),
+            text!("core-heroic-issue-runner-type", word = type_name),
         ));
     }
     if type_name == "proton" && path.is_none() {
         issues.push(HeroicIssue::missing(
             Some("wineVersion.bin".to_owned()),
-            "Proton runner metadata has no executable path",
+            text!("core-heroic-issue-runner-path"),
         ));
     }
     let (path, source) = if kind == HeroicRunnerKind::System {
@@ -1453,9 +1464,10 @@ fn parse_runner(
     } else {
         (path, source)
     };
-    review
-        .carried
-        .push(review_item("wineVersion", format!("{name} ({type_name})")));
+    review.carried.push(review_item(
+        "wineVersion",
+        plain(format!("{name} ({type_name})")),
+    ));
     Some(HeroicRunner {
         kind,
         name,
@@ -1540,7 +1552,7 @@ thread_local! {
 
 fn read_optional_bytes(path: &Path) -> Result<Option<Vec<u8>>> {
     files::read_optional(path).map_err(|error| Error::Io {
-        context: Text::plain(format!("failed to read {}", path.display())),
+        context: text!("core-files-read", path),
         source: error,
     })
 }
@@ -1551,7 +1563,7 @@ fn parse_json(path: &Path, bytes: &[u8]) -> Result<Value> {
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         *parses.entry(name.into_owned()).or_default() += 1;
     });
-    serde_json::from_slice(bytes).map_err(|source| invalid_json_source(path, source.to_string()))
+    serde_json::from_slice(bytes).map_err(|source| invalid_json(path, plain(source)))
 }
 
 fn read_optional_json(path: &Path) -> Result<Option<Value>> {
@@ -1560,21 +1572,20 @@ fn read_optional_json(path: &Path) -> Result<Option<Value>> {
         .transpose()
 }
 
-fn invalid_json(path: &Path, message: impl Into<String>) -> Error {
-    invalid_json_source(path, message.into())
-}
-
-fn invalid_json_source(path: &Path, message: String) -> Error {
+fn invalid_json(path: &Path, problem: Text) -> Error {
     Error::Io {
-        context: Text::plain(format!("invalid Heroic JSON {}: {message}", path.display())),
-        source: io::Error::new(io::ErrorKind::InvalidData, message),
+        context: text!("core-heroic-json-invalid", path, problem),
+        source: io::Error::new(io::ErrorKind::InvalidData, problem),
     }
 }
 
-fn missing_file(path: &Path, message: impl Into<String>) -> Error {
+fn missing_file(path: &Path, problem: Text) -> Error {
     Error::Io {
-        context: Text::plain(format!("{}: {}", path.display(), message.into())),
-        source: io::Error::new(io::ErrorKind::NotFound, "Heroic metadata is missing"),
+        context: text!("core-heroic-missing", path, problem),
+        source: io::Error::new(
+            io::ErrorKind::NotFound,
+            text!("core-heroic-missing-metadata"),
+        ),
     }
 }
 
@@ -1592,7 +1603,7 @@ fn parse_environment(
     let Some(entries) = value.as_array() else {
         issues.push(HeroicIssue::invalid(
             Some("enviromentOptions".to_owned()),
-            "expected an array of environment objects",
+            text!("core-heroic-issue-env-array"),
         ));
         return env;
     };
@@ -1600,44 +1611,45 @@ fn parse_environment(
         let Some(entry) = entry.as_object() else {
             issues.push(HeroicIssue::invalid(
                 Some(format!("enviromentOptions[{index}]")),
-                "entry is not an object",
+                text!("core-heroic-issue-env-object"),
             ));
             continue;
         };
         let Some(key) = entry.get("key").and_then(Value::as_str) else {
             issues.push(HeroicIssue::invalid(
                 Some(format!("enviromentOptions[{index}].key")),
-                "environment entry has no string key",
+                text!("core-heroic-issue-env-key"),
             ));
             continue;
         };
         let Some(raw_value) = entry.get("value").and_then(Value::as_str) else {
             issues.push(HeroicIssue::invalid(
                 Some(format!("enviromentOptions[{index}].value")),
-                "environment entry has no string value",
+                text!("core-heroic-issue-env-value"),
             ));
             continue;
         };
         if key.is_empty() || key.contains(['=', '\0']) {
             issues.push(HeroicIssue::invalid(
                 Some(format!("enviromentOptions[{index}].key")),
-                "invalid environment variable name",
+                text!("core-heroic-issue-env-name"),
             ));
             continue;
         }
         if managed && MANAGED_ENV.contains(&key) {
             issues.push(HeroicIssue::conflict(
                 Some(key.to_owned()),
-                "Heroic setting conflicts with a wineo-managed variable",
+                text!("core-heroic-issue-env-managed"),
             ));
             continue;
         }
         env.insert(key.to_owned(), remove_quotes(raw_value));
     }
     for key in env.keys() {
-        review
-            .carried
-            .push(review_item(format!("env.{key}"), "value retained"));
+        review.carried.push(review_item(
+            format!("env.{key}"),
+            text!("core-heroic-review-env"),
+        ));
     }
     env
 }
@@ -1655,7 +1667,7 @@ fn prime_environment(
         env.insert("__GLX_VENDOR_LIBRARY_NAME".to_owned(), "nvidia".to_owned());
         review.carried.push(review_item(
             "nvidiaPrime",
-            "DRI_PRIME=1 and NVIDIA offload variables",
+            text!("core-heroic-review-prime"),
         ));
     }
     env
@@ -1675,19 +1687,21 @@ fn translated_environment(
 
     if bool_setting(settings, "showFps") == Some(true) {
         env.insert("DXVK_HUD".to_owned(), "fps".to_owned());
-        review.carried.push(review_item("showFps", "DXVK_HUD=fps"));
+        review
+            .carried
+            .push(review_item("showFps", plain("DXVK_HUD=fps")));
     }
     if bool_setting(settings, "enableDXVKFpsLimit") == Some(true) {
         if let Some(value) = value_string(settings.get("DXVKFpsCap")) {
             env.insert("DXVK_FRAME_RATE".to_owned(), value.clone());
             review.carried.push(review_item(
                 "DXVKFpsCap",
-                format!("DXVK_FRAME_RATE={value}"),
+                plain(format!("DXVK_FRAME_RATE={value}")),
             ));
         } else {
             issues.push(HeroicIssue::needs_attention(
                 Some("DXVKFpsCap".to_owned()),
-                "FPS limit is enabled but no cap was stored",
+                text!("core-heroic-issue-fps-cap"),
             ));
         }
     }
@@ -1702,12 +1716,12 @@ fn translated_environment(
             env.insert("WINE_FULLSCREEN_FSR_STRENGTH".to_owned(), strength.clone());
             review.carried.push(review_item(
                 "enableFSR",
-                format!("WINE_FULLSCREEN_FSR=1, strength={strength}"),
+                text!("core-heroic-review-fsr", strength),
             ));
         } else {
             review
                 .carried
-                .push(review_item("enableFSR", "WINE_FULLSCREEN_FSR=0"));
+                .push(review_item("enableFSR", plain("WINE_FULLSCREEN_FSR=0")));
         }
     }
     if let Some(enable) = bool_setting(settings, "enableEsync") {
@@ -1718,7 +1732,7 @@ fn translated_environment(
         }
         review
             .carried
-            .push(review_item("enableEsync", enable.to_string()));
+            .push(review_item("enableEsync", plain(enable)));
     }
     if let Some(enable) = bool_setting(settings, "enableFsync") {
         if wine_runner && enable {
@@ -1728,7 +1742,7 @@ fn translated_environment(
         }
         review
             .carried
-            .push(review_item("enableFsync", enable.to_string()));
+            .push(review_item("enableFsync", plain(enable)));
     }
     if let Some(enable) = bool_setting(settings, "autoInstallDxvkNvapi") {
         match (runner, enable) {
@@ -1747,7 +1761,7 @@ fn translated_environment(
         }
         review
             .carried
-            .push(review_item("autoInstallDxvkNvapi", enable.to_string()));
+            .push(review_item("autoInstallDxvkNvapi", plain(enable)));
     }
     if bool_setting(settings, "nvidiaPrime") == Some(true) {
         for (key, value) in [
@@ -1769,7 +1783,7 @@ fn imported_toggle(
 ) -> Option<bool> {
     let value = bool_setting(settings, field);
     if let Some(value) = value {
-        review.carried.push(review_item(field, value.to_string()));
+        review.carried.push(review_item(field, plain(value)));
     }
     value
 }
@@ -1798,10 +1812,10 @@ fn imported_gamescope(
         if let Some(number) = value.as_deref().and_then(|value| value.parse::<u32>().ok()) {
             return Some(number);
         }
-        let detail = format!("gamescope {field} is not a number; skipped");
+        let detail = text!("core-heroic-issue-gamescope-number", field);
         issues.push(HeroicIssue::needs_attention(
             Some(format!("gamescope.{field}")),
-            &detail,
+            detail.clone(),
         ));
         review
             .needs_attention
@@ -1835,10 +1849,10 @@ fn imported_gamescope(
         match crate::heroic_args::parse(options) {
             Ok(args) => game.args = args,
             Err(error) => {
-                let detail = format!("gamescope additionalOptions has invalid quoting: {error}");
+                let detail = text!("core-heroic-issue-gamescope-quoting", error);
                 issues.push(HeroicIssue::needs_attention(
                     Some("gamescope.additionalOptions".to_owned()),
-                    &detail,
+                    detail.clone(),
                 ));
                 review
                     .needs_attention
@@ -1846,7 +1860,10 @@ fn imported_gamescope(
             }
         }
     }
-    review.carried.push(review_item("gamescope", "on"));
+    review.carried.push(review_item(
+        "gamescope",
+        text!("core-heroic-review-gamescope"),
+    ));
     Some(GamescopeSetting::On(game))
 }
 
@@ -1859,7 +1876,9 @@ fn imported_hooks(
             .get(key)
             .and_then(Value::as_str)
             .filter(|path| !path.trim().is_empty())?;
-        review.carried.push(review_item(hook_field(phase), path));
+        review
+            .carried
+            .push(review_item(hook_field(phase), plain(path)));
         Some(quote_shell_path(path))
     };
     let hooks = Hooks {
@@ -1883,48 +1902,21 @@ fn collect_unsupported(
     review: &mut SettingsReview,
 ) {
     let unsupported = [
-        ("wrapperOptions", "Heroic wrappers require manual setup"),
-        ("enableHDR", "HDR handling is runner-specific"),
-        ("enableWoW64", "the runner's build decides WoW64"),
-        (
-            "eacRuntime",
-            "Heroic-managed anti-cheat runtime is not imported",
-        ),
-        (
-            "battlEyeRuntime",
-            "Heroic-managed anti-cheat runtime is not imported",
-        ),
-        (
-            "steamRuntime",
-            "Heroic runtime selection conflicts with wineo runner selection",
-        ),
-        (
-            "autoInstallDxvk",
-            "Heroic component installation is not imported",
-        ),
-        (
-            "autoInstallVkd3d",
-            "Heroic component installation is not imported",
-        ),
-        (
-            "preferSystemLibs",
-            "Heroic system library selection is not imported",
-        ),
-        (
-            "enableMsync",
-            "Heroic msync selection is not represented in wineo settings",
-        ),
-        (
-            "wineCrossoverBottle",
-            "Heroic CrossOver bottle selection needs manual setup",
-        ),
-        (
-            "advertiseAvxForRosetta",
-            "Heroic Rosetta AVX setting is not imported",
-        ),
+        ("wrapperOptions", text!("core-heroic-issue-wrapper")),
+        ("enableHDR", text!("core-heroic-issue-hdr")),
+        ("enableWoW64", text!("core-heroic-issue-wow64")),
+        ("eacRuntime", text!("core-heroic-issue-anti-cheat")),
+        ("battlEyeRuntime", text!("core-heroic-issue-anti-cheat")),
+        ("steamRuntime", text!("core-heroic-issue-steam-runtime")),
+        ("autoInstallDxvk", text!("core-heroic-issue-components")),
+        ("autoInstallVkd3d", text!("core-heroic-issue-components")),
+        ("preferSystemLibs", text!("core-heroic-issue-system-libs")),
+        ("enableMsync", text!("core-heroic-issue-msync")),
+        ("wineCrossoverBottle", text!("core-heroic-issue-crossover")),
+        ("advertiseAvxForRosetta", text!("core-heroic-issue-rosetta")),
         (
             "enableQuickSavesMenu",
-            "Heroic quick save menu setting is not imported",
+            text!("core-heroic-issue-quick-saves"),
         ),
     ];
     for (field, detail) in unsupported {
@@ -1950,7 +1942,11 @@ fn collect_unsupported(
         } else {
             HeroicIssueKind::Unsupported
         };
-        issues.push(HeroicIssue::new(kind, Some(field.to_owned()), detail));
+        issues.push(HeroicIssue::new(
+            kind,
+            Some(field.to_owned()),
+            detail.clone(),
+        ));
         review.unsupported.push(review_item(field, detail));
     }
     let known: BTreeSet<&str> = [
@@ -2039,11 +2035,11 @@ fn collect_unsupported(
     {
         issues.push(HeroicIssue::unsupported(
             Some(field.clone()),
-            "unknown Heroic launch-affecting setting requires manual review",
+            text!("core-heroic-issue-unknown"),
         ));
         review
             .unsupported
-            .push(review_item(field, "unknown Heroic setting"));
+            .push(review_item(field, text!("core-heroic-review-unknown")));
     }
 }
 

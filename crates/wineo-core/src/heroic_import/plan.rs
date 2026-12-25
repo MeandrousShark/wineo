@@ -1,9 +1,8 @@
 //! What one Heroic game would become, and the rules that decide it.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::path::{Path, PathBuf};
-
-use anyhow::Context;
 
 use crate::components::Component;
 use crate::config::{Arch, GlobalConfig, Target};
@@ -19,7 +18,7 @@ use crate::name;
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::runners::Runners;
-use crate::text::Text;
+use crate::text::{Message, Say, Text, count, list, text};
 
 use super::SkipReason;
 
@@ -110,10 +109,10 @@ pub enum Warning {
     /// Other Heroic games use the same prefix.
     SharedPrefix(Vec<HeroicSharedPrefix>),
     /// Heroic disabled umu, which wineo uses for Proton. Holds Heroic's note.
-    UmuDisabled(String),
+    UmuDisabled(Message),
     /// Wine NVAPI needs DLLs that enabling variables doesn't install. Holds
     /// Heroic's note.
-    NvapiNotInstalled(String),
+    NvapiNotInstalled(Message),
     /// Heroic's EAC or BattlEye runtime isn't imported.
     AntiCheatNotImported,
     /// This many unsupported settings aren't imported.
@@ -153,8 +152,8 @@ impl MissingBuild {
     }
 
     /// The error's own message, hint included.
-    pub fn message(&self) -> String {
-        self.error.to_string()
+    pub fn message(&self) -> Message {
+        Message::top_error(&self.error)
     }
 
     /// The error the build's absence would have caused.
@@ -187,28 +186,57 @@ pub struct Options {
 }
 
 /// A setter's reason for refusing a value.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum PlanError {
-    #[error("invalid environment name: {0}")]
     InvalidName(Text),
-    #[error("Executable path cannot be empty")]
     EmptyExecutable,
-    #[error("{0}")]
-    InvalidArguments(String),
-    #[error("Enter a name for the desktop entry")]
+    InvalidArguments(Text),
     EmptyDesktopName,
-    #[error("environment entries must use KEY=VALUE")]
     EnvironmentFormat,
-    #[error("invalid environment variable name `{0}`")]
     EnvironmentName(String),
-    #[error("{0} is managed by wineo and cannot be imported")]
     ManagedEnvironment(String),
     /// Something Heroic stored, or the game's exe, keeps it from being
     /// imported. Holds why.
-    #[error("{0}")]
-    Blocked(String),
-    #[error(transparent)]
-    Config(#[from] Error),
+    Blocked(Message),
+    Config(Error),
+}
+
+impl PlanError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::InvalidName(problem) => text!("core-heroic-plan-name", problem),
+            Self::EmptyExecutable => text!("core-heroic-plan-exe-empty"),
+            Self::InvalidArguments(problem) => problem.clone(),
+            Self::EmptyDesktopName => text!("core-heroic-plan-desktop-name"),
+            Self::EnvironmentFormat => text!("core-heroic-plan-env-format"),
+            Self::EnvironmentName(name) => text!("core-heroic-plan-env-name", name),
+            Self::ManagedEnvironment(name) => text!("core-heroic-plan-env-managed", name),
+            // Each is worded as what it holds, not from here.
+            Self::Blocked(reason) => Text::plain(reason.to_string()),
+            Self::Config(error) => Text::plain(error.to_string()),
+        }
+    }
+}
+
+impl From<Error> for PlanError {
+    fn from(error: Error) -> Self {
+        Self::Config(error)
+    }
+}
+
+impl fmt::Display for PlanError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for PlanError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Config(error) => error.source(),
+            _ => None,
+        }
+    }
 }
 
 /// `KEY=VALUE` entries as a map, refusing a malformed or wineo-managed name.
@@ -304,7 +332,7 @@ impl GamePlan {
         // here knows a bottle.
         runner.not_on_crossover()?;
         let inspection = import::inspect(&imported.prefix, Some(&runner), options.arch)
-            .context("inspect Heroic prefix")?;
+            .say(|| text!("core-heroic-plan-inspect"))?;
         let mut findings: Vec<Finding> = imported
             .issues
             .iter()
@@ -480,9 +508,7 @@ impl GamePlan {
                 && finding.issue.kind == HeroicIssueKind::Invalid
                 && finding.issue.field.as_deref() != Some("launcherArgs")
         }) {
-            return Some(SkipReason::Blocked(
-                Text::plain(finding.issue.message.clone()).into(),
-            ));
+            return Some(SkipReason::Blocked(finding.issue.message.clone()));
         }
         if self.findings.iter().any(|finding| {
             finding.is_active() && finding.issue.field.as_deref() == Some("launcherArgs")
@@ -491,7 +517,7 @@ impl GamePlan {
         }
         self.blocking()
             .next()
-            .map(|finding| SkipReason::Blocked(Text::plain(finding.issue.message.clone()).into()))
+            .map(|finding| SkipReason::Blocked(finding.issue.message.clone()))
     }
 
     /// What's worth knowing before applying, in the order to show it.
@@ -668,10 +694,9 @@ impl GamePlan {
 
     pub fn set_wayland(&mut self, enabled: bool) -> Result<(), PlanError> {
         if enabled && !self.runner.supports_wayland() {
-            return Err(PlanError::Blocked(format!(
-                "{} does not support Wine Wayland",
-                self.runner.name()
-            )));
+            return Err(PlanError::Blocked(
+                text!("core-heroic-plan-wayland", runner = self.runner.name()).into(),
+            ));
         }
         self.import.wayland = Some(enabled);
         if !enabled && self.import.enable_hdr {
@@ -697,9 +722,7 @@ impl GamePlan {
 
     pub fn set_hdr(&mut self, enabled: bool) -> Result<(), PlanError> {
         if enabled && self.import.wayland != Some(true) {
-            return Err(PlanError::Blocked(
-                "Enable Wine Wayland before HDR".to_owned(),
-            ));
+            return Err(PlanError::Blocked(text!("core-heroic-plan-hdr").into()));
         }
         let key = if self.runner.is_proton() {
             "PROTON_ENABLE_HDR"
@@ -961,54 +984,55 @@ pub fn redact_env_value(key: &str, value: &str) -> String {
 }
 
 /// The note about other Heroic games sharing a prefix, as zero or one line.
-pub fn shared_prefix_lines(
-    shared: &[HeroicSharedPrefix],
-    adopt: bool,
-    verbose: bool,
-) -> Vec<String> {
+pub fn shared_prefix_lines(shared: &[HeroicSharedPrefix], adopt: bool, verbose: bool) -> Vec<Text> {
     if shared.is_empty() {
         return Vec::new();
     }
-    let names = shared
+    let games: Vec<Text> = shared
         .iter()
-        .map(|game| {
+        .map(|HeroicSharedPrefix { title, id }| {
             if verbose {
-                format!("{} ({})", game.title, game.id)
+                text!("core-heroic-shared-game", title, id)
             } else {
-                game.title.clone()
+                Text::plain(title)
             }
         })
-        .collect::<Vec<_>>()
-        .join(", ");
-    vec![format!(
-        "{} other Heroic game{} {} this prefix: {names}. {}",
-        shared.len(),
-        if shared.len() == 1 { "" } else { "s" },
-        if shared.len() == 1 { "uses" } else { "use" },
-        if adopt {
-            "Adoption shares mutable state."
-        } else {
-            "Copying includes the whole prefix."
-        }
-    )]
+        .collect();
+    let games = list(&games, text!("core-list-comma"));
+    let total = shared.len();
+    vec![if adopt {
+        text!(
+            "core-heroic-shared-adopted",
+            count = count(total),
+            total,
+            games
+        )
+    } else {
+        text!(
+            "core-heroic-shared-copied",
+            count = count(total),
+            total,
+            games
+        )
+    }]
 }
 
 /// The note about links a copied runner still needs, one line and then each
 /// link when `verbose`.
-pub fn runner_dependency_lines(deps: &[ExternalDependency], verbose: bool) -> Vec<String> {
+pub fn runner_dependency_lines(deps: &[ExternalDependency], verbose: bool) -> Vec<Text> {
     if deps.is_empty() {
         return Vec::new();
     }
-    let mut lines = vec![format!(
-        "{} external link{} remain required by the copied runner",
-        deps.len(),
-        if deps.len() == 1 { "" } else { "s" }
+    let total = deps.len();
+    let mut lines = vec![text!(
+        "core-heroic-runner-links",
+        count = count(total),
+        total
     )];
     if verbose {
-        lines.extend(
-            deps.iter()
-                .map(|dep| format!("{} -> {}", dep.source.display(), dep.target.display())),
-        );
+        lines.extend(deps.iter().map(|ExternalDependency { source, target }| {
+            text!("core-heroic-runner-link", source, target)
+        }));
     }
     lines
 }
@@ -1127,14 +1151,14 @@ fn carry_over_components(import: &mut HeroicImport, findings: &mut [Finding], ru
         import.dxvk = Some(crate::components::LATEST.to_owned());
         import.settings_review.carried.push(ReviewItem {
             field: "autoInstallDxvk".to_owned(),
-            detail: "dxvk=latest".to_owned(),
+            detail: Text::plain("dxvk=latest").into(),
         });
     }
     if take_unsupported_issue(import, findings, "autoInstallVkd3d") {
         import.vkd3d = Some(crate::components::LATEST.to_owned());
         import.settings_review.carried.push(ReviewItem {
             field: "autoInstallVkd3d".to_owned(),
-            detail: "vkd3d=latest".to_owned(),
+            detail: Text::plain("vkd3d=latest").into(),
         });
     }
 }
@@ -1144,13 +1168,13 @@ fn carry_over_wayland(import: &mut HeroicImport, findings: &mut Vec<Finding>, ru
         if import.wayland == Some(false) {
             import.settings_review.carried.push(ReviewItem {
                 field: "enableWineWayland".to_owned(),
-                detail: "wayland=false".to_owned(),
+                detail: Text::plain("wayland=false").into(),
             });
         }
         return;
     }
     if !runner.supports_wayland() {
-        let detail = format!("{} does not support Wine Wayland; skipped", runner.name());
+        let detail = Message::from(text!("core-heroic-issue-wayland", runner = runner.name()));
         let issue = HeroicIssue {
             kind: HeroicIssueKind::NeedsAttention,
             field: Some("enableWineWayland".to_owned()),
@@ -1169,7 +1193,7 @@ fn carry_over_wayland(import: &mut HeroicImport, findings: &mut Vec<Finding>, ru
     import.wayland = Some(true);
     import.settings_review.carried.push(ReviewItem {
         field: "enableWineWayland".to_owned(),
-        detail: "wayland=true".to_owned(),
+        detail: Text::plain("wayland=true").into(),
     });
     if import.enable_hdr {
         let key = if runner.is_proton() {
@@ -1183,7 +1207,7 @@ fn carry_over_wayland(import: &mut HeroicImport, findings: &mut Vec<Finding>, ru
             .or_insert_with(|| "1".to_owned());
         import.settings_review.carried.push(ReviewItem {
             field: "enableHDR".to_owned(),
-            detail: format!("{key} retained"),
+            detail: text!("core-heroic-review-env-key", key).into(),
         });
         retire(findings, Resolution::Carried, |issue| {
             issue.field.as_deref() == Some("enableHDR")

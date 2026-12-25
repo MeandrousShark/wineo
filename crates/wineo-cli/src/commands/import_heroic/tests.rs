@@ -31,6 +31,10 @@ use wineo_core::heroic_import::{Entry, Game, LibraryOptions, LibraryPlan, plan_l
 use wineo_core::import::ExternalDependency;
 use wineo_core::runners::Runners;
 
+fn plain(english: impl Into<String>) -> wineo_core::text::Message {
+    wineo_core::text::Text::plain(english).into()
+}
+
 fn paths(home: &Path) -> Paths {
     Paths::from_lookup(|key| (key == "HOME").then(|| home.as_os_str().to_owned())).unwrap()
 }
@@ -215,19 +219,19 @@ fn review_evidence_survives_bulk_defaults_and_reaches_output_and_log() {
         HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some("WINEPREFIX".to_owned()),
-            message: "managed by wineo".to_owned(),
+            message: plain("managed by wineo"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Unsupported,
             field: Some("wrapperOptions".to_owned()),
-            message: "not imported".to_owned(),
+            message: plain("not imported"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::NeedsAttention,
             field: Some("autoInstallDxvkNvapi".to_owned()),
-            message:
-                "Wine NVAPI requires dxvk-nvapi DLLs; enabling variables does not install them"
-                    .to_owned(),
+            message: plain(
+                "Wine NVAPI requires dxvk-nvapi DLLs; enabling variables does not install them",
+            ),
         },
     ];
     imported
@@ -235,7 +239,7 @@ fn review_evidence_survives_bulk_defaults_and_reaches_output_and_log() {
         .unsupported
         .push(wineo_core::heroic::ReviewItem {
             field: "wrapperOptions".to_owned(),
-            detail: "ignored".to_owned(),
+            detail: plain("ignored"),
         });
     let mut plan = plan_for(root.path(), imported);
     plan.resolve(Policy::Defaults);
@@ -268,7 +272,7 @@ fn resolved_layout_conflicts_do_not_reappear_as_current_errors() {
         .map(|field| HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some(field.to_owned()),
-            message: format!("{field} conflicts"),
+            message: plain(format!("{field} conflicts")),
         })
         .collect();
     let plan = plan_for(root.path(), imported);
@@ -452,12 +456,12 @@ fn game_summary_merges_eac_and_battleye_into_one_warning() {
     imported.issues.push(HeroicIssue {
         kind: HeroicIssueKind::Unsupported,
         field: Some("eacRuntime".to_owned()),
-        message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+        message: plain("Heroic-managed anti-cheat runtime is not imported"),
     });
     imported.issues.push(HeroicIssue {
         kind: HeroicIssueKind::Unsupported,
         field: Some("battlEyeRuntime".to_owned()),
-        message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+        message: plain("Heroic-managed anti-cheat runtime is not imported"),
     });
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
     show_game_summary(&mut prompt, &paths, &imported, false).unwrap();
@@ -477,22 +481,22 @@ fn review_items_are_summary_warnings_not_prompts() {
         HeroicIssue {
             kind: HeroicIssueKind::NeedsAttention,
             field: Some("targetExe".to_owned()),
-            message: "executable path was relative".to_owned(),
+            message: plain("executable path was relative"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::External,
             field: Some("external files".to_owned()),
-            message: "game files or saves remain outside the imported prefix".to_owned(),
+            message: plain("game files or saves remain outside the imported prefix"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some("WINEPREFIX".to_owned()),
-            message: "Heroic setting conflicts with a wineo-managed variable".to_owned(),
+            message: plain("Heroic setting conflicts with a wineo-managed variable"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Unsupported,
             field: Some("gamescope".to_owned()),
-            message: "gamescope is not imported".to_owned(),
+            message: plain("gamescope is not imported"),
         },
     ];
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
@@ -655,18 +659,17 @@ fn game_summary_shows_aligned_rows_for_a_typical_proton_game() {
             HeroicIssue {
                 kind: HeroicIssueKind::Unsupported,
                 field: Some("eacRuntime".to_owned()),
-                message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+                message: plain("Heroic-managed anti-cheat runtime is not imported"),
             },
             HeroicIssue {
                 kind: HeroicIssueKind::Unsupported,
                 field: Some("battlEyeRuntime".to_owned()),
-                message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+                message: plain("Heroic-managed anti-cheat runtime is not imported"),
             },
             HeroicIssue {
                 kind: HeroicIssueKind::Conflict,
                 field: Some("winePrefix".to_owned()),
-                message: "prefix contains both direct and nested Proton registry markers"
-                    .to_owned(),
+                message: plain("prefix contains both direct and nested Proton registry markers"),
             },
         ],
         external_dependencies: vec![exe.clone()],
@@ -679,11 +682,11 @@ fn game_summary_shows_aligned_rows_for_a_typical_proton_game() {
     imported.settings_review.carried.extend([
         wineo_core::heroic::ReviewItem {
             field: "before hook".to_owned(),
-            detail: "/Heroic scripts/before\nreview: 'game'.sh".to_owned(),
+            detail: plain("/Heroic scripts/before\nreview: 'game'.sh"),
         },
         wineo_core::heroic::ReviewItem {
             field: "after hook".to_owned(),
-            detail: "/Heroic scripts/after.sh".to_owned(),
+            detail: plain("/Heroic scripts/after.sh"),
         },
     ]);
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
@@ -1712,4 +1715,31 @@ fn the_checking_line_says_game_for_one_in_every_language() {
             assert_eq!(checking_line(0), many.replace('2', "0"));
         });
     }
+}
+
+#[test]
+fn an_issue_of_heroics_is_worded_where_it_is_shown() {
+    let root = tempdir().unwrap();
+    let source = heroic_source(root.path());
+    fs::create_dir_all(source.config_dir().join("sideload_apps")).unwrap();
+    fs::write(
+        source.config_dir().join("sideload_apps/library.json"),
+        "[7]",
+    )
+    .unwrap();
+    let listing = source.list_candidates().unwrap();
+    let issue = listing.issues[0].clone();
+    assert_eq!(issue.message, "library entry is not an object");
+    let mut imported = reviewed_import(root.path());
+    imported.issues = vec![HeroicIssue {
+        kind: HeroicIssueKind::NeedsAttention,
+        ..issue
+    }];
+    let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
+    wineo_l10n::with_language("en-x-pseudo", || {
+        show_game_summary(&mut prompt, &paths(root.path()), &imported, true).unwrap();
+    });
+    let printed = String::from_utf8_lossy(prompt.output()).into_owned();
+    assert!(printed.contains("games[0]: "), "{printed}");
+    assert!(!printed.contains("not an object"), "{printed}");
 }

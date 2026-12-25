@@ -173,7 +173,8 @@ known! {
     GalaxyError => |error: &GalaxyError| Says::Text(error.text()),
     PlanError => |error: &'a PlanError| match error {
         PlanError::Config(error) => Says::Inner(error),
-        error => plain(error),
+        PlanError::Blocked(reason) => Says::Message(reason),
+        error => Says::Text(error.text()),
     },
     CoverError => |error: &'a CoverError| match error {
         CoverError::Unavailable(error) | CoverError::Skipped(error) => Says::Whole(error),
@@ -217,7 +218,9 @@ known! {
     },
     crate::gog::update::install::InstallError => |error: &crate::gog::update::install::InstallError| Says::Text(error.text()),
     crate::gog::update::windows::SetupError => |error: &crate::gog::update::windows::SetupError| Says::Text(error.text()),
-    crate::heroic_import::ApplyError,
+    crate::heroic_import::ApplyError => |error: &crate::heroic_import::ApplyError| {
+        Says::Text(error.text())
+    },
     crate::import::ArchUnknown,
     crate::import::Cancelled,
     crate::import::Unregistered => |error: &crate::import::Unregistered| {

@@ -169,7 +169,7 @@ fn apply_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "before hook".to_owned(),
-                detail: before.to_owned(),
+                detail: Text::plain(before).into(),
             })
     );
     assert!(
@@ -178,7 +178,7 @@ fn apply_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "after hook".to_owned(),
-                detail: after.to_owned(),
+                detail: Text::plain(after).into(),
             })
     );
 

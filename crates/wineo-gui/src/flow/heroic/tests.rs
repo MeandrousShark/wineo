@@ -860,7 +860,10 @@ fn toggling_and_select_all_skip_ineligible_games() {
             .unwrap()
             .contains("Already imported as ostrel")
     );
-    assert!(page.ineligible(STORE).is_some());
+    let store = page.ineligible(STORE).unwrap();
+    assert!(store.contains("sideloaded games"), "{store}");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || store.whole());
+    assert!(!shown.contains("sideloaded"), "{shown}");
     let _ = page.update(Event::Toggle(OLD));
     let _ = page.update(Event::Toggle(STORE));
     assert!(page.grid.chosen.is_empty());
@@ -1094,11 +1097,11 @@ fn hook_review_labels_marker_and_display_paths_are_safe() {
         carried: vec![
             wineo_core::heroic::ReviewItem {
                 field: "before hook".to_owned(),
-                detail: "/scripts/before\nreview 'game'.sh".to_owned(),
+                detail: wineo_core::text::Text::plain("/scripts/before\nreview 'game'.sh").into(),
             },
             wineo_core::heroic::ReviewItem {
                 field: "after hook".to_owned(),
-                detail: "/scripts/after $game.sh".to_owned(),
+                detail: wineo_core::text::Text::plain("/scripts/after $game.sh").into(),
             },
         ],
         ..SettingsReview::default()

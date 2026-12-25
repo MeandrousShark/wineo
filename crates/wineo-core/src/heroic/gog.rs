@@ -132,7 +132,7 @@ pub fn gog_games(sources: &[HeroicSource]) -> HeroicGogGames<'_> {
                     .extend(listing.issues.into_iter().map(|issue| HeroicGogProblem {
                         source,
                         id: issue.field,
-                        message: Text::plain(issue.message).into(),
+                        message: issue.message,
                     }));
                 for game in listing.games {
                     let at = ids.iter().position(|id| *id == game.id).unwrap_or_else(|| {
@@ -146,7 +146,11 @@ pub fn gog_games(sources: &[HeroicSource]) -> HeroicGogGames<'_> {
             Err(error) => out.problems.push(HeroicGogProblem {
                 source,
                 id: None,
-                message: Text::plain(format!("Couldn't read its GOG games: {error:#}")).into(),
+                message: text!(
+                    "core-heroic-gog-unreadable",
+                    error = Message::top_error(&error)
+                )
+                .into(),
             }),
         }
     }
@@ -247,7 +251,7 @@ impl HeroicSource {
                             .and_then(Value::as_str)
                             .map_or_else(|| format!("installed[{index}]"), str::to_owned),
                     ),
-                    message.to_string(),
+                    message,
                 )),
             }
         }
@@ -268,7 +272,7 @@ impl HeroicSource {
                 continue;
             }
             return gog_entry(&value, &titles)
-                .map_err(|message| invalid_json(&self.gog_installed_path(), message.to_string()));
+                .map_err(|message| invalid_json(&self.gog_installed_path(), message));
         }
         Ok(None)
     }
@@ -282,7 +286,7 @@ impl HeroicSource {
             .and_then(Value::as_array)
             .cloned()
             .map(Some)
-            .ok_or_else(|| invalid_json(&path, "expected an installed array"))
+            .ok_or_else(|| invalid_json(&path, text!("core-heroic-json-installed")))
     }
 
     /// Titles by id. A missing or unreadable cache just means no titles.
@@ -406,26 +410,26 @@ fn gog_entry(
 ) -> std::result::Result<Option<HeroicGogGame>, Text> {
     let entry = value
         .as_object()
-        .ok_or_else(|| Text::plain("installed entry is not an object"))?;
+        .ok_or_else(|| text!("core-heroic-gog-entry-object"))?;
     if entry.get("is_dlc").and_then(Value::as_bool) == Some(true) {
         return Ok(None);
     }
-    let id = string_field(entry, &["appName"])
-        .ok_or_else(|| Text::plain("installed entry has no appName"))?;
+    let id =
+        string_field(entry, &["appName"]).ok_or_else(|| text!("core-heroic-gog-entry-name"))?;
     if !valid_game_id(id) || !id.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(Text::plain(format!("{id:?} isn't a GOG game id")));
+        return Err(text!("core-heroic-gog-id", id = format!("{id:?}")));
     }
     let platform = match string_field(entry, &["platform"]).map(str::to_ascii_lowercase) {
         Some(platform) if platform == "linux" => Platform::Linux,
         Some(platform) if platform == "windows" => Platform::Windows,
         Some(platform) => {
-            return Err(Text::plain(format!("{platform} games can't be migrated")));
+            return Err(text!("core-heroic-gog-platform", platform));
         }
-        None => return Err(Text::plain("installed entry has no platform")),
+        None => return Err(text!("core-heroic-gog-entry-platform")),
     };
     let folder = string_field(entry, &["install_path"])
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| Text::plain("installed entry has no install_path"))?;
+        .ok_or_else(|| text!("core-heroic-gog-entry-path"))?;
     let mut dlc = Vec::new();
     for value in entry
         .get("installedDLCs")
@@ -438,8 +442,8 @@ fn gog_entry(
             Value::String(text) => text.parse().ok(),
             _ => None,
         };
-        let parsed = parsed
-            .ok_or_else(|| Text::plain(format!("installedDLCs has {value}, not a GOG id")))?;
+        let parsed =
+            parsed.ok_or_else(|| text!("core-heroic-gog-dlc", value = value.to_string()))?;
         if !dlc.contains(&parsed) {
             dlc.push(parsed);
         }

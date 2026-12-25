@@ -214,7 +214,9 @@ fn edit_arguments<I: Input, W: Write>(
 ) -> anyhow::Result<()> {
     let current = plan.resolved().launcher_args.clone();
     match prompt.text(&tr!("heroic-edit-args"), Some(&current), |value| {
-        wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
+        wineo_core::heroic::parse_launcher_args(value)
+            .map(|_| value.to_owned())
+            .map_err(|problem| language::text(&problem))
     })? {
         Reply::Value(value) => plan.set_launcher_args(&value)?,
         Reply::Back => {}
@@ -395,7 +397,9 @@ pub(super) fn review_settings<I: Input, W: Write>(
     if plan.needs_input() == Some(InputKind::LauncherArgs) {
         let current = plan.resolved().launcher_args.clone();
         let args = match prompt.text(&tr!("heroic-correct-args"), Some(&current), |value| {
-            wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
+            wineo_core::heroic::parse_launcher_args(value)
+                .map(|_| value.to_owned())
+                .map_err(|problem| language::text(&problem))
         })? {
             Reply::Value(value) => value,
             Reply::Back => return Err(anyhow::anyhow!(Canceled)),
