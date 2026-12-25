@@ -1117,4 +1117,18 @@ mod language_tests {
         });
         assert_eq!(launch_status(&LaunchEvent::NoWaylandSession), None);
     }
+
+    #[test]
+    fn a_tools_progress_is_worded_when_its_drawn() {
+        crate::language::redraw_tests::redrawn(
+            &launch_status(&LaunchEvent::AskingEpic).unwrap(),
+            "Asking Epic...",
+            &[],
+        );
+        crate::language::redraw_tests::redrawn(
+            &launch_status(&LaunchEvent::Starting).unwrap(),
+            "Starting...",
+            &[],
+        );
+    }
 }

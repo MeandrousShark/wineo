@@ -10,7 +10,7 @@ use crate::common;
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Output, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use common::epic::Epic;
 use common::pty::Pty;
@@ -721,11 +721,13 @@ fn without_builds(epic: &Epic) -> ReleasesApi {
 }
 
 fn install_with(epic: &Epic, api: &ReleasesApi, args: &[&str]) -> Output {
-    epic.install_command()
-        .env("WINEO_TEST_RELEASES_API", &api.base)
-        .args(args)
-        .output()
-        .unwrap()
+    install_command(epic, api, args).output().unwrap()
+}
+
+fn install_command(epic: &Epic, api: &ReleasesApi, args: &[&str]) -> Command {
+    let mut command = epic.install_command();
+    command.env("WINEO_TEST_RELEASES_API", &api.base).args(args);
+    command
 }
 
 #[test]
@@ -973,4 +975,19 @@ fn a_global_gamemode_cant_turn_it_back_on_when_it_isnt_installed() {
     let target = environment.config.targets.values().next();
     assert!(!wineo_core::launch::gamemode(&global, &environment, target));
     assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
+/// The separator comes from the catalogs like the rest of the row.
+#[test]
+fn the_reviews_downloads_are_listed_the_languages_way() {
+    let epic = epic();
+    let api = without_builds(&epic);
+    let args = ["import", "epic", "--game", APP, "--dry-run"];
+    let output = install_command(&epic, &api, &args)
+        .env("WINEO_LANGUAGE", "en-x-pseudo")
+        .output()
+        .unwrap();
+    assert_ok(&output);
+    let out = stdout(&output);
+    assert!(out.contains("dxvk-2.7.1[, ]vkd3d-proton-2.14.1"), "{out}");
 }

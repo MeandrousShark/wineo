@@ -202,3 +202,21 @@ fn no_id_is_used_twice() {
     let sets = [CATALOGS, wineo_core::text::CATALOGS, wineo_l10n::SHARED];
     assert_eq!(wineo_l10n::check::distinct(&sets), Vec::<String>::new());
 }
+
+/// The terminal's own sentence is kept as one, so it's worded with core's
+/// half and `--json` keeps the English.
+#[test]
+fn the_terminals_sentence_around_an_error_is_worded_with_it() {
+    let missing = std::fs::read("/no/such/file");
+    let error = missing.told(|| tr!("start-binary-not-found")).unwrap_err();
+    let system = "No such file or directory (os error 2)";
+    let english = with_language("en-US", || tr!("start-binary-not-found"));
+    let pirate = with_language("en-x-pirate", || tr!("start-binary-not-found"));
+    assert_ne!(pirate, english);
+    assert_eq!(super::error(&error).whole(), format!("{english}: {system}"));
+    with_language("en-x-pirate", || {
+        assert_eq!(super::error(&error).whole(), format!("{pirate}: {system}"));
+    });
+    assert_eq!(format!("{error:#}"), format!("{english}: {system}"));
+    assert!(error.downcast_ref::<std::io::Error>().is_some());
+}

@@ -5029,3 +5029,57 @@ fn a_downloads_first_line_is_worded_when_its_shown() {
     assert!(text.contains("CHECKED"), "{text}");
     assert!(!text.contains("Downloading"), "{text}");
 }
+
+/// The working step's status keeps the sentence its worker sent, while the
+/// log beside it keeps the words it was written in.
+#[test]
+fn a_creations_progress_follows_the_language_through_its_event() {
+    use crate::language::redraw_tests::redrawn;
+    let (mut app, generation) = working();
+    let _ = app.update(crate::Message::Flow(
+        app.flow_generation,
+        crate::flow::Event::Create(Box::new(Event::Progress(
+            generation,
+            Saying::said(|| tr!("new-registered")),
+        ))),
+    ));
+    let Some(crate::flow::Page::New(page)) = &app.flow else {
+        panic!("still open");
+    };
+    redrawn(&page.status, "Environment registered", &[]);
+    assert_eq!(page.log.trim_end(), "Environment registered");
+}
+
+/// Each line the creation sends is worded by whoever shows it.
+#[test]
+fn a_creations_lines_and_notes_are_worded_when_theyre_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    use create::Hooks as _;
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| OsString::from(root.path()))).unwrap();
+    let mut report = Report::new();
+    let mut lines: Vec<Saying> = Vec::new();
+    let mut progress = |line: Saying| lines.push(line);
+    let mut log_output = |_: String| {};
+    let log = root.path().join("install.log");
+    let mut hooks = Hooks {
+        paths: &paths,
+        report: &mut report,
+        progress: &mut progress,
+        log_output: &mut log_output,
+        log: &log,
+        log_offset: 0,
+    };
+    let change = wineo_core::desktop::Change::Updated {
+        target: "vossk".to_owned(),
+    };
+    hooks.event(CreateEvent::Saved);
+    hooks.event(CreateEvent::Desktop(vec![change]));
+    for (line, english) in lines
+        .iter()
+        .zip(["Environment registered", "Applied 1 desktop change"])
+    {
+        redrawn(line, english, &[]);
+    }
+}

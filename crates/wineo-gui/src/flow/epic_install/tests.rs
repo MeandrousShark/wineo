@@ -826,3 +826,30 @@ fn a_stopped_installs_hint_follows_a_change_of_language() {
         });
     }
 }
+
+#[test]
+fn a_games_progress_is_worded_when_its_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let mut lines = Lines::default();
+    let mut said = |event: InstallEvent| match lines.line(&event) {
+        Some(Said::Line(line)) => line,
+        other => panic!("{other:?}"),
+    };
+    let started = said(InstallEvent::Started {
+        index: 1,
+        total: 2,
+        title: "Vossk".to_owned(),
+    });
+    redrawn(&started, "Downloading 1 of 2: Vossk", &["Vossk"]);
+    let fetching = said(InstallEvent::Create(CreateEvent::Fetching {
+        build: "GE-Proton11-3".to_owned(),
+    }));
+    let english = fetching.whole();
+    redrawn(&fetching, &english, &["GE-Proton11-3"]);
+    let percent = said(InstallEvent::Progress {
+        index: 1,
+        total: 2,
+        percent: 37.4,
+    });
+    redrawn(&percent, "Downloading 1 of 2: 37%", &[]);
+}

@@ -1244,3 +1244,38 @@ fn checkup_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+/// A fix's status comes from its worker as a sentence, and stays one through
+/// the page's own events, so the page and the panel draw it in the language
+/// showing.
+#[test]
+fn a_fixs_progress_follows_the_language_through_its_events() {
+    use crate::language::redraw_tests::redrawn;
+    use crate::language::{Saying, tr};
+    let (_root, mut app) = fixture();
+    let generation = start(&mut app);
+    let status = |app: &App| app.checkup_change().unwrap().status.clone();
+    send(
+        &mut app,
+        Event::Progress(
+            generation,
+            Saying::said(|| tr!("flows-copied", count = 250_u64)),
+        ),
+    );
+    let sent = status(&app);
+    assert_ne!(
+        wineo_l10n::with_language("en-x-pirate", || sent.whole()),
+        sent.whole()
+    );
+    for (event, english) in [
+        (
+            WinetricksEvent::Installing(vec!["corefonts".into()]),
+            "Installing corefonts...",
+        ),
+        (WinetricksEvent::Stopping, "Canceling..."),
+        (WinetricksEvent::Killing, "Force stopping..."),
+    ] {
+        send(&mut app, Event::Winetricks(generation, Arc::new(event)));
+        redrawn(&status(&app), english, &["corefonts"]);
+    }
+}

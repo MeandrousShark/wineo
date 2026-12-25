@@ -1840,3 +1840,35 @@ fn a_second_browse_leaves_the_first_one_open() {
         |page| page.picker_sequence,
     );
 }
+
+/// The import sends its status from a worker, and the page words it.
+#[test]
+fn an_imports_progress_is_worded_when_its_drawn() {
+    let temp = TempDir::new().unwrap();
+    let paths = paths(temp.path(), false);
+    let host = host(temp.path());
+    let folder = roms(temp.path(), &["Metroid Fusion.gba", "Zelda.gba"]);
+    let mut page = open(&paths, &host);
+    to_folder(&mut page, Emulator::Mgba, &folder);
+    let _ = page.update(Event::SelectAll, false);
+    let _ = page.update(Event::ImportSelected, false);
+    settle(&mut page);
+    let mut lines = Vec::new();
+    work::run_import(
+        &paths,
+        page.review.clone().unwrap(),
+        &Token::new(),
+        None,
+        |line| lines.push(line),
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 2);
+    let generation = page.generation;
+    page.step = Step::Working;
+    let _ = page.update(Event::Progress(generation, lines.remove(0)), false);
+    crate::language::redraw_tests::redrawn(
+        &page.status,
+        "(1 of 2) Importing Metroid Fusion...",
+        &["Metroid Fusion"],
+    );
+}

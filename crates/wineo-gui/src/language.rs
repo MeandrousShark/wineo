@@ -562,6 +562,8 @@ pub(crate) mod live {
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]
+pub(crate) mod redraw_tests;
+#[cfg(test)]
 pub(crate) mod sweep;
 #[cfg(test)]
 mod sweep_tests;

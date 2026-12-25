@@ -1170,3 +1170,23 @@ fn the_downloads_page_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+/// The notice stays on the page after the work, so it's worded as it's drawn,
+/// its names listed the language's way.
+#[test]
+fn what_an_update_did_follows_the_language() {
+    let applied = Applied {
+        installed: vec!["dxvk-2.6".into(), "GE-Proton11-3".into()],
+        already: vec!["vkd3d-2.12".into()],
+        errors: Vec::new(),
+        canceled: true,
+    };
+    let english =
+        "Installed dxvk-2.6 and GE-Proton11-3. Already installed: vkd3d-2.12. Update canceled.";
+    crate::language::redraw_tests::redrawn(
+        &applied.notice().unwrap(),
+        english,
+        &["dxvk-2.6", "GE-Proton11-3", "vkd3d-2.12"],
+    );
+    assert!(Applied::default().notice().is_none());
+}

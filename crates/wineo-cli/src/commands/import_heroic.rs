@@ -742,7 +742,11 @@ fn field_label(field: &str) -> String {
 }
 
 fn print_issue(prefix: &str, issue: &HeroicIssue) {
-    eprintln!(
+    eprintln!("{}", issue_line(prefix, issue));
+}
+
+fn issue_line(prefix: &str, issue: &HeroicIssue) -> String {
+    format!(
         "{prefix}: {}{}",
         issue
             .field
@@ -750,7 +754,7 @@ fn print_issue(prefix: &str, issue: &HeroicIssue) {
             .map(|field| format!("{}: ", field_label(field)))
             .unwrap_or_default(),
         language::message(&issue.message).whole()
-    );
+    )
 }
 
 fn print_log_path(paths: &Paths, name: &str, body: &str) {

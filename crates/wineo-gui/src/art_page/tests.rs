@@ -2794,3 +2794,22 @@ fn only_a_result_the_page_applies_says_the_key_works() {
         assert!(!page.used_key(event), "closed: {event:?}");
     }
 }
+
+#[test]
+fn a_replaced_environments_refusals_are_worded_when_theyre_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let (_root, paths, page) = fixture();
+    let held = (page.identity, &Mutex::default());
+    replace_environment(&paths);
+    let (saved, _) = save_game(&paths, "game", 77, page.identity);
+    redrawn(
+        &saved.unwrap_err(),
+        "environment changed before its game could be saved",
+        &[],
+    );
+    redrawn(
+        &refused(&paths, "game", held, Guarded::Entries).unwrap(),
+        "environment changed before desktop entries could be reconciled",
+        &[],
+    );
+}
