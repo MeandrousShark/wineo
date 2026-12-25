@@ -251,7 +251,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
         None,
     )
     .unwrap();
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let native = fx.root.path().join(".config/heroic");
     assert_eq!(
         rows[2],
@@ -266,7 +266,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
     // One config, as before: no Heroic row.
     let single = fx.prepared(RIMWORLD);
     assert!(
-        !review_rows(&single.migration, single.heroic.as_deref())
+        !review_rows(&single.migration, single.heroic.as_ref())
             .iter()
             .any(|(label, _)| label == "Heroic")
     );
@@ -337,7 +337,7 @@ fn the_review_says_what_migrating_does() {
     let folder = fx.native(RIMWORLD, "RimWorld", &[1233017772, 1827857764]);
     let prepared = fx.prepared(RIMWORLD);
     assert!(prepared.ready(), "{:?}", prepared.blocking);
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let canonical = folder.canonicalize().unwrap();
     assert_eq!(
         rows,
@@ -373,7 +373,7 @@ fn the_review_lists_each_dlc_by_name_and_id() {
         .unwrap();
     }
     let prepared = fx.prepared(RIMWORLD);
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let dlc: Vec<_> = rows
         .iter()
         .skip_while(|(label, _)| label != "DLC")
@@ -408,7 +408,7 @@ fn a_windows_game_reviews_with_a_runner_choice() {
         Target::Windows { .. }
     ));
     assert!(prepared.suggestion.is_some());
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     assert_eq!(rows[2], ("Track".to_owned(), "galaxy".to_owned()));
     assert_eq!(
         rows[3],

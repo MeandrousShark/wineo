@@ -26,15 +26,14 @@ use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
 use crate::environment::{self, Environment, GogIdRecord};
 use crate::files;
-use crate::heroic::{
-    HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicOrigin, HeroicSource, InputFingerprint,
-};
+use crate::heroic::{HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicSource, InputFingerprint};
 use crate::heroic_import::{self, GamePlan, NativePlan, Options, Registered, default_name};
 use crate::import::ImportProgress;
 use crate::launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runtime::Runtime;
+use crate::text::{Text, list, text};
 
 /// Refusals a frontend may want to tell apart. Folder refusals (owned by
 /// another environment, overlapping another game, something running from
@@ -332,7 +331,7 @@ impl Migration {
     /// frontend writes paths.
     pub fn review_rows(
         &self,
-        heroic: Option<String>,
+        heroic: Option<Text>,
         show_path: impl Fn(&Path) -> String,
     ) -> Vec<(ReviewLabel, String)> {
         let committed = &self.committed;
@@ -356,7 +355,7 @@ impl Migration {
             (ReviewLabel::Folder, show_path(&self.folder)),
         ];
         if let Some(heroic) = heroic {
-            rows.push((ReviewLabel::Heroic, heroic));
+            rows.push((ReviewLabel::Heroic, heroic.to_string()));
         }
         rows.extend([
             (ReviewLabel::Track, committed.track.as_str().to_owned()),
@@ -419,36 +418,33 @@ pub enum ReviewLabel {
 
 /// Which Heroic a migration reads from, when another config lists the same
 /// game and was set aside. None when only one does.
-pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<String> {
+pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<Text> {
     if entry.also_listed_by.is_empty() {
         return None;
     }
     let used = entry.source.origin();
-    let others: Vec<String> = entry
+    let others: Vec<Text> = entry
         .also_listed_by
         .iter()
         .map(|other| {
+            let origin = other.origin();
             // Two configs of one kind need the folder to tell them apart.
-            if other.origin() == used {
-                format!(
-                    "{} ({})",
-                    other.origin().label(),
-                    show_path(other.config_dir())
+            if origin == used {
+                text!(
+                    "core-gog-heroic-other-at",
+                    origin = origin.key(),
+                    folder = show_path(other.config_dir())
                 )
             } else {
-                other.origin().label().to_owned()
+                text!("core-gog-heroic-other", origin = origin.key())
             }
         })
         .collect();
-    let name = match used {
-        HeroicOrigin::Native => "native",
-        HeroicOrigin::Flatpak => "Flatpak",
-        HeroicOrigin::Explicit => "Heroic",
-    };
-    Some(format!(
-        "{name} ({}), also listed by {}",
-        show_path(entry.source.config_dir()),
-        others.join(" and ")
+    Some(text!(
+        "core-gog-heroic-note",
+        origin = used.key(),
+        folder = show_path(entry.source.config_dir()),
+        others = list(&others, text!("core-list-and"))
     ))
 }
 

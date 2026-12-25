@@ -527,7 +527,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
         (
             Error::ArtFormat {
                 path: path(),
-                accepted: Text::plain("PNG or JPEG"),
+                accepted: crate::text::any_of(&["PNG", "JPEG"]),
             },
             "/p/a is not a PNG or JPEG image",
         ),

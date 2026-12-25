@@ -17,7 +17,7 @@ use crate::launch::{self, WINDOWS_EXTENSIONS};
 use crate::name;
 use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
-use crate::text::{Message, Text};
+use crate::text::{Message, Text, fail, list, text};
 use crate::winpath;
 
 mod scan;
@@ -663,7 +663,10 @@ fn ambiguous_system(
     };
     let Some(chosen) = chosen else {
         if needed {
-            anyhow::bail!("Some games could be {}; choose one.", systems.join(" or "));
+            fail!(
+                "core-roms-system-needed",
+                systems = list(systems, text!("core-list-or"))
+            );
         }
         return Ok(None);
     };

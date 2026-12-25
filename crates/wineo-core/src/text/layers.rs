@@ -8,6 +8,7 @@ use crate::Error;
 use crate::epic::Error as EpicError;
 use crate::gog::account::{AccountError, CallError};
 use crate::gog::covers::CoverError;
+use crate::gog::folder::{FolderError, in_use_message};
 use crate::gog::owned::LoadError as GogOwnedError;
 use crate::gog::update::galaxy::GalaxyError;
 use crate::heroic_import::PlanError;
@@ -198,7 +199,14 @@ known! {
     crate::epic::update::UpdateError,
     crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
     crate::gog::extras::ExtrasError,
-    crate::gog::folder::FolderError,
+    FolderError => |error: &FolderError| match error {
+        FolderError::InUse {
+            name,
+            holders,
+            action,
+        } => Says::Text(in_use_message(name, holders, *action)),
+        error => plain(error),
+    },
     crate::gog::migrate::MigrateError,
     crate::gog::package::PackageError,
     crate::gog::product::LoadError,

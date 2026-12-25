@@ -23,7 +23,7 @@ use crate::files;
 use crate::name;
 use crate::operation::{ConfigGuard, Locks};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{List, Text, any_of};
 
 /// The largest art file wineo accepts.
 pub const MAX_BYTES: u64 = 32 * 1024 * 1024;
@@ -510,7 +510,7 @@ fn manual_format(kind: Kind, bytes: &[u8], file: &Path) -> Result<Format> {
         .filter(|format| kind.accepts(*format))
         .ok_or_else(|| Error::ArtFormat {
             path: file.to_owned(),
-            accepted: Text::plain(accepted(kind)),
+            accepted: accepted(kind),
         })
 }
 
@@ -1149,16 +1149,13 @@ fn read_art(file: &Path) -> Result<Vec<u8>> {
 }
 
 /// The formats `kind` accepts, for a message, like "PNG, SVG, or JPEG".
-pub(crate) fn accepted(kind: Kind) -> String {
+pub(crate) fn accepted(kind: Kind) -> List {
     let names: Vec<String> = Format::ALL
         .into_iter()
         .filter(|format| kind.accepts(*format))
         .map(|format| format.to_string())
         .collect();
-    match names.split_last() {
-        Some((last, rest)) if !rest.is_empty() => format!("{}, or {last}", rest.join(", ")),
-        _ => names.concat(),
-    }
+    any_of(&names)
 }
 
 /// A copy of an environment's art, staged beside where it will be published,

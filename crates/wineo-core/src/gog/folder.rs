@@ -29,6 +29,7 @@ use sha2::{Digest, Sha256};
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
+use crate::text::{Text, all_of, count, text};
 
 mod holders;
 mod in_use;
@@ -556,23 +557,32 @@ pub enum InUseAction {
     Repair,
 }
 
+impl InUseAction {
+    /// What `core-gog-folder-in-use` picks its words by.
+    fn key(self) -> &'static str {
+        match self {
+            Self::Update => "update",
+            Self::Migrate => "migrate",
+            Self::Forget => "forget",
+            Self::Install => "install",
+            Self::Repair => "repair",
+        }
+    }
+}
+
 /// The refusal for an update or migration of `name`'s game folder while
 /// something runs from it.
-pub(crate) fn in_use_message(name: &str, holders: &[String], action: InUseAction) -> String {
-    let (who, verb, stop) = match holders {
-        [] => return format!("Something is running from {name}'s game folder. Stop it first."),
-        [one] => (one.clone(), "is", "it"),
-        [one, two] => (format!("{one} and {two}"), "are", "them"),
-        [rest @ .., last] => (format!("{}, and {last}", rest.join(", ")), "are", "them"),
-    };
-    let doing = match action {
-        InUseAction::Update => "updating",
-        InUseAction::Migrate => "migrating",
-        InUseAction::Forget => "forgetting",
-        InUseAction::Install => "installing",
-        InUseAction::Repair => "repairing",
-    };
-    format!("{who} {verb} running from this game folder. Stop {stop} before {doing} {name}.")
+pub(crate) fn in_use_message(name: &str, holders: &[String], action: InUseAction) -> Text {
+    if holders.is_empty() {
+        return text!("core-gog-folder-in-use-unknown", name);
+    }
+    text!(
+        "core-gog-folder-in-use",
+        name,
+        count = count(holders.len()),
+        holders = all_of(holders),
+        action = action.key()
+    )
 }
 
 /// Holds a folder's state lock until dropped.

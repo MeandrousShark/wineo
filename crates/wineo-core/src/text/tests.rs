@@ -4,7 +4,7 @@ use std::path::Path;
 use anyhow::{Context, anyhow};
 use wineo_l10n::{find, with_catalog};
 
-use super::{Message, Say, Text, Worded, count, list};
+use super::{Message, Say, Text, Worded, all_of, any_of, count, list};
 use crate::error::{Error, IoContext, chain};
 use crate::paths::Paths;
 
@@ -696,4 +696,93 @@ core-trash-remove-shared = { $names } SHARE { $path }
 core-list-later = { " / " }
 "#;
     assert_eq!(said(LATER, &back), commas.to_string());
+}
+
+#[test]
+fn a_list_ends_as_its_messages_say() {
+    const OWN: &str = r#"
+core-trash-remove-shared = { $names } SHARE { $path }
+core-list-comma = { " / " }
+core-list-and = { " & " }
+core-list-last-and = { " /& " }
+"#;
+    let shared = |names: &[&str]| {
+        Message::from(text!(
+            "core-trash-remove-shared",
+            path = Path::new("/p"),
+            names = all_of(names)
+        ))
+    };
+    for (names, english, own) in [
+        (&[][..], "", ""),
+        (&["a"], "a", "a"),
+        (&["a", "b"], "a and b", "a & b"),
+        (&["a", "b", "c"], "a, b, and c", "a / b /& c"),
+        (&["a", "b", "c", "d"], "a, b, c, and d", "a / b / c /& d"),
+    ] {
+        let message = shared(names);
+        assert_eq!(
+            message.to_string(),
+            format!("prefix /p is also used by {english}")
+        );
+        assert_eq!(said(OWN, &message), format!("{own} SHARE /p"));
+        // Through a report too.
+        let line = message.encode().unwrap();
+        let back = Message::decode(&line).unwrap();
+        assert_eq!(said(OWN, &back), format!("{own} SHARE /p"));
+        assert_eq!(any_of(names).to_string(), english.replace("and", "or"));
+    }
+
+    // Each of the two an ending has is needed only where it shows.
+    const NO_LAST: &str = r#"
+core-trash-remove-shared = { $names } SHARE { $path }
+core-list-comma = { " / " }
+core-list-and = { " & " }
+"#;
+    assert_eq!(said(NO_LAST, &shared(&["a", "b"])), "a & b SHARE /p");
+    let three = shared(&["a", "b", "c"]);
+    assert_eq!(said(NO_LAST, &three), three.to_string());
+
+    // From a newer wineo, ending another way.
+    const LATER: &str = r#"
+core-trash-remove-shared = { $names } SHARE { $path }
+core-list-comma = { " / " }
+core-list-and = { " & " }
+core-list-last-and = { " /& " }
+core-list-later = { " LATER " }
+"#;
+    let line = three.encode().unwrap();
+    for known in ["core-list-last-and", "core-list-and"] {
+        let later = line.replace(known, "core-list-later");
+        assert_ne!(later, line);
+        let back = Message::decode(&later).unwrap();
+        assert_eq!(said(LATER, &back), three.to_string(), "{known}");
+    }
+}
+
+/// Who runs from a game folder, and what it's in the way of, are worded
+/// where the refusal is shown.
+#[test]
+fn a_game_folder_in_use_is_worded_whole() {
+    use crate::gog::folder::{FolderError, InUseAction};
+    const OWN: &str = r#"
+core-gog-folder-in-use = { $count ->
+    [one] { $holders } RUNS, { $action } { $name }
+   *[other] { $holders } RUN, { $action } { $name }
+}
+core-gog-folder-in-use-unknown = { $name } BUSY
+core-list-and = { " & " }
+"#;
+    for (holders, action, own) in [
+        (&[][..], InUseAction::Update, "g BUSY"),
+        (&["a"], InUseAction::Forget, "a RUNS, forget g"),
+        (&["a", "b"], InUseAction::Repair, "a & b RUN, repair g"),
+    ] {
+        let error = FolderError::InUse {
+            name: "g".to_owned(),
+            holders: holders.iter().map(|name| (*name).to_owned()).collect(),
+            action,
+        };
+        assert_eq!(said(OWN, &Message::of_error(&error)), own);
+    }
 }

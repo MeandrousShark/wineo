@@ -126,7 +126,7 @@ fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
     tr!(
         "gog-migrate-places",
         count = conflict.places.len(),
-        places = conflict.places_text(|folder| style::path(paths, folder))
+        places = language::text(&conflict.places_text(|folder| style::path(paths, folder)))
     )
 }
 
