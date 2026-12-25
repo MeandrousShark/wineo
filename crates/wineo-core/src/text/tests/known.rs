@@ -47,23 +47,19 @@ fn no_id_is_a_shared_word_too() {
 }
 
 /// A new error type gets a line in `layers.rs`, or another language would
-/// show its text with nobody having decided how it reads.
+/// show its text with nobody having decided how it reads. wineo-gog's count,
+/// since core passes them on.
 #[test]
 fn every_error_type_is_known() {
-    let mut found = check::error_types(&[&source()]);
-    // wineo-gog's, which core passes on.
-    found.extend(["Error", "ErrorKind", "PasteError"].map(str::to_owned));
+    let gog = Path::new(env!("CARGO_MANIFEST_DIR")).join("../wineo-gog/src");
+    let mut found = Vec::new();
+    for (name, source) in [("wineo_core", source()), ("wineo_gog", gog)] {
+        let types = check::error_types(&source);
+        assert!(types.len() > 1, "{name}: {types:?}");
+        found.extend(types.iter().map(|path| format!("{name}::{path}")));
+    }
     found.sort();
-    let mut known: Vec<&str> = crate::text::layers::KNOWN
-        .iter()
-        .map(|name| name.rsplit("::").next().unwrap().trim())
-        // Imported under another name to tell them apart.
-        .map(|name| match name {
-            "EpicError" => "Error",
-            "GogOwnedError" => "LoadError",
-            _ => name,
-        })
-        .collect();
+    let mut known = crate::text::layers::known_types();
     known.sort();
     assert_eq!(known, found);
 }

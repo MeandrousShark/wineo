@@ -120,7 +120,10 @@ macro_rules! known {
         }
 
         #[cfg(test)]
-        pub(super) const KNOWN: &[&str] = &[$(stringify!($type)),+];
+        /// Each by the path it's declared at.
+        pub(super) fn known_types() -> Vec<&'static str> {
+            vec![$(std::any::type_name::<$type>()),+]
+        }
     };
     (@says $error:ident) => { plain($error) };
     (@says $error:ident, $says:expr) => { $says($error) };

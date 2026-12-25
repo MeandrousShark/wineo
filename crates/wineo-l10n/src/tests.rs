@@ -1161,12 +1161,18 @@ fn f() { text!("core-plain", extra = 1); }
 fn g() { text!("plain-name"); }
 #[cfg(test)]
 fn h() { text!("core-test"); }
+fn i() { text!("core-args", path = 1, error, path = 2); }
+macro_rules! named { ($id:literal, $a:expr) => { text!($id, path = $a, error = 1) }; }
+macro_rules! passed { ($a:expr) => { text!("core-args", path = $a, error = 1) }; }
+fn j() { text!("core-files", n = "2", count = count(2)); }
+fn k() { text!("core-files", n = count(2), count = files.len()); }
+fn l(count: Count) { text!("core-files", n = "2", count); }
 "##;
     std::fs::write(dir.path().join("a.rs"), source).unwrap();
     let english = Catalog {
         tag: "en-US",
         file: "en-US/core.ftl",
-        source: "core-plain = P\ncore-args = { $path } { $error }\ncore-inner = { $list }\ncore-idle = I\nplain-name = N\n",
+        source: "core-plain = P\ncore-args = { $path } { $error }\ncore-inner = { $list }\ncore-idle = I\nplain-name = N\ncore-files = { $n } { $count ->\n    [one] file\n   *[other] files\n}\n",
     };
     let file = dir.path().join("a.rs");
     let file = file.display();
@@ -1177,11 +1183,49 @@ fn h() { text!("core-test"); }
         format!("{file}:6: en-US has no message core-gone"),
         format!("{file}:7: needs a literal message id"),
         format!("{file}:8: core-plain takes {{}}, but is given {{\"extra\"}}"),
+        format!("{file}:12: core-args is given path twice"),
+        format!("{file}:13: needs a literal message id"),
+        format!("{file}:16: core-files picks a plural form by count, so it takes count(..)"),
+        format!("{file}:16: core-files picks no plural form by n, so it takes no count(..)"),
+        format!("{file}:17: core-files picks a plural form by count, so it takes count(..)"),
         "en-US: core-idle is never used".to_owned(),
         "en-US: plain-name doesn't start with core-".to_owned(),
     ];
     expected.sort();
     assert_eq!(problems, expected);
+}
+
+/// Whether each language's own select is one of plurals.
+#[test]
+fn a_plural_argument_is_never_shown() {
+    let english = |source| {
+        [Catalog {
+            tag: "en-US",
+            file: "en-US/core.ftl",
+            source,
+        }]
+    };
+    let says = |source| check::core_catalogs(&english(source));
+    let shows = ["en-US: core-a shows $count, which only picks a plural form"];
+    for source in [
+        "core-a = { $count ->\n    [one] a file\n   *[other] { $count } files\n}\n",
+        "core-a = { $count }: { $count ->\n    [0] none\n   *[other] some\n}\n",
+        "core-a = { $count ->\n   *[other] { NUMBER($count) }\n}\n",
+        "core-a = { $x ->\n    [a] { $count ->\n        [one] b\n       *[other] c\n    }\n   *[b] { $count }\n}\n",
+    ] {
+        assert!(
+            has(&says(source), shows[0]),
+            "{source}: {:#?}",
+            says(source)
+        );
+    }
+    for source in [
+        // Words, though one of them is `other`.
+        "core-a = { $kind ->\n    [config] a\n   *[other] { $kind }\n}\n",
+        "core-a = { $n } { $count ->\n    [one] file\n   *[other] files\n}\n",
+    ] {
+        assert_eq!(says(source), Vec::<String>::new(), "{source}");
+    }
 }
 
 #[test]
@@ -1219,7 +1263,22 @@ impl From<Error> for Plain {}
 mod tests { #[derive(Error)] struct Test; }
 "#;
     std::fs::write(dir.path().join("a.rs"), source).unwrap();
-    let mut found = check::error_types(&[dir.path()]);
+    std::fs::create_dir(dir.path().join("a")).unwrap();
+    for file in ["lib.rs", "a/b.rs", "a/mod.rs"] {
+        std::fs::write(dir.path().join(file), "#[derive(Error)] enum Short {}").unwrap();
+    }
+    let mut found = check::error_types(dir.path());
     found.sort();
-    assert_eq!(found, ["Deep", "Derived", "Short", "Written"]);
+    assert_eq!(
+        found,
+        [
+            "Short",
+            "a::Derived",
+            "a::Short",
+            "a::Short",
+            "a::Written",
+            "a::b::Short",
+            "a::inner::Deep"
+        ]
+    );
 }
