@@ -76,4 +76,14 @@ fn a_review_says_which_environment_and_how_updates_are_found() {
     assert_eq!(row(&migration, ReviewLabel::Version), "build 55");
     migration.committed.products[0].build = None;
     assert_eq!(row(&migration, ReviewLabel::Version), "unknown");
+    let version = migration
+        .review_rows(None, |path| path.display().to_string())
+        .into_iter()
+        .find(|(label, _)| *label == ReviewLabel::Version)
+        .unwrap()
+        .1;
+    assert_eq!(
+        crate::text::said_in("core-gog-version-unknown = WHO KNOWS", version),
+        "WHO KNOWS"
+    );
 }

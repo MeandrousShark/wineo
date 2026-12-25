@@ -430,5 +430,16 @@ macro_rules! digits {
 }
 digits!(u8, u16, u32, u64, usize, i32, i64);
 
+/// `message` in a language that has only `catalog`, which shows its English
+/// when any part of it isn't there.
+#[cfg(test)]
+pub(crate) fn said_in(catalog: &'static str, message: impl Into<Message>) -> String {
+    const TAG: &str = "en-x-pseudo";
+    let message = message.into();
+    wineo_l10n::with_catalog(TAG, catalog, || {
+        message.worded(wineo_l10n::find(TAG).unwrap()).whole()
+    })
+}
+
 #[cfg(test)]
 mod tests;

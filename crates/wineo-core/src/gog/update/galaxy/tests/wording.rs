@@ -2,11 +2,14 @@
 
 use wineo_l10n::{find, with_catalog};
 
+use super::repair::as_installer_game;
 use super::setup::{scripted, with_setup};
 use super::update::game_200;
 use super::*;
+use crate::gog::update::apply::Options;
 use crate::gog::update::galaxy::present::{Label, Reporter, Wording, follow_rows};
 use crate::gog::update::galaxy::record::Follow;
+use crate::gog::update::galaxy::update::{self, Planned};
 use crate::text::{Message, Text};
 
 const PSEUDO: &str = "en-x-pseudo";
@@ -209,5 +212,128 @@ fn a_game_titled_like_its_dlc_reports_its_own_change() {
             (title.clone(), "v100 -> v200".to_owned()),
             (title, "v200".to_owned())
         ]
+    );
+}
+
+/// The game's own warning, a DLC's note in an install, and one in an update.
+#[test]
+fn a_fallback_to_english_is_said_in_words() {
+    const OWN: &str = "
+core-gog-galaxy-installs-english = { $name } IS NOT IN { $language }
+core-gog-dlc-named = { $name }
+";
+    let dlc_note = format!("DLC {DLC} IS NOT IN de-DE");
+    let build = |build: &str| {
+        let mut build = Fixture::game(build).depot(
+            FakeDepot::new(DLC)
+                .languages(&["en-US"])
+                .file(FakeFile::new("dlc.dat", b"en")),
+        );
+        build.depots[0].languages = vec!["en-US".to_owned(), "de-DE".to_owned()];
+        build
+    };
+    let fx = Fixture::new();
+    fx.gog.lock().unwrap().dlc = vec![DLC];
+    fx.content.add_build(build("100"));
+    let asking = |language: &str| Request {
+        language: Some(language.to_owned()),
+        ..fx.request()
+    };
+
+    let plan = fx.plan_with(&asking("fr-FR")).unwrap();
+    assert_eq!(plan.warnings().len(), 1, "{:?}", plan.warnings());
+    assert_eq!(
+        said(OWN, plan.warnings()[0].clone()),
+        "Fake Game IS NOT IN fr-FR"
+    );
+    let plan = fx.plan_with(&asking("de-DE")).unwrap();
+    let note = plan.products()[1].note.clone().unwrap();
+    assert_eq!(said(OWN, note), dlc_note);
+
+    // Bought after the game was installed, so an update adds it.
+    fx.gog.lock().unwrap().owned = Some(vec![GAME]);
+    fx.apply(&fx.plan_with(&asking("de-DE")).unwrap()).unwrap();
+    {
+        let mut gog = fx.gog.lock().unwrap();
+        gog.owned = Some(vec![GAME, DLC]);
+        gog.newest_first = true;
+    }
+    fx.content.add_build(build("200"));
+    let plan = fx.update_plan();
+    let note = plan
+        .products()
+        .iter()
+        .find(|product| product.id == DLC)
+        .unwrap()
+        .note
+        .clone()
+        .unwrap();
+    assert_eq!(said(OWN, note), dlc_note);
+}
+
+/// A move off an installer whose version nobody recorded.
+#[test]
+fn a_change_from_an_unknown_version_is_said_in_words() {
+    let fx = Fixture::new();
+    fx.content.add_build(Fixture::game("100"));
+    fx.install();
+    as_installer_game(&fx);
+    let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
+    let mut state = lock.read().unwrap().unwrap();
+    state.committed.as_mut().unwrap().products[0].version = None;
+    lock.write(&state).unwrap();
+    drop(lock);
+    let Planned::Update(plan) = update::plan(
+        &fx.paths,
+        &mut fx.session(),
+        "game",
+        Options {
+            reinstall: true,
+            track: Some(Track::Galaxy),
+            ..Options::default()
+        },
+        &Token::new(),
+    )
+    .unwrap() else {
+        panic!("expected a move");
+    };
+    let review = rows(
+        "core-gog-version-change-unknown = { $to } FROM NOWHERE",
+        plan.review_rows(&fx.paths, |_| String::new(), Wording::Cli),
+    );
+    assert_eq!(review[2].1, "v100 FROM NOWHERE");
+}
+
+/// GOG can send a game with no title, whose DLC can't be looked up.
+#[test]
+fn a_warning_about_dlc_names_an_untitled_game_in_words() {
+    const OWN: &str = "
+core-gog-dlc-update-unknown = WHICH OF { $label }? { $error }
+core-gog-game = GAME { $gog_id }
+core-gog-galaxy-build-unread = NO BUILD
+core-gog-request-failed = ASKED
+core-gog-reason-status = NO
+";
+    let fx = Fixture::new();
+    fx.gog.lock().unwrap().dlc = vec![DLC];
+    fx.gog.lock().unwrap().owned = Some(vec![GAME]);
+    fx.content.add_build(
+        Fixture::game("100").depot(FakeDepot::new(DLC).file(FakeFile::new("dlc.dat", b"now"))),
+    );
+    fx.install();
+    {
+        let mut gog = fx.gog.lock().unwrap();
+        gog.title = Some(String::new());
+        gog.owned = Some(vec![GAME, DLC]);
+        gog.fail_manifests = true;
+    }
+    let status = crate::gog::update::check(&mut fx.session(), "game", true).unwrap();
+    assert_eq!(status.warnings.len(), 1, "{:?}", status.warnings);
+    let warning = &status.warnings[0];
+    let english = format!("Couldn't tell which DLC of GOG game {GAME} an update would install: ");
+    assert!(warning.to_string().starts_with(&english), "{warning}");
+    assert_eq!(
+        said(OWN, warning.clone()),
+        format!("WHICH OF GAME {GAME}? NO BUILD: ASKED")
     );
 }

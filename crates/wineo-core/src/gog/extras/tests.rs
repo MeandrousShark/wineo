@@ -1655,6 +1655,32 @@ fn short_playtime_is_in_minutes() {
     assert_eq!(says(25 * 60 + 30), "Imported 25 min of GOG playtime.");
     assert_eq!(says(25 * 60), "Imported 25 min of GOG playtime.");
     assert_eq!(says(3600), "Imported 1 h of GOG playtime.");
+    assert_eq!(says(0), "Imported 0 min of GOG playtime.");
+}
+
+#[test]
+fn a_language_picks_playtimes_plural_by_its_number() {
+    const OWN: &str = "
+core-gog-playtime-hours =
+    { $count ->
+        [one] { $hours } HOUR
+       *[other] { $hours } HOURS
+    }
+core-gog-playtime-minutes =
+    { $count ->
+        [one] { $minutes } MINUTE
+       *[other] { $minutes } MINUTES
+    }
+";
+    for (seconds, own) in [
+        (0, "0 MINUTES"),
+        (60, "1 MINUTE"),
+        (120, "2 MINUTES"),
+        (3600, "1 HOUR"),
+        (7200, "2 HOURS"),
+    ] {
+        assert_eq!(crate::text::said_in(OWN, playtime_line(seconds)), own);
+    }
 }
 
 /// Every kind of art has words of its own in each note, so none falls to

@@ -9,6 +9,7 @@ use crate::gog::update::windows::tests::{set_before_target, set_graphical};
 use crate::gog::update::windows::{Event, SetupError};
 use crate::operation::{Locks, Operation};
 use crate::test_script::write_script;
+use crate::text::said_in;
 
 /// A DLC of the game, which only has a Windows installer.
 const DLC: u64 = ROYALTY;
@@ -496,6 +497,13 @@ fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
         installed.warnings,
         ["Requested English; the installed game reports French."]
     );
+    assert_eq!(
+        said_in(
+            "core-gog-language-reported = { $asked } BECAME { $reported }",
+            installed.warnings[0].clone()
+        ),
+        "English BECAME French"
+    );
     assert_eq!(installed.reported_language.as_deref(), Some("fr"));
     // The state records the installer's language, and what the game
     // reports instead.
@@ -529,6 +537,14 @@ fn a_dlc_in_another_language_is_named_beside_the_game() {
             "Requested English; the installed game reports French.",
             "Requested English; Royalty (1233017772) reports French."
         ]
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-language-reported-dlc = { $label }: { $asked } BECAME { $reported }
+core-gog-dlc-named = { $name }",
+            installed.warnings[1].clone()
+        ),
+        "Royalty: English BECAME French"
     );
 }
 

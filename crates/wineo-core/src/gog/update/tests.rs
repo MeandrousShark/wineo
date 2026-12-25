@@ -11,6 +11,7 @@ use crate::gog::folder::{Journal, JournalKind, Target, set_failpoint};
 use crate::gog::migrate::MigrateError;
 use crate::gog::test_support::{FakeKeyring, Scripted, client_at, setup, tokens};
 use crate::steam::api::fixture::reply;
+use crate::text::said_in;
 
 const RIMWORLD: u64 = 1094900565;
 const ROYALTY: u64 = 1233017772;
@@ -499,6 +500,35 @@ fn an_unknown_installed_base_version_cant_be_compared() {
     assert_eq!(
         cant_compare(&status),
         "The installed version of RimWorld isn't known."
+    );
+    let Some(Reason::CantCompare(why)) = status.reason else {
+        panic!("expected a reason");
+    };
+    assert_eq!(
+        said_in(
+            "core-gog-installed-version-unknown = { $label } HAS NO VERSION",
+            why
+        ),
+        "RimWorld HAS NO VERSION"
+    );
+}
+
+#[test]
+fn a_dlc_gog_gives_no_details_for_is_refused_in_words() {
+    let label = names::dlc_label("RimWorld", ROYALTY, Some("Royalty"));
+    let why = dlc_offer(Platform::Linux, &label, "en", None)
+        .err()
+        .unwrap();
+    assert_eq!(
+        why.to_string(),
+        "GOG lists no details for Royalty (1233017772)."
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-product-unlisted = NOTHING ABOUT { $label }\ncore-gog-dlc-named = { $id } { $name }",
+            why
+        ),
+        "NOTHING ABOUT 1233017772 Royalty"
     );
 }
 

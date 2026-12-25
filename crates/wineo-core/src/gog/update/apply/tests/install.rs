@@ -4,6 +4,7 @@ use super::*;
 use crate::environment::Environment;
 use crate::gog::update::install::{self, InstallError, Installed, Request};
 use crate::gog::update::{UpdateState, check};
+use crate::text::said_in;
 
 thread_local! {
     static BEFORE_CREATE: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
@@ -335,6 +336,14 @@ fn a_language_gog_doesnt_offer_falls_back_to_english() {
         royalty.note.as_ref().map(ToString::to_string).as_deref(),
         Some("Royalty (1233017772) has no Linux installer in fr-FR, so it installs in English.")
     );
+    const OWN: &str = "
+core-gog-installer-english = { $label } ON { $os } IS NOT IN { $language }
+core-gog-dlc-named = { $name }
+";
+    assert_eq!(
+        said_in(OWN, royalty.note.clone().unwrap()),
+        "Royalty ON Linux IS NOT IN fr-FR"
+    );
 
     // The base game in English only.
     let fx = offered();
@@ -348,6 +357,10 @@ fn a_language_gog_doesnt_offer_falls_back_to_english() {
     assert_eq!(
         plan.warnings(),
         ["RimWorld has no Linux installer in de-AT, so it installs in English."]
+    );
+    assert_eq!(
+        said_in(OWN, plan.warnings()[0].clone()),
+        "RimWorld ON Linux IS NOT IN de-AT"
     );
     fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
     assert_eq!(fx.state().committed.unwrap().language, "en");
@@ -377,6 +390,50 @@ fn a_game_with_no_linux_installer_is_refused() {
     assert_eq!(
         error.to_string(),
         "RimWorld can't be installed: RimWorld has no Linux installer."
+    );
+}
+
+#[test]
+fn a_game_in_neither_the_language_nor_english_is_refused_in_words() {
+    let fx = offered();
+    fx.language(RIMWORLD, "fr");
+    let error = fx
+        .install_plan(&Request {
+            language: Some("de-AT".to_owned()),
+            ..request()
+        })
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "RimWorld can't be installed: RimWorld has no Linux installer in de or English."
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-install-cant = { $why }
+core-gog-installer-none-or-english = { $label } ON { $os }: NEITHER { $language } NOR English",
+            crate::text::Message::of(&error)
+        ),
+        "RimWorld ON Linux: NEITHER de NOR English"
+    );
+}
+
+#[test]
+fn a_dlc_gog_lists_no_details_for_is_left_out_in_words() {
+    let fx = offered();
+    {
+        let mut gog = fx.gog.lock().unwrap();
+        gog.dlc = vec![777];
+        gog.owned = Some(vec![RIMWORLD, 777]);
+    }
+    let plan = fx.install_plan(&request()).unwrap();
+    let note = plan.products()[1].note.clone().unwrap();
+    assert_eq!(note.to_string(), "GOG lists no details for DLC (777).");
+    assert_eq!(
+        said_in(
+            "core-gog-product-unlisted = NOTHING ABOUT { $label }\ncore-gog-dlc-unnamed = { $id }",
+            note
+        ),
+        "NOTHING ABOUT 777"
     );
 }
 

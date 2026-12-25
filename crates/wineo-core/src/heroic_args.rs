@@ -246,6 +246,50 @@ mod tests {
     }
 
     #[test]
+    fn every_refusal_says_why_in_english_and_in_words() {
+        const OWN: &str = "
+core-heroic-args-nul = NUL
+core-heroic-args-quote = QUOTE
+core-heroic-args-escape = ESCAPE
+core-heroic-args-control = CONTROL
+core-heroic-args-escaped-nul = ESCAPED NUL
+core-heroic-args-surrogate = SURROGATE
+";
+        for (input, english, own) in [
+            ("\0", "launcher arguments contain a NUL character", "NUL"),
+            (
+                "'open",
+                "launcher arguments end inside a quoted string",
+                "QUOTE",
+            ),
+            (
+                "trailing\\",
+                "launcher arguments end inside an escape sequence",
+                "ESCAPE",
+            ),
+            (
+                "$'\\c\u{1f600}'",
+                "non-BMP ANSI-C control escapes are unsupported; enter the argument literally",
+                "CONTROL",
+            ),
+            (
+                r"$'\0'",
+                "ANSI-C escape creates a NUL character, which cannot be passed as an argument",
+                "ESCAPED NUL",
+            ),
+            (
+                r"$'\uD800'",
+                "ANSI-C escape creates an unpaired Unicode surrogate; enter valid Unicode text instead",
+                "SURROGATE",
+            ),
+        ] {
+            let why = parse(input).unwrap_err();
+            assert_eq!(why.to_string(), english);
+            assert_eq!(crate::text::said_in(OWN, why), own);
+        }
+    }
+
+    #[test]
     fn unrepresentable_ansi_c_arguments_fail_clearly() {
         for input in [r"$'\0'", r"$'\c@'", r"$'\uD800'"] {
             assert!(parse(input).is_err(), "{input}");

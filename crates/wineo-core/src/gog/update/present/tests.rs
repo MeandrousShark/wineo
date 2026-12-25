@@ -63,3 +63,16 @@ fn a_finished_operation_says_which() {
         assert_eq!(finished_of(kind, recovery, "game").to_string(), said);
     }
 }
+
+#[test]
+fn a_change_from_an_unknown_version_is_said_in_words() {
+    let change = change(None, "1.1");
+    assert_eq!(change.to_string(), "unknown -> 1.1");
+    assert_eq!(
+        crate::text::said_in(
+            "core-gog-version-change-unknown = { $to } FROM NOWHERE",
+            change
+        ),
+        "1.1 FROM NOWHERE"
+    );
+}
