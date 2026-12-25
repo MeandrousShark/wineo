@@ -1556,7 +1556,7 @@ pub(super) fn import_extras(
     };
     match extras::import(paths, session.as_mut(), &request, token) {
         Ok(report) => {
-            out.lines = report.lines();
+            out.lines = report.lines().iter().map(crate::language::text).collect();
             out.notes
                 .extend(report.notes.iter().cloned().map(Into::into));
             out.icon = report.art.iter().any(|filled| filled.kind == Kind::Icon);

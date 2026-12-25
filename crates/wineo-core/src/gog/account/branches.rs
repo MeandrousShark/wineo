@@ -25,7 +25,7 @@ use crate::error::{Error, IoContext, Result};
 use crate::files;
 use crate::key_store::{self, Keyring, KeyringError, Saved};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::text;
 
 const FILE_NAME: &str = "gog-branches.key";
 
@@ -47,8 +47,8 @@ struct Passwords(BTreeMap<String, Games>);
 /// usable, and costs only entering them again.
 fn read_file(paths: &Paths) -> Result<(Passwords, bool)> {
     let path = file(paths);
-    let Some(text) = files::read_to_string_optional(&path)
-        .context(|| Text::plain(format!("failed to read {}", path.display())))?
+    let Some(text) =
+        files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
     else {
         return Ok((Passwords::default(), true));
     };

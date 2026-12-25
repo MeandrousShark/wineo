@@ -110,7 +110,7 @@ impl<'a> Batch<'a> {
         match extras::import_with(paths, session, &request, gog, &token) {
             Ok(report) => {
                 for line in report.lines() {
-                    println!("{line}");
+                    println!("{}", language::text(&line));
                 }
                 for note in &report.notes {
                     warn_core(note);

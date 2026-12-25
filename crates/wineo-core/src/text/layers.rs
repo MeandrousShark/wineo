@@ -160,7 +160,7 @@ known! {
         AccountError::Store(error) => Says::Inner(error),
         AccountError::Temporary(error) | AccountError::Gog(error) => Says::Inner(error),
         AccountError::Paste(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     CallError => |error: &'a CallError| match error {
         CallError::Account(error) => Says::Inner(error),
@@ -168,7 +168,7 @@ known! {
     },
     GogOwnedError => |error: &'a GogOwnedError| match error {
         GogOwnedError::Account(error) => Says::Inner(error),
-        error => plain(error),
+        error => Says::Text(error.text()),
     },
     GalaxyError => |error: &'a GalaxyError| match error {
         GalaxyError::Layout(error) => Says::Inner(error),
@@ -201,7 +201,9 @@ known! {
     crate::epic::launch::LaunchError,
     crate::epic::update::UpdateError,
     crate::files::Refused => |error: &crate::files::Refused| Says::Text(error.0.clone()),
-    crate::gog::extras::ExtrasError,
+    crate::gog::extras::ExtrasError => |error: &crate::gog::extras::ExtrasError| {
+        Says::Text(error.text())
+    },
     FolderError => |error: &FolderError| match error {
         FolderError::InUse {
             name,
@@ -212,7 +214,9 @@ known! {
     },
     crate::gog::migrate::MigrateError,
     crate::gog::package::PackageError,
-    crate::gog::product::LoadError,
+    crate::gog::product::LoadError => |error: &crate::gog::product::LoadError| {
+        Says::Text(error.text())
+    },
     crate::gog::update::UpdateError,
     crate::gog::update::galaxy::LayoutError,
     crate::gog::update::install::InstallError,

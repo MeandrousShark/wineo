@@ -26,12 +26,12 @@ use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
 use wineo_gog::{Class, Client, ErrorKind, PasteError, Secret, Tokens, UserId};
 
-use super::owned;
+use super::{client_text, owned};
 use crate::error::IoContext;
 use crate::files::{self, write_atomic};
 use crate::key_store::{self, KeySource, KeySpec, Keyring, Removed, Saved};
 use crate::paths::Paths;
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// No variable overrides the login: GOG may replace the refresh token on
 /// every renewal, which a variable couldn't keep up with.
@@ -99,49 +99,92 @@ impl StoredLogin {
     }
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum AccountError {
     /// GOG refused the saved login, which has been cleared, or it was
     /// cleared by a logout while this was running.
-    #[error("Log in to GOG again: wineo import gog --login.")]
     LoggedOut,
     /// GOG refused the code from a login.
-    #[error("GOG didn't accept that login. Log in again and paste the new address.")]
     CodeRejected,
     /// The saved login is kept; trying again later may work.
-    #[error("{0}")]
     Temporary(wineo_gog::Error),
-    #[error("{0}")]
     Gog(wineo_gog::Error),
-    #[error("{0}")]
     Paste(PasteError),
     /// What's saved isn't a login wineo wrote. It is never shown.
-    #[error("The saved GOG login can't be read. Log in again: wineo import gog --login.")]
     Unreadable,
-    #[error("The GOG login changed while it was being renewed. Try again.")]
     Changed,
     /// Another account logged in. A session never switches accounts, so
     /// nothing it fetched is kept for either one.
-    #[error("Another GOG account logged in while this was running. Try again.")]
     Switched,
-    #[error(transparent)]
-    Store(#[from] crate::Error),
+    Store(crate::Error),
 }
 
 impl AccountError {
+    /// What it says. One that only holds an error of core's, which
+    /// `text::layers` reads whole, is its plain English here.
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::LoggedOut => text!("core-gog-account-logged-out"),
+            Self::CodeRejected => text!("core-gog-account-code-rejected"),
+            Self::Temporary(error) | Self::Gog(error) => client_text::error(error),
+            Self::Paste(error) => client_text::paste(*error),
+            Self::Unreadable => text!("core-gog-account-unreadable"),
+            Self::Changed => text!("core-gog-account-changed"),
+            Self::Switched => text!("core-gog-account-switched"),
+            Self::Store(error) => Text::plain(error.to_string()),
+        }
+    }
+
     /// Whether trying again later may work without logging in again.
     pub fn is_temporary(&self) -> bool {
         matches!(self, Self::Temporary(_) | Self::Changed)
     }
 }
 
+impl std::fmt::Display for AccountError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for AccountError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Store(error) => error.source(),
+            _ => None,
+        }
+    }
+}
+
+impl From<crate::Error> for AccountError {
+    fn from(error: crate::Error) -> Self {
+        Self::Store(error)
+    }
+}
+
 /// Why an authenticated request failed: the login, or the request itself.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum CallError {
-    #[error(transparent)]
     Account(AccountError),
-    #[error("{0}")]
     Request(wineo_gog::Error),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Account(error) => error.fmt(f),
+            Self::Request(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for CallError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Account(error) => error.source(),
+            Self::Request(_) => None,
+        }
+    }
 }
 
 impl From<wineo_gog::Error> for CallError {
@@ -187,8 +230,7 @@ impl CredentialsLock {
     fn acquire(paths: &Paths) -> crate::Result<Self> {
         let path = paths.gog_credentials_lock();
         let dir = path.parent().expect("the lock has a parent");
-        fs::create_dir_all(dir)
-            .context(|| Text::plain(format!("failed to create {}", dir.display())))?;
+        fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         let file = OpenOptions::new()
             .create(true)
             .truncate(false)
@@ -196,10 +238,10 @@ impl CredentialsLock {
             .write(true)
             .mode(0o600)
             .open(&path)
-            .context(|| Text::plain(format!("failed to open {}", path.display())))?;
+            .context(|| text!("core-files-open", path))?;
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
+            .context(|| text!("core-files-lock", path))?;
         Ok(Self { file })
     }
 }
@@ -214,13 +256,12 @@ impl CredentialsLock {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
             Err(error) => {
-                return Err(error)
-                    .context(|| Text::plain(format!("failed to open {}", path.display())));
+                return Err(error).context(|| text!("core-files-open", path));
             }
         };
         flock(&file, FlockOperation::LockExclusive)
             .map_err(std::io::Error::from)
-            .context(|| Text::plain(format!("failed to lock {}", path.display())))?;
+            .context(|| text!("core-files-lock", path))?;
         Ok(Some(Self { file }))
     }
 }
@@ -236,8 +277,7 @@ impl Drop for CredentialsLock {
 /// zero, which the next bump moves past.
 fn read_generation(paths: &Paths) -> crate::Result<u64> {
     let path = paths.gog_credentials_generation();
-    let text = files::read_to_string_optional(&path)
-        .context(|| Text::plain(format!("failed to read {}", path.display())))?;
+    let text = files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?;
     Ok(text.map_or(0, |text| text.trim().parse().unwrap_or(0)))
 }
 

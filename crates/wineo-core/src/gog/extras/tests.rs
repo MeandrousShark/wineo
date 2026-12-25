@@ -1625,8 +1625,9 @@ fn playtime_and_art_each_get_a_short_line() {
         ],
         notes: Vec::new(),
     };
+    let lines: Vec<String> = report.lines().iter().map(ToString::to_string).collect();
     assert_eq!(
-        report.lines(),
+        lines,
         [
             "Imported 41 h of GOG playtime.",
             "Added GOG art: poster, hero, icon.",
@@ -1650,7 +1651,8 @@ fn playtime_that_didnt_rise_and_no_art_say_nothing() {
 
 #[test]
 fn short_playtime_is_in_minutes() {
-    assert_eq!(duration(25 * 60 + 30), "25 min");
-    assert_eq!(duration(25 * 60), "25 min");
-    assert_eq!(duration(3600), "1 h");
+    let says = |seconds| playtime_line(seconds).to_string();
+    assert_eq!(says(25 * 60 + 30), "Imported 25 min of GOG playtime.");
+    assert_eq!(says(25 * 60), "Imported 25 min of GOG playtime.");
+    assert_eq!(says(3600), "Imported 1 h of GOG playtime.");
 }
