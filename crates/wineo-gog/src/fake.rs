@@ -20,6 +20,11 @@ use rustix::net;
 
 use crate::client::{Client, Endpoints};
 
+/// An error as a failed request gives it, for a test of what it says.
+pub fn error(endpoint: crate::Endpoint, kind: crate::ErrorKind) -> crate::Error {
+    crate::Error::new(endpoint, kind)
+}
+
 #[derive(Debug, Clone)]
 pub struct Request {
     pub method: String,

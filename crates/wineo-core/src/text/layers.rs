@@ -7,6 +7,7 @@ use super::{Message, Text};
 use crate::Error;
 use crate::epic::Error as EpicError;
 use crate::gog::account::{AccountError, CallError};
+use crate::gog::client_text;
 use crate::gog::covers::CoverError;
 use crate::gog::folder::{FolderError, in_use_message};
 use crate::gog::owned::LoadError as GogOwnedError;
@@ -157,11 +158,13 @@ known! {
     },
     AccountError => |error: &'a AccountError| match error {
         AccountError::Store(error) => Says::Inner(error),
+        AccountError::Temporary(error) | AccountError::Gog(error) => Says::Inner(error),
+        AccountError::Paste(error) => Says::Inner(error),
         error => plain(error),
     },
     CallError => |error: &'a CallError| match error {
         CallError::Account(error) => Says::Inner(error),
-        error => plain(error),
+        CallError::Request(error) => Says::Inner(error),
     },
     GogOwnedError => |error: &'a GogOwnedError| match error {
         GogOwnedError::Account(error) => Says::Inner(error),
@@ -231,9 +234,11 @@ known! {
     crate::steamgriddb::DownloadStatus,
     crate::targets::Refused => |error: &crate::targets::Refused| Says::Text(error.text()),
     crate::trash::Unverifiable => |error: &crate::trash::Unverifiable| Says::Text(error.text()),
-    wineo_gog::Error,
-    wineo_gog::ErrorKind,
-    wineo_gog::PasteError,
+    wineo_gog::Error => |error: &wineo_gog::Error| Says::Text(client_text::error(error)),
+    wineo_gog::ErrorKind => |kind: &wineo_gog::ErrorKind| Says::Text(client_text::reason(*kind)),
+    wineo_gog::PasteError => |error: &wineo_gog::PasteError| {
+        Says::Text(client_text::paste(*error))
+    },
 }
 
 fn core(error: &Error) -> Says<'_> {
