@@ -550,35 +550,29 @@ fn the_epic_games_page_is_all_from_catalogs() {
         let missing = Found::Offer(wineo_core::epic::legendary::Missing {
             older_on_path: None,
         });
-        let python = wineo_core::epic::Error::Python.to_string();
         for (place, found) in [
             ("without Legendary", missing),
             (
                 "with an unusable Python",
-                Found::Unusable(python.clone().into()),
+                Found::Unusable(Saying::top(&wineo_core::epic::Error::Python)),
             ),
         ] {
             let listing = listing_from(&logged_out.paths, found, &Token::new()).unwrap();
             let (mut page, _) = Page::new(logged_out.paths.clone());
             let generation = page.generation;
             let _ = page.update(Event::Listed(generation, Ok(listing)));
-            sweep.look(
-                place,
-                page.view_at(Palette::DARK, 900.0),
-                size,
-                &[&titles[..], &[python.as_str()]].concat(),
-            );
+            sweep.look(place, page.view_at(Palette::DARK, 900.0), size, &titles);
         }
         let (mut failed, _) = Page::new(epic.paths.clone());
         let generation = failed.generation;
         // Core's refusal for a portable session.
         let refusal = Saying::top(&wineo_core::epic::install::InstallError::Portable);
-        let _ = failed.update(Event::Listed(generation, Err(refusal.clone())));
+        let _ = failed.update(Event::Listed(generation, Err(refusal)));
         sweep.look(
             "a list that failed",
             failed.view_at(Palette::DARK, 900.0),
             size,
-            &[&titles[..], &[refusal.as_str()]].concat(),
+            &titles,
         );
         sweep.done();
         assert!(epic.sweep().is_empty());

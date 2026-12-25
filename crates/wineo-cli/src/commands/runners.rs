@@ -248,7 +248,7 @@ fn different_note(sources: &[Source]) -> String {
         ),
         [rest @ .., last] => tr!(
             "runners-different-many",
-            rest = rest.join(", "),
+            rest = language::list(rest),
             last = last.as_str()
         ),
     }
@@ -279,7 +279,7 @@ fn switch(paths: &Paths, from: &str, to: &str) -> anyhow::Result<ExitCode> {
         line.push_str(&tr!(
             "runners-switch-running",
             count = switched.running.len(),
-            names = switched.running.join(", ")
+            names = language::list(&switched.running)
         ));
     }
     println!("{line}");

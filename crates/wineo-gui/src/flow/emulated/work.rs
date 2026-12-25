@@ -14,7 +14,7 @@ use wineo_core::rom_import::{
 };
 
 use crate::flow::artwork::Fetcher;
-use crate::language::{Saying, tr};
+use crate::language::{self, Saying, tr};
 
 pub(super) fn portable_refusal() -> String {
     tr!("flow-emulated-portable-refusal")
@@ -329,7 +329,7 @@ pub(super) fn run_import(
     batch: Batch,
     token: &Token,
     fetch: Option<&Fetcher>,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
 ) -> Result<Report, Saying> {
     let count = batch.ready.len();
     let mut position = 0;
@@ -338,16 +338,19 @@ pub(super) fn run_import(
         match applying {
             Applying::Starting(plan) => {
                 position += 1;
-                progress(if count > 1 {
-                    tr!(
-                        "flow-import-importing-one-of",
-                        position = position,
-                        count = count,
-                        title = plan.title.as_str()
-                    )
-                } else {
-                    tr!("flow-import-importing-one", title = plan.title.as_str())
-                });
+                let title = plan.title.clone();
+                progress(Saying::said(move || {
+                    if count > 1 {
+                        tr!(
+                            "flow-import-importing-one-of",
+                            position = position,
+                            count = count,
+                            title = title.as_str()
+                        )
+                    } else {
+                        tr!("flow-import-importing-one", title = title.as_str())
+                    }
+                }));
             }
             Applying::Imported(plan, applied) => {
                 if let Some(fetch) = fetch {
@@ -389,7 +392,7 @@ pub(super) fn report_lines(report: &Report) -> Vec<String> {
         lines.push(tr!(
             "flow-import-report-already",
             count = report.already.len(),
-            names = report.already.join(&tr!("pages-separator"))
+            names = language::list(&report.already)
         ));
     }
     if !report.failures.is_empty() {
@@ -401,7 +404,7 @@ pub(super) fn report_lines(report: &Report) -> Vec<String> {
         lines.push(tr!(
             "flow-import-report-failed",
             count = report.failures.len(),
-            names = names.join(&tr!("pages-separator"))
+            names = language::list(&names)
         ));
     }
     lines

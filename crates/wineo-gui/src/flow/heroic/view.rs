@@ -882,7 +882,7 @@ pub(super) fn shared_prefix_note(adopt: bool, shared: &[HeroicSharedPrefix]) -> 
     let titles: Vec<&str> = shared.iter().map(|game| game.title.as_str()).collect();
     Some(tr!(
         "flow-heroic-shares-prefix",
-        titles = titles.join(&tr!("pages-separator"))
+        titles = language::list(&titles)
     ))
 }
 

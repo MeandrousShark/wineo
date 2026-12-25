@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use signal_hook::consts::SIGINT;
 use wineo_core::config::GlobalConfig;
 use wineo_core::environment::Environment;
@@ -19,7 +19,7 @@ use wineo_core::supervisor::Supervisor;
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
-use crate::language::{self, tr};
+use crate::language::{self, Told, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -151,7 +151,7 @@ fn run_settled(launch: &Launch, stop_timeout: Duration, program: &str) -> anyhow
         .stdin(Stdio::null())
         .process_group(0)
         .spawn()
-        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+        .told(launcher_failed(launch))?;
     process::quiet_core_dumps(&child);
     let mut lines = WaitLines::default();
     let settled =
@@ -231,7 +231,7 @@ fn run_in_bottle(
         .stdin(Stdio::null())
         .process_group(0)
         .spawn()
-        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+        .told(launcher_failed(launch))?;
     process::quiet_core_dumps(&child);
     let mut escalation = process::Escalation::new(stop_timeout, None);
     // A forced cancel starts at the kill, so the bottle is seen to on
@@ -255,12 +255,10 @@ fn run_in_bottle(
         Ok(Err((never, _))) => match never {},
         Err(err) => {
             process::kill_and_reap(&mut child);
-            return Err(anyhow::Error::from(err).context(tr!("exec-crossover-stop-failed")));
+            return Err(err).told(|| tr!("exec-crossover-stop-failed"));
         }
     };
-    let status = child
-        .wait()
-        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    let status = child.wait().told(launcher_failed(launch))?;
     if ended == process::Ended::Unconfirmed {
         bail!(tr!("exec-crossover-stop-failed"));
     }
@@ -354,20 +352,21 @@ fn wait_for_bottle(exec: &mut Bottle, token: &wineo_core::cancel::Token) -> anyh
     }
 }
 
+/// What a launch's own program failing to start says.
+pub(super) fn launcher_failed(launch: &Launch) -> impl Fn() -> String + Send + Sync + 'static {
+    let launcher = launch.host.launcher();
+    move || tr!("run-launcher-failed", launcher = launcher.as_str())
+}
+
 /// Runs `launch` attached to the terminal.
 fn run_attached(launch: &Launch) -> anyhow::Result<i32> {
     // The program shares our process group and gets Ctrl+C itself. wineo keeps
     // waiting instead of exiting out from under it.
     signal_hook::flag::register(SIGINT, Arc::new(AtomicBool::new(false)))
-        .with_context(|| tr!("signal-setup-failed"))?;
-    let mut child = launch
-        .command()
-        .spawn()
-        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+        .told(|| tr!("signal-setup-failed"))?;
+    let mut child = launch.command().spawn().told(launcher_failed(launch))?;
     process::quiet_core_dumps(&child);
-    let status = child
-        .wait()
-        .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()))?;
+    let status = child.wait().told(launcher_failed(launch))?;
     Ok(exit_code(status))
 }
 

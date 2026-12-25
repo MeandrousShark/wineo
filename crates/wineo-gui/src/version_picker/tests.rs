@@ -1126,7 +1126,7 @@ fn opening_the_picker_from_its_panel_row_by_keyboard_lands_on_the_first_build() 
 }
 
 /// Under the pseudo-locale the version picker shows only catalog text,
-/// besides names, builds, versions, branches, and core's English: loading,
+/// besides names, builds, versions, branches, and outside text: loading,
 /// each track's listing, the private branch form, and an unfinished
 /// operation.
 #[test]
@@ -1153,11 +1153,6 @@ fn the_version_picker_is_all_from_catalogs() {
             GAME.to_string(),
             "beta".to_owned(),
             listing.title.clone(),
-            // Core's error for a game with an operation to finish.
-            GalaxyError::Unfinished {
-                name: NAME.to_owned(),
-            }
-            .to_string(),
         ]);
         let data: Vec<&str> = data.iter().map(String::as_str).collect();
         let size = iced::Size::new(388.0, 2000.0);

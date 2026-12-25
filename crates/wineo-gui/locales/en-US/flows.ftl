@@ -68,11 +68,25 @@ remove-unfinished =
     { $error }
 
 ## The panel's words around what core says when a launch or stop can't
-## go ahead. $holder and $operation are core's own words for what holds
-## the environment, in English, and $name is an environment's name.
+## go ahead. $holder is core's own words for what holds the environment,
+## $operation picks a form, and $name is an environment's name.
 
 panel-busy-holder = Environment is busy: { $holder }
-panel-busy-with = Environment is busy with { $operation }
+panel-busy-with =
+    { $operation ->
+        [create] Environment is busy with create
+        [remove] Environment is busy with remove
+        [winetricks] Environment is busy with winetricks
+        [configure] Environment is busy with configure
+        [launch] Environment is busy with launch
+        [install] Environment is busy with install
+        [cleanup] Environment is busy with cleanup
+        [snapshot] Environment is busy with snapshot
+        [copy] Environment is busy with copy
+        [trash] Environment is busy with trash
+        [migrate] Environment is busy with migrate
+       *[update] Environment is busy with update
+    }
 panel-busy-before-hook = Environment is busy running its before hook
 panel-busy-after-hook = Environment is busy running its after hook
 panel-no-wayland = No Wayland session is available

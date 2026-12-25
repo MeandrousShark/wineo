@@ -396,7 +396,7 @@ pub(super) fn apply_game(
     mut progress: impl FnMut(import::ImportProgress),
 ) -> anyhow::Result<Registered> {
     if token.is_canceled() {
-        anyhow::bail!(tr!("flow-heroic-import-canceled"));
+        return Err(Saying::said(|| tr!("flow-heroic-import-canceled")).into_error());
     }
     match game {
         Game::Windows(plan) => {

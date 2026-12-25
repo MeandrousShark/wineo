@@ -2,8 +2,7 @@ use std::fs::File;
 use std::io;
 use std::process::ExitCode;
 
-use crate::language::tr;
-use anyhow::Context;
+use crate::language::{Told, tr};
 use wineo_core::cancel::Token;
 use wineo_core::environment::Environment;
 use wineo_core::log::{Log, Tail};
@@ -50,8 +49,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             return Ok(ExitCode::SUCCESS);
         }
         Err(err) => {
-            return Err(err)
-                .with_context(|| tr!("logs-unopenable", path = path.display().to_string()));
+            return Err(err).told({
+                let path = path.display().to_string();
+                move || tr!("logs-unopenable", path = path.as_str())
+            });
         }
     };
 

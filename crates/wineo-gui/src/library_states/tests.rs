@@ -492,15 +492,14 @@ fn the_librarys_banners_are_all_from_catalogs() {
             let paths = paths(&root);
             write_library(&paths, text);
             let app = App::boot(paths).0;
-            // Core's word on the file, which stays English like its errors.
-            let problem = app.library_problem.clone().expect("boot read the problem");
-            let message = problem.message().to_string();
+            assert!(app.library_problem.is_some(), "boot read the problem");
             let banner = app.library_banner().expect("the banner shows");
             sweep.look(
                 place,
                 banner,
                 iced::Size::new(900.0, 200.0),
-                &[message.trim_end_matches('.')],
+                // The TOML parser's own words.
+                &["key with no value, expected `=`"],
             );
         }
         let (_root, mut app) = loaded();

@@ -643,7 +643,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             tr!(
                 "update-failed-summary",
                 count = failures.len(),
-                names = names.join(", ")
+                names = language::list(&names)
             )
         );
     }

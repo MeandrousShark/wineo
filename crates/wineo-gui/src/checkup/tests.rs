@@ -1106,7 +1106,7 @@ fn counts_take_their_singular_and_the_pirate_forms() {
 }
 
 /// Under the pseudo-locale Checkup shows only catalog text, besides names,
-/// paths, and core's English, on the page and in the panel: checking,
+/// paths, and outside text, on the page and in the panel: checking,
 /// problems with their fixes, a fix running and done, a recovery to
 /// confirm, a failed check, and nothing wrong.
 #[test]
@@ -1243,4 +1243,39 @@ fn checkup_is_all_from_catalogs() {
         look(&mut sweep, "the panel recovering", &mut app, &data);
         sweep.done();
     });
+}
+
+/// A fix's status comes from its worker as a sentence, and stays one through
+/// the page's own events, so the page and the panel draw it in the language
+/// showing.
+#[test]
+fn a_fixs_progress_follows_the_language_through_its_events() {
+    use crate::language::redraw_tests::redrawn;
+    use crate::language::{Saying, tr};
+    let (_root, mut app) = fixture();
+    let generation = start(&mut app);
+    let status = |app: &App| app.checkup_change().unwrap().status.clone();
+    send(
+        &mut app,
+        Event::Progress(
+            generation,
+            Saying::said(|| tr!("flows-copied", count = 250_u64)),
+        ),
+    );
+    let sent = status(&app);
+    assert_ne!(
+        wineo_l10n::with_language("en-x-pirate", || sent.whole()),
+        sent.whole()
+    );
+    for (event, english) in [
+        (
+            WinetricksEvent::Installing(vec!["corefonts".into()]),
+            "Installing corefonts...",
+        ),
+        (WinetricksEvent::Stopping, "Canceling..."),
+        (WinetricksEvent::Killing, "Force stopping..."),
+    ] {
+        send(&mut app, Event::Winetricks(generation, Arc::new(event)));
+        redrawn(&status(&app), english, &["corefonts"]);
+    }
 }

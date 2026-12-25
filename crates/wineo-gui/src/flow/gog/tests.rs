@@ -1809,7 +1809,7 @@ fn checking_a_picked_game_reads_in_pirate_english() {
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only
-/// catalog text, besides titles, names, paths, ids, and core's English:
+/// catalog text, besides titles, names, paths, ids, and outside text:
 /// the games, both reviews, the work, the report, a failure, and the
 /// owned grid in each state.
 #[test]
@@ -1846,21 +1846,12 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "en-US",
             "DLC",
             "win64",
+            // The target.
+            "game",
+            // Stands for why there was no art.
+            "no key",
         ];
         let mut sweep = Sweep::default();
-        // Core-composed values: the review's folders, which are paths.
-        sweep.core_composed(
-            [DISCO, RIMWORLD]
-                .iter()
-                .flat_map(|id| {
-                    let prepared = fx.prepared(id);
-                    prepared
-                        .migration
-                        .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
-                })
-                .filter(|(label, _)| matches!(label, ReviewLabel::Folder))
-                .map(|(_, value)| value),
-        );
         let playtime = wineo_core::gog::extras::Report {
             playtime: Some(wineo_core::gog::extras::Playtime {
                 gog_seconds: 41 * 3600,

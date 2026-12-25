@@ -304,11 +304,7 @@ fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
 /// The closing line after one or more families failed.
 fn summary(verb: Verb, failures: &[(&str, String)], report: &Report) -> String {
     let total = report.families.len();
-    let names = failures
-        .iter()
-        .map(|(label, _)| *label)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let names = language::list(&failures.iter().map(|(label, _)| *label).collect::<Vec<_>>());
     let failed = failures.len();
     style::error_stderr(match verb {
         Verb::Check => tr!(
@@ -455,7 +451,7 @@ fn join(items: &[&str], word: &str) -> String {
         [] => String::new(),
         [one] => (*one).to_owned(),
         [first, second] => format!("{first} {word} {second}"),
-        [rest @ .., last] => format!("{}, {word} {last}", rest.join(", ")),
+        [rest @ .., last] => format!("{}, {word} {last}", language::list(rest)),
     }
 }
 

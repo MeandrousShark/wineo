@@ -51,13 +51,21 @@ import-heroic-runner-not-copyable = Heroic wunner cannot be copied: { $error }; 
 import-heroic-needs-terminal = guided Heroic impowt needs a tewminal; use --list or specify --game, -n, and --runner
 import-heroic-no-config = no Heroic configuwation found; pass --config-dir /path/to/heroic
 import-heroic-several-configs = muwtipwe Heroic configuwations found; choose one with --config-dir
-# $origin is where the configuration came from, like Native or Flatpak.
+# Where a Heroic configuration came from.
+import-heroic-origin-native = Native
+import-heroic-origin-explicit = Expwicit
+# What a game Heroic lists is, and what kind its runner is.
+import-heroic-kind-native = Native
+import-heroic-kind-browser = Bwowser
+import-heroic-kind-system = System
+import-heroic-kind-unknown = Dunno
+# $origin is one of the origins above, or Flatpak.
 import-heroic-source = Heroic souwce: { $path } ({ $origin })
 import-heroic-label-source = souwce
 import-heroic-label-issue = issue
 import-heroic-label-unresolved = unwesowved
 import-heroic-list-prefix = { "  " }pwefix: { $path }
-# $kind is a runner kind, like Proton or Wine.
+# $kind is Wine, Proton, or one of the kinds above.
 import-heroic-list-runner = { "  " }wunner: { $runner } ({ $kind })
 import-heroic-list-exe = { "  " }exe: { $path }
 import-heroic-no-sideloads = Heroic has no impowtabwe sidewoads in { $path }

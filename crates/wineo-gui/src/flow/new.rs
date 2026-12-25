@@ -956,7 +956,7 @@ impl Page {
                         review,
                         token,
                         |line| {
-                            let _ = sender.unbounded_send(Event::Progress(generation, line.into()));
+                            let _ = sender.unbounded_send(Event::Progress(generation, line));
                         },
                         |chunk| {
                             let _ = log_sender.unbounded_send(Event::LogChunk(generation, chunk));
@@ -1552,7 +1552,7 @@ impl Page {
                         }
                         Err(_) if skipped => {
                             report.art_error = None;
-                            report.notes.push(tr!("flows-art-skipped").into());
+                            report.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                         }
                         Err(error) => report.art_error = Some(error),
                     }
@@ -1595,7 +1595,7 @@ impl Page {
                     Ok(true) => {
                         if let Some(report) = &mut self.report {
                             report.cleanup_resolved = true;
-                            report.notes.push(tr!("new-cleaned-up").into());
+                            report.notes.push(Saying::said(|| tr!("new-cleaned-up")));
                         }
                         if self.draft.source == Source::Installer {
                             self.stage = Stage::Target;
@@ -1617,7 +1617,7 @@ impl Page {
                 if let Some(report) = &mut self.report
                     && report.art_error.take().is_some()
                 {
-                    report.notes.push(tr!("flows-art-skipped").into());
+                    report.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                 }
             }
             Event::RetryArt
@@ -2439,7 +2439,8 @@ fn consequences(review: &Review) -> Vec<String> {
 
 /// The template keys a runner leaves out, as the effects list names them.
 fn dropped_list(keys: &[&str]) -> String {
-    keys.iter()
+    let keys: Vec<&str> = keys
+        .iter()
         .map(|key| match *key {
             "dxvk" => "DXVK",
             "vkd3d" => "vkd3d-proton",
@@ -2450,8 +2451,8 @@ fn dropped_list(keys: &[&str]) -> String {
             "gamescope" => "Gamescope",
             other => other,
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+    language::list(&keys)
 }
 
 /// `consequences`, shorter, for the strip beside Create.
@@ -2726,16 +2727,16 @@ fn template_effects_on(
     if !template.winetricks.is_empty() && capabilities.has(Feature::Winetricks) {
         effects.push(tr!(
             "new-sets-winetricks",
-            list = template.winetricks.join(", ")
+            list = language::list(&template.winetricks)
         ));
     }
     if !template.tags.is_empty() {
-        effects.push(tr!("new-sets-tags", list = template.tags.join(", ")));
+        effects.push(tr!("new-sets-tags", list = language::list(&template.tags)));
     }
     if !template.env.is_empty() {
         effects.push(tr!(
             "new-sets-env",
-            list = template.env.keys().cloned().collect::<Vec<_>>().join(", ")
+            list = language::list(&template.env.keys().collect::<Vec<_>>())
         ));
     }
     effects
@@ -2971,7 +2972,7 @@ fn perform(
     draft: Draft,
     review: Review,
     token: Token,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
     mut log_output: impl FnMut(String),
 ) -> Report {
     let mut report = Report::new();
@@ -2999,7 +3000,7 @@ fn perform(
                 report.registered = true;
                 report.identity = identity;
                 report.playable = exe.is_some();
-                progress(tr!("new-native-registered"));
+                progress(Saying::said(|| tr!("new-native-registered")));
                 if let Err(error) = desktop::reconcile_native(paths, &global, &environment) {
                     report.notes.push(Saying::top(&error));
                 }
@@ -3009,7 +3010,9 @@ fn perform(
         return report;
     }
     let Some(runner) = review.runner.clone() else {
-        report.notes.push(tr!("new-missing-runner").into());
+        report
+            .notes
+            .push(Saying::said(|| tr!("new-missing-runner")));
         return report;
     };
     let request = create_request(&draft, review, runner.clone());
@@ -3045,9 +3048,7 @@ fn perform(
         }
         Stepped::NotPrepared(error) => {
             report.notes.push(
-                language::top(&error)
-                    .within(|error| tr!("new-installer-not-started", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("new-installer-not-started", error = error)),
             );
             return report;
         }
@@ -3057,28 +3058,26 @@ fn perform(
     let next = create::after_install(&outcome, resolved);
     match outcome {
         Ok(Outcome::Finished { exit_code: Some(0) }) => {
-            report.notes.push(tr!("new-installed").into());
+            report.notes.push(Saying::said(|| tr!("new-installed")));
         }
         Ok(Outcome::Finished {
             exit_code: Some(code),
         }) => report
             .notes
-            .push(tr!("new-installer-code", code = code).into()),
-        Ok(Outcome::Finished { exit_code: None }) => {
-            report.notes.push(tr!("new-installer-unknown").into())
-        }
+            .push(Saying::said(move || tr!("new-installer-code", code = code))),
+        Ok(Outcome::Finished { exit_code: None }) => report
+            .notes
+            .push(Saying::said(|| tr!("new-installer-unknown"))),
         // After a cancel the code only reflects how it was stopped.
-        Ok(Outcome::Canceled { .. }) => report.notes.push(tr!("new-installer-canceled").into()),
+        Ok(Outcome::Canceled { .. }) => report
+            .notes
+            .push(Saying::said(|| tr!("new-installer-canceled"))),
         Ok(Outcome::Unresolved { error, .. }) => report.notes.push(
-            language::top(&error)
-                .within(|error| tr!("new-installer-still-running", error = error))
-                .into(),
+            Saying::top(&error).framed(|error| tr!("new-installer-still-running", error = error)),
         ),
-        Err(error) => report.notes.push(
-            language::top(&error)
-                .within(|error| tr!("new-installer-failed", error = error))
-                .into(),
-        ),
+        Err(error) => report
+            .notes
+            .push(Saying::top(&error).framed(|error| tr!("new-installer-failed", error = error))),
     }
     if next == AfterInstall::Unresolved {
         report.cleanup_resolved = false;
@@ -3094,9 +3093,7 @@ fn perform(
                     .collect()
             }
             Err(error) => report.notes.push(
-                language::top(&error)
-                    .within(|error| tr!("new-program-scan-failed", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("new-program-scan-failed", error = error)),
             ),
         }
     }
@@ -3114,7 +3111,7 @@ struct Hooks<'a, P, L> {
     log_offset: usize,
 }
 
-impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
+impl<P: FnMut(Saying), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
     /// A note for the report.
     type Stop = Saying;
 
@@ -3122,25 +3119,33 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         let progress = &mut self.progress;
         match event {
             CreateEvent::Warning(warning) => self.report.notes.push(warning.into()),
-            CreateEvent::BuildingPrefix { dir, .. } => progress(tr!(
-                "flows-building-prefix",
-                path = dir.display().to_string()
-            )),
-            CreateEvent::Saved => progress(tr!("new-registered")),
+            CreateEvent::BuildingPrefix { dir, .. } => {
+                let path = dir.display().to_string();
+                progress(Saying::said(move || {
+                    tr!("flows-building-prefix", path = path.as_str())
+                }))
+            }
+            CreateEvent::Saved => progress(Saying::said(|| tr!("new-registered"))),
             CreateEvent::TemplateComponentsOmitted { runner } => {
                 progress(if wineo_core::crossover::names_crossover(&runner) {
-                    tr!("new-settings-omitted", runner = runner)
+                    Saying::said(move || tr!("new-settings-omitted", runner = runner.as_str()))
                 } else {
-                    tr!("new-components-omitted")
+                    Saying::said(|| tr!("new-components-omitted"))
                 })
             }
             CreateEvent::Components(changes) => {
-                progress(tr!("new-component-changes", count = changes.len()))
+                let count = changes.len();
+                progress(Saying::said(move || {
+                    tr!("new-component-changes", count = count)
+                }))
             }
             CreateEvent::Desktop(changes) => {
-                progress(tr!("new-desktop-changes", count = changes.len()))
+                let count = changes.len();
+                progress(Saying::said(move || {
+                    tr!("new-desktop-changes", count = count)
+                }))
             }
-            CreateEvent::Registered { .. } => progress(tr!("new-target-checked")),
+            CreateEvent::Registered { .. } => progress(Saying::said(|| tr!("new-target-checked"))),
             // Only store installs download builds for their template.
             CreateEvent::Fetching { .. } => {}
         }
@@ -3152,7 +3157,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         report.identity = created.identity;
         report.playable = created.target == TargetOutcome::Added;
         if created.target == TargetOutcome::ExeNotFound {
-            report.notes.push(tr!("new-exe-not-found").into());
+            report.notes.push(Saying::said(|| tr!("new-exe-not-found")));
         }
         if let Err(error) = desktop::reconcile(
             self.paths,
@@ -3162,9 +3167,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
             &created.prefix,
         ) {
             report.notes.push(
-                language::top(&error)
-                    .within(|error| tr!("flows-desktop-entry-error", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("flows-desktop-entry-error", error = error)),
             );
         }
         Ok(())
@@ -3174,7 +3177,7 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         if let Some(parent) = self.log.parent() {
             fs::create_dir_all(parent).map_err(|error| Saying::top(&error))?;
         }
-        (self.progress)(tr!("new-running-installer"));
+        (self.progress)(Saying::said(|| tr!("new-running-installer")));
         Ok(())
     }
 
@@ -3182,10 +3185,14 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         pump_log(self.log, &mut self.log_offset, &mut self.log_output);
         let progress = &mut self.progress;
         match watched {
-            Watched::Notice(Notice::Stopping) => progress(tr!("flows-canceling-installer")),
-            Watched::Notice(Notice::Killing) => progress(tr!("flows-force-stopping-installer")),
+            Watched::Notice(Notice::Stopping) => {
+                progress(Saying::said(|| tr!("flows-canceling-installer")))
+            }
+            Watched::Notice(Notice::Killing) => {
+                progress(Saying::said(|| tr!("flows-force-stopping-installer")))
+            }
             Watched::Notice(Notice::Warning(error)) => progress(
-                language::top(&error).within(|error| tr!("flows-installer-warning", error = error)),
+                Saying::top(&error).framed(|error| tr!("flows-installer-warning", error = error)),
             ),
             Watched::Notice(Notice::Heartbeat) | Watched::Exited(_) => {}
         }

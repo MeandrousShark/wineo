@@ -2028,7 +2028,7 @@ fn a_row_without_art_names_its_source_in_the_language() {
 }
 
 /// Under the pseudo-locale the Art page shows only catalog text, besides
-/// names, sizes, file names, and core's English: loaded, filled in with an
+/// names, sizes, file names, and outside text: loaded, filled in with an
 /// error, choosing a game, and the picker with images and an error.
 #[test]
 fn the_art_page_is_all_from_catalogs() {
@@ -2043,7 +2043,7 @@ fn the_art_page_is_all_from_catalogs() {
             "Pikkadu",
             "2004",
             "nettvekk",
-            "asset 8 is not a PNG or JPEG image",
+            "ystrad",
             "the file isn't an image",
         ];
         let (_root, paths, mut page) = fixture();
@@ -2122,7 +2122,7 @@ fn the_art_page_is_all_from_catalogs() {
             size,
             &data,
         );
-        let outcome = WriteOutcome::failed("asset 8 is not a PNG or JPEG image".into());
+        let outcome = WriteOutcome::failed(crate::language::sweep::core_failure().into());
         let _ = page.update(
             &paths,
             Event::Used(page.write_sequence, visit, (None, Kind::Grid), outcome),
@@ -2793,4 +2793,23 @@ fn only_a_result_the_page_applies_says_the_key_works() {
     for event in &current {
         assert!(!page.used_key(event), "closed: {event:?}");
     }
+}
+
+#[test]
+fn a_replaced_environments_refusals_are_worded_when_theyre_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let (_root, paths, page) = fixture();
+    let held = (page.identity, &Mutex::default());
+    replace_environment(&paths);
+    let (saved, _) = save_game(&paths, "game", 77, page.identity);
+    redrawn(
+        &saved.unwrap_err(),
+        "environment changed before its game could be saved",
+        &[],
+    );
+    redrawn(
+        &refused(&paths, "game", held, Guarded::Entries).unwrap(),
+        "environment changed before desktop entries could be reconciled",
+        &[],
+    );
 }

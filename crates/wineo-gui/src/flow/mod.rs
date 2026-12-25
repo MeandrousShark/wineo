@@ -26,7 +26,7 @@ use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::paths::Paths;
 
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::theme::Palette;
 use crate::ui::{ListRow, ScrollStyle, list_group, list_row, list_row_text, secondary_button};
 
@@ -37,7 +37,7 @@ const CHOICE_LIST: &str = "add";
 fn store_rows(downloads: Vec<&str>, gamemode_off: bool) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     if !downloads.is_empty() {
-        rows.push((tr!("store-row-downloads"), downloads.join(", ")));
+        rows.push((tr!("store-row-downloads"), language::list(&downloads)));
     }
     if gamemode_off {
         rows.push((tr!("store-row-gamemode"), tr!("store-gamemode-off")));

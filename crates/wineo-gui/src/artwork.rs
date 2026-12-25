@@ -5,11 +5,13 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use iced::widget::image as iced_image;
 use image::codecs::png::{CompressionType, FilterType as PngFilter, PngEncoder};
 use image::{ExtendedColorType, GenericImageView, ImageEncoder, ImageReader};
 use sha2::{Digest, Sha256};
+
+use crate::language::{Saying, Told, tr};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -133,7 +135,7 @@ pub fn decode_as(
     } else {
         let (source_width, source_height) = reader(path, spec)
             .and_then(|reader| reader.into_dimensions().map_err(Into::into))
-            .with_context(|| format!("failed to decode {}", path.display()))?;
+            .told(|| undecoded(path))?;
         let (width, height, _) = fit_size(f64::from(source_width), f64::from(source_height), spec);
         let entry =
             entry((width, height)).filter(|_| (width, height) != (source_width, source_height));
@@ -147,10 +149,12 @@ pub fn decode_as(
 pub fn decode_bytes(bytes: &[u8], kind: Kind) -> Result<iced_image::Handle> {
     let (width, height, pixels) =
         if wineo_core::art::detect(bytes) == Some(wineo_core::art::Format::Svg) {
-            let (tree, width, height, scale) = parse_svg(bytes, kind, "the SVG")?;
+            let (tree, width, height, scale) =
+                parse_svg(bytes, kind, || Saying::said(|| tr!("artwork-svg-invalid")))?;
             render_svg(&tree, width, height, scale)?
         } else {
-            let image = image::load_from_memory(bytes).context("failed to decode the image")?;
+            let image = image::load_from_memory(bytes)
+                .told(|| Saying::said(|| tr!("artwork-image-invalid")))?;
             fit_raster(image, kind)
         };
     Ok(iced_image::Handle::from_rgba(width, height, pixels))
@@ -329,11 +333,16 @@ fn reader(path: &Path, spec: Spec) -> Result<ImageReader<io::BufReader<fs::File>
     })
 }
 
+fn undecoded(path: &Path) -> Saying {
+    let path = path.display().to_string();
+    Saying::said(move || tr!("artwork-undecoded", path = path.as_str()))
+}
+
 fn decode_raster(path: &Path, spec: impl Into<Spec>) -> Result<Pixels> {
     let spec = spec.into();
     let image = reader(path, spec)
         .and_then(|reader| reader.decode().map_err(Into::into))
-        .with_context(|| format!("failed to decode {}", path.display()))?;
+        .told(|| undecoded(path))?;
     Ok(fit_raster(image, spec))
 }
 
@@ -367,26 +376,31 @@ fn fit_size(width: f64, height: f64, spec: impl Into<Spec>) -> (u32, u32, f64) {
 }
 
 fn open_svg(path: &Path, spec: impl Into<Spec>) -> Result<(resvg::usvg::Tree, u32, u32, f64)> {
-    let bytes =
-        std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
-    parse_svg(&bytes, spec, &path.display().to_string())
+    let shown = path.display().to_string();
+    let bytes = std::fs::read(path).told(|| {
+        let path = shown.clone();
+        Saying::said(move || tr!("artwork-unreadable", path = path.as_str()))
+    })?;
+    parse_svg(&bytes, spec, || {
+        Saying::said(move || tr!("artwork-svg-file-invalid", path = shown.as_str()))
+    })
 }
 
 fn parse_svg(
     bytes: &[u8],
     spec: impl Into<Spec>,
-    name: &str,
+    invalid: impl FnOnce() -> Saying,
 ) -> Result<(resvg::usvg::Tree, u32, u32, f64)> {
-    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default())
-        .with_context(|| format!("failed to parse {name}"))?;
+    let tree =
+        resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default()).told(invalid)?;
     let size = tree.size();
     let (width, height, scale) = fit_size(f64::from(size.width()), f64::from(size.height()), spec);
     Ok((tree, width, height, scale))
 }
 
 fn render_svg(tree: &resvg::usvg::Tree, width: u32, height: u32, scale: f64) -> Result<Pixels> {
-    let mut pixmap =
-        resvg::tiny_skia::Pixmap::new(width, height).context("SVG dimensions are too large")?;
+    let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| Saying::said(|| tr!("artwork-svg-too-large")).into_error())?;
     resvg::render(
         tree,
         resvg::tiny_skia::Transform::from_scale(scale as f32, scale as f32),

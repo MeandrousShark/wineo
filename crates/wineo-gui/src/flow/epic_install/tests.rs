@@ -286,7 +286,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     let generation = page.generation;
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 37%".to_owned(),
+        "Downloading 2 of 3: 37%".into(),
     ));
     let _ = page.update(Event::Stalled(generation, 5));
     let shown = texts(&page);
@@ -299,7 +299,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     // Progress clears the stall.
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 38%".to_owned(),
+        "Downloading 2 of 3: 38%".into(),
     ));
     assert!(!texts(&page).contains(&stalled_line(5)));
     // Back waits while it works.
@@ -311,7 +311,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     assert!(shown.contains(&"Force stop".to_owned()));
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 39%".to_owned(),
+        "Downloading 2 of 3: 39%".into(),
     ));
     assert_eq!(
         page.status, "Canceling...",
@@ -420,7 +420,12 @@ fn an_installed_game_and_a_logged_out_one_explain_themselves() {
 #[test]
 fn lines_say_each_run_and_its_whole_percentage_once() {
     let mut lines = Lines::default();
-    let said = |said: Option<Said>| said.map(|said| format!("{said:?}"));
+    let said = |said: Option<Said>| {
+        said.map(|said| match said {
+            Said::Line(line) => format!("Line({:?})", line.whole()),
+            stalled => format!("{stalled:?}"),
+        })
+    };
     assert_eq!(
         said(lines.line(&InstallEvent::Started {
             index: 2,
@@ -629,7 +634,7 @@ fn planning_again_reads_in_pirate_english() {
 }
 
 /// Under the pseudo-locale every stage of installing an Epic game shows
-/// only catalog text, besides titles, names, paths, and core's English.
+/// only catalog text, besides titles, names, paths, and outside text.
 #[test]
 fn every_stage_of_an_epic_install_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -644,7 +649,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             unfinished: false,
         };
         let fatal = review(&epic, &third_party, &choices());
-        let fatal_error = fatal.plan.as_ref().unwrap_err().clone();
+        assert!(fatal.plan.is_err());
         let plan = review_one.plan.clone().unwrap();
         let mut said = Vec::new();
         let done = install_with(
@@ -656,7 +661,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             no_extras,
         )
         .unwrap();
-        let lines: Vec<String> = said
+        let lines: Vec<Saying> = said
             .into_iter()
             .filter_map(|said| match said {
                 Said::Line(line) => Some(line),
@@ -674,7 +679,6 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             "wine",
             "win64",
             "win32",
-            fatal_error.as_str(),
             "/usr/bin/legendary",
             "0.20.34",
             "0.21.1",
@@ -821,4 +825,31 @@ fn a_stopped_installs_hint_follows_a_change_of_language() {
             assert!(!text.contains(&english), "{text}");
         });
     }
+}
+
+#[test]
+fn a_games_progress_is_worded_when_its_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let mut lines = Lines::default();
+    let mut said = |event: InstallEvent| match lines.line(&event) {
+        Some(Said::Line(line)) => line,
+        other => panic!("{other:?}"),
+    };
+    let started = said(InstallEvent::Started {
+        index: 1,
+        total: 2,
+        title: "Vossk".to_owned(),
+    });
+    redrawn(&started, "Downloading 1 of 2: Vossk", &["Vossk"]);
+    let fetching = said(InstallEvent::Create(CreateEvent::Fetching {
+        build: "GE-Proton11-3".to_owned(),
+    }));
+    let english = fetching.whole();
+    redrawn(&fetching, &english, &["GE-Proton11-3"]);
+    let percent = said(InstallEvent::Progress {
+        index: 1,
+        total: 2,
+        percent: 37.4,
+    });
+    redrawn(&percent, "Downloading 1 of 2: 37%", &[]);
 }

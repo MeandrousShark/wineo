@@ -509,7 +509,7 @@ fn describe_template(template: &Template) -> String {
     if parts.is_empty() {
         tr!("wizard-sets-nothing")
     } else {
-        parts.join(", ")
+        language::list(&parts)
     }
 }
 
@@ -900,7 +900,7 @@ fn describe_runner_from(runner: &Runner, launcher: Option<String>) -> String {
     }
     details.extend(launcher);
     if !details.is_empty() {
-        text.push_str(&format!(" ({})", details.join(", ")));
+        text.push_str(&format!(" ({})", language::list(&details)));
     }
     text
 }

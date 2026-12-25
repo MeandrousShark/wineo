@@ -34,7 +34,7 @@ pub const NONE: &str = "none";
 
 /// Every key in the one order they're listed in.
 pub fn keys() -> String {
-    Progress::ALL.map(Progress::as_str).join(", ")
+    language::list(&Progress::ALL.map(Progress::as_str))
 }
 
 /// A value for `progress set`.

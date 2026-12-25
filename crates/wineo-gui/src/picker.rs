@@ -124,18 +124,18 @@ async fn portal(title: String, directory: bool) -> Picked {
             .first()
             .map(|uri| {
                 uri.to_file_path()
-                    .map_err(|_| tr!("pages-picker-not-local").into())
+                    .map_err(|_| Saying::said(|| tr!("pages-picker-not-local")))
             })
             .transpose(),
         Err(ashpd::Error::Response(ResponseError::Cancelled | ResponseError::Other)) => Ok(None),
-        Err(error) => Err(unavailable(error).into()),
+        Err(error) => Err(unavailable(error)),
     }
 }
 
 /// The message every page shows beside its path field when no chooser opens.
 #[cfg(any(target_os = "linux", test))]
-fn unavailable(error: impl std::error::Error + 'static) -> String {
-    crate::language::top(&error).within(|error| tr!("pages-picker-unavailable", error = error))
+fn unavailable(error: impl std::error::Error + 'static) -> Saying {
+    Saying::top(&error).framed(|error| tr!("pages-picker-unavailable", error = error))
 }
 
 /// Shows the native open panel for a file, or for a folder.
@@ -194,7 +194,7 @@ mod native {
                 return Task::none();
             };
             let Some(window) = window else {
-                return Task::done(Err(failed("no window").into()));
+                return Task::done(Err(failed("no window")));
             };
             window::run(window, move |window| {
                 // Asked for on a window that closed before this ran, so it
@@ -222,7 +222,7 @@ mod native {
                 dialog.file()
             }
         }))
-        .map_err(|_| failed("it panicked while opening").into())
+        .map_err(|_| failed("it panicked while opening"))
     }
 
     /// Waits for the answer in a task of its own, so a panic there also ends
@@ -234,14 +234,14 @@ mod native {
             opened.await
         })
         .await
-        .map_err(|error| failed(error).into())
+        .map_err(failed)
     }
 
     /// The message a page shows beside its path field. What went wrong only
     /// means something to a developer, so it goes to the log.
-    fn failed(error: impl std::fmt::Display) -> String {
+    fn failed(error: impl std::fmt::Display) -> Saying {
         eprintln!("wineo-gui: file chooser: {error}");
-        tr!("pages-picker-failed")
+        Saying::said(|| tr!("pages-picker-failed"))
     }
 }
 

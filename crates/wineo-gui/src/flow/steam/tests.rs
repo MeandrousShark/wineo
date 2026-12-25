@@ -1060,10 +1060,10 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
 }
 
 /// Under the pseudo-locale every step of Haul in from Steam shows only
-/// catalog text, besides titles, names, ids, and core's English.
+/// catalog text, besides titles, names, ids, and outside text.
 #[test]
 fn every_step_of_the_steam_import_is_all_from_catalogs() {
-    use crate::language::sweep::Sweep;
+    use crate::language::sweep::{Sweep, core_failure};
     wineo_l10n::with_language("en-x-pseudo", || {
         let temp = TempDir::new().unwrap();
         let (mut page, _) = Page::new(paths(temp.path(), false));
@@ -1071,17 +1071,13 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
         let size = iced::Size::new(900.0, 1600.0);
         let titles: Vec<String> = (0..12).map(|index| format!("Game {index}")).collect();
         let mut data: Vec<&str> = titles.iter().map(String::as_str).collect();
-        let reason =
-            "Steam no longer lists the install folder for this game, so it can't be imported";
         data.extend([
             "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
             "grand-theft-auto-iv-the-complete-edition",
             "12210",
             "portal-2",
             "half-life-2",
-            reason,
-            "Desktop entry: the menu folder couldn't be written",
-            "A Steam library folder couldn't be read.",
+            "ystrad",
         ]);
         sweep.look(
             "reading Steam",
@@ -1095,14 +1091,14 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
         listing.games[3].installed = false;
         listing.games[3].note = Some(Note::Updating);
-        listing.issues = vec!["A Steam library folder couldn't be read.".into()];
+        listing.issues = vec![core_failure().into()];
         page.listing = Some(listing);
         page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
         page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();
         let failure = Failure {
             app_id: "12210".to_owned(),
             name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
-            reason: wineo_core::text::Text::plain(reason.to_owned()).into(),
+            reason: core_failure(),
         };
         page.review = Some(Review {
             ready: Vec::new(),
@@ -1114,12 +1110,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             total: 3,
             already: vec!["portal-2".to_owned()],
             failures: vec![failure],
-            warnings: vec![
-                wineo_core::text::Text::plain(
-                    "Desktop entry: the menu folder couldn't be written".to_owned(),
-                )
-                .into(),
-            ],
+            warnings: vec![core_failure()],
             canceled: true,
         });
         for step in [
@@ -1132,7 +1123,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             page.step = step;
             page.token = (step == Step::Working).then(Token::new);
             if step == Step::Working {
-                page.status = tr!("flow-steam-importing");
+                page.status = tr!("flow-steam-importing").into();
             }
             sweep.look(
                 &format!("{step:?}"),

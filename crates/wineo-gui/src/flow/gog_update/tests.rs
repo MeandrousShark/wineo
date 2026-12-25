@@ -710,7 +710,7 @@ mod galaxy;
 
 /// Under the pseudo-locale every step of a GOG update on the installer
 /// track shows only catalog text, besides names, paths, versions, and
-/// core's English.
+/// outside text.
 #[test]
 fn every_step_of_a_gog_update_is_all_from_catalogs() {
     use super::super::gog_install::tests::{World, disco, inno};
@@ -728,17 +728,10 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             "Data/Core/About.xml.wineo-saved",
             "Mods/old.dll",
             "RimWorldLinux",
+            // Stands for a warning.
+            "Kept the downloaded GOG packages",
         ];
         let mut sweep = Sweep::default();
-        // Core-composed values: the review's folder and size, which no
-        // language words, and the test's own plain warnings.
-        sweep.core_composed(
-            pending
-                .review_rows(|path| path.display().to_string())
-                .into_iter()
-                .filter(|(label, _)| matches!(label, ReviewLabel::Folder | ReviewLabel::Download))
-                .map(|(_, value)| value),
-        );
         let progress = wineo_core::gog::update::Reporter::new(
             pending.product_labels(),
             std::time::Duration::ZERO,
@@ -751,7 +744,6 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         })
         .map(|line| crate::language::text(&line))
         .expect("the first download line");
-        sweep.core_composed(updated().warnings);
         let size = iced::Size::new(900.0, 2000.0);
         let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
             sweep.look(place, page.view(Palette::DARK), size, data);
@@ -822,25 +814,9 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         )
         .unwrap_err();
         set_graphical_session(None);
-        let Failure::NotStarted { message, .. } = &first else {
-            panic!("expected the installer not to start");
-        };
+        assert!(matches!(first, Failure::NotStarted { .. }));
         let world_root = world.root.path().display().to_string();
-        let message = message.clone();
-        sweep.core_composed(
-            windows
-                .review_rows(|path| path.display().to_string())
-                .into_iter()
-                .filter(|(label, _)| matches!(label, ReviewLabel::Folder))
-                .map(|(_, value)| value),
-        );
-        // Core's error, which stays English.
-        let windows_data = [
-            world_root.as_str(),
-            message.as_str(),
-            "Disco Elysium",
-            "disco-elysium",
-        ];
+        let windows_data = [world_root.as_str(), "Disco Elysium", "disco-elysium"];
         let mut question = Page::new(world.paths.clone(), "disco-elysium".to_owned()).0;
         let generation = question.generation;
         let _ = question.update(Event::Planned(generation, Ok(Planned::Update(windows))));

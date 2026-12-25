@@ -9,7 +9,7 @@ use wineo_core::cancel::Token;
 use wineo_core::download::{Provider, Release};
 use wineo_core::external_runners::Source;
 
-use crate::language::{Saying, tr};
+use crate::language::{self, Saying, tr};
 use crate::ui::{
     PickListStyle, ScrollStyle, accent_button, page_title, secondary_button, section,
     section_heading,
@@ -63,7 +63,7 @@ impl Build {
         } else {
             tr!(
                 "downloads-used-by",
-                users = separated(&self.users.iter().map(Saying::whole).collect::<Vec<_>>())
+                users = language::list(&self.users.iter().map(Saying::whole).collect::<Vec<_>>())
             )
         }
     }
@@ -81,7 +81,7 @@ impl Build {
             [source] => parts.push(tr!("downloads-different-one", source = source.to_string())),
             sources => parts.push(tr!(
                 "downloads-different-many",
-                sources = separated(
+                sources = language::list(
                     &sources
                         .iter()
                         .map(|source| source.as_str().to_owned())
@@ -89,7 +89,7 @@ impl Build {
                 )
             )),
         }
-        separated(&parts)
+        language::list(&parts)
     }
 }
 
@@ -171,18 +171,28 @@ impl Applied {
         }
     }
 
-    fn notice(&self) -> Option<String> {
-        let mut parts = Vec::new();
-        if !self.installed.is_empty() {
-            parts.push(tr!("downloads-installed", names = join(&self.installed)));
-        }
-        if !self.already.is_empty() {
-            parts.push(tr!("downloads-already", names = join(&self.already)));
-        }
-        if self.canceled {
-            parts.push(tr!("downloads-update-canceled"));
-        }
-        (!parts.is_empty()).then(|| parts.join(" "))
+    fn notice(&self) -> Option<Saying> {
+        let Self {
+            installed,
+            already,
+            canceled,
+            ..
+        } = self.clone();
+        (canceled || !installed.is_empty() || !already.is_empty()).then(|| {
+            Saying::said(move || {
+                let mut parts = Vec::new();
+                if !installed.is_empty() {
+                    parts.push(tr!("downloads-installed", names = join(&installed)));
+                }
+                if !already.is_empty() {
+                    parts.push(tr!("downloads-already", names = join(&already)));
+                }
+                if canceled {
+                    parts.push(tr!("downloads-update-canceled"));
+                }
+                parts.join(" ")
+            })
+        })
     }
 }
 
@@ -198,15 +208,10 @@ pub(crate) fn join(names: &[String]) -> String {
         ),
         [rest @ .., last] => tr!(
             "pages-list-many",
-            rest = separated(rest),
+            rest = language::list(rest),
             last = last.as_str()
         ),
     }
-}
-
-/// Names one after another, in the language's own separator.
-fn separated(names: &[String]) -> String {
-    names.join(&tr!("pages-separator"))
 }
 
 /// The page's one dialog: deleting a build, or downloading newer ones.
@@ -435,7 +440,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     let token = Token::new();
                     app.downloads_page.error = None;
                     app.downloads_page.notice = None;
-                    app.downloads_page.status = Some(tr!("downloads-starting").into());
+                    app.downloads_page.status = Some(Saying::said(|| tr!("downloads-starting")));
                     app.begin_downloads_change(Change::Update {
                         name: offers[0].release.installed_name.clone(),
                         token: token.clone(),
@@ -516,7 +521,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         );
                     }
                     if page.releases.is_empty() && !page.has_more {
-                        page.error = Some(tr!("downloads-no-releases").into());
+                        page.error = Some(Saying::said(|| tr!("downloads-no-releases")));
                     }
                 }
                 Err(error) => page.error = Some(error),
@@ -566,7 +571,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let token = Token::new();
             app.downloads_page.error = None;
             app.downloads_page.notice = None;
-            app.downloads_page.status = Some(tr!("downloads-starting").into());
+            app.downloads_page.status = Some(Saying::said(|| tr!("downloads-starting")));
             app.begin_downloads_change(Change::Download {
                 name: release.installed_name.clone(),
                 token: token.clone(),
@@ -588,12 +593,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 && let Some(token) = change.token()
             {
                 token.cancel();
-                let status = if matches!(change, Change::Check(_)) {
-                    tr!("downloads-canceling-check")
+                app.downloads_page.status = Some(if matches!(change, Change::Check(_)) {
+                    Saying::said(|| tr!("downloads-canceling-check"))
                 } else {
-                    tr!("downloads-canceling-download")
-                };
-                app.downloads_page.status = Some(status.into());
+                    Saying::said(|| tr!("downloads-canceling-download"))
+                });
             }
             Task::none()
         }
@@ -609,7 +613,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             match result {
                 Ok(notice) => {
                     app.downloads_page.notice =
-                        Some(notice.unwrap_or_else(|| tr!("downloads-canceled").into()))
+                        Some(notice.unwrap_or_else(|| Saying::said(|| tr!("downloads-canceled"))))
                 }
                 Err(error) => app.downloads_page.error = Some(error),
             }
@@ -620,7 +624,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             page.error = None;
             page.notice = None;
-            page.status = Some(tr!("downloads-checking").into());
+            page.status = Some(Saying::said(|| tr!("downloads-checking")));
             app.begin_downloads_change(Change::Check(token.clone()));
             downloads_work::check(app.change_generation, app.paths.clone(), token)
         }
@@ -646,17 +650,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             let page = &mut app.downloads_page;
             if checked.canceled {
-                page.notice = Some(tr!("downloads-check-canceled").into());
+                page.notice = Some(Saying::said(|| tr!("downloads-check-canceled")));
                 return Task::none();
             }
             if checked.offers.is_empty() {
                 if !failed {
-                    let notice = if checked.families == 0 {
-                        tr!("downloads-nothing-to-update")
+                    page.notice = Some(if checked.families == 0 {
+                        Saying::said(|| tr!("downloads-nothing-to-update"))
                     } else {
-                        tr!("downloads-up-to-date")
-                    };
-                    page.notice = Some(notice.into());
+                        Saying::said(|| tr!("downloads-up-to-date"))
+                    });
                 }
                 return Task::none();
             }
@@ -694,7 +697,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = None;
             let page = &mut app.downloads_page;
             page.status = None;
-            page.notice = applied.notice().map(Into::into);
+            page.notice = applied.notice();
             page.error = (!applied.errors.is_empty()).then(|| Saying::lines(applied.errors));
             Task::batch([app.reload_after_change(), app.reload_downloads_page()])
         }

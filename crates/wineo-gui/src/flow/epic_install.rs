@@ -113,7 +113,7 @@ pub(crate) enum Event {
     Install,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     /// No download progress for this many minutes.
     Stalled(u64, u64),
     Finished(u64, Result<Box<Done>, Saying>),
@@ -138,7 +138,7 @@ pub(crate) struct Install {
     offer: Option<Offer>,
     done: Option<Done>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     stalled: Option<u64>,
     error: Option<Saying>,
     leave: Option<Leave>,
@@ -158,7 +158,7 @@ impl Install {
             offer: None,
             done: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             stalled: None,
             error: None,
             leave: None,
@@ -213,7 +213,7 @@ impl Install {
             return;
         }
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force);
+            self.status = frame::request_stop(token, force).into();
         }
     }
 
@@ -291,7 +291,7 @@ impl Install {
         } else {
             Stage::Preparing
         };
-        self.status = tr!("epic-checking", title = self.game.title.as_str());
+        self.status = tr!("epic-checking", title = self.game.title.as_str()).into();
         self.error = None;
         let generation = self.next_generation();
         let token = self.job.start(generation);
@@ -320,7 +320,8 @@ impl Install {
             tr!("epic-install-finishing", title = plan.title())
         } else {
             tr!("epic-install-installing", title = plan.title())
-        };
+        }
+        .into();
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -387,7 +388,7 @@ impl Install {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(canceled().into());
+                        self.error = Some(Saying::said(canceled));
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -676,7 +677,7 @@ pub(crate) fn stalled_line(minutes: u64) -> String {
 /// The line an install's event shows, like the terminal's.
 #[derive(Debug)]
 pub(crate) enum Said {
-    Line(String),
+    Line(Saying),
     Stalled(u64),
 }
 
@@ -723,7 +724,8 @@ impl Lines {
                 ref title,
             } => {
                 self.said = None;
-                Some(Said::Line(match verb {
+                let title = title.clone();
+                Some(Said::Line(Saying::said(move || match verb {
                     Verb::Downloading => tr!(
                         "epic-downloading-started",
                         index = index,
@@ -736,7 +738,7 @@ impl Lines {
                         total = total,
                         title = title.as_str()
                     ),
-                }))
+                })))
             }
             InstallEvent::Progress {
                 index,
@@ -748,7 +750,7 @@ impl Lines {
                     return None;
                 }
                 self.said = Some((index, whole));
-                Some(Said::Line(match verb {
+                Some(Said::Line(Saying::said(move || match verb {
                     Verb::Downloading => tr!(
                         "epic-downloading-percent",
                         index = index,
@@ -761,16 +763,21 @@ impl Lines {
                         total = total,
                         percent = whole
                     ),
-                }))
+                })))
             }
             InstallEvent::Stalled { minutes, .. } => Some(Said::Stalled(minutes)),
-            InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => Some(Said::Line(
-                tr!("flows-building-prefix", path = dir.display().to_string()),
-            )),
-            InstallEvent::Create(CreateEvent::Fetching { ref build }) => Some(Said::Line(tr!(
-                "store-downloading-build",
-                build = build.as_str()
-            ))),
+            InstallEvent::Create(CreateEvent::BuildingPrefix { ref dir, .. }) => {
+                let path = dir.display().to_string();
+                Some(Said::Line(Saying::said(move || {
+                    tr!("flows-building-prefix", path = path.as_str())
+                })))
+            }
+            InstallEvent::Create(CreateEvent::Fetching { ref build }) => {
+                let build = build.clone();
+                Some(Said::Line(Saying::said(move || {
+                    tr!("store-downloading-build", build = build.as_str())
+                })))
+            }
             // A line Legendary printed that says nothing keeps the last one,
             // and the spinner says work goes on.
             _ => None,
@@ -854,7 +861,7 @@ fn prepare_found(
             })
     })();
     if token.is_canceled() {
-        return Err(canceled().into());
+        return Err(Saying::said(canceled));
     }
     Ok(Review {
         plan,
@@ -908,7 +915,7 @@ pub(crate) fn install_with(
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            canceled().into()
+            Saying::said(canceled)
         } else {
             error
         }
@@ -916,7 +923,7 @@ pub(crate) fn install_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err(tr!("epic-legendary-gone-install").into());
+            return Err(Saying::said(|| tr!("epic-legendary-gone-install")));
         }
         Found::Unusable(why) => return Err(why),
     };
@@ -952,28 +959,31 @@ pub(crate) fn install_with(
     let name = installed.environment.clone();
     let mut done = Done {
         environment: name.clone(),
-        lines: vec![
-            if installed.resumed {
-                tr!("store-install-finished-interrupted", name = name.as_str())
-            } else {
-                tr!(
-                    "store-install-installed",
-                    title = installed.title.as_str(),
-                    name = name.as_str()
-                )
+        lines: vec![Saying::said({
+            let (name, title, resumed) = (name.clone(), installed.title.clone(), installed.resumed);
+            move || {
+                if resumed {
+                    tr!("store-install-finished-interrupted", name = name.as_str())
+                } else {
+                    tr!(
+                        "store-install-installed",
+                        title = title.as_str(),
+                        name = name.as_str()
+                    )
+                }
             }
-            .into(),
-        ],
+        })],
         warnings: installed.warnings.iter().cloned().map(Into::into).collect(),
     };
     done.warnings.extend(created.into_iter().map(Into::into));
     if token.is_canceled() {
-        done.warnings.push(tr!("epic-skipped-art-canceled").into());
+        done.warnings
+            .push(Saying::said(|| tr!("epic-skipped-art-canceled")));
     } else {
-        say(Said::Line(tr!(
-            "epic-adding-art",
-            title = installed.title.as_str()
-        )));
+        let title = installed.title.clone();
+        say(Said::Line(Saying::said(move || {
+            tr!("epic-adding-art", title = title.as_str())
+        })));
         let (lines, warnings) = extras(paths, plan, &name, token);
         done.lines.extend(lines);
         done.warnings.extend(warnings);

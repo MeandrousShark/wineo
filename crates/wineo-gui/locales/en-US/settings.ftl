@@ -235,6 +235,7 @@ settings-hint-bar-switch = Show button hints
 settings-gamecube-adapter-switch = Use a GameCube adapter
 settings-no-controller = No controller found.
 settings-adapter-free = GameCube adapter
+settings-gamecube-controller = GameCube controller (port { $port })
 settings-adapter-busy = GameCube adapter: in use by another program.
 settings-adapter-no-access = GameCube adapter: no access. See the docs.
 settings-capture-prompt = Press a button...

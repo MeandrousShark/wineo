@@ -26,4 +26,3 @@ downloads_work.rs: `{error}`: sorts the warnings and tells repeats
 flow/emulated.rs: `{work::install_detail(*emulator, install)}`: a path or an id
 settings/load.rs: `{err}`: stands for a file's text, to tell it changed
 settings/choice.rs: `ToString::to_string`: a choice's label
-remove_work.rs: `{error}` x5: the system's words, inside the app's own

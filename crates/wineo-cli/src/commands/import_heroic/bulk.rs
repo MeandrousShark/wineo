@@ -466,7 +466,7 @@ pub(super) fn render_bulk_table(
     if !already.is_empty() {
         out.push_str(&format!(
             "{}\n",
-            tr!("import-heroic-already", names = already.join(", "))
+            tr!("import-heroic-already", names = language::list(already))
         ));
     }
     if let Some(warning) = shared_warning {
@@ -546,7 +546,7 @@ fn import_all(bulk: &Bulk, games: Vec<Game>) -> anyhow::Result<ExitCode> {
         let failures = tr!(
             "import-failed-summary",
             count = failed.len(),
-            names = failed.join(", ")
+            names = language::list(&failed)
         );
         println!("{summary} {failures}");
     }

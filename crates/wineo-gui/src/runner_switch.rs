@@ -147,7 +147,7 @@ fn words(switched: &Switched, from: &str, to: &str) -> String {
         first.push_str(&tr!(
             "runner-switch-running",
             count = switched.running.len(),
-            names = switched.running.join(", ")
+            names = language::list(&switched.running)
         ));
     }
     let mut lines = vec![first];

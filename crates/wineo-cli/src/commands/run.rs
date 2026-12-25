@@ -3,7 +3,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use wineo_core::installer::Output;
 use wineo_core::launch::{self, Overrides, Wayland, parse_launch_env_assignment};
 use wineo_core::paths::Paths;
@@ -14,7 +14,7 @@ use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
-use crate::language::{self, tr};
+use crate::language::{self, Told, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -155,7 +155,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .stdin(Stdio::null())
             .process_group(0)
             .spawn()
-            .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()));
+            .told(super::exec::launcher_failed(launch));
         let child = spawned?;
         Ok::<_, anyhow::Error>((runtime, supervisor, Some(child), None))
     })();

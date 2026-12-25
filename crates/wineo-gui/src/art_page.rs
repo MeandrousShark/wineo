@@ -1828,7 +1828,7 @@ fn save_game(
 ) -> (Result<(), Saying>, Option<EnvironmentIdentity>) {
     let saved_or = |error| match error {
         wineo_core::Error::ArtEnvironmentChanged(_) => {
-            "environment changed before its game could be saved".into()
+            Saying::said(|| tr!("art-changed-before-game"))
         }
         error => Saying::top(&error),
     };
@@ -1917,9 +1917,7 @@ fn refused(
         Currency::Changed => Some(match step {
             Guarded::Store => changed_message(name, id, NOT_STORED),
             Guarded::Remove => changed_message(name, id, NOT_REMOVED),
-            Guarded::Entries => {
-                "environment changed before desktop entries could be reconciled".into()
-            }
+            Guarded::Entries => Saying::said(|| tr!("art-changed-before-entries")),
         }),
         Currency::LibraryUnreadable => Some(step.unreadable(name)),
     }
@@ -2087,15 +2085,17 @@ fn fill_missing_for(
                 icon |= kind == Kind::Icon;
             }
             // A kind that finished after a cancel says nothing; the cancel does.
-            Ok(art_fetch::Fetched::NoneFound) if !token.is_canceled() => notes.push((
-                kind,
-                tr!(
-                    "flow-artwork-none-found-for",
-                    kind = kind_key(kind),
-                    game = game_name
-                )
-                .into(),
-            )),
+            Ok(art_fetch::Fetched::NoneFound) if !token.is_canceled() => {
+                let game = game_name.to_owned();
+                let note = Saying::said(move || {
+                    tr!(
+                        "flow-artwork-none-found-for",
+                        kind = kind_key(kind),
+                        game = game.as_str()
+                    )
+                });
+                notes.push((kind, note));
+            }
             Ok(_) => {}
             Err(_) if token.is_canceled() => {
                 error = Some(canceled());

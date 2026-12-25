@@ -1167,7 +1167,7 @@ fn an_unparseable_entry_offers_no_delete() {
 fn the_trash_page_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
-        let mut sweep = Sweep::default().inside_brackets();
+        let mut sweep = Sweep::default();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
             sweep.look(place, app.view(), app.window_size, data);
         };

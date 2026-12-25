@@ -7,7 +7,7 @@ use wineo_core::config::Arch;
 use wineo_core::gog::folder::{FolderError, Platform};
 
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 mod account;
 mod extras;
@@ -140,7 +140,7 @@ fn listed(flags: &[&str]) -> String {
         [] => String::new(),
         [one] => (*one).to_owned(),
         [one, two] => format!("{one} {} {two}", tr!("join-and")),
-        [rest @ .., last] => format!("{}, {} {last}", rest.join(", "), tr!("join-and")),
+        [rest @ .., last] => format!("{}, {} {last}", language::list(rest), tr!("join-and")),
     }
 }
 

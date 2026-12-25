@@ -134,8 +134,17 @@ pub(crate) fn text(text: &Text) -> String {
     message(&text.clone().into()).whole()
 }
 
+/// `items`, names or the terminal's own words, as `a, b, c`.
+pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
+    let items: Vec<String> = items.iter().map(|item| item.as_ref().to_owned()).collect();
+    text(&wineo_core::text::listed(&items))
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
+    if let Some(around) = error.downcast_ref::<Around>() {
+        return around.worded();
+    }
     if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
         return unfinished.worded();
     }
@@ -146,6 +155,53 @@ pub(crate) fn error(error: &anyhow::Error) -> Worded {
 /// effect.
 pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
     message(&Message::top_error(error))
+}
+
+/// The terminal's own sentence around an error of core's or the system's,
+/// worded when it's shown. It's always the outermost thing the error says.
+struct Around {
+    sentence: Box<dyn Fn() -> String + Send + Sync>,
+    below: Message,
+}
+
+impl Around {
+    fn worded(&self) -> Worded {
+        message(&self.below).inside(|below| format!("{}: {below}", (self.sentence)()))
+    }
+}
+
+impl std::fmt::Debug for Around {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Around({self}: {})", self.below)
+    }
+}
+
+/// In English, like core's errors, for `--json` and the logs.
+impl std::fmt::Display for Around {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&wineo_l10n::with_language("en-US", || (self.sentence)()))
+    }
+}
+
+impl std::error::Error for Around {}
+
+/// anyhow's `context` for the terminal's own sentences, which it would keep
+/// in the language in effect when the error was made.
+pub(crate) trait Told<T> {
+    fn told(self, sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Result<T>;
+}
+
+impl<T, E: Into<anyhow::Error>> Told<T> for Result<T, E> {
+    fn told(self, sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Result<T> {
+        self.map_err(|error| {
+            let error = error.into();
+            let below = Message::of(&error);
+            error.context(Around {
+                sentence: Box::new(sentence),
+                below,
+            })
+        })
+    }
 }
 
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then

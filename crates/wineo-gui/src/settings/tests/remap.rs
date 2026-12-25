@@ -345,7 +345,7 @@ mod app {
 
     fn xbox() -> PadInfo {
         PadInfo {
-            name: "Xbox Wireless Controller".to_owned(),
+            name: "Xbox Wireless Controller".into(),
             vendor: Some(0x045e),
             product: Some(0x0b13),
         }
@@ -466,7 +466,7 @@ mod app {
         let (_root, paths) = setup();
         let mut app = App::boot(paths.clone()).0;
         let dualsense = PadInfo {
-            name: "DualSense Wireless Controller".to_owned(),
+            name: "DualSense Wireless Controller".into(),
             vendor: Some(0x054c),
             product: Some(0x0ce6),
         };
@@ -698,7 +698,7 @@ mod app {
 
         // A pad press styles the rows in its own labels.
         let nintendo = PadInfo {
-            name: "Nintendo Switch Pro Controller".to_owned(),
+            name: "Nintendo Switch Pro Controller".into(),
             vendor: Some(0x057e),
             product: Some(0x2009),
         };

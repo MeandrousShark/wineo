@@ -235,6 +235,7 @@ settings-hint-bar-switch = Show button hints
 settings-gamecube-adapter-switch = Use a GameCube adapter
 settings-no-controller = No contwowwer found.
 settings-adapter-free = GameCube adapter
+settings-gamecube-controller = GameCube contwowwer (powt { $port })
 settings-adapter-busy = GameCube adapter: in use by another pwogwam.
 settings-adapter-no-access = GameCube adapter: no access. See the docs, pwease.
 settings-capture-prompt = Pwess a button...

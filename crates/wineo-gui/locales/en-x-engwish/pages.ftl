@@ -75,7 +75,6 @@ trash-review-failed = Could not weview twash entwy { $id }: { $error }
 
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
-pages-separator = { ", " }
 pages-list-two = { $first } and { $second }
 pages-list-many = { $rest }, and { $last }
 
@@ -568,3 +567,20 @@ legendary-no = No
 legendary-yes = Yes
 legendary-canceling = Stopping...
 legendary-downloading = Downwoading Legendary { $version }: { $received } of { $size }
+
+## What went wrong with a file or a picture. Each stands alone or after another sentence and a colon, so it starts small and has no full stop. $path is a whole path, and $error the system's own words.
+
+panel-program-not-found = faiwed to find wineo-gui binawy
+panel-hook-output-lost = faiwed to captuwe hook output
+panel-log-unopened = faiwed to open { $path }
+checkup-folder-not-created = faiwed to cweate { $path }
+remove-measuring-canceled = measuwement cancewed
+remove-unreadable = faiwed to wead { $path }: { $error }
+art-changed-before-game = enviwonment changed befowe its game could be saved
+art-changed-before-entries = enviwonment changed befowe desktop entwies could be weconciwed
+artwork-undecoded = faiwed to decode { $path }
+artwork-image-invalid = faiwed to decode the image
+artwork-unreadable = faiwed to wead { $path }
+artwork-svg-file-invalid = faiwed to parse { $path }
+artwork-svg-invalid = faiwed to parse the SVG
+artwork-svg-too-large = SVG dimensions are too big

@@ -1809,3 +1809,107 @@ fn external_files_is_named_in_the_readers_language() {
     assert_ne!(ours, "external files");
     assert_eq!(heroics, "gamescope");
 }
+
+/// The line a review prints, with wineo's own label in the reader's language
+/// and Heroic's setting names as they are.
+#[test]
+fn an_issues_line_names_external_files_in_the_readers_language() {
+    use wineo_core::heroic::EXTERNAL_FILES_FIELD;
+    let message = wineo_core::text::Message::top_error(&wineo_core::Error::UnknownEnvironment(
+        "ystrad".to_owned(),
+    ));
+    let line = |field: &str| {
+        let issue = HeroicIssue {
+            kind: HeroicIssueKind::External,
+            field: Some(field.to_owned()),
+            message: message.clone(),
+        };
+        issue_line("issue", &issue)
+    };
+    assert_eq!(
+        line(EXTERNAL_FILES_FIELD),
+        "issue: external files: environment `ystrad` does not exist"
+    );
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let ours = line(EXTERNAL_FILES_FIELD);
+        let label = tr!("heroic-label-external-files");
+        assert!(ours.starts_with(&format!("issue: {label}: ")), "{ours}");
+        assert!(!ours.contains("external files"), "{ours}");
+        let heroics = line("gamescope");
+        assert!(heroics.starts_with("issue: gamescope: "), "{heroics}");
+    });
+}
+
+/// The error keeps the problem twice in English, as it always read, and a
+/// translation says it once.
+#[test]
+fn a_broken_heroic_file_repeats_its_problem_only_in_english() {
+    let root = tempfile::tempdir().unwrap();
+    let source = heroic_source(root.path());
+    let library = root.path().join("heroic/sideload_apps/library.json");
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, "{}").unwrap();
+    let error = anyhow::Error::from(source.inspect("hades").unwrap_err());
+    let english = format!(
+        "invalid Heroic JSON {}: expected a games array: expected a games array",
+        library.display()
+    );
+    assert_eq!(format!("{error:#}"), english);
+    assert_eq!(language::error(&error).whole(), english);
+    let shown = wineo_l10n::with_language("en-x-pseudo", || language::error(&error).whole());
+    let mut args = wineo_l10n::FluentArgs::new();
+    args.set("path", library.display().to_string());
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    let problem = wineo_l10n::message_in(pseudo, "core-heroic-json-games", &args).unwrap();
+    assert_eq!(shown.matches(&problem).count(), 1, "{shown}");
+}
+
+/// English reads the same from any form, so only the shipped message can show
+/// that each kind a runner names itself has a form of its own.
+#[test]
+fn the_shipped_layout_mismatch_has_a_form_for_each_runner_kind() {
+    let root = tempfile::tempdir().unwrap();
+    let wine = fake_wine_runner(root.path(), "wine-tkg");
+    fake_proton_runner(root.path(), "GE-Proton9-20");
+    let proton = Runners::at(root.path().to_owned())
+        .resolve("GE-Proton9-20")
+        .unwrap();
+    language::register();
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    for (runner, kind) in [(wine, "wine"), (proton, "proton")] {
+        assert_eq!(runner.kind_name(), kind);
+        let mut args = wineo_l10n::FluentArgs::new();
+        args.set("kind", runner.kind_name());
+        let shown = wineo_l10n::message_in(pseudo, "core-import-layout-mismatch", &args).unwrap();
+        assert!(!shown.contains(kind), "{shown}");
+    }
+}
+
+/// Core's names for these are English words, not a program's own.
+#[test]
+fn the_list_words_origins_and_kinds_in_the_language() {
+    let shown = || {
+        [
+            origin_word(HeroicOrigin::Native),
+            origin_word(HeroicOrigin::Explicit),
+            game_word(HeroicGameKind::Native),
+            game_word(HeroicGameKind::Browser),
+            game_word(HeroicGameKind::Unknown),
+            runner_word(HeroicRunnerKind::System),
+            runner_word(HeroicRunnerKind::Unknown),
+        ]
+    };
+    assert_eq!(
+        shown(),
+        [
+            "Native", "Explicit", "Native", "Browser", "Unknown", "System", "Unknown"
+        ]
+    );
+    for word in wineo_l10n::with_language("en-x-pseudo", shown) {
+        assert!(word.starts_with('['), "{word}");
+    }
+    assert_eq!(origin_word(HeroicOrigin::Flatpak), "Flatpak");
+    assert_eq!(game_word(HeroicGameKind::Windows), "Windows");
+    assert_eq!(runner_word(HeroicRunnerKind::Wine), "Wine");
+    assert_eq!(runner_word(HeroicRunnerKind::Proton), "Proton");
+}

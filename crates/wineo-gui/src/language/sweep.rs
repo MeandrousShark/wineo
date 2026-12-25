@@ -1,6 +1,9 @@
 //! The pseudo sweep's check: under `en-x-pseudo` every message comes out
 //! accented, stretched, and in brackets, so text on screen outside brackets
-//! never went through a catalog.
+//! never went through a catalog, and a plain word inside them is English a
+//! message was handed.
+
+use wineo_l10n::check::without_kinds;
 
 /// Text that stays as it is in every language, shown whole: the type
 /// specimen beside each theme. The words printed on controller buttons
@@ -51,6 +54,14 @@ pub(crate) fn library() -> Vec<crate::library::Card> {
     cards
 }
 
+/// An error of core's, for a page to show where the test needs one. Its only
+/// data is `ystrad`.
+pub(crate) fn core_failure() -> wineo_core::text::Message {
+    wineo_core::text::Message::top_error(&wineo_core::Error::UnknownEnvironment(
+        "ystrad".to_owned(),
+    ))
+}
+
 /// Names that stay as they are wherever they show: the app's, and those of
 /// stores, emulators, and other programs, as stores' names from core do.
 const PRODUCTS: &[&str] = &[
@@ -68,11 +79,9 @@ const PRODUCTS: &[&str] = &[
     "Azahar",
 ];
 
-/// Each of `texts` that shows words outside a catalog's brackets. `data` is
-/// what the fixture supplied, like game titles, environment names, tags,
-/// and paths, which show as typed in every language; each is taken out
-/// wherever it appears before looking for words.
-pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
+/// What stays as it is wherever it shows: what the test supplied, names,
+/// and wineo's version.
+fn names<'a>(data: &[&'a str]) -> Vec<&'a str> {
     let mut data = data.to_vec();
     data.extend(PRODUCTS);
     data.extend(wineo_core::source::Store::ALL.map(wineo_core::source::Store::label));
@@ -82,24 +91,36 @@ pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
     // Each language is named in itself, the way the Language picker lists
     // it.
     data.extend(wineo_l10n::listed().map(|language| language.name));
+    data
+}
+
+/// Each of `texts` that shows words outside a catalog's brackets. `data` is
+/// what the fixture supplied, like game titles, environment names, tags,
+/// and paths, which show as typed in every language; each is taken out
+/// wherever it appears before looking for words.
+pub(crate) fn unbracketed(texts: &[String], data: &[&str]) -> Vec<String> {
+    let data = names(data);
     texts
         .iter()
         .filter(|text| !KEPT.contains(&text.trim()) && !is_color(text))
         .filter(|text| !clamped_data(text, &data))
-        .filter(|text| has_words(&outside(&without(text, &data))))
+        .filter(|text| has_words(&outside(&without_kinds(&without(text, &data)))))
         .cloned()
         .collect()
 }
 
 /// Whether `text` has a word the pseudo-locale left alone that isn't in
-/// `data` or a product's name.
+/// `data`, a name, or of a kind no language changes.
 fn unaccented(text: &str, data: &[&str]) -> bool {
-    let known: Vec<&str> = data.iter().chain(PRODUCTS).copied().collect();
-    let plain = |c: char| {
-        if c.is_ascii_alphabetic() { c } else { ' ' }
-    };
+    let data = names(data);
+    let plain = |text: String| text.replace(|c: char| !c.is_ascii_alphabetic(), " ");
     !KEPT.contains(&text.trim())
-        && has_words(&without(text, &known).chars().map(plain).collect::<String>())
+        && !is_color(text)
+        && !clamped_data(text, &data)
+        // Either order may split a path the other takes whole: a name in the
+        // middle of it, or a space.
+        && has_words(&plain(without_kinds(&without(text, &data))))
+        && has_words(&plain(without(&without_kinds(text), &data)))
 }
 
 /// A color as `#rrggbb`, which reads the same in every language.
@@ -108,17 +129,10 @@ fn is_color(text: &str) -> bool {
         .is_some_and(|hex| hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-/// Collects what each place shows outside brackets, so one run names every
-/// miss at once.
+/// Collects what each place shows that no catalog worded, so one run names
+/// every miss at once.
 pub(crate) struct Sweep {
     misses: Vec<String>,
-    /// Core-composed values: review value cells, progress lines, and the
-    /// like, which core words in English this plan. Each passes only as a
-    /// whole text of its own, never as part of another, so one can't
-    /// excuse a label beside it.
-    core: Vec<String>,
-    /// Whether words inside brackets count too: see `inside_brackets`.
-    inside: bool,
 }
 
 impl Default for Sweep {
@@ -127,58 +141,30 @@ impl Default for Sweep {
     fn default() -> Self {
         let _ = crate::ui::take_noted();
         let _ = crate::ui::take_glyphs();
-        Self {
-            misses: Vec::new(),
-            core: Vec::new(),
-            inside: false,
-        }
+        Self { misses: Vec::new() }
     }
 }
 
 impl Sweep {
-    /// Allows `values`, which core composed, as whole texts. Take them from
-    /// the core call that makes them, never write them out. A value that
-    /// reads as one of the app's own en-US messages is refused, so a label
-    /// like "Galaxy" can't pass as core's.
     #[track_caller]
-    pub(crate) fn core_composed<T: ToString>(&mut self, values: impl IntoIterator<Item = T>) {
-        let messages = plain_messages();
-        for value in values {
-            let value = value.to_string();
-            assert!(
-                !messages.iter().any(|message| message == value.trim()),
-                "{value:?} is the app's own en-US message, not a core-composed value"
-            );
-            self.core.push(value);
-        }
-    }
-
-    /// Looks inside brackets as well, where a message's own words are all
-    /// accented, so core's English in a sentence of the app's is a miss.
-    /// What a view passes to its messages has to be in `data` then.
-    pub(crate) fn inside_brackets(mut self) -> Self {
-        self.inside = true;
-        self
-    }
-
     fn note(&mut self, place: &str, texts: &[String], data: &[&str]) {
-        let texts: Vec<String> = texts
-            .iter()
-            .filter(|text| !self.core.iter().any(|value| value.trim() == text.trim()))
-            .cloned()
-            .collect();
-        for text in unbracketed(&texts, data) {
+        for item in data {
+            assert!(
+                !is_message(item),
+                "{place}: {item:?} is a message of wineo's, not the test's data"
+            );
+        }
+        for text in unbracketed(texts, data) {
             self.misses.push(format!("{place}: {text:?}"));
         }
-        if self.inside {
-            for text in texts.iter().filter(|text| unaccented(text, data)) {
-                self.misses.push(format!("{place}, inside: {text:?}"));
-            }
+        for text in texts.iter().filter(|text| unaccented(text, data)) {
+            self.misses.push(format!("{place}, inside: {text:?}"));
         }
     }
 
-    /// Lays `element` out in `size` and notes what it shows outside
-    /// brackets, besides `data`.
+    /// Lays `element` out in `size` and notes the words it shows that no
+    /// catalog accented, besides `data`.
+    #[track_caller]
     pub(crate) fn look<M>(
         &mut self,
         place: &str,
@@ -201,8 +187,9 @@ impl Sweep {
         self.note(place, &texts, data);
     }
 
-    /// Notes what `labels` show outside brackets, besides `data`, for
-    /// labels a test makes itself, like a pick list type's `Display`.
+    /// `look` for labels a test makes itself, like a pick list type's
+    /// `Display`.
+    #[track_caller]
     pub(crate) fn labels(&mut self, place: &str, labels: &[String], data: &[&str]) {
         self.note(place, labels, data);
     }
@@ -217,39 +204,10 @@ impl Sweep {
     }
 }
 
-/// The app's en-US messages that are plain text, with no placeable or
-/// attribute, as they read on screen: a multi-line one's indented lines
-/// joined with newlines.
-fn plain_messages() -> Vec<String> {
-    let mut found = Vec::new();
-    for catalog in crate::language::CATALOGS
-        .iter()
-        .filter(|catalog| catalog.tag == "en-US")
-    {
-        let mut lines = catalog.source.lines().peekable();
-        while let Some(line) = lines.next() {
-            let Some((id, first)) = line.split_once(" =") else {
-                continue;
-            };
-            if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-                continue;
-            }
-            let mut parts: Vec<&str> = [first.trim()]
-                .into_iter()
-                .filter(|part| !part.is_empty())
-                .collect();
-            let mut attribute = false;
-            while let Some(next) = lines.next_if(|next| next.starts_with(' ')) {
-                attribute |= next.trim_start().starts_with('.');
-                parts.push(next.trim());
-            }
-            let value = parts.join("\n");
-            if !attribute && !value.is_empty() && !value.contains('{') {
-                found.push(value);
-            }
-        }
-    }
-    found
+/// Whether `item` reads as a message of the app's or of core's.
+fn is_message(item: &str) -> bool {
+    let catalogs = [crate::language::CATALOGS, wineo_core::text::CATALOGS].concat();
+    wineo_l10n::check::is_message(item, &catalogs)
 }
 
 /// `text` with every bracketed run taken out, nested ones included.
@@ -417,48 +375,86 @@ mod tests {
     }
 
     #[test]
-    fn a_word_inside_brackets_counts_when_asked() {
+    fn a_word_inside_brackets_counts() {
         let texts = ["[Þļåý hades~~]", "[Þļåý ~: [Ŀöåð hades] theirs]"].map(str::to_owned);
         let mut sweep = Sweep::default();
-        sweep.labels("a row", &texts, &["hades"]);
-        assert_eq!(sweep.misses, Vec::<String>::new());
-        let mut sweep = Sweep::default().inside_brackets();
         sweep.labels("a row", &texts, &["hades"]);
         assert_eq!(
             sweep.misses,
             ["a row, inside: \"[Þļåý ~: [Ŀöåð hades] theirs]\""]
         );
-        let mut sweep = Sweep::default().inside_brackets();
+        let mut sweep = Sweep::default();
         sweep.labels("a row", &texts, &["hades", "theirs"]);
         assert_eq!(sweep.misses, Vec::<String>::new());
     }
 
+    /// The same English passed to a real message, and what a message may
+    /// be handed: a name from the fixture, and a path, an address, a size,
+    /// and a placeholder by their form.
     #[test]
-    fn a_core_composed_value_passes_only_as_a_whole_text() {
-        let mut sweep = Sweep::default();
-        sweep.core_composed(["about 7 MiB (an estimate)".to_owned()]);
-        let texts = [
-            "about 7 MiB (an estimate)",
-            "Unpacked: about 7 MiB (an estimate)",
-        ]
-        .map(str::to_owned);
-        sweep.labels("a review", &texts, &[]);
-        assert_eq!(
-            sweep.misses,
-            ["a review: \"Unpacked: about 7 MiB (an estimate)\""]
-        );
+    fn an_english_argument_is_caught_and_outside_text_isnt() {
+        let said = |reason: &str| {
+            wineo_l10n::with_language("en-x-pseudo", || [tr!("toast-warning", warning = reason)])
+        };
+        let misses = |reason: &str| {
+            let mut sweep = Sweep::default();
+            sweep.labels("a toast", &said(reason), &["ystrad"]);
+            sweep.misses.len()
+        };
+        for planted in [
+            "canceled",
+            "the save failed",
+            "ystrad is busy",
+            "42 files",
+            "/tmp/game is gone",
+            "MiB",
+            "{rom} is missing",
+            "and/or",
+        ] {
+            assert_eq!(misses(planted), 1, "{planted}");
+        }
+        for outside in [
+            "ystrad",
+            "/tmp/game",
+            "(~/Games/prefix)",
+            "https://example.com/key.",
+            "7 MiB / 1.5 GiB",
+            "{rom}",
+            "Steam",
+        ] {
+            assert_eq!(misses(outside), 0, "{outside}");
+        }
+        let core = wineo_l10n::with_language("en-x-pseudo", || {
+            tr!(
+                "toast-warning",
+                warning = crate::language::message(&wineo_core::text::listed(&[]).into()).whole()
+            )
+        });
+        assert!(!unaccented(&core, &[]), "{core}");
     }
 
     #[test]
-    #[should_panic(expected = "the app's own en-US message")]
-    fn a_core_composed_value_cant_be_an_app_message() {
-        Sweep::default().core_composed([crate::language::tr!("tray-quit")]);
+    fn wineos_own_sentences_arent_a_tests_data() {
+        assert!(is_message(
+            &crate::language::tr!("remove-explain").replace('\n', " ")
+        ));
+        let gone = wineo_core::Error::UnknownEnvironment("ystrad".to_owned()).to_string();
+        assert!(is_message(&gone), "{gone}");
+        for name in [
+            "Disco Elysium",
+            "Grand Theft Auto IV: The Complete Edition",
+            "Quit",
+            "~/Games/Offline Game",
+        ] {
+            assert!(!is_message(name), "{name}");
+        }
     }
 
     #[test]
-    #[should_panic(expected = "the app's own en-US message")]
-    fn a_core_composed_value_cant_be_a_multi_line_app_message() {
-        Sweep::default().core_composed([crate::language::tr!("remove-explain")]);
+    #[should_panic(expected = "a message of wineo's")]
+    fn a_core_sentence_cant_be_let_through() {
+        let gone = wineo_core::Error::UnknownEnvironment("ystrad".to_owned()).to_string();
+        Sweep::default().labels("a page", &[], &[&gone]);
     }
 
     #[test]
