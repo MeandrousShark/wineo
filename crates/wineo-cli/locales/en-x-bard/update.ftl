@@ -116,13 +116,12 @@ update-builds-column-build = BUILD
 update-builds-column-version = VERSION
 update-builds-column-published = PUBLISHED
 update-builds-default-branch = customary
-# What a build is, after its row. They're joined with the last of these.
+# What a build is, after its row, in a list.
 update-builds-mark-installed = installed
 update-builds-mark-latest = newest
 update-builds-mark-pinned = held fast
 update-builds-mark-followed = followed
 update-builds-mark-private = private
-update-builds-mark-separator = { ", " }
 update-builds-private = GOG also hath private branches. Name one with --branch NAME.
 
 ## GOG logins and unfinished installs.

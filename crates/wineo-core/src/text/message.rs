@@ -141,6 +141,14 @@ impl Worded {
         self
     }
 
+    /// With paths in the home folder as `~`, all but what comes last.
+    /// Through `inside`, a changed path would read as the text left out, and
+    /// an excerpt already in it would be shown again.
+    pub fn contracted(mut self, paths: &Paths) -> Self {
+        self.text = paths.contract_text(&self.text);
+        self
+    }
+
     /// Each on a line of its own, with every excerpt after them all.
     pub fn lines(lines: impl IntoIterator<Item = Self>) -> Self {
         let (mut texts, mut excerpts, mut held) = (Vec::new(), Vec::new(), Vec::new());

@@ -212,14 +212,15 @@ fn builds_marks_are_in_the_language_in_effect() {
         .output()
         .unwrap();
     assert_success(&out);
+    // The pseudo-locale puts brackets of its own around the shared comma.
     let marks = shown(|| {
-        [
+        format!(
+            "{}[, ]{}",
             wineo_l10n::tr!("update-builds-mark-installed"),
-            wineo_l10n::tr!("update-builds-mark-latest"),
-        ]
-        .join(&wineo_l10n::tr!("update-builds-mark-separator"))
+            wineo_l10n::tr!("update-builds-mark-latest")
+        )
     });
-    assert_ne!(marks, "installed, latest");
+    assert!(!marks.contains("installed"), "{marks}");
     assert!(
         stdout(&out).contains(&marks),
         "{marks:?} in {}",

@@ -147,6 +147,29 @@ fn the_toast_ends_with_notes_that_couldnt_be_saved() {
     assert_eq!(text.matches("last").count(), 1, "{text}");
 }
 
+/// Contracting a path changes the sentence but not whether it still holds the
+/// notes, so they come once whether it's worded or stays English.
+#[test]
+fn contracting_a_path_never_repeats_notes_that_couldnt_be_saved() {
+    let warning = restore_warning().remove(0);
+    let paths =
+        wineo_core::paths::Paths::from_lookup(|key| (key == "HOME").then(|| "/home/ann".into()))
+            .unwrap();
+    let saying = Saying::from(warning)
+        .framed(|text| format!("In /home/ann/a: {text}"))
+        .contracted(&paths);
+    const MISSING: &str = "core-library-restore-notes-here =\n    .gone = x";
+    let shown = [
+        saying.whole(),
+        with_catalog(PSEUDO, MISSING, || saying.whole()),
+        with_language(PSEUDO, || saying.whole()),
+    ];
+    for text in shown {
+        assert!(text.starts_with("In ~/a: "), "{text}");
+        assert_eq!(text.matches("last").count(), 1, "{text}");
+    }
+}
+
 /// However a warning is put together with the app's own words, its notes come
 /// once, after all of them, and its words are in the language it's drawn in.
 #[test]

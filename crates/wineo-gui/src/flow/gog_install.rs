@@ -42,7 +42,7 @@ use wineo_core::supervisor::{Notice, Watched};
 use wineo_core::targets::{self, Batch, Spec, Written};
 
 use super::frame;
-use super::gog::{Extras, import_extras};
+use super::gog::{Extras, adding_extras, entries_failed, import_extras};
 use super::gog_update::{
     PROGRESS_INTERVAL, logged_out, partway, setup_window_buttons, setup_window_question,
 };
@@ -737,7 +737,7 @@ impl Install {
                         tr!(
                             "gog-setup-stopped-early",
                             label = label,
-                            hint = hint.as_str()
+                            hint = hint.whole()
                         )
                     })
                 }));
@@ -1216,11 +1216,12 @@ fn review_notes(plan: &Plan) -> Vec<CoreMessage> {
 
 /// How to finish an install that stopped: from the library once its
 /// environment exists, else by installing it again.
-fn finish_hint(paths: &Paths, name: &str) -> String {
+fn finish_hint(paths: &Paths, name: &str) -> Saying {
     if !name.is_empty() && paths.environment_config(name).exists() {
-        tr!("store-finish-install-library", name = name)
+        let name = name.to_owned();
+        Saying::said(move || tr!("store-finish-install-library", name = name.as_str()))
     } else {
-        tr!("store-finish-install-again")
+        Saying::said(|| tr!("store-finish-install-again"))
     }
 }
 
@@ -1326,13 +1327,9 @@ pub(crate) fn prepare_known(
     let journaled = update::journal_for(paths, &name, Some(offer.gog_id)).is_some();
     if token.is_canceled() {
         return Err(if journaled {
-            tr!(
-                "store-install-interrupted",
-                hint = finish_hint(paths, &name)
-            )
-            .into()
+            interrupted(finish_hint(paths, &name))
         } else {
-            canceled().into()
+            Saying::said(canceled)
         });
     }
     // The failure of a plan that left an unfinished install ends with how
@@ -1387,7 +1384,7 @@ pub(crate) fn install_with(
 ) -> Result<Done, Failure> {
     let mut session = Session::open(paths, keyring, client)
         .map_err(|error| Failure::new(Saying::top(&error)))?
-        .ok_or_else(|| Failure::new(logged_out()))?;
+        .ok_or_else(|| Failure::new(Saying::said(logged_out)))?;
     let labels = names.product_labels();
     let say = std::cell::RefCell::new(&mut say);
     let library_warnings = std::cell::RefCell::new(Vec::new());
@@ -1473,16 +1470,19 @@ fn event_line(event: WindowsEvent, labels: &HashMap<u64, CoreText>) -> Option<Sa
             }))
         }
         WindowsEvent::Create(CreateEvent::BuildingPrefix { dir, .. }) => {
-            Some(tr!("flows-building-prefix", path = dir.display().to_string()).into())
+            let path = dir.display().to_string();
+            Some(Saying::said(move || {
+                tr!("flows-building-prefix", path = path.as_str())
+            }))
         }
-        WindowsEvent::Create(CreateEvent::Fetching { build }) => {
-            Some(tr!("store-downloading-build", build = build).into())
-        }
+        WindowsEvent::Create(CreateEvent::Fetching { build }) => Some(Saying::said(move || {
+            tr!("store-downloading-build", build = build.as_str())
+        })),
         WindowsEvent::Watched(Watched::Notice(Notice::Stopping)) => {
-            Some(tr!("flows-canceling-installer").into())
+            Some(Saying::said(|| tr!("flows-canceling-installer")))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Killing)) => {
-            Some(tr!("flows-force-stopping-installer").into())
+            Some(Saying::said(|| tr!("flows-force-stopping-installer")))
         }
         WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))) => {
             let error = Saying::top(&error);
@@ -1500,8 +1500,13 @@ fn event_line(event: WindowsEvent, labels: &HashMap<u64, CoreText>) -> Option<Sa
 fn product_label(labels: &HashMap<u64, CoreText>, id: u64) -> Saying {
     match labels.get(&id) {
         Some(label) => label.clone().into(),
-        None => Saying::made(move || tr!("gog-product-label", id = id).into()),
+        None => Saying::said(move || tr!("gog-product-label", id = id)),
     }
+}
+
+/// A canceled install that left something to finish.
+fn interrupted(hint: Saying) -> Saying {
+    Saying::said(move || tr!("store-install-interrupted", hint = hint.whole()))
 }
 
 /// How an install that didn't finish left things.
@@ -1515,16 +1520,19 @@ fn failure(
     let hint = || finish_hint(paths, name);
     if let Some(UpdateError::Canceled { journal }) = error.downcast_ref() {
         return Failure::new(if *journal {
-            tr!("store-install-interrupted", hint = hint())
+            interrupted(hint())
         } else {
-            canceled()
+            Saying::said(canceled)
         });
     }
     match error.downcast_ref::<SetupError>() {
         // The game's own installer was canceled before it changed anything,
         // but the install it belongs to is still there to finish.
         Some(SetupError::Canceled { .. }) => {
-            Failure::new(tr!("gog-install-canceled-hint", hint = hint()))
+            let hint = hint();
+            Failure::new(Saying::said(move || {
+                tr!("gog-install-canceled-hint", hint = hint.whole())
+            }))
         }
         Some(SetupError::NotStarted {
             product,
@@ -1541,7 +1549,7 @@ fn failure(
                             "gog-installer-stopped-early",
                             label = label,
                             code = code.as_str(),
-                            hint = hint.as_str()
+                            hint = hint.whole()
                         )
                     })
                 }),
@@ -1569,7 +1577,7 @@ fn failure(
                             title = title.as_str(),
                             label = crate::language::text(&label),
                             detail = detail,
-                            hint = hint.as_str()
+                            hint = hint.whole()
                         )
                     })
                 }))
@@ -1651,23 +1659,21 @@ fn finish(
     let global = GlobalConfig::load(paths);
     match &global {
         Ok(global) if !token.is_canceled() => {
-            say(tr!("gog-adding-extras", title = title.as_str()).into());
+            say(adding_extras(&title));
             let added = extras(paths, global, &name, installed.gog_id, &title, token);
             done.lines.extend(added.lines);
             done.warnings.extend(added.notes);
         }
-        Ok(_) => done.warnings.push(tr!("gog-skipped-canceled").into()),
+        Ok(_) => done
+            .warnings
+            .push(Saying::said(|| tr!("gog-skipped-canceled"))),
         Err(error) => done.warnings.push(Saying::top(error)),
     }
     // Last, so a new icon is in the entries.
     if desktop::supported(paths).is_ok()
         && let Err(error) = desktop::apply(paths, &name, false)
     {
-        done.warnings.push(
-            crate::language::top(&error)
-                .within(|error| tr!("store-desktop-entries-failed", error = error))
-                .into(),
-        );
+        done.warnings.push(entries_failed(Saying::top(&error)));
     }
     if plan.platform() == Platform::Windows && installed.target.is_none() {
         done.programs = programs_to_pick(paths, &name, &installed.folder);
@@ -2082,6 +2088,55 @@ pub(super) mod tests {
         assert!(page.ready());
         fits(&page, &[(280.0, 240.0), (900.0, 720.0)]);
         set_graphical_session(None);
+    }
+
+    /// Made on a worker that spoke Pirate, then drawn there and in English.
+    #[test]
+    fn a_partway_installs_hint_follows_the_language_and_comes_once() {
+        let world = World::new();
+        set_graphical_session(Some(true));
+        world.disco("1", &world.fails_once(4), true);
+        let failure = wineo_l10n::with_language("en-x-pirate", || {
+            world.installed(&disco(), &inno()).unwrap_err()
+        });
+        set_graphical_session(None);
+        let hint = || tr!("store-finish-install-library", name = "disco-elysium");
+        let pirate = wineo_l10n::with_language("en-x-pirate", || {
+            let shown = failure.message.whole();
+            assert_eq!(shown.matches(&hint()).count(), 1, "{shown}");
+            hint()
+        });
+        let english = failure.message.whole();
+        assert_eq!(
+            english,
+            "Disco Elysium's installer stopped partway (exit code 4). Use Finish install on disco-elysium in the library."
+        );
+        assert!(!english.contains(&pirate));
+    }
+
+    /// Every line the worker words itself, not only core's.
+    #[test]
+    fn the_workers_own_lines_are_worded_when_theyre_drawn() {
+        let labels = HashMap::new();
+        let events = [
+            WindowsEvent::Create(CreateEvent::Fetching {
+                build: "dxvk-2.7".to_owned(),
+            }),
+            WindowsEvent::Watched(Watched::Notice(Notice::Stopping)),
+            WindowsEvent::Watched(Watched::Notice(Notice::Killing)),
+        ];
+        let mut lines: Vec<Saying> = events
+            .into_iter()
+            .map(|event| event_line(event, &labels).unwrap())
+            .collect();
+        lines.push(adding_extras("RimWorld"));
+        lines.push(entries_failed("full".into()));
+        for line in lines {
+            let english = line.whole();
+            let shown = wineo_l10n::with_language("en-x-pseudo", || line.whole());
+            assert!(shown.starts_with('['), "{shown}");
+            assert_ne!(shown, english);
+        }
     }
 
     #[test]
