@@ -23,7 +23,7 @@ pub use languages::{EN_US, Language, find, listed};
 pub use messages::Messages;
 pub use negotiate::{matching, resolve};
 
-pub use fluent_bundle::FluentArgs;
+pub use fluent_bundle::{FluentArgs, FluentValue};
 
 use bundles::Bundles;
 use languages::LANGUAGES;

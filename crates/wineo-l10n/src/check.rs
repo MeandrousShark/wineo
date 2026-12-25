@@ -388,6 +388,72 @@ fn allowed_site(line: &str) -> Option<(&str, &str)> {
     Some((&line[..=close], why))
 }
 
+/// No non-test `.rs` file under `sources` makes a plain string of an error
+/// or a core message, which would stay English in every language, except
+/// where `allowed` lists it. That's a `.to_string()`, a `{}` or `{:#}` in any
+/// macro, `error::chain`, and `one_line`, inside `tr!`'s arguments too.
+///
+/// Source has no types to go by, so an error is told by how it's written: a
+/// name like `error` or `warning`, a method like `.message()`, or an error
+/// type's own variant. One under any other name isn't seen.
+///
+/// `allowed` has one site a line, the code in backticks, like
+/// ``commands/list.rs: `error.to_string()`: for JSON``, with the rules
+/// `comparisons` has for its list.
+pub fn flattened(sources: &[&Path], allowed: &str) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    let mut listed = BTreeMap::new();
+    for line in allowed.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        match line.rsplit_once("`: ") {
+            Some((site, why)) if site.contains(": `") && !why.trim().is_empty() => {
+                listed.insert(format!("{site}`"), false);
+            }
+            _ => problems.push(format!("allowlist: {line} needs a site and a reason")),
+        }
+    }
+    for (file, scan) in &scanned {
+        let shown = sources
+            .iter()
+            .find_map(|source| file.strip_prefix(source).ok())
+            .unwrap_or(file);
+        for (line, code) in &scan.flattened {
+            let site = format!("{}: `{code}`", shown.display());
+            match listed.get_mut(&site) {
+                Some(found) => *found = true,
+                None => problems.push(format!(
+                    "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
+                    file.display()
+                )),
+            }
+        }
+    }
+    for (site, found) in listed {
+        if !found {
+            problems.push(format!("allowlist: {site} isn't in the source any more"));
+        }
+    }
+    problems
+}
+
+/// Every message core makes in the non-test `.rs` files under `sources` is
+/// made by `text!` or `fail!`, which `texts` checks: nothing outside their
+/// definitions calls `Text::new`.
+pub fn untold_texts(sources: &[&Path]) -> Vec<String> {
+    let (mut problems, scanned) = live_scans(sources);
+    for (file, scan) in &scanned {
+        for line in &scan.made {
+            problems.push(format!(
+                "{}:{line}: calls Text::new; use text!, which the checks read",
+                file.display()
+            ));
+        }
+    }
+    problems
+}
+
 /// Every non-test view under `sources` builds tooltips, text inputs, and
 /// pick lists through the wrappers in `wrappers` (a file relative to its
 /// source), which note their text for the pseudo sweep: none imports or
@@ -536,6 +602,10 @@ struct Scan {
     /// Uses of iced's tooltip, text input, or pick list, or a pick list's
     /// placeholder, that skip the noting wrappers: line and what.
     widgets: Vec<(usize, String)>,
+    /// Errors made into plain strings: line and the code that does it.
+    flattened: Vec<(usize, String)>,
+    /// Lines that name `Text::new` outside the macros that check it.
+    made: Vec<usize>,
 }
 
 impl Scan {
@@ -551,6 +621,55 @@ impl Scan {
             mods: Vec::new(),
             comparisons: Vec::new(),
             widgets: Vec::new(),
+            flattened: Vec::new(),
+            made: Vec::new(),
+        }
+    }
+
+    fn flatten(&mut self, line: usize, code: String) {
+        if !self.test {
+            self.flattened.push((line, code));
+        }
+    }
+
+    /// Notes each error a macro formats: `arguments` are all of its own, with
+    /// the format string among them.
+    fn formats(&mut self, arguments: &[syn::Expr]) {
+        let Some((at, format)) = arguments.iter().enumerate().find_map(|(at, argument)| {
+            let syn::Expr::Lit(syn::ExprLit {
+                lit: syn::Lit::Str(format),
+                ..
+            }) = argument
+            else {
+                return None;
+            };
+            Some((at, format))
+        }) else {
+            return;
+        };
+        let given = &arguments[at + 1..];
+        let line = format.span().start().line;
+        for (named, whole) in placeholders(&format.value()) {
+            let value = match &named {
+                Placed::Name(name) => given.iter().find_map(|argument| match argument {
+                    syn::Expr::Assign(pair) if code_of(&pair.left) == *name => Some(&*pair.right),
+                    _ => None,
+                }),
+                Placed::At(at) => given.get(*at),
+            };
+            let told = match (&named, value) {
+                (_, Some(value)) => whole || says_an_error(value),
+                (Placed::Name(name), None) => whole || is_error_name(name),
+                (Placed::At(_), None) => false,
+            };
+            if told {
+                let name = match (value, &named) {
+                    (Some(value), _) => code_of(value),
+                    (None, Placed::Name(name)) => name.clone(),
+                    (None, Placed::At(_)) => continue,
+                };
+                self.flatten(line, format!("{{{name}{}}}", if whole { ":#" } else { "" }));
+            }
         }
     }
 
@@ -801,6 +920,11 @@ impl<'ast> Visit<'ast> for Scan {
         if let Ok((arguments, pattern)) = arguments {
             let mut inner = Scan::new(&self.file);
             inner.test = self.test;
+            if !mac.path.segments.last().is_some_and(|name| {
+                name.ident == "tr" || name.ident == "text" || name.ident == "fail"
+            }) {
+                inner.formats(&arguments);
+            }
             for argument in &arguments {
                 inner.visit_expr(argument);
             }
@@ -809,6 +933,8 @@ impl<'ast> Visit<'ast> for Scan {
             }
             self.comparisons.append(&mut inner.comparisons);
             self.widgets.append(&mut inner.widgets);
+            self.flattened.append(&mut inner.flattened);
+            self.made.append(&mut inner.made);
         }
     }
 
@@ -838,6 +964,12 @@ impl<'ast> Visit<'ast> for Scan {
             "eq_ignore_ascii_case",
         ];
         let name = call.method.to_string();
+        if name == "to_string" && says_an_error(&call.receiver) {
+            self.flatten(
+                call.method.span().start().line,
+                format!("{}.to_string()", code_of(&call.receiver)),
+            );
+        }
         // Either side: `text.eq("Saved")` or `"Saved".eq(text)`.
         if let Some(method) = METHODS.iter().find(|method| **method == name)
             && let Some(literal) = call
@@ -886,6 +1018,11 @@ impl<'ast> Visit<'ast> for Scan {
         for (line, path) in found {
             self.widget(line, format!("imports {path}"));
         }
+        let mut found = Vec::new();
+        flattening_imports(&item.tree, "", &mut found);
+        for (line, path) in found {
+            self.flatten(line, path);
+        }
         syn::visit::visit_item_use(self, item);
     }
 
@@ -897,20 +1034,166 @@ impl<'ast> Visit<'ast> for Scan {
             .map(|segment| segment.ident.to_string())
             .collect();
         let named = |at: usize| names[names.len() - at].as_str();
+        // Called or handed to `map`, on whatever it's given.
+        let flattens = match names.last().map(String::as_str) {
+            Some("one_line" | "chain") => names.len() >= 2 && named(2) == "error",
+            // Not `serde_json::to_string` and its like.
+            Some("to_string") => {
+                names.len() >= 2
+                    && (["ToString", "Message", "CoreMessage", "Text"].contains(&named(2))
+                        || named(2).ends_with("Error"))
+            }
+            _ => false,
+        };
+        if flattens {
+            self.flatten(line_of_path(&path.path), names.join("::"));
+        }
+        if names.len() >= 2 && named(2) == "Text" && named(1) == "new" && !self.test {
+            self.made.push(line_of_path(&path.path));
+        }
         // `widget::tooltip(..)`, or the widget's own `Tooltip::new(..)`.
         if names.len() >= 2
             && ((named(2) == "widget" && is_wrapped(named(1)))
                 || (matches!(named(2), "Tooltip" | "TextInput" | "PickList") && named(1) == "new"))
         {
-            let line = path
-                .path
-                .segments
-                .first()
-                .map_or(0, |segment| segment.ident.span().start().line);
+            let line = line_of_path(&path.path);
             self.widget(line, format!("calls {}", names.join("::")));
         }
         syn::visit::visit_expr_path(self, path);
     }
+}
+
+/// `error::one_line` and `error::chain` among what `tree` imports from `from`,
+/// with their lines, since a call by the bare name could be anything's.
+fn flattening_imports(tree: &syn::UseTree, from: &str, found: &mut Vec<(usize, String)>) {
+    match tree {
+        syn::UseTree::Path(path) => {
+            flattening_imports(&path.tree, &path.ident.to_string(), found);
+        }
+        syn::UseTree::Group(group) => {
+            for tree in &group.items {
+                flattening_imports(tree, from, found);
+            }
+        }
+        syn::UseTree::Name(syn::UseName { ident })
+        | syn::UseTree::Rename(syn::UseRename { ident, .. })
+            if from == "error" && (ident == "one_line" || ident == "chain") =>
+        {
+            found.push((ident.span().start().line, format!("error::{ident}")));
+        }
+        _ => {}
+    }
+}
+
+fn line_of_path(path: &syn::Path) -> usize {
+    path.segments
+        .first()
+        .map_or(0, |segment| segment.ident.span().start().line)
+}
+
+/// `expr` as code on one line.
+fn code_of(expr: &syn::Expr) -> String {
+    use syn::spanned::Spanned;
+    let mut code = String::new();
+    for word in expr
+        .span()
+        .source_text()
+        .unwrap_or_default()
+        .split_whitespace()
+    {
+        let wordy = |c: char| c.is_alphanumeric() || c == '_';
+        if code.ends_with([',', '=']) || (code.ends_with(wordy) && word.starts_with(wordy)) {
+            code.push(' ');
+        }
+        code.push_str(word);
+    }
+    code
+}
+
+/// What a format string's `{..}` stands for.
+enum Placed {
+    Name(String),
+    At(usize),
+}
+
+/// Each `{..}` in `format` that isn't for debugging, and whether it's `{:#}`.
+fn placeholders(format: &str) -> Vec<(Placed, bool)> {
+    let mut found = Vec::new();
+    let mut next = 0;
+    let format = format.replace("{{", "").replace("}}", "");
+    for rest in format.split('{').skip(1) {
+        let Some((inside, _)) = rest.split_once('}') else {
+            continue;
+        };
+        let (name, spec) = inside.split_once(':').unwrap_or((inside, ""));
+        let name = name.trim();
+        let placed = if name.is_empty() {
+            next += 1;
+            Placed::At(next - 1)
+        } else if let Ok(at) = name.parse() {
+            Placed::At(at)
+        } else {
+            Placed::Name(name.to_owned())
+        };
+        if !spec.contains('?') {
+            found.push((placed, spec.contains('#')));
+        }
+    }
+    found
+}
+
+/// Whether a value called `name` is an error or a message by how code here
+/// names them.
+fn is_error_name(name: &str) -> bool {
+    const NAMES: [&str; 12] = [
+        "cause", "error", "failure", "message", "note", "notice", "outcome", "problem", "reason",
+        "refused", "warning", "why",
+    ];
+    matches!(name, "e" | "err")
+        || NAMES
+            .iter()
+            .any(|part| name == *part || name.ends_with(&format!("_{part}")))
+}
+
+/// Whether `expr` reads as an error or a message: named like one, got from a
+/// method that gives one, or an error type's own variant.
+fn says_an_error(expr: &syn::Expr) -> bool {
+    match expr {
+        syn::Expr::Path(path) => match path.path.segments.last() {
+            Some(last) if path.path.segments.len() == 1 => is_error_name(&last.ident.to_string()),
+            _ => is_variant(&path.path),
+        },
+        syn::Expr::Field(field) => {
+            matches!(&field.member, syn::Member::Named(name) if is_error_name(&name.to_string()))
+        }
+        syn::Expr::Reference(inner) => says_an_error(&inner.expr),
+        syn::Expr::Paren(inner) => says_an_error(&inner.expr),
+        syn::Expr::Unary(inner) => says_an_error(&inner.expr),
+        syn::Expr::Try(inner) => says_an_error(&inner.expr),
+        syn::Expr::Struct(made) => is_variant(&made.path),
+        syn::Expr::Call(call) => {
+            matches!(&*call.func, syn::Expr::Path(path) if is_variant(&path.path))
+        }
+        syn::Expr::MethodCall(call) => {
+            let name = call.method.to_string();
+            match name.as_str() {
+                "clone" | "as_ref" | "into_inner" => says_an_error(&call.receiver),
+                "describe" | "note_for" | "root_cause" | "summary" | "text" | "unwrap_err" => true,
+                name => is_error_name(name),
+            }
+        }
+        _ => false,
+    }
+}
+
+/// `Error::Busy`, `GalaxyError::NoBuild`.
+fn is_variant(path: &syn::Path) -> bool {
+    let mut names = path
+        .segments
+        .iter()
+        .rev()
+        .map(|name| name.ident.to_string());
+    names.next().is_some() && names.next().is_some_and(|of| of.ends_with("Error"))
 }
 
 /// The expressions in `matches!`'s arguments: what's matched and the

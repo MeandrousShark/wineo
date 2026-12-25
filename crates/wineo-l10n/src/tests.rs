@@ -1282,3 +1282,85 @@ mod tests { #[derive(Error)] struct Test; }
         ]
     );
 }
+
+#[test]
+fn an_error_made_into_a_plain_string_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let source = r#####"
+fn a(error: E) { let _ = error.to_string(); }
+fn b(error: E) { let _ = tr!("id", error = error.to_string()); }
+fn c(error: E) { eprintln!("{error}"); }
+fn d(failed: E) { bail!("no: {failed:#}"); }
+fn e(event: E) { println!("{}: {}", event.name, event.warning); }
+fn f(plan: P) { let _ = plan.pin_note().clone().to_string(); }
+fn g() { let _ = GalaxyError::Unfinished { name: x }.to_string(); }
+fn h(error: E) { let _ = wineo_core::error::chain(&error); }
+fn i(notes: V) { let _ = notes.iter().map(ToString::to_string); }
+fn j(last_error: E) { let _ = column![text(format!("{why}", why = last_error))]; }
+fn k(error: E) { let _ = tr!("id", inner = tr!("id", error = format!("{error:#}"))); }
+fn l(error: E) { let _ = match error { error => &error }.kind.to_string(); }
+use wineo_core::error::{one_line, Error};
+fn m(error: E) { let _ = tr!("id", error = "{error}"); }
+fn n(size: u64, error: E) { let _ = (size.to_string(), format!("{size} {error:?} {{error}}")); }
+fn o(x: X) { let _ = serde_json::to_string(&x); }
+#[cfg(test)]
+fn p(error: E) { let _ = error.to_string(); }
+fn q(reason: R) { let _ = reason.to_string(); }
+fn r(done: D) { let _ = format!("{0} {name}", done.reason, name = done.name); }
+"#####;
+    std::fs::write(src.join("view.rs"), source).unwrap();
+    let allowed = "# a comment\n\nview.rs: `reason.to_string()`: for `--json`\nview.rs: `gone.to_string()`: was here once\nview.rs: `{error}`:\n";
+    let view = src.join("view.rs");
+    let at = |line: usize, code: &str| {
+        format!(
+            "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        check::flattened(&[&src], allowed),
+        [
+            "allowlist: view.rs: `{error}`: needs a site and a reason".to_owned(),
+            at(2, "error.to_string()"),
+            at(3, "error.to_string()"),
+            at(4, "{error}"),
+            at(5, "{failed:#}"),
+            at(6, "{event.warning}"),
+            at(7, "plan.pin_note().clone().to_string()"),
+            at(8, "GalaxyError::Unfinished{name:x}.to_string()"),
+            at(9, "wineo_core::error::chain"),
+            at(10, "ToString::to_string"),
+            at(11, "{last_error}"),
+            at(12, "{error:#}"),
+            at(14, "error::one_line"),
+            at(21, "{done.reason}"),
+            "allowlist: view.rs: `gone.to_string()` isn't in the source any more".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_message_made_outside_its_macros_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let source = r#"
+macro_rules! text { ($id:literal) => { $crate::text::Text::new($id, Vec::new()) }; }
+fn a() { let _ = text!("core-plain"); }
+fn b() { let _ = Text::new("core-plain", Vec::new()); }
+fn c() { let _ = vec![crate::text::Text::new("core-plain", Vec::new())]; }
+fn d() { let _ = ids.map(Text::new); }
+fn e() { let _ = Text::plain("fine"); }
+#[cfg(test)]
+fn f() { let _ = Text::new("core-plain", Vec::new()); }
+"#;
+    let file = root.path().join("lib.rs");
+    std::fs::write(&file, source).unwrap();
+    let at = |line: usize| {
+        format!(
+            "{}:{line}: calls Text::new; use text!, which the checks read",
+            file.display()
+        )
+    };
+    assert_eq!(check::untold_texts(&[root.path()]), [at(4), at(5), at(6)]);
+}
