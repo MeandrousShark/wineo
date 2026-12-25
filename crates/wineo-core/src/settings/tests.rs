@@ -1961,6 +1961,17 @@ fn a_new_emulator_names_every_leftover_setting_to_unset() {
         after,
         "kind = 'native'\nschema_version = 1\n[emulation]\nemulator = \"retroarch\"\nrom = '/r.rvz'\nvsync = true\n"
     );
+    assert_eq!(
+        set_prime(
+            &format!("{PRIME}vsync = true\n"),
+            &[("emulation.emulator", "a\nb")],
+            &[]
+        ),
+        Err(
+            "a\\nb would ignore some of this game's settings. Add --unset emulation.vsync."
+                .to_owned()
+        )
+    );
     // Naming the emulator it has already changes nothing, so it's let be.
     set_prime(
         &text,

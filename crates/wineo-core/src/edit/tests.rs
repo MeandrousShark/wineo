@@ -1084,6 +1084,11 @@ fn a_games_emulator_settings_take_only_their_own_type() {
             "invalid value for `emulation.resolution`: expected a non-negative integer, got `4x`",
         ),
         (
+            "emulation.resolution",
+            "4\n",
+            "invalid value for `emulation.resolution`: expected a non-negative integer, got `4\\n`",
+        ),
+        (
             "emulation.vsync",
             "on",
             "invalid value for `emulation.vsync`: expected `true` or `false`, got `on`",

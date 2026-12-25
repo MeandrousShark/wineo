@@ -6,7 +6,7 @@
 use toml_edit::{DocumentMut, Entry, Item, Table, Value};
 
 use crate::config::Emulation;
-use crate::emulator::{Ignored, Settings};
+use crate::emulator::{Ignored, Settings, one_line};
 use crate::text::{Text, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,7 +211,7 @@ fn set_emulation(root: &mut Table, key: &str, field: &str, raw: &str) -> Result<
         ("resolution", _) => {
             Value::from(raw.parse::<i64>().map_err(|_| EditError::InvalidValue {
                 key: key.to_owned(),
-                reason: text!("core-config-value-count", text = raw),
+                reason: text!("core-config-value-count", text = one_line(raw)),
             })?)
         }
         ("vsync", _) => Value::from(parse_bool(key, raw)?),
@@ -286,7 +286,7 @@ pub(crate) fn check_emulation(
     }
     Err(EditError::Refused(text!(
         "core-config-emulation-leftover",
-        emulator = after.emulator,
+        emulator = one_line(&after.emulator),
         unset = unset.join(" ")
     )))
 }
