@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use toml_edit::{DocumentMut, TableLike, Value};
 
 use crate::art::StagedArt;
@@ -21,7 +21,7 @@ use crate::runtime::Runtime;
 use crate::settings;
 use crate::source::{GAME_TAG, Source};
 use crate::stage::PrefixCopy;
-use crate::text::Message;
+use crate::text::{Message, Say, Text, fail, list, text};
 
 pub use crate::import::Cancelled as Canceled;
 
@@ -36,7 +36,7 @@ pub struct CloneInspection {
     pub targets: Vec<String>,
     pub external_dependencies: Vec<ExternalDependency>,
     pub external_target_paths: Vec<String>,
-    pub changed_settings: Vec<String>,
+    pub changed_settings: Vec<Text>,
     pub literal_source_paths: Vec<String>,
     /// Whether the source has art, which is copied along.
     pub art: bool,
@@ -53,12 +53,12 @@ pub fn inspect(
     destination: Option<&Path>,
 ) -> Result<CloneInspection> {
     if !name::is_valid(new_name) {
-        bail!("invalid environment name `{new_name}`");
+        fail!("core-clone-name-invalid", name = new_name);
     }
     Environment::ensure_exists(paths, source_name)?;
     let source_path = paths.environment_config(source_name);
-    let source_config = fs::read_to_string(&source_path)
-        .with_context(|| format!("failed to read {}", source_path.display()))?;
+    let source_config =
+        fs::read_to_string(&source_path).say(|| text!("core-files-read", path = source_path))?;
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     let wine = config.require_wine(source_name)?;
     let configured_root = paths.config_path(&wine.prefix)?;
@@ -74,7 +74,7 @@ pub fn inspect(
     };
     let prefix = import::inspect_root(&configured_root, runner.as_ref(), wine.arch)?;
     if paths::resolve(&configured_root) != prefix.source_root {
-        bail!("configured prefix root does not match inspected source root");
+        fail!("core-clone-root-mismatch");
     }
     let source_root = prefix.source_root.clone();
     let destination = match destination {
@@ -84,20 +84,14 @@ pub fn inspect(
     paths.check_prefix(&destination)?;
     import::reject_overlapping_paths(&source_root, &destination)?;
     if destination.exists() {
-        bail!(
-            "clone destination already exists: {}",
-            destination.display()
-        );
+        fail!("core-clone-destination-exists", path = destination);
     }
     if paths.environment_config(new_name).exists() {
-        bail!("environment `{new_name}` already exists");
+        fail!("core-error-environment-exists", name = new_name);
     }
     let art = paths.art_dir(new_name);
     if fs::symlink_metadata(&art).is_ok() {
-        bail!(
-            "{} already exists; move it aside if a clone was interrupted",
-            art.display()
-        );
+        fail!("core-clone-art-exists", path = art);
     }
     check_shared_configs(paths, new_name, [&source_root, &destination])?;
     crate::environment::check_destination(paths, new_name, &destination)?;
@@ -106,7 +100,7 @@ pub fn inspect(
     if config.heroic_id.is_some() {
         review
             .changed_settings
-            .insert(1, "heroic_id removed".to_owned());
+            .insert(1, text!("core-clone-heroic-id-removed"));
     }
     let ConfigReview {
         changed_settings,
@@ -124,7 +118,7 @@ pub fn inspect(
     )?;
     let mut changed_settings = changed_settings;
     if game_tag {
-        changed_settings.push(GAME_TAG_ADDED.to_owned());
+        changed_settings.push(game_tag_added());
     }
     Ok(CloneInspection {
         source_name: source_name.to_owned(),
@@ -196,14 +190,11 @@ pub fn execute_reviewed(
         if import::fingerprint_with(&reviewed.source_root, cancel, progress)?
             != reviewed.prefix.fingerprint
         {
-            bail!(
-                "{} changed while it was being copied; try again",
-                reviewed.source_root.display()
-            );
+            fail!("core-import-changed-in-copy", path = reviewed.source_root);
         }
         let text = fs::read_to_string(paths.environment_config(&reviewed.source_name))?;
         if text != reviewed.source_config {
-            bail!("source environment config changed while it was being copied; try again");
+            fail!("core-clone-source-config-changed");
         }
         Ok(())
     })?;
@@ -221,49 +212,35 @@ pub fn execute_reviewed(
     )
     .and_then(StagedArt::publish)
     .map_err(|err| {
-        anyhow!(
-            "{err}; copied prefix remains at {}; move it aside and retry clone, or register it manually",
-            reviewed.destination.display()
+        text!(
+            "core-clone-left-by-art",
+            error = Message::top_error(&err),
+            prefix = reviewed.destination
         )
     })?;
 
     let config_path = paths.environment_config(&reviewed.new_name);
-    let recovery = || match &art {
-        Some(art) => format!(
-            "copied prefix remains at {} and its art at {}; move them aside and retry clone, or register it manually",
-            reviewed.destination.display(),
-            art.display()
-        ),
-        None => format!(
-            "copied prefix remains at {}; move it aside and retry clone, or register it manually",
-            reviewed.destination.display()
-        ),
-    };
+    // What's left for the user to move aside when registering fails.
+    let left = if art.is_some() { "both" } else { "prefix" };
+    let art = paths.art_dir(&reviewed.new_name);
+    let (prefix, config) = (&reviewed.destination, &config_path);
     let _config_lock = locks.config(&config_path).map_err(|err| {
-        anyhow!(
-            "{}; registration could not lock {}: {err}",
-            recovery(),
-            config_path.display()
-        )
+        let error = Message::top_error(&err);
+        text!("core-clone-left-lock", left, prefix, art, config, error)
     })?;
     if config_path.exists() {
-        bail!(
-            "{}; config {} appeared after publication",
-            recovery(),
-            config_path.display()
-        );
+        fail!("core-clone-left-config", left, prefix, art, config);
     }
-    let config = EnvironmentConfig::parse(&config_path, &reviewed.config_text)?;
-    let wine = config.require_wine(&reviewed.new_name)?;
+    let parsed = EnvironmentConfig::parse(&config_path, &reviewed.config_text)?;
+    let wine = parsed.require_wine(&reviewed.new_name)?;
     let _build_guards = build_lock::wine(paths, global, wine)?;
-    import::write_config_once(&config_path, &reviewed.config_text)
-        .map_err(|err| anyhow!("{}; registration failed: {err}", recovery()))?;
+    import::write_config_once(&config_path, &reviewed.config_text).map_err(|err| {
+        let error = Message::top(&err);
+        text!("core-clone-left-unregistered", left, prefix, art, error)
+    })?;
     operation.relabel(Operation::Configure).map_err(|err| {
-        anyhow!(
-            "prefix {} and config {} are ready, but registration could not finish: {err}",
-            reviewed.destination.display(),
-            config_path.display()
-        )
+        let error = Message::top_error(&err);
+        text!("core-clone-unfinished", prefix, config, error)
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
     crate::library_lifecycle::fresh_warning(paths, &reviewed.new_name, |warning| {
@@ -279,21 +256,25 @@ fn ensure_same(expected: &CloneInspection, actual: &CloneInspection) -> Result<(
         || expected.source_root != actual.source_root
         || expected.destination != actual.destination
     {
-        bail!("the reviewed environment changed; inspect it again before cloning");
+        fail!("core-clone-review-changed");
     }
     Ok(())
 }
 
-/// The review's line for a copy of an Epic game. The copy runs the same game
-/// folder as a plain environment, which Epic's login never reaches.
-pub const EPIC_ID_REMOVED: &str = "epic_id removed (the copy starts the game without Epic's login, so only a game that runs offline works from it)";
+/// The review's line for a desktop entry the copy doesn't get.
+fn desktop_disabled(target: &str) -> Text {
+    let setting = format!("targets.{target}.desktop");
+    text!("core-clone-desktop-disabled", setting)
+}
 
 /// The review's line for a copy that was given the `game` tag.
-pub const GAME_TAG_ADDED: &str = "game tag added";
+pub(crate) fn game_tag_added() -> Text {
+    text!("core-clone-game-tag-added")
+}
 
 /// What copying a config changes or leaves pointing elsewhere, for a review.
 pub(crate) struct ConfigReview {
-    pub changed_settings: Vec<String>,
+    pub changed_settings: Vec<Text>,
     pub external_target_paths: Vec<String>,
     pub literal_source_paths: Vec<String>,
 }
@@ -304,13 +285,15 @@ pub(crate) fn review_config(
     config: &EnvironmentConfig,
     source_root: &Path,
 ) -> ConfigReview {
-    let mut changed_settings = vec!["prefix".to_owned()];
+    let mut changed_settings = vec![text!("core-clone-setting", setting = "prefix")];
     // A copy shares the original game folder without owning it.
     if config.gog_id.is_some() {
-        changed_settings.push("gog_id removed".to_owned());
+        changed_settings.push(text!("core-clone-gog-id-removed"));
     }
     if config.epic_id.is_some() {
-        changed_settings.push(EPIC_ID_REMOVED.to_owned());
+        // The copy runs the same game folder as a plain environment, which
+        // Epic's login never reaches.
+        changed_settings.push(text!("core-clone-epic-id-removed"));
     }
     let mut external_target_paths = Vec::new();
     let mut literal_source_paths = Vec::new();
@@ -336,7 +319,7 @@ pub(crate) fn review_config(
             }
         }
         if target.desktop {
-            changed_settings.push(format!("targets.{key}.desktop disabled"));
+            changed_settings.push(desktop_disabled(key));
         }
     }
     ConfigReview {
@@ -374,7 +357,7 @@ pub(crate) fn transform_config(
             let table = targets
                 .get_mut(name)
                 .and_then(|item| item.as_table_like_mut())
-                .ok_or_else(|| anyhow!("target `{name}` has an unsupported TOML shape"))?;
+                .say(|| text!("core-clone-target-shape", name))?;
             for (field, old) in [("exe", Some(&target.exe)), ("cwd", target.cwd.as_ref())] {
                 if let Some(old) = old
                     .map(|old| rebase(from, to, old, source_root, destination))
@@ -417,15 +400,15 @@ pub(crate) fn native_config(
     source: &str,
     config: &EnvironmentConfig,
     keep_heroic_id: bool,
-) -> Result<(Vec<String>, String)> {
+) -> Result<(Vec<Text>, String)> {
     let mut changed = Vec::new();
     let mut doc: DocumentMut = source.parse()?;
     if !keep_heroic_id && doc.as_table_mut().remove("heroic_id").is_some() {
-        changed.push("heroic_id removed".to_owned());
+        changed.push(text!("core-clone-heroic-id-removed"));
     }
     // A copy shares the original game folder without owning it.
     if doc.as_table_mut().remove("gog_id").is_some() {
-        changed.push("gog_id removed".to_owned());
+        changed.push(text!("core-clone-gog-id-removed"));
     }
     if let Some(targets) = doc
         .get_mut("targets")
@@ -438,14 +421,14 @@ pub(crate) fn native_config(
             let table = targets
                 .get_mut(name)
                 .and_then(|item| item.as_table_like_mut())
-                .ok_or_else(|| anyhow!("target `{name}` has an unsupported TOML shape"))?;
+                .say(|| text!("core-clone-target-shape", name))?;
             replace_existing(table, "desktop", Value::from(false))?;
-            changed.push(format!("targets.{name}.desktop disabled"));
+            changed.push(desktop_disabled(name));
         }
     }
     crate::config::stamp_schema(&mut doc);
     if keep_game(&mut doc, config)? {
-        changed.push(GAME_TAG_ADDED.to_owned());
+        changed.push(game_tag_added());
     }
     Ok((changed, doc.to_string()))
 }
@@ -456,7 +439,7 @@ pub struct NativeCloneInspection {
     pub source_name: String,
     pub new_name: String,
     pub targets: Vec<String>,
-    pub changed_settings: Vec<String>,
+    pub changed_settings: Vec<Text>,
     /// Whether the source has art, which is copied along.
     pub art: bool,
     source_config: String,
@@ -470,27 +453,24 @@ pub fn inspect_native(
     new_name: &str,
 ) -> Result<NativeCloneInspection> {
     if !name::is_valid(new_name) {
-        bail!("invalid environment name `{new_name}`");
+        fail!("core-clone-name-invalid", name = new_name);
     }
     Environment::ensure_exists(paths, source_name)?;
     let source_path = paths.environment_config(source_name);
-    let source_config = fs::read_to_string(&source_path)
-        .with_context(|| format!("failed to read {}", source_path.display()))?;
+    let source_config =
+        fs::read_to_string(&source_path).say(|| text!("core-files-read", path = source_path))?;
     let config = EnvironmentConfig::parse(&source_path, &source_config)?;
     match &config.kind {
         Kind::Native => {}
-        Kind::Wine(_) => bail!("{source_name} is not a native environment"),
-        Kind::Proxied(_) => return Err(anyhow!(config.no_prefix(source_name))),
+        Kind::Wine(_) => fail!("core-clone-not-native", name = source_name),
+        Kind::Proxied(_) => return Err(config.no_prefix(source_name).into()),
     }
     if paths.environment_config(new_name).exists() {
-        bail!("environment `{new_name}` already exists");
+        fail!("core-error-environment-exists", name = new_name);
     }
     let art = paths.art_dir(new_name);
     if fs::symlink_metadata(&art).is_ok() {
-        bail!(
-            "{} already exists; move it aside if a clone was interrupted",
-            art.display()
-        );
+        fail!("core-clone-art-exists", path = art);
     }
     let (changed_settings, config_text) = native_config(&source_config, &config, false)?;
     Ok(NativeCloneInspection {
@@ -518,7 +498,7 @@ pub fn execute_native(
     if current.source_config != reviewed.source_config
         || current.config_text != reviewed.config_text
     {
-        bail!("the reviewed environment changed; inspect it again before cloning");
+        fail!("core-clone-review-changed");
     }
     let art = StagedArt::stage(
         &locks,
@@ -529,10 +509,7 @@ pub fn execute_native(
     let config_path = paths.environment_config(&reviewed.new_name);
     let _config_lock = locks.config(&config_path)?;
     import::write_config_once(&config_path, &reviewed.config_text).map_err(|err| match &art {
-        Some(art) => anyhow!(
-            "{err}; its art was copied to {}, move it aside and retry clone",
-            art.display()
-        ),
+        Some(art) => text!("core-clone-left-art", error = Message::top(&err), art).into(),
         None => err,
     })?;
     let environment = Environment::load(paths, &reviewed.new_name)?;
@@ -546,7 +523,7 @@ fn replace_existing(table: &mut dyn TableLike, field: &str, mut new: Value) -> R
     let old = table
         .get_mut(field)
         .and_then(|item| item.as_value_mut())
-        .ok_or_else(|| anyhow!("target field `{field}` is missing or not a value"))?;
+        .say(|| text!("core-clone-target-field", field))?;
     *new.decor_mut() = old.decor().clone();
     *old = new;
     Ok(())
@@ -589,7 +566,7 @@ fn rebase(
 }
 
 fn absolute(path: &Path) -> Result<PathBuf> {
-    std::path::absolute(path).with_context(|| format!("failed to resolve {}", path.display()))
+    std::path::absolute(path).say(|| text!("core-files-resolve", path))
 }
 
 fn check_shared_configs(paths: &Paths, name: &str, prefixes: [&Path; 2]) -> Result<()> {
@@ -601,12 +578,10 @@ fn shared_names(paths: &Paths, name: &str, prefixes: [&Path; 2]) -> Result<Vec<S
     for prefix in prefixes {
         let sharing = crate::environment::checked_sharing(paths, name, prefix).map_err(|err| {
             if let crate::error::Error::UnreadableEnvironments(names) = err {
-                anyhow!(
-                    "could not inspect existing environments: {}",
-                    names.join(", ")
-                )
+                let names = list(&names, text!("core-list-comma"));
+                text!("core-clone-environments-unreadable", names).into()
             } else {
-                anyhow!(err)
+                anyhow::Error::from(err)
             }
         })?;
         for shared in sharing.names {

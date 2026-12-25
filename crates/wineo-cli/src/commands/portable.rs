@@ -104,7 +104,7 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     if reviewed.first_copy {
@@ -184,7 +184,7 @@ fn print_review(reviewed: &CopyInspection, verbose: bool) {
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     if reviewed.first_copy {

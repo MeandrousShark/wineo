@@ -545,7 +545,7 @@ fn a_clone_starts_with_no_progress_and_no_notes() {
 /// Clones a Wine environment whose config starts with `head`, which holds
 /// the root keys under test. Returns the review's changed settings and the
 /// copy's config text.
-fn clone_with(head: &str) -> (Vec<String>, String) {
+fn clone_with(head: &str) -> (Vec<Text>, String) {
     let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     let source = root.path().join("source");
@@ -576,10 +576,10 @@ fn tags_of(text: &str) -> Vec<String> {
         .tags
 }
 
-fn game_tag_lines(changed: &[String]) -> usize {
+fn game_tag_lines(changed: &[Text]) -> usize {
     changed
         .iter()
-        .filter(|line| *line == GAME_TAG_ADDED)
+        .filter(|line| line.to_string() == "game tag added")
         .count()
 }
 
@@ -640,7 +640,7 @@ fn a_clone_of_a_plain_windows_environment_gets_no_game_tag() {
 }
 
 /// Clones a native environment whose config starts with `head`.
-fn clone_native_with(head: &str) -> (Vec<String>, String) {
+fn clone_native_with(head: &str) -> (Vec<Text>, String) {
     let root = crate::test_script::tempdir();
     let paths = paths(root.path());
     fs::create_dir_all(paths.environments_dir()).unwrap();
@@ -691,6 +691,155 @@ fn a_clone_fills_an_empty_tags_list_with_just_the_game_tag() {
     assert!(text.contains("tags = [\"game\"]\n"), "{text}");
     assert_eq!(tags_of(&text), ["game"], "{text}");
     assert_eq!(game_tag_lines(&changed), 1, "{changed:?}");
+}
+
+#[test]
+fn a_copys_review_names_each_setting_it_changes() {
+    const EPIC: &str = "epic_id removed (the copy starts the game without Epic's login, so only a game that runs offline works from it)";
+    let lines = |changed: &[Text]| changed.iter().map(Text::to_string).collect::<Vec<_>>();
+    let (changed, _) = clone_with("gog_id = '1'\nheroic_id = '1'\n");
+    assert_eq!(
+        lines(&changed),
+        [
+            "prefix",
+            "heroic_id removed",
+            "gog_id removed",
+            "game tag added"
+        ]
+    );
+    let (changed, _) = clone_with("epic_id = 'abc'\n");
+    assert_eq!(lines(&changed), ["prefix", EPIC, "game tag added"]);
+    let (changed, _) = clone_native_with("gog_id = '1'\nheroic_id = '1'\n");
+    assert_eq!(
+        lines(&changed),
+        [
+            "heroic_id removed",
+            "gog_id removed",
+            "targets.game.desktop disabled",
+            "game tag added",
+        ]
+    );
+    const OWN: &str = "core-clone-desktop-disabled = { $setting } IS OFF";
+    assert_eq!(
+        crate::text::said_in(OWN, changed[2].clone()),
+        "targets.game.desktop IS OFF"
+    );
+}
+
+/// The ones no test can bring about without breaking a lock or a write.
+#[test]
+fn a_copy_without_an_environment_says_where_it_is_in_every_failure() {
+    let (prefix, art, config) = (Path::new("/p"), Path::new("/a"), Path::new("/c"));
+    let error = "why";
+    for (text, english) in [
+        (
+            text!("core-clone-left-by-art", error, prefix),
+            "why; copied prefix remains at /p; move it aside and retry clone, or register it manually",
+        ),
+        (
+            text!(
+                "core-clone-left-lock",
+                left = "prefix",
+                prefix,
+                art,
+                config,
+                error
+            ),
+            "copied prefix remains at /p; move it aside and retry clone, or register it manually; registration could not lock /c: why",
+        ),
+        (
+            text!(
+                "core-clone-left-lock",
+                left = "both",
+                prefix,
+                art,
+                config,
+                error
+            ),
+            "copied prefix remains at /p and its art at /a; move them aside and retry clone, or register it manually; registration could not lock /c: why",
+        ),
+        (
+            text!(
+                "core-clone-left-unregistered",
+                left = "prefix",
+                prefix,
+                art,
+                error
+            ),
+            "copied prefix remains at /p; move it aside and retry clone, or register it manually; registration failed: why",
+        ),
+        (
+            text!(
+                "core-clone-left-unregistered",
+                left = "both",
+                prefix,
+                art,
+                error
+            ),
+            "copied prefix remains at /p and its art at /a; move them aside and retry clone, or register it manually; registration failed: why",
+        ),
+        (
+            text!("core-clone-unfinished", prefix, config, error),
+            "prefix /p and config /c are ready, but registration could not finish: why",
+        ),
+        (
+            text!("core-clone-left-art", error, art),
+            "why; its art was copied to /a, move it aside and retry clone",
+        ),
+    ] {
+        assert_eq!(text.to_string(), english);
+    }
+}
+
+#[test]
+fn what_stops_a_clone_is_worded_whole() {
+    const OWN: &str = "
+core-list-comma = { \" + \" }
+core-clone-name-invalid = NO { $name }
+core-clone-environments-unreadable = UNREAD { $names }
+core-clone-left-config = { $left ->
+    [both] { $prefix } AND { $art }
+   *[prefix] ONLY { $prefix }
+  }, { $config } CAME FIRST
+";
+    let said = |error: anyhow::Error| crate::text::said_in(OWN, Message::of(&error));
+    let root = crate::test_script::tempdir();
+    let (paths, source, _) = setup(root.path(), false);
+    let global = GlobalConfig::default();
+    assert_eq!(
+        said(inspect(&paths, &global, "source", "a b", None).unwrap_err()),
+        "NO a b"
+    );
+
+    fs::create_dir_all(paths.art_dir("source")).unwrap();
+    fs::write(paths.art_dir("source").join("hero.png"), "art").unwrap();
+    let destination = root.path().join("copy");
+    let review = inspect(&paths, &global, "source", "copy", Some(&destination)).unwrap();
+    let config = paths.environment_config("copy");
+    let error = execute_reviewed(&paths, &global, &review, &Token::new(), |event| {
+        if matches!(event, ImportProgress::Finished { .. }) {
+            fs::write(&config, "occupied").unwrap();
+        }
+    })
+    .unwrap_err();
+    assert_eq!(
+        said(error),
+        format!(
+            "{} AND {}, {} CAME FIRST",
+            review.destination.display(),
+            paths.art_dir("copy").display(),
+            config.display()
+        )
+    );
+
+    for name in ["abe", "zed"] {
+        fs::write(paths.environment_config(name), "runner = [\n").unwrap();
+    }
+    fs::remove_file(&config).unwrap();
+    assert_eq!(
+        said(shared_names(&paths, "game", [&source, &source]).unwrap_err()),
+        "UNREAD abe + zed"
+    );
 }
 
 mod english_text;

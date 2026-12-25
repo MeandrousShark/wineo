@@ -105,7 +105,7 @@ fn clone_native(paths: &Paths, source: &str, name: &str) -> anyhow::Result<ExitC
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     let environment = clone::execute_native(paths, &reviewed, |warning| {
@@ -149,7 +149,7 @@ fn print_review(reviewed: &CloneInspection, verbose: bool) {
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     for path in &reviewed.literal_source_paths {

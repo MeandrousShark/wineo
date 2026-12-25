@@ -859,7 +859,7 @@ fn portable_copies_over_a_stale_entry_without_notes_say_nothing() {
 
 /// Copies the fixture's environment with `head` added to the config's root
 /// keys. Returns the review's changed settings and the copy's config text.
-fn copy_with(native: bool, head: &str) -> (Vec<String>, String) {
+fn copy_with(native: bool, head: &str) -> (Vec<Text>, String) {
     let f = Fixture::new(native);
     let config = f.from.environment_config("game");
     let text = fs::read_to_string(&config).unwrap();
@@ -889,10 +889,10 @@ fn game_tags(text: &str) -> usize {
         .count()
 }
 
-fn game_tag_lines(changed: &[String]) -> usize {
+fn game_tag_lines(changed: &[Text]) -> usize {
     changed
         .iter()
-        .filter(|line| *line == clone::GAME_TAG_ADDED)
+        .filter(|line| line.to_string() == "game tag added")
         .count()
 }
 
@@ -1015,6 +1015,66 @@ fn reflinks_supported(dir: &Path) -> bool {
     fs::remove_file(source).unwrap();
     fs::remove_file(destination).unwrap();
     supported
+}
+
+#[test]
+fn a_copy_that_stops_or_loses_something_is_worded_whole() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-list-comma = { \" + \" }
+core-download-taken = { $path } IS TAKEN
+core-portable-left = { $error }, SEE { $paths }
+core-portable-overlap = { $path } MEETS { $folder }
+core-portable-library-newer = TOO NEW FOR { $name }
+core-portable-library-unreadable = UNREAD ({ $error }) FOR { $name }
+core-portable-library-unwritten = UNWRITTEN ({ $error }) FOR { $name }
+core-library-cause-unreadable = BROKEN: { $error }
+core-error-config-syntax = BAD { $path }
+";
+    let published = [PathBuf::from("/a"), PathBuf::from("/b")];
+    let stopped =
+        || anyhow::Error::from(text!("core-portable-overlap", path = "/x", folder = "/y"));
+    let error = copied_files_left(&published, stopped());
+    assert_eq!(
+        said_in(OWN, Message::of(&error)),
+        "/x MEETS /y, SEE /a + /b"
+    );
+    // Before anything is published there's nothing to add.
+    let error = copied_files_left(&[], stopped());
+    assert_eq!(said_in(OWN, Message::of(&error)), "/x MEETS /y");
+
+    let warned = |source: Option<&str>, destination: Option<&str>| {
+        let f = Fixture::new(true);
+        for (paths, text) in [(&f.from, source), (&f.to, destination)] {
+            if let Some(text) = text {
+                let file = paths.library_file();
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, text).unwrap();
+            }
+        }
+        if source.is_none() {
+            library::put(&f.from, "game", Some(&test_entry(true, false, None))).unwrap();
+        }
+        let review = inspect_native(&f.from, &f.to, "game").unwrap();
+        let mut found = Vec::new();
+        execute_native(&f.from, &f.to, &review, &Token::new(), |warning| {
+            found.push(said_in(OWN, warning));
+        })
+        .unwrap();
+        assert_eq!(found.len(), 1, "{found:?}");
+        found.remove(0)
+    };
+    assert_eq!(
+        warned(Some("[broken\n"), None),
+        "UNREAD (unclosed table, expected `]`) FOR game"
+    );
+    assert_eq!(
+        warned(Some("schema_version = 99\n"), None),
+        "TOO NEW FOR game"
+    );
+    let text = warned(None, Some("[broken\n"));
+    assert!(text.starts_with("UNWRITTEN (BROKEN: BAD /"), "{text}");
+    assert!(text.ends_with("expected `]`) FOR game"), "{text}");
 }
 
 mod english_text;
