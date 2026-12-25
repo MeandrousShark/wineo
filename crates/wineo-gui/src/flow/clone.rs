@@ -1239,6 +1239,9 @@ mod tests {
                 "copy",
                 "fake-wine",
                 "win64",
+                // The layout, and the config key that changed.
+                "Wine",
+                "prefix",
                 "the disk is full",
             ];
             let mut sweep = Sweep::default();

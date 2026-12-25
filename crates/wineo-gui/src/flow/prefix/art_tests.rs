@@ -1253,7 +1253,7 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
 }
 
 /// Under the pseudo-locale every step of Import prefix shows only catalog
-/// text, besides names, paths, runners, and core's English: Details with
+/// text, besides names, paths, runners, and outside text: Details with
 /// its prompt, the review with its dependencies, the work, art that
 /// failed, and the end.
 #[test]

@@ -239,7 +239,6 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
             "WINEO_STEAM_KEY",
             "SteamGridDB",
             "https://steamcommunity.com/dev/apikey",
-            "Steam rejected the Web API key",
         ];
         let size = iced::Size::new(700.0, 600.0);
         let mut sweep = Sweep::default();
@@ -298,10 +297,8 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
             page.steam_key.busy = busy;
             look(&mut sweep, &format!("open {input_open}, {busy:?}"), &page);
         }
-        let failed = crate::language::tr!(
-            "settings-steam-key-check-failed",
-            error = "Steam rejected the Web API key"
-        );
+        let failed = crate::language::top(&wineo_core::steam::api::ApiError::Rejected)
+            .within(|error| crate::language::tr!("settings-steam-key-check-failed", error = error));
         page.steamgriddb.busy = None;
         page.steam_key.busy = None;
         page.steamgriddb.error = Some(failed.clone().into());

@@ -305,7 +305,7 @@ fn the_notes_dialogs_states_are_all_from_catalogs() {
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();
         // What another save stored, what was typed, and a save's failure,
-        // which is core's English.
+        // which is outside text.
         let data = [LIBRARY, &["Zorbel krant", "Vossk qorvel", "disk full"]].concat();
         let edited = || {
             let mut app = loaded();
@@ -501,14 +501,6 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
         "invalid config",
         "Saved before the boss",
     ];
-    // Core's problem with the library, which stays English like its errors.
-    let unavailable = wineo_core::report::InstallReport::from(
-        wineo_core::steam::AppState::Unavailable("/mnt/steam".into()),
-    )
-    .problem
-    .expect("core says why")
-    .to_string();
-    let data = [&data[..], &[unavailable.as_str()]].concat();
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();
         let mut app = crate::tests::app();

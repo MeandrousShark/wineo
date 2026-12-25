@@ -634,7 +634,7 @@ fn planning_again_reads_in_pirate_english() {
 }
 
 /// Under the pseudo-locale every stage of installing an Epic game shows
-/// only catalog text, besides titles, names, paths, and core's English.
+/// only catalog text, besides titles, names, paths, and outside text.
 #[test]
 fn every_stage_of_an_epic_install_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -649,7 +649,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             unfinished: false,
         };
         let fatal = review(&epic, &third_party, &choices());
-        let fatal_error = fatal.plan.as_ref().unwrap_err().clone();
+        assert!(fatal.plan.is_err());
         let plan = review_one.plan.clone().unwrap();
         let mut said = Vec::new();
         let done = install_with(
@@ -679,7 +679,6 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             "wine",
             "win64",
             "win32",
-            fatal_error.as_str(),
             "/usr/bin/legendary",
             "0.20.34",
             "0.21.1",

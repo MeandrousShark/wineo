@@ -434,7 +434,7 @@ fn log_out_is_refused_in_a_portable_session_like_the_terminals() {
 }
 
 /// Under the pseudo-locale the Epic account row shows only catalog text,
-/// besides the account, Legendary's path and version, and core's English,
+/// besides the account, Legendary's path and version, and outside text,
 /// in each state: checking, each account and Legendary, each busy step,
 /// the login form, the Legendary offer, and a failure.
 #[test]
@@ -447,10 +447,8 @@ fn the_epic_row_in_each_state_is_all_from_catalogs() {
             other => panic!("{other:?}"),
         };
         let legendary = epic.legendary.display().to_string();
-        let python = wineo_core::epic::Error::Python.to_string();
         let data = [
             legendary.as_str(),
-            python.as_str(),
             "/usr/bin/legendary",
             "0.20.34",
             "0.21.1",
@@ -475,7 +473,9 @@ fn the_epic_row_in_each_state_is_all_from_catalogs() {
             for legendary in [
                 Program::InUse(in_use.clone()),
                 Program::Missing,
-                Program::Unusable(python.clone().into()),
+                Program::Unusable(crate::language::Saying::top(
+                    &wineo_core::epic::Error::Python,
+                )),
             ] {
                 row.status = Some(Status {
                     account: account.clone(),

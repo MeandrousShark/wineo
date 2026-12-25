@@ -1048,7 +1048,7 @@ fn a_build_keeps_one_id_in_every_language() {
 }
 
 /// Under the pseudo-locale the page shows only catalog text, besides build
-/// names, environment names, and core's English: listed, choosing a
+/// names, environment names, and outside text: listed, choosing a
 /// release, reviewing a delete, downloading, and failed reads.
 #[test]
 fn the_downloads_page_is_all_from_catalogs() {
@@ -1062,7 +1062,9 @@ fn the_downloads_page_is_all_from_catalogs() {
             .collect();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
             let providers = providers.iter().map(String::as_str);
-            let data: Vec<&str> = data.iter().copied().chain(providers).collect();
+            // The fixture's broken build, its template, and a build's alias.
+            let fixed = ["broken", "gaming", "latest"];
+            let data: Vec<&str> = data.iter().copied().chain(providers).chain(fixed).collect();
             sweep.look(place, app.view(), app.window_size, &data);
         };
         let (root, mut app) = fixture();

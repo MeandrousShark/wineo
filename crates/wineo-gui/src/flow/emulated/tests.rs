@@ -1711,11 +1711,11 @@ fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
 }
 
 /// Under the pseudo-locale every step of Add emulated games shows only
-/// catalog text, besides titles, file and core names, paths, and core's
-/// English.
+/// catalog text, besides titles, file and core names, paths, and outside
+/// text.
 #[test]
 fn every_step_of_emulated_games_is_all_from_catalogs() {
-    use crate::language::sweep::Sweep;
+    use crate::language::sweep::{Sweep, core_failure};
     use wineo_core::rom_import::{Already, Failure};
     wineo_l10n::with_language("en-x-pseudo", || {
         let temp = TempDir::new().unwrap();
@@ -1761,8 +1761,9 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             "Zelda",
             "zelda",
             "metroid",
-            "The emulator's arguments have an unclosed quote or a trailing backslash.",
-            "zelda: Artwork: SteamGridDB couldn't be reached",
+            "ystrad",
+            "The Legend of a Game",
+            "the-legend-of-a-game",
         ]);
         let mut page = open(&paths, &host);
         to_folder(&mut page, Emulator::RetroArch, &folder);
@@ -1776,11 +1777,7 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             rom: folder.join(files[0]),
             title: "The Legend of a Game 0".to_owned(),
             name: None,
-            reason: wineo_core::text::Text::plain(
-                "The emulator's arguments have an unclosed quote or a trailing backslash."
-                    .to_owned(),
-            )
-            .into(),
+            reason: core_failure(),
         };
         review.already.push(Already {
             rom: folder.join(files[1]),
@@ -1794,11 +1791,7 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             total: 3,
             already: vec!["metroid".to_owned()],
             failures: vec![failure],
-            warnings: vec![
-                "zelda: Artwork: SteamGridDB couldn't be reached"
-                    .to_owned()
-                    .into(),
-            ],
+            warnings: vec![core_failure().into()],
             canceled: true,
         });
         let mut sweep = Sweep::default();

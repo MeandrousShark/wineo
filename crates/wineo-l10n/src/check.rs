@@ -17,6 +17,9 @@ use crate::bundles::Bundles;
 use crate::languages::{EN_US, LANGUAGES, find};
 use crate::{Catalog, SHARED};
 
+mod sweep;
+pub use sweep::{is_message, without_kinds};
+
 /// One message as a catalog writes it.
 struct Message {
     id: String,

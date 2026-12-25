@@ -1106,7 +1106,7 @@ fn counts_take_their_singular_and_the_pirate_forms() {
 }
 
 /// Under the pseudo-locale Checkup shows only catalog text, besides names,
-/// paths, and core's English, on the page and in the panel: checking,
+/// paths, and outside text, on the page and in the panel: checking,
 /// problems with their fixes, a fix running and done, a recovery to
 /// confirm, a failed check, and nothing wrong.
 #[test]

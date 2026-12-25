@@ -2474,7 +2474,7 @@ pub(super) mod tests {
     }
 
     /// Under the pseudo-locale every stage of installing a GOG game shows
-    /// only catalog text, besides titles, names, paths, and core's English.
+    /// only catalog text, besides titles, names, paths, and outside text.
     #[test]
     fn every_stage_of_a_gog_install_is_all_from_catalogs() {
         use crate::language::sweep::Sweep;
@@ -2533,6 +2533,7 @@ pub(super) mod tests {
                 "en-US",
                 "win64",
                 "win32",
+                "Linux",
             ];
             let look = |sweep: &mut Sweep, place: &str, page: &Install| {
                 let (body, footer) = page.view(iced::widget::column![], Palette::DARK);

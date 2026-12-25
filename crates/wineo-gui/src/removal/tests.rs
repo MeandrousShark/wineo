@@ -982,7 +982,7 @@ fn the_remove_dialog_reads_in_pirate_english() {
 }
 
 /// Under the pseudo-locale the removal dialog shows only catalog text,
-/// besides the name, the prefix, and core's English, in each of its
+/// besides the name, the prefix, and outside text, in each of its
 /// states: measuring, measured, with the prefix, removing, and failed.
 #[test]
 fn the_removal_dialog_in_each_state_is_all_from_catalogs() {

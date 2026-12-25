@@ -4853,7 +4853,7 @@ fn a_template_says_whether_it_turns_gamescope_on_or_off() {
 }
 
 /// Under the pseudo-locale each step of New environment shows only catalog
-/// text, besides names, paths, and core's English: the choices, details
+/// text, besides names, paths, and outside text: the choices, details
 /// for each kind, a check that passed, failed, or needs a download, the
 /// offer, the discard prompt, the work, picking a program, and the end.
 #[test]
@@ -4880,6 +4880,12 @@ fn every_step_of_new_environment_is_all_from_catalogs() {
             "the disk is full",
             // A template, by the name its file has.
             "gaming",
+            // What it sets: its tag, a build's alias, and components.
+            "game",
+            "latest",
+            "DXVK",
+            "vkd3d",
+            "GameMode",
             // Architectures read as the config writes them.
             "win64",
             "win32",

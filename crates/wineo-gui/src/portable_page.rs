@@ -1354,7 +1354,7 @@ core-clone-desktop-disabled = { $setting } IS OFF
     }
 
     /// Under the pseudo-locale the page shows only catalog text, besides
-    /// names, folders, and core's English, at each step but the review,
+    /// names, folders, and outside text, at each step but the review,
     /// whose inspection only core can make.
     #[test]
     fn the_portable_page_is_all_from_catalogs() {
