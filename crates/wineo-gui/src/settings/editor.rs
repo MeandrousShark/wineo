@@ -29,10 +29,12 @@ pub(crate) struct Editor {
     pub(crate) args_input: String,
     /// Why the last build picked was refused.
     pub(crate) build_refusal: Option<Saying>,
-    /// Chips and a variable typed but not added yet, which a save leaves out.
+    /// Chips, a variable, and an emulator option typed but not added yet, which
+    /// a save leaves out.
     pub(crate) winetricks_input: String,
     pub(crate) tags_input: String,
     pub(crate) new_env: EnvRow,
+    pub(crate) new_option: EnvRow,
     /// Per target: an arg and a gamescope arg typed but not added yet.
     pub(crate) target_args_input: BTreeMap<String, String>,
     pub(crate) target_gamescope_args_input: BTreeMap<String, String>,
@@ -61,6 +63,7 @@ impl Editor {
             winetricks_input: String::new(),
             tags_input: String::new(),
             new_env: EnvRow::default(),
+            new_option: EnvRow::default(),
             target_args_input: BTreeMap::new(),
             target_gamescope_args_input: BTreeMap::new(),
             new_target: NewTarget::default(),
@@ -73,12 +76,16 @@ impl Editor {
             show_held_back: false,
         }
     }
+    pub(super) fn has(&self, feature: Feature) -> bool {
+        self.capabilities.has(feature)
+    }
     /// Text typed into an add field but not added yet.
     pub(super) fn carry_inputs(&mut self, from: &Editor) {
         self.args_input.clone_from(&from.args_input);
         self.winetricks_input.clone_from(&from.winetricks_input);
         self.tags_input.clone_from(&from.tags_input);
         self.new_env.clone_from(&from.new_env);
+        self.new_option.clone_from(&from.new_option);
         self.target_args_input.clone_from(&from.target_args_input);
         self.target_gamescope_args_input
             .clone_from(&from.target_gamescope_args_input);
@@ -90,6 +97,7 @@ impl Editor {
         self.winetricks_input.clear();
         self.tags_input.clear();
         self.new_env = EnvRow::default();
+        self.new_option = EnvRow::default();
         self.target_args_input.clear();
         self.target_gamescope_args_input.clear();
         self.new_target = NewTarget::default();
@@ -196,6 +204,7 @@ impl Editor {
             Event::BuildPicked(component, _) => self.build_enabled(name, *component),
             Event::BuildRemoved(component) => self.form.draft.build(*component).is_some(),
             Event::GameId(_) | Event::Store(_) => self.protonfixes_shown(),
+            Event::Emulator(edit) => self.accepts_emulator(edit),
             // Only a Wine environment's section has a field to show.
             Event::ShowAdvanced => !self.info.native && self.form.draft.proxied.is_none(),
             // Turning one off stays possible, so a hand-written one can go.

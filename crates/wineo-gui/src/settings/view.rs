@@ -431,6 +431,13 @@ fn editor_view<'a>(
             palette,
         ));
     }
+    if let Some(values) = editor.emulator_section() {
+        sections = sections.push(section(
+            super::emulator::title(values),
+            super::emulator::view(editor, values, page.menu.as_ref(), locked, palette),
+            palette,
+        ));
+    }
     if !info.native && caps.has(Feature::Components) {
         sections = sections.push(section(
             tr!("settings-section-components"),
@@ -2198,7 +2205,7 @@ fn with_notes<'a>(
 /// `row` with `next` under it, `gap` below, as if both were rows of their
 /// own. `next` has a slot either way, so it coming or going doesn't move the
 /// rows after it and drop their focus, which iced keeps by place.
-fn with_slot<'a>(
+pub(super) fn with_slot<'a>(
     row: Element<'a, Message>,
     next: Option<Element<'a, Message>>,
     gap: f32,

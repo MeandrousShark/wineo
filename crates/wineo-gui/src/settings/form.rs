@@ -4,12 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+pub(crate) use emulator::{EmulatorValues, KeyValue, Problem, key_label};
 use wineo_core::components::{Component, LATEST};
 use wineo_core::config::{self, EnvironmentConfig, HooksSetting, Kind, Target};
 use wineo_core::gamescope::{self, GamescopeSetting};
 use wineo_core::{name, targets, winpath};
 
 use crate::language::{self, Saying, tr};
+
+mod emulator;
 
 /// The on/off launch settings an environment can override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -454,6 +457,8 @@ pub(crate) struct Values {
     pub(crate) title: Option<String>,
     /// Settings that exist only on a proxied environment.
     pub(crate) proxied: Option<ProxiedValues>,
+    /// Settings that exist only for an emulated game.
+    pub(crate) emulation: Option<EmulatorValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -518,6 +523,7 @@ impl Values {
                 .map(|(name, _)| name.clone()),
             title: config.title.clone(),
             proxied,
+            emulation: config.emulation.as_ref().map(EmulatorValues::from_config),
         }
     }
     /// A native environment has no runner.
@@ -867,6 +873,10 @@ impl Form {
                 *draft = loaded.clone();
             }
         }
+        match (&self.loaded.emulation, &mut self.draft.emulation) {
+            (Some(loaded), Some(draft)) => draft.follow(loaded),
+            (loaded, draft) => draft.clone_from(loaded),
+        }
     }
     pub(crate) fn revert(&mut self) {
         let previous = self.draft.clone();
@@ -910,6 +920,9 @@ impl Form {
         count += usize::from(self.title_edit().is_some());
         if let (Some(before), Some(after)) = (&loaded.proxied, &draft.proxied) {
             count += usize::from(before.desktop != after.desktop);
+        }
+        if let (Some(before), Some(after)) = (&loaded.emulation, &draft.emulation) {
+            count += after.changes(before);
         }
         let (before, after) = (loaded.env_map(), draft.env_map());
         count += before
@@ -992,6 +1005,13 @@ impl Form {
     pub(crate) fn problem(&self, runner_known: bool) -> Option<String> {
         let draft = &self.draft;
         if let Some(problem) = draft.env_problems().into_iter().flatten().next() {
+            return Some(problem);
+        }
+        if let Some(problem) = draft
+            .emulation
+            .as_ref()
+            .and_then(|emulation| emulation.problem(self.loaded.emulation.as_ref()))
+        {
             return Some(problem);
         }
         if let Some(problem) = self.prefix_problem() {
@@ -1361,6 +1381,9 @@ impl Form {
                 "desktop".to_owned(),
                 after.desktop.then(|| "true".to_owned()),
             );
+        }
+        if let (Some(before), Some(after)) = (&loaded.emulation, &draft.emulation) {
+            after.edits(before, &mut edits);
         }
         // Values are taken as written, so nothing here needs quoting. A
         // rename is the old name unset and the new one set.

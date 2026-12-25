@@ -3,6 +3,7 @@
 pub(crate) mod appearance;
 mod choice;
 mod editor;
+mod emulator;
 pub(crate) mod epic;
 mod form;
 mod global;
@@ -90,6 +91,8 @@ pub(crate) enum Event {
     NewEnvKey(String),
     NewEnvValue(String),
     EnvAdd,
+    /// An edit to an emulated game's own settings.
+    Emulator(emulator::Edit),
     /// Typed into a hook's field.
     Hook(Hook, String),
     Prefix(String),
@@ -354,6 +357,7 @@ impl Event {
                 | Event::NewEnvKey(_)
                 | Event::NewEnvValue(_)
                 | Event::EnvAdd
+                | Event::Emulator(_)
                 | Event::Hook(..)
                 | Event::Prefix(_)
                 | Event::GameId(_)

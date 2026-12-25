@@ -129,6 +129,7 @@ impl Page {
             Event::NewEnvKey(key) => self.new_env_key(key),
             Event::NewEnvValue(value) => self.new_env_value(value),
             Event::EnvAdd => self.env_add(),
+            Event::Emulator(edit) => self.emulator_edit(edit),
             Event::Hook(hook, value) => {
                 if let Some(draft) = self.draft()
                     && draft.set_hook(hook, value)

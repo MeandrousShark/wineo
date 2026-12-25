@@ -1342,12 +1342,13 @@ const FIELDS: &str = "a text field";
 /// which a click rings too, Font's, which its dropdown gives keys, and a
 /// target card's header, which `press` wraps. Text fields all go through
 /// `tab_field` but Font's search, which is never locked.
-const WRAPPED: [(&str, &str, usize); 7] = [
+const WRAPPED: [(&str, &str, usize); 8] = [
     ("press.rs", "view.rs", 4),
     ("press.rs", "tabs.rs", 1),
     ("press.rs", "theme_colors.rs", 3),
     ("press.rs", "appearance.rs", 2),
     (FIELDS, "view.rs", 9),
+    (FIELDS, "emulator.rs", 1),
     (FIELDS, "theme_colors.rs", 2),
     (FIELDS, "appearance.rs", 1),
 ];
