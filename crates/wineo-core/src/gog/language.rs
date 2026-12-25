@@ -2,7 +2,7 @@
 //! to the installer language code GOG's product details use (`en`, `de`).
 //! State files record GOG's code, never the tag.
 
-use crate::text::Text;
+use crate::text::{Text, text};
 
 /// What `gog.language` is when unset.
 pub const DEFAULT: &str = "en-US";
@@ -93,17 +93,17 @@ fn parse(tag: &str) -> Option<Tag> {
     })
 }
 
-/// What a refused value is told, after `Invalid gog.language:`.
-pub const FORM_HINT: &str = "use a locale tag like en-US";
-
 /// Checks that a tag is a well-formed locale tag, meaning an RFC 5646 `langtag`
 /// with a 2 or 3 letter language and no repeated variant or extension
 /// singleton. Which languages exist is not checked, since GOG decides what it
 /// offers.
 pub fn validate(tag: &str) -> Result<(), Text> {
-    parse(tag)
-        .map(drop)
-        .ok_or_else(|| Text::plain(format!("Invalid gog.language: {FORM_HINT}.")))
+    parse(tag).map(drop).ok_or_else(|| {
+        text!(
+            "core-config-language-invalid",
+            reason = text!("core-config-value-language")
+        )
+    })
 }
 
 /// Tags where GOG's code isn't the lowercase language subtag, as

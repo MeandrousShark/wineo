@@ -88,10 +88,10 @@ fn malformed_tags_are_refused() {
         "zh-4",
         "pt-BR ",
     ] {
-        assert_eq!(validate(bad).unwrap_err(), Text::plain(MESSAGE), "{bad:?}");
+        assert_eq!(validate(bad).unwrap_err().to_string(), MESSAGE, "{bad:?}");
         assert_eq!(
-            installer_code(bad).unwrap_err(),
-            Text::plain(MESSAGE),
+            installer_code(bad).unwrap_err().to_string(),
+            MESSAGE,
             "{bad:?}"
         );
     }
