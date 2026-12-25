@@ -135,7 +135,9 @@ Save, **Bwing back** for Restore, and **Make a twin** for Clone. Names,
 commands, and settings as you type them are never respelled.
 
 A message about deleting, overwriting, losing, or a password or key is only
-respelled. It gets no joke and no face, which a test checks.
+respelled. It gets no joke and no face, which a test checks. The few that may
+have one, like "The trash is empty", are listed with a reason in
+`light_messages.txt`, beside the app's or the terminal's `compared_text.txt`.
 
 ## Adding a language
 
@@ -166,7 +168,9 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    `crates/wineo-core/src/text.rs`.
 4. Run `cargo test`. The guard tests check that:
    - every catalog parses, has every `en-US` message with the same argument
-     names and no others, and every `en-US` message is used by the code;
+     names and no others, the same cases when it picks between forms (a
+     plural's may differ, by the language's own rules), and every `en-US`
+     message is used by the code;
    - the desktop app's pages, flows, dialogs, menus, banners, and toasts,
      in the states the tests can reach, render under `en-x-pseudo` with no
      text that skipped the catalogs (the tests named `all_from_catalogs`
@@ -216,7 +220,8 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    quarter of the messages. Messages made only of `{ $arguments }` and
    punctuation don't count. English (Shakespearean) has the same check, with
    the extra names it keeps plain in `same_as_english_bard.txt`, and so does
-   English (Engwish), in `same_as_english_engwish.txt`.
+   English (Engwish), in `same_as_english_engwish.txt`, where a line like
+   `art-picker-title[kind=icon]` is one case of a message.
 
 A language in a script Noto Sans doesn't cover needs a font first, and
 right-to-left languages aren't supported yet.
