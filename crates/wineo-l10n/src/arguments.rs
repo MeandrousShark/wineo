@@ -86,7 +86,7 @@ impl Uses {
 /// Whether `variants` are plural forms, not words an argument can be. `other`
 /// says so only by itself, since a choice of words has one too.
 #[cfg(feature = "check")]
-fn is_plural(variants: &[Variant<&str>]) -> bool {
+pub(crate) fn is_plural(variants: &[Variant<&str>]) -> bool {
     let form = |variant: &Variant<&str>| match &variant.key {
         VariantKey::Identifier { name } => matches!(*name, "zero" | "one" | "two" | "few" | "many"),
         VariantKey::NumberLiteral { .. } => true,

@@ -95,6 +95,8 @@ install-unknown
 platform-native
 platform-windows
 platform-emulated
+prefix-layout-wine
+prefix-layout-proton
 
 # pages.ftl
 pages-open-checkup

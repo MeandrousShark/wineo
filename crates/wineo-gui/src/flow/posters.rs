@@ -31,7 +31,7 @@ pub(super) fn decode(path: &Path, cache: &Path) -> Result<(Handle, Format), Sayi
     let mut file = std::fs::File::open(path).map_err(|e| Saying::top(&e))?;
     let length = file.metadata().map_err(|e| Saying::top(&e))?.len();
     if length > art::MAX_BYTES {
-        return Err(flow_artwork::too_big().into());
+        return Err(Saying::said(flow_artwork::too_big));
     }
     let mut head = Vec::new();
     (&mut file)

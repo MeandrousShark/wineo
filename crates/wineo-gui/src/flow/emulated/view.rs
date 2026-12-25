@@ -9,7 +9,7 @@ use wineo_core::rom_import::EntryState;
 
 use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, pinned, scroll_body};
 use crate::flow::import_grid::Tile;
-use crate::language::{self, tr};
+use crate::language::{self, Saying, tr};
 use crate::theme::Palette;
 use crate::ui::{
     ListRow, PickListStyle, accent_base, list_group, list_row, list_row_text, secondary_button,
@@ -44,7 +44,7 @@ fn either(systems: &[&str]) -> String {
         [first, second] => tr!("flow-emulated-either", first = *first, second = *second),
         [rest @ .., last] => tr!(
             "flow-emulated-either-many",
-            rest = rest.join(&tr!("pages-separator")),
+            rest = language::list(rest),
             last = *last
         ),
     }
@@ -97,8 +97,8 @@ impl Page {
                 Tile {
                     title: &entry.title,
                     poster: None,
-                    reason: reason.map(Into::into),
-                    note: entry.note.clone().map(Into::into),
+                    reason: reason.map(Saying::plain),
+                    note: entry.note.clone().map(Saying::plain),
                     chosen: self.grid.chosen.contains(&super::rom_key(&entry.rom)),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: false,
@@ -387,10 +387,8 @@ impl Page {
                         summary = summary.push(text(tr!("flow-import-source", source = source)));
                         let tags = super::tags(&review.ready);
                         if !tags.is_empty() {
-                            summary = summary.push(text(tr!(
-                                "flow-import-tags",
-                                tags = tags.join(&tr!("pages-separator"))
-                            )));
+                            summary = summary
+                                .push(text(tr!("flow-import-tags", tags = language::list(&tags))));
                         }
                         summary = summary.push(text(tr!(
                             "flow-emulated-emulator",

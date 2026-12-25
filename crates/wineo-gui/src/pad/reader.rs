@@ -14,6 +14,7 @@ use iced::futures::{SinkExt, Stream};
 
 use super::{Axis, PadEvent, PadId, PadInfo, Raw};
 use crate::Message;
+use crate::language::Saying;
 
 /// What one read found.
 #[derive(Debug, Clone, PartialEq)]
@@ -186,7 +187,7 @@ impl Source for Gilrs {
 
 fn info(pad: &gilrs::Gamepad<'_>) -> PadInfo {
     PadInfo {
-        name: pad.name().to_owned(),
+        name: Saying::plain(pad.name()),
         vendor: pad.vendor_id(),
         product: pad.product_id(),
     }

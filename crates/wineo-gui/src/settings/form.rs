@@ -1192,21 +1192,26 @@ impl Form {
     }
     /// Why `name` can't be a new target, checked as it's typed. Nothing typed
     /// yet is no problem, it just can't be added.
-    pub(crate) fn new_target_problem(&self, name: &str) -> Option<String> {
+    pub(crate) fn new_target_problem(&self, name: &str) -> Option<Saying> {
         if name.is_empty() {
             return None;
         }
         if let Some(reason) = name::problem(name) {
-            return Some(tr!(
-                "settings-target-invalid-name",
-                reason = language::text(&reason)
-            ));
+            return Some(
+                Saying::from(reason)
+                    .framed(|reason| tr!("settings-target-invalid-name", reason = reason)),
+            );
         }
         if self.draft.targets.contains_key(name) {
-            return Some(tr!("settings-target-exists", name = name));
+            let name = name.to_owned();
+            return Some(Saying::said(move || {
+                tr!("settings-target-exists", name = name.as_str())
+            }));
         }
-        (self.loaded.targets.contains_key(name))
-            .then(|| tr!("settings-target-removed-name", name = name))
+        self.loaded.targets.contains_key(name).then(|| {
+            let name = name.to_owned();
+            Saying::said(move || tr!("settings-target-removed-name", name = name.as_str()))
+        })
     }
     pub(crate) fn using_exe(&self, exe: &str) -> Option<&str> {
         self.draft
@@ -1224,10 +1229,10 @@ impl Form {
     }
     pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), Saying> {
         if name.is_empty() {
-            return Err(tr!("settings-target-enter-name").into());
+            return Err(Saying::said(|| tr!("settings-target-enter-name")));
         }
         if let Some(problem) = self.new_target_problem(name) {
-            return Err(problem.into());
+            return Err(problem);
         }
         self.draft.targets.insert(name.to_owned(), values);
         Ok(())
@@ -1250,7 +1255,7 @@ impl Form {
         let draft = &mut self.draft;
         match component {
             Component::Dxvk if build.is_none() && draft.vkd3d.is_some() => {
-                return Err(vkd3d_needs_dxvk().into());
+                return Err(Saying::said(vkd3d_needs_dxvk));
             }
             Component::Dxvk => draft.dxvk = build,
             Component::Vkd3d => draft.vkd3d = build,
@@ -1260,7 +1265,7 @@ impl Form {
     /// Unsets a build, which is all a Proton environment can do with one.
     pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), Saying> {
         match component {
-            Component::Dxvk if self.draft.vkd3d.is_some() => Err(remove_vkd3d_first().into()),
+            Component::Dxvk if self.draft.vkd3d.is_some() => Err(Saying::said(remove_vkd3d_first)),
             Component::Dxvk => {
                 self.draft.dxvk = None;
                 Ok(())

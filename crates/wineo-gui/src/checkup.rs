@@ -4,7 +4,6 @@ use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{button, checkbox, column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
-use wineo_core::text::Message as CoreMessage;
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
@@ -118,7 +117,7 @@ fn groups<'a>(report: &'a Report, scope: &Scope) -> Vec<(Group, Vec<(usize, &'a 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Outcome {
     pub(crate) applied: Vec<Fix>,
-    pub(crate) failed: Vec<(Fix, CoreMessage)>,
+    pub(crate) failed: Vec<(Fix, Saying)>,
     /// What a fix reported doing, like a library repair, one entry per report.
     pub(crate) notes: Vec<Saying>,
     pub(crate) warnings: Vec<Saying>,
@@ -145,7 +144,7 @@ impl Outcome {
         );
         lines.extend(self.failed.iter().map(|(fix, error)| {
             (
-                language::message(error)
+                error
                     .within(|error| tr!("checkup-fix-failed", fix = fix_label(fix), error = error)),
                 Some(Level::Error),
             )
@@ -380,7 +379,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = Some(RunningChange::Checkup(Change {
                 scope,
                 token: token.clone(),
-                status: tr!("checkup-fixing").into(),
+                status: Saying::said(|| tr!("checkup-fixing")),
                 install: None,
                 problem_fixes,
                 affects_downloads: fixes.iter().any(|fix| {
@@ -475,10 +474,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 scope,
                 token,
                 status: match fix {
-                    Fix::DeleteTrashEntry { .. } => tr!("checkup-deleting-entry"),
-                    _ => tr!("checkup-rolling-back"),
-                }
-                .into(),
+                    Fix::DeleteTrashEntry { .. } => Saying::said(|| tr!("checkup-deleting-entry")),
+                    _ => Saying::said(|| tr!("checkup-rolling-back")),
+                },
                 install: None,
                 problem_fixes: vec![fix.clone()],
                 affects_downloads: false,
@@ -573,12 +571,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Event::Progress(_, status) => change.status = status,
                 Event::Winetricks(_, event) => {
                     let status = match event.as_ref() {
-                        WinetricksEvent::Stopping => Some(tr!("checkup-canceling")),
-                        WinetricksEvent::Killing => Some(tr!("checkup-force-stopping")),
+                        WinetricksEvent::Stopping => {
+                            Some(Saying::said(|| tr!("checkup-canceling")))
+                        }
+                        WinetricksEvent::Killing => {
+                            Some(Saying::said(|| tr!("checkup-force-stopping")))
+                        }
                         event => crate::panel::winetricks_status(event),
                     };
                     if let Some(status) = status {
-                        change.status = status.into();
+                        change.status = status;
                     }
                 }
                 Event::InstallStarted(_, name, done) => change.install = Some((name, done)),
@@ -1322,7 +1324,7 @@ fn summary(report: &Report) -> String {
     if report.warnings() > 0 {
         parts.push(tr!("checkup-warnings", count = report.warnings()));
     }
-    parts.join(&tr!("pages-separator"))
+    language::list(&parts)
 }
 
 #[cfg(test)]

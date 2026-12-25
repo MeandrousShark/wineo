@@ -75,7 +75,6 @@ trash-review-failed = Could not look over trash entry { $id }: { $error }
 
 ## Lists of names. $first, $second, $rest, and $last are names, $names a list of them.
 
-pages-separator = { ", " }
 pages-list-two = { $first } an' { $second }
 pages-list-many = { $rest }, an' { $last }
 
@@ -568,3 +567,20 @@ legendary-no = Nay
 legendary-yes = Aye
 legendary-canceling = Belayin'...
 legendary-downloading = Fetchin' Legendary { $version }: { $received } of { $size }
+
+## What went wrong with a file or a picture. Each stands alone or after another sentence and a colon, so it starts small and has no full stop. $path is a whole path, and $error the system's own words.
+
+panel-program-not-found = couldn't find the wineo-gui binary aboard
+panel-hook-output-lost = couldn't catch the hook's output
+panel-log-unopened = couldn't pry open { $path }
+checkup-folder-not-created = couldn't build { $path }
+remove-measuring-canceled = measurin' belayed
+remove-unreadable = couldn't read { $path }: { $error }
+art-changed-before-game = the environment changed afore its game could be stowed
+art-changed-before-entries = the environment changed afore its desktop entries could be squared away
+artwork-undecoded = couldn't make out { $path }
+artwork-image-invalid = couldn't make out the picture
+artwork-unreadable = couldn't read { $path }
+artwork-svg-file-invalid = couldn't make sense o' { $path }
+artwork-svg-invalid = couldn't make sense o' the SVG
+artwork-svg-too-large = the SVG be too big fer the hold

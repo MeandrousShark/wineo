@@ -1,6 +1,6 @@
 use crate::ui::text_input;
 use std::path::{Path, PathBuf};
-use wineo_core::text::{Message as CoreMessage, Text as CoreText, listed};
+use wineo_core::text::{Message as CoreMessage, Text as CoreText};
 
 use iced::widget::{column, container, row, scrollable, text};
 use iced::{Element, Fill, Task};
@@ -215,7 +215,7 @@ impl Page {
             Event::Publishing(generation) => {
                 if generation == self.generation && self.step == Step::Copying {
                     self.finishing = true;
-                    self.status = tr!("portable-finishing").into();
+                    self.status = Saying::said(|| tr!("portable-finishing"));
                 }
                 Task::none()
             }
@@ -349,7 +349,7 @@ impl Page {
         }
         if let Some(token) = &self.token {
             token.cancel();
-            self.status = tr!("portable-canceling").into();
+            self.status = Saying::said(|| tr!("portable-canceling"));
         }
     }
 
@@ -396,18 +396,21 @@ impl Page {
         self.outcome.take()
     }
 
-    pub(crate) fn success_message(&self) -> Option<String> {
+    pub(crate) fn success_message(&self) -> Option<Saying> {
         (self.step == Step::Finished).then(|| {
             let folder = self
                 .review
                 .as_ref()
                 .map(review_folder)
                 .unwrap_or_else(|| self.folder.clone());
-            tr!(
-                "portable-copied-to",
-                name = self.source.as_str(),
-                folder = folder
-            )
+            let name = self.source.clone();
+            Saying::said(move || {
+                tr!(
+                    "portable-copied-to",
+                    name = name.as_str(),
+                    folder = folder.as_str()
+                )
+            })
         })
     }
 
@@ -511,11 +514,11 @@ impl Page {
             return Task::none();
         }
         if self.source_error.is_some() || self.native.is_none() {
-            self.error = Some(tr!("portable-source-failed").into());
+            self.error = Some(Saying::said(|| tr!("portable-source-failed")));
             return Task::none();
         }
         if self.folder.trim().is_empty() {
-            self.error = Some(tr!("portable-choose-error").into());
+            self.error = Some(Saying::said(|| tr!("portable-choose-error")));
             return Task::none();
         }
         self.generation = self.generation.wrapping_add(1);
@@ -526,7 +529,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Inspecting;
-        self.status = tr!("portable-waiting").into();
+        self.status = Saying::said(|| tr!("portable-waiting"));
         self.error = None;
         self.outcome = None;
         let (sender, receiver) = iced::futures::channel::mpsc::unbounded();
@@ -569,7 +572,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Copying;
-        self.status = tr!("portable-rechecking").into();
+        self.status = Saying::said(|| tr!("portable-rechecking"));
         self.error = None;
         self.finishing = false;
         self.outcome = None;
@@ -772,7 +775,7 @@ fn push_review<'a>(
                     tr!(
                         "portable-runner-layout",
                         runner = review.runner.as_str(),
-                        layout = format!("{:?}", review.layout)
+                        layout = crate::words::prefix_layout(review.layout)
                     ),
                     palette,
                 ))
@@ -968,7 +971,7 @@ fn list_or_none(values: &[String]) -> String {
     if values.is_empty() {
         tr!("pages-none")
     } else {
-        language::text(&listed(values))
+        language::list(values)
     }
 }
 
@@ -1354,7 +1357,7 @@ core-clone-desktop-disabled = { $setting } IS OFF
     }
 
     /// Under the pseudo-locale the page shows only catalog text, besides
-    /// names, folders, and core's English, at each step but the review,
+    /// names, folders, and outside text, at each step but the review,
     /// whose inspection only core can make.
     #[test]
     fn the_portable_page_is_all_from_catalogs() {
@@ -1385,11 +1388,11 @@ core-clone-desktop-disabled = { $setting } IS OFF
                 outcome: None,
                 warnings: Vec::new(),
             };
-            let data = ["origin", "/tmp/portable", "no such folder", "disk full"];
+            let data = ["origin", "/tmp/portable", "ystrad", "disk full"];
             let size = iced::Size::new(1000.0, 1400.0);
             let mut sweep = Sweep::default();
             let mut details = page(Step::Details);
-            details.error = Some("no such folder".into());
+            details.error = Some(crate::language::sweep::core_failure().into());
             details.source_error = Some("disk full".into());
             sweep.look("details", details.view(Palette::DARK, false), size, &data);
             let _ = details.update(Event::Back);

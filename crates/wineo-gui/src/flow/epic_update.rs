@@ -52,7 +52,7 @@ pub(crate) enum Planning {
 /// What a finished update says.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Done {
-    pub(crate) lines: Vec<String>,
+    pub(crate) lines: Vec<Saying>,
     pub(crate) warnings: Vec<Saying>,
 }
 
@@ -63,7 +63,7 @@ pub(crate) enum Event {
     Update,
     Cancel,
     Force,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Stalled(u64, u64),
     Finished(u64, Result<Done, Saying>),
     Back,
@@ -78,7 +78,7 @@ pub(crate) struct Page {
     plan: Option<Plan>,
     offer: Option<Offer>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     stalled: Option<u64>,
     error: Option<Saying>,
     done: Option<Done>,
@@ -98,7 +98,7 @@ impl Page {
             plan: None,
             offer: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             stalled: None,
             error: None,
             done: None,
@@ -166,7 +166,8 @@ impl Page {
 
     fn plan(&mut self) -> Task<Event> {
         self.stage = Stage::Planning;
-        self.status = tr!("epic-checking", title = self.name.as_str());
+        let title = self.name.clone();
+        self.status = Saying::said(move || tr!("epic-checking", title = title.as_str()));
         self.error = None;
         let generation = self.next_generation();
         // Planning is work too, as GOG's is: Back waits for it, Cancel stops
@@ -217,7 +218,7 @@ impl Page {
                 self.status.clear();
                 let canceled = self.token.take().is_some_and(|token| token.is_canceled());
                 let result = match result {
-                    Err(_) if canceled => Err(self::canceled().into()),
+                    Err(_) if canceled => Err(Saying::said(self::canceled)),
                     result => result,
                 };
                 match result {
@@ -227,7 +228,7 @@ impl Page {
                     }
                     Ok(Planning::UpToDate) => {
                         self.done = Some(Done {
-                            lines: vec![tr!("store-up-to-date")],
+                            lines: vec![Saying::said(|| tr!("store-up-to-date"))],
                             warnings: Vec::new(),
                         });
                         // The card may still show an update made elsewhere.
@@ -254,7 +255,7 @@ impl Page {
                     Outcome::Pending => task.map(Event::Offer),
                     Outcome::Declined => {
                         self.offer = None;
-                        self.error = Some(canceled().into());
+                        self.error = Some(Saying::said(canceled));
                         self.stage = Stage::Finished;
                         Task::none()
                     }
@@ -413,14 +414,15 @@ pub(crate) fn button_label(plan: &Plan) -> String {
 }
 
 /// What the page's status says while the work runs.
-fn working(plan: &Plan) -> String {
-    let name = plan.environment();
-    match (plan.work(), plan.resumes()) {
-        (Work::Repair, false) => tr!("epic-update-working-repair", name = name),
-        (Work::Repair, true) => tr!("epic-update-working-repair-finish", name = name),
-        (_, true) => tr!("epic-update-working-update-finish", name = name),
-        (_, false) => tr!("epic-update-working-update", name = name),
-    }
+fn working(plan: &Plan) -> Saying {
+    let name = plan.environment().to_owned();
+    let (work, resumes) = (plan.work(), plan.resumes());
+    Saying::said(move || match (work, resumes) {
+        (Work::Repair, false) => tr!("epic-update-working-repair", name = name.as_str()),
+        (Work::Repair, true) => tr!("epic-update-working-repair-finish", name = name.as_str()),
+        (_, true) => tr!("epic-update-working-update-finish", name = name.as_str()),
+        (_, false) => tr!("epic-update-working-update", name = name.as_str()),
+    })
 }
 
 fn version(version: Option<&str>) -> String {
@@ -500,7 +502,7 @@ pub(crate) fn update_with(
     // A cancel while Legendary is looked for stops before anything starts.
     let found = legendary::find(paths, token).map_err(|error| {
         if token.is_canceled() {
-            canceled().into()
+            Saying::said(canceled)
         } else {
             error
         }
@@ -508,7 +510,7 @@ pub(crate) fn update_with(
     let legendary = match found {
         Found::Usable(legendary) => legendary,
         Found::Offer(_) => {
-            return Err(tr!("epic-legendary-gone-update").into());
+            return Err(Saying::said(|| tr!("epic-legendary-gone-update")));
         }
         Found::Unusable(why) => return Err(why),
     };
@@ -560,33 +562,37 @@ fn interrupted(name: &str, work: Work) -> Saying {
 
 /// What the update did, like the terminal's report.
 fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
-    let name = plan.environment();
+    let name = plan.environment().to_owned();
+    let (work, resumes) = (plan.work(), plan.resumes());
     let mut done = Done {
-        lines: vec![match (plan.work(), plan.resumes()) {
-            (Work::Repair, false) => tr!("store-done-repaired", name = name),
-            (Work::Repair, true) => tr!("store-done-repair-finished", name = name),
-            (_, true) => tr!("store-done-update-finished", name = name),
-            (_, false) => tr!("store-done-updated", name = name),
-        }],
+        lines: vec![Saying::said(move || match (work, resumes) {
+            (Work::Repair, false) => tr!("store-done-repaired", name = name.as_str()),
+            (Work::Repair, true) => tr!("store-done-repair-finished", name = name.as_str()),
+            (_, true) => tr!("store-done-update-finished", name = name.as_str()),
+            (_, false) => tr!("store-done-updated", name = name.as_str()),
+        })],
         warnings: Vec::new(),
     };
     let repair = plan.work() == Work::Repair;
     for change in &updated.changes {
-        let value = if repair {
-            version(change.to.as_deref())
-        } else {
-            let from = match change.from.as_deref() {
-                Some(from) => from.to_owned(),
-                None if change.dlc => tr!("epic-not-installed"),
-                None => tr!("epic-unknown"),
+        let change = change.clone();
+        done.lines.push(Saying::said(move || {
+            let value = if repair {
+                version(change.to.as_deref())
+            } else {
+                let from = match change.from.as_deref() {
+                    Some(from) => from.to_owned(),
+                    None if change.dlc => tr!("epic-not-installed"),
+                    None => tr!("epic-unknown"),
+                };
+                self::change(from, version(change.to.as_deref()))
             };
-            self::change(from, version(change.to.as_deref()))
-        };
-        done.lines.push(tr!(
-            "store-label-value",
-            label = change.title.as_str(),
-            change = value
-        ));
+            tr!(
+                "store-label-value",
+                label = change.title.as_str(),
+                change = value
+            )
+        }));
     }
     if updated.program_changed {
         // The entry's window class and icon come from the program.
@@ -602,11 +608,15 @@ fn report(paths: &Paths, plan: &Plan, updated: &Updated) -> Done {
                 .targets
                 .get(wineo_core::epic::install::TARGET)
         {
-            done.lines.push(tr!(
-                "epic-main-program",
-                name = updated.environment.as_str(),
-                exe = paths.contract_text(&target.exe)
-            ));
+            let name = updated.environment.clone();
+            let exe = paths.contract_text(&target.exe);
+            done.lines.push(Saying::said(move || {
+                tr!(
+                    "epic-main-program",
+                    name = name.as_str(),
+                    exe = exe.as_str()
+                )
+            }));
         }
     }
     done.warnings

@@ -585,7 +585,7 @@ fn dry_run(
             writeln!(
                 out,
                 "{}",
-                tr!("new-dry-components", components = builds.join(", "))
+                tr!("new-dry-components", components = language::list(&builds))
             )?;
         }
         if let Some(exe) = plan.exe() {

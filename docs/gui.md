@@ -1549,8 +1549,9 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     system's font. A family that's been uninstalled falls back to the
     built-in font.
   - **Language**: **Follow the system** (the default), English,
-    English (Pirate), or English (Shakespearean) (plan 0075). Picking one switches the whole app at
-    once, and **Save** keeps it. When `WINEO_LANGUAGE` names a language
+    English (Pirate), English (Shakespearean), or English (Engwish) (plans
+    0075 and 0084). Picking one switches the whole app at once, and **Save**
+    keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this
     version)" and is kept. See [Languages](languages.md) for how the

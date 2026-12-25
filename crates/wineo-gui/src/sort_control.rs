@@ -486,7 +486,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             } else if let Err(error) = result {
                 // The window keeps the view it chose.
                 let error = error.text;
-                let notice = error.within(|error| match written {
+                let notice = error.framed(move |error| match written {
                     Field::Zoom(_)
                     | Field::PosterOnly(_)
                     | Field::Random(_)

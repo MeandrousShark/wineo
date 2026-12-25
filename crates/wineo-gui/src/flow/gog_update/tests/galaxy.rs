@@ -873,7 +873,7 @@ fn debug_output_never_shows_a_password() {
 }
 
 /// Under the pseudo-locale every step of a Galaxy update shows only
-/// catalog text, besides names, paths, builds, and core's English.
+/// catalog text, besides names, paths, builds, and outside text.
 #[test]
 fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -913,34 +913,13 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let root = world.root.path().display().to_string();
         let failing_root = failing.root.path().display().to_string();
         let mut sweep = Sweep::default();
-        // Core-composed values: core's review value cells, each product's
-        // change, the Reporter's progress lines, and the plan's notes.
-        let show = |path: &std::path::Path| path.display().to_string();
-        sweep.core_composed(
-            [&plan, &repair, &failed_plan]
-                .iter()
-                .flat_map(|plan| {
-                    let repair = plan.kind() == JournalKind::Repair;
-                    // A repair's download row is the app's words.
-                    plan.review_rows(&world.paths, show, Wording::App)
-                        .into_iter()
-                        .filter(move |(label, _)| !(repair && matches!(label, Label::Download)))
-                })
-                .chain(follow.review_rows(show, Wording::App))
-                // The track is the app's word, not core's.
-                .filter(|(label, _)| !matches!(label, Label::Track))
-                .map(|(_, value)| value),
-        );
-        sweep.core_composed(plan.changes(&updated).into_iter().map(|(_, change)| change));
-        sweep.core_composed(said.iter().cloned());
-        sweep.core_composed(plan.note_lines());
-        // Core's error from the failed step, which stays English.
         let data: Vec<&str> = vec![
             root.as_str(),
             failing_root.as_str(),
             NAME,
             "Papers, Please",
-            failed_text.as_str(),
+            // The runtime a setup step installs, by its id.
+            "MSVC2017",
         ];
         let size = iced::Size::new(900.0, 2000.0);
         let reviewing = |planned: Planned| {
@@ -990,14 +969,13 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let refused = core_galaxy::GalaxyError::Refused {
             title: "Papers, Please".to_owned(),
             branch: "beta".to_owned(),
-        }
-        .to_string();
-        asking.error = Some(refused.clone().into());
+        };
+        asking.error = Some(Saying::top(&refused));
         sweep.look(
             "a wrong password",
             asking.view(Palette::DARK),
             size,
-            &[&data[..], &[refused.as_str(), "beta"]].concat(),
+            &[&data[..], &["beta"]].concat(),
         );
         sweep.done();
     });

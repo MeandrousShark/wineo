@@ -325,8 +325,7 @@ fn a_controller_connecting_leaves_a_remap_buttons_focus_alone() {
     let favorite = view::remap_id(wineo_core::library::PadAction::Favorite);
     window.focus(favorite.clone());
     for pads in [&["One"][..], &["One", "Two"], &[]] {
-        window.app.settings.as_mut().unwrap().pads =
-            pads.iter().map(|pad| (*pad).to_owned()).collect();
+        window.app.settings.as_mut().unwrap().pads = pads.iter().map(|pad| (*pad).into()).collect();
         assert_eq!(
             window.focused(),
             Some(Id::from(favorite.clone())),

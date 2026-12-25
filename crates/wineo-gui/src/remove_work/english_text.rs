@@ -106,3 +106,25 @@ fn an_undo_that_fails_with_unsaved_notes_says_both() {
         "The name game had notes from an environment that's gone. They couldn't be saved to a file: failed to create ~NOTES: File exists (os error 17). Here they are:\nstray {notes}\n\nend: environment game was restored, but its desktop entries need attention: invalid config ~CONFIG/config.toml: TOML parse error at line 1, column 1\n  |\n1 | nope = 1\n  | ^^^^\nunknown field `nope`, expected one of `schema_version`, `stop_timeout`, `log_limit_mb`, `gamemode`, `wayland`, `mangohud`, `external_runners`, `steam`, `defaults`, `art`, `gog`, `epic`, `retroarch`, `env`\nA newer version of wineo may have written it; update wineo or remove the key."
     );
 }
+
+#[test]
+fn a_prefix_that_cant_be_measured_is_worded_when_its_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let root = tempfile::tempdir().unwrap();
+    let missing = root.path().join("gone");
+    redrawn(
+        &measure_size(&missing, &Token::new()).unwrap_err(),
+        &format!(
+            "failed to read {}: No such file or directory (os error 2)",
+            missing.display()
+        ),
+        &["No such file or directory (os error 2)"],
+    );
+    let token = Token::new();
+    token.cancel();
+    redrawn(
+        &measure_size(root.path(), &token).unwrap_err(),
+        "measurement canceled",
+        &[],
+    );
+}

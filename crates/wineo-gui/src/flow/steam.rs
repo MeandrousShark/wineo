@@ -96,19 +96,24 @@ fn report_lines(report: &Report) -> Vec<String> {
         lines.push(tr!(
             "flow-import-report-already",
             count = report.already.len(),
-            names = report.already.join(&tr!("pages-separator"))
+            names = language::list(&report.already)
         ));
     }
     if !report.failures.is_empty() {
         lines.push(tr!(
             "flow-import-report-failed",
             count = report.failures.len(),
-            names = report
-                .failures
-                .iter()
-                .map(|failure| failure.name.as_str())
-                .collect::<Vec<_>>()
-                .join(&tr!("pages-separator"))
+            names = language::list(
+                &report
+                    .failures
+                    .iter()
+                    .map(|failure| match failure.name.as_str() {
+                        // The whole import failed, not one game of it.
+                        "" => tr!("flow-steam-import-name"),
+                        name => name.to_owned(),
+                    })
+                    .collect::<Vec<_>>()
+            )
         ));
     }
     lines
@@ -136,7 +141,7 @@ pub(crate) enum Event {
     /// The delay before the art progress bar shows has passed.
     ProgressDue(u64),
     Planned(u64, Review),
-    Progress(u64, String),
+    Progress(u64, Saying),
     Finished(u64, Result<Report, Saying>),
 }
 
@@ -158,7 +163,7 @@ pub(crate) struct Page {
     review: Option<Review>,
     report: Option<Report>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     error: Option<Saying>,
     action: Option<Action>,
     /// Lists only these app ids, for a review the library's banner opened. It
@@ -193,7 +198,7 @@ impl Page {
             review: None,
             report: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             action: None,
             only,
@@ -284,7 +289,7 @@ impl Page {
         self.review = None;
         self.report = None;
         self.error = None;
-        self.status = tr!("flow-steam-reading");
+        self.status = Saying::said(|| tr!("flow-steam-reading"));
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -390,7 +395,7 @@ impl Page {
             .collect();
         let name = (selected.len() == 1).then(|| self.name.clone());
         self.error = None;
-        self.status = tr!("flow-steam-checking");
+        self.status = Saying::said(|| tr!("flow-steam-checking"));
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -402,7 +407,7 @@ impl Page {
                     .unwrap_or_else(|error| Review {
                         failures: vec![Failure {
                             app_id: String::new(),
-                            name: tr!("flow-steam-import-name"),
+                            name: String::new(),
                             reason: CoreMessage::top_error(&error),
                         }],
                         ..Review::default()
@@ -423,7 +428,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-steam-importing");
+        self.status = Saying::said(|| tr!("flow-steam-importing"));
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -632,7 +637,7 @@ impl Page {
                         .get(&(game.app_id.clone(), !game.installed))
                         .and_then(Option::as_ref),
                     reason: None,
-                    note: game.note.map(Note::words).map(Into::into),
+                    note: game.note.map(Note::words).map(Saying::plain),
                     chosen: self.grid.chosen.contains(&game.app_id),
                     focus_ring: self.grid.focus_ring(index),
                     dimmed: !game.installed,
@@ -900,7 +905,7 @@ fn load_listing(paths: &Paths) -> Result<Listing, Saying> {
 /// the owned list is loaded.
 fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(tr!("flow-steam-portable-refusal").into());
+        return Err(Saying::said(|| tr!("flow-steam-portable-refusal")));
     }
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let entries = steam_import::listing(paths, &global, owned.games())
@@ -920,13 +925,11 @@ fn load_listing_with(paths: &Paths, owned: &OwnedData) -> Result<Listing, Saying
             EntryState::Uninstalling => (false, Some(Note::Uninstalling)),
             EntryState::Unreadable(reason) => {
                 let (id, reason) = (entry.app_id.clone(), reason.clone());
-                listing.issues.push(Saying::made(move || {
-                    language::message(&reason)
-                        .within(|reason| {
-                            tr!("flow-steam-unreadable", id = id.as_str(), reason = reason)
-                        })
-                        .into()
-                }));
+                listing
+                    .issues
+                    .push(Saying::from(reason).framed(move |reason| {
+                        tr!("flow-steam-unreadable", id = id.as_str(), reason = reason)
+                    }));
                 continue;
             }
         };
@@ -999,7 +1002,7 @@ fn plan_review(
         Err(error) => Review {
             failures: vec![Failure {
                 app_id: String::new(),
-                name: tr!("flow-steam-import-name"),
+                name: String::new(),
                 reason: CoreMessage::top(&error),
             }],
             ..Review::default()
@@ -1012,12 +1015,15 @@ fn run_import(
     review: Review,
     owned: &OwnedData,
     token: &Token,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
 ) -> Result<Report, Saying> {
     let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     steam_import::apply_batch(paths, &global, owned.games(), review, token, |applying| {
         if let Applying::Starting(plan) = applying {
-            progress(tr!("flow-import-importing-one", title = plan.title()));
+            let title = plan.title().to_owned();
+            progress(Saying::said(move || {
+                tr!("flow-import-importing-one", title = title.as_str())
+            }));
         }
         Ok(())
     })

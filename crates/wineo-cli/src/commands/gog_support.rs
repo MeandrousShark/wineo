@@ -90,13 +90,13 @@ pub(crate) fn hinted(error: anyhow::Error, command: String) -> anyhow::Error {
 /// A failure and the command that finishes what it left. The hint is the
 /// terminal's own sentence, so it stays beside core's words, and
 /// `language::error` puts them together when they're shown.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct FinishHint {
     failure: Failure,
     command: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Failure {
     Message(Message),
     /// Of this environment.
@@ -121,9 +121,12 @@ impl FinishHint {
     }
 }
 
+/// In English, like core's errors, for `--json` and the logs.
 impl std::fmt::Display for FinishHint {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.worded().whole())
+        f.write_str(&wineo_l10n::with_language("en-US", || {
+            self.worded().whole()
+        }))
     }
 }
 

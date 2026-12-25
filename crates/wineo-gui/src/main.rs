@@ -529,7 +529,7 @@ pub(crate) struct App {
     watchdog: exit_watchdog::Watchdog,
     /// The one window the app draws; events from any other id are dropped.
     pub(crate) main_window: Option<window::Id>,
-    feature_notice: Option<(String, Instant)>,
+    feature_notice: Option<(Saying, Instant)>,
     change_generation: u64,
     library_generation: u64,
     trash_generation: u64,
@@ -555,7 +555,7 @@ pub(crate) struct Operation {
     kind: OperationKind,
     token: Option<Token>,
     cancelled: bool,
-    status: String,
+    status: Saying,
     /// Canceled once the winetricks install phase is over. Only a start has one.
     install_done: Option<Token>,
     /// True while winetricks is installing, which is when install.log can be read.
@@ -586,7 +586,7 @@ pub(crate) enum Message {
     Stop,
     CleanUp,
     CancelStart,
-    LaunchProgress(String, String),
+    LaunchProgress(String, Saying),
     LaunchNote(String, Saying),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
@@ -1296,6 +1296,10 @@ impl App {
             // Cards change height with their words, so the next spring
             // starts from the new slots rather than jumping from the old.
             self.snap_grid();
+            if let Some(page) = &mut self.snapshots_page {
+                page.reword();
+            }
+            self.update_settings_work_refusal();
         }
         let overridden = self.language_env.overrides();
         if let Some(form) = self

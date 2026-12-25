@@ -76,3 +76,19 @@ fn every_error_type_is_known() {
     known.sort();
     assert_eq!(known, found);
 }
+
+/// The most messages, in a thousand, Engwish may leave as en-US has them. The
+/// list is the real check, and this only catches it growing.
+const MOST_SAME_ENGWISH: usize = 135;
+
+#[test]
+fn engwish_reads_differently_unless_the_message_is_listed() {
+    let listed = include_str!("same_as_english_engwish.txt");
+    let problems = check::same_as_english(CATALOGS, "en-x-engwish", listed, MOST_SAME_ENGWISH);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
+    assert_eq!(check::faces(CATALOGS, ""), Vec::<String>::new());
+}

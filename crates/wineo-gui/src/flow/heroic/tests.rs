@@ -468,15 +468,13 @@ fn staged_pages(root: &std::path::Path) -> Vec<(&'static str, Page)> {
     pages.push(("batch review", batch));
 
     let results = || {
+        use crate::language::sweep::core_failure;
         vec![
             (
                 "grand-theft-auto-iv-the-complete-edition".to_owned(),
-                Ok(vec!["Desktop entry: the menu folder couldn't be written".into()]),
+                Ok(vec![core_failure().into()]),
             ),
-            (
-                "noon".to_owned(),
-                Err("Heroic no longer lists the install folder for this game, so it can't be imported".into()),
-            ),
+            ("noon".to_owned(), Err(core_failure().into())),
         ]
     };
     let mut working = page("working");
@@ -3059,17 +3057,18 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
     let root = tempdir().unwrap();
     let mut page = grid_page(root.path());
     let _ = page.update(Event::Toggle(DUSK));
-    wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::ImportSelected);
-    });
+    let _ = page.update(Event::ImportSelected);
     let title = page.listing.as_ref().unwrap().candidates[DUSK]
         .title
         .clone();
-    assert_eq!(page.status, format!("Pokin' around {title}..."));
+    assert_eq!(page.status, format!("Inspecting {title}..."));
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(page.status, format!("Pokin' around {title}..."));
+    });
 }
 
 /// Under the pseudo-locale every step of Haul in from Heroic shows only
-/// catalog text, besides titles, names, paths, and core's English.
+/// catalog text, besides titles, names, paths, and outside text.
 #[test]
 fn every_step_of_the_heroic_import_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -3091,12 +3090,9 @@ fn every_step_of_the_heroic_import_is_all_from_catalogs() {
             "ostrel",
             "skarn",
             shown.as_str(),
-            "Desktop entry: the menu folder couldn't be written",
-            "Heroic no longer lists the install folder for this game, so it can't be imported",
+            "ystrad",
             // The variables field's example, in the form it takes.
             "KEY=VALUE",
-            // Core's reason for leaving a store's game out.
-            "only manually added sideloaded games can be imported",
         ];
         let mut sweep = Sweep::default();
         for (label, mut page) in staged_pages(root.path()) {

@@ -338,7 +338,7 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     );
     assert_eq!(page.warning.as_deref(), Some("a file could not be copied"));
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 250 files...".to_owned()),
+        Event::Progress(generation, "Copied 250 files...".into()),
         true,
     );
     assert_eq!(page.status, "Fetching artwork...");
@@ -346,7 +346,7 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     // Working without a fetch still takes progress.
     page.fetching = false;
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 500 files...".to_owned()),
+        Event::Progress(generation, "Copied 500 files...".into()),
         true,
     );
     assert_eq!(page.status, "Copied 500 files...");
@@ -1253,28 +1253,39 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
 }
 
 /// Under the pseudo-locale every step of Import prefix shows only catalog
-/// text, besides names, paths, runners, and core's English: Details with
+/// text, besides names, paths, runners, and outside text: Details with
 /// its prompt, the review with its dependencies, the work, art that
 /// failed, and the end.
 #[test]
 fn every_step_of_import_prefix_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
+    use crate::language::{Saying, tr};
     wineo_l10n::with_language("en-x-pseudo", || {
         let root = tempfile::tempdir().unwrap();
         let (mut page, _calls) = reviewed(root.path());
+        page.fetcher = Arc::new(|_, _, _, identity, _| Fetched {
+            art: Ok(vec![Saying::said(|| {
+                tr!(
+                    "flow-artwork-none-found-for",
+                    kind = "logo",
+                    game = "imported"
+                )
+            })]),
+            ..Fetched::answer(Ok(Vec::new()), identity)
+        });
         let shown_root = root.path().display().to_string();
         let data = [
             shown_root.as_str(),
             "imported",
             "fake-wine",
             "win64",
-            "Wine",
+            // The kind of the runner, behind its name.
+            "(Wine)",
             "/games/0",
             "/prefix/0",
             "/games/1",
             "/prefix/1",
-            "No logo artwork found",
-            "SteamGridDB couldn't be reached",
+            "ystrad",
         ];
         let mut sweep = Sweep::default();
         let size = iced::Size::new(900.0, 2000.0);
@@ -1319,7 +1330,7 @@ fn every_step_of_import_prefix_is_all_from_catalogs() {
         assert_eq!(page.step, Step::Finished, "{:?}", page.error);
         look(&mut sweep, "finished", &page);
         page.step = Step::ArtFailed;
-        page.error = Some("SteamGridDB couldn't be reached".to_owned().into());
+        page.error = Some(crate::language::sweep::core_failure().into());
         look(&mut sweep, "art that failed", &page);
         sweep.done();
     });

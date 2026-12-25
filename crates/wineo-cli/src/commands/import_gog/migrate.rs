@@ -555,7 +555,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
             tr!(
                 "gog-migrate-already-summary",
                 count = already.len(),
-                names = already.join(", ")
+                names = language::list(&already)
             )
         );
     }
@@ -566,7 +566,7 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
             tr!(
                 "update-failed-summary",
                 count = failures.len(),
-                names = titles.join(", ")
+                names = language::list(&titles)
             )
         );
     }

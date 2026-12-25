@@ -244,7 +244,8 @@ fn badges_move_and_resize_nothing() {
         walk(Layout::new(&laid.node), &mut nodes);
         (controls(&mut laid), nodes)
     };
-    for tag in ["en-US", "en-x-pirate"] {
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
         wineo_l10n::with_language(tag, || {
             let (_home, mut app) = panel_app();
             remap(&mut app, [PadButton::Start, PadButton::View, PadButton::Lb]);

@@ -946,7 +946,8 @@ fn state_defaults_to_todays_width_unless_a_language_has_longer_words() {
 fn every_state_word_fits_the_state_column_unclipped_in_every_language() {
     use crate::tile_title::{fit, line_width};
     crate::language::register();
-    for tag in ["en-US", "en-x-pirate", "en-x-pseudo"] {
+    let listed = wineo_l10n::listed().map(|language| language.tag);
+    for tag in listed.chain(["en-x-pseudo"]) {
         wineo_l10n::with_language(tag, || {
             let room = state_room(state_default());
             let words = crate::words::state_column_words();

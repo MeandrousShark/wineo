@@ -1,8 +1,8 @@
 # Languages
 
-wineo speaks English, English (Pirate), and English (Shakespearean), in the
-desktop app and in the terminal (plan 0075). The words change; what wineo does, what it saves, and
-what scripts read don't.
+wineo speaks English, English (Pirate), English (Shakespearean), and English
+(Engwish), in the desktop app and in the terminal (plans 0075 and 0084). The
+words change; what wineo does, what it saves, and what scripts read don't.
 
 ## Choosing a language
 
@@ -51,6 +51,7 @@ matches. The tags are:
 | `en-US` | English |
 | `en-x-pirate` | English (Pirate) |
 | `en-x-bard` | English (Shakespearean) |
+| `en-x-engwish` | English (Engwish) |
 | `en-x-pseudo` | Pseudo (unlisted, for testing) |
 
 `en-x-pseudo` wraps every message in brackets and lengthens it, so text that
@@ -64,17 +65,19 @@ stays as you set it.
 
 ## What stays English
 
-- Core's errors and warnings, and `wineo validate`'s messages. They appear
-  after a translated sentence or prefix: in English (Pirate), the app says
-  "Arr, couldn't load yer library: " and the terminal says "blunder: ",
-  each followed by the error in English. A later plan gives core errors
-  that wineo can phrase.
-- Values core puts together itself, like the rows of a GOG update or
-  migration review and Galaxy's progress lines; the labels beside them are
-  translated.
+- In English (Pirate) and English (Shakespearean), what wineo's core says:
+  its errors and warnings, `wineo validate`'s messages, and values it puts
+  together itself, like the rows of a GOG update review. They appear after a
+  translated sentence or prefix: in English (Pirate), the app says "Arr,
+  couldn't load yer library: " and the terminal says "blunder: ", each
+  followed by the error in English. English (Engwish) translates those too.
+- What other programs, the system, and a store's servers say, like "No such
+  file or directory", inside a translated sentence. If wineo can't translate
+  one part of its own error, that whole error is in English, never a mix.
 - Logs and `--json` output, free text included. A warning the terminal
   prints and also puts in its JSON is translated on screen and English in
-  the JSON.
+  the JSON. The last words of a run whose window or terminal is gone are
+  only in its log, so they're English too.
 - Validate codes, exit codes, commands, flags, and config keys.
 - In `--help`, clap's own words ("Usage:", "Options:", "Print help",
   "[default: ]", "[possible values: ]", "[alias: ]"), value names like
@@ -87,15 +90,16 @@ stays as you set it.
   `[A/n]` and takes "aye" and "nay"), and English `y`, `yes`, `n`, and `no`
   always work too.
 - Anything wineo saves: the title it gives a game it knows nothing about
-  (like "GOG game 1207658924", and the environment name made from it), a
+  (like "GOG game 1207658924" or "App 1234", and the environment name made
+  from it), a
   copied theme's name ("<Name> copy"), config values, desktop entries, and
   art records.
 - Names: store, tool, and product names (GOG, Epic, Legendary, DXVK,
   GameMode), emulator names, the built-in themes' names, controller button
   labels, game titles, tags, paths, versions, and anything you typed.
-- A message the app showed once, like a notice, keeps the language it was
-  made in until it's replaced. Everything on screen that the app draws
-  again (labels, buttons, menus, pages, the tray) switches right away.
+- A message the app showed once, like a notice, may keep the language it was
+  made in until it's replaced. Errors, and everything on screen that the app
+  draws again (labels, buttons, menus, pages, the tray), switch right away.
 
 ## English (Pirate)
 
@@ -120,32 +124,53 @@ are. **Forbear** cancels, **Bring hither** installs, **Fetch** downloads,
 Its tag is `en-x-bard` because each part of a private-use tag holds at most
 eight letters.
 
+## English (Engwish)
+
+Engwish is cute "uwu" English, and it's the first language with everything
+translated, core's errors included (plan 0084). Most of it is spelling: `r`
+and `l` turn into `w`, except where a word would get hard to read or turn
+into another one, so it's **Wibwawy** and **Pway**, but "all" and "lost" stay.
+Buttons with their own words are **Nevewmind** for Cancel, **Keep safe** for
+Save, **Bwing back** for Restore, and **Make a twin** for Clone. Names,
+commands, and settings as you type them are never respelled.
+
+A message about deleting, overwriting, losing, or a password or key is only
+respelled. It gets no joke and no face, which a test checks. The few that may
+have one, like "The trash is empty", are listed with a reason in
+`light_messages.txt`, beside the app's or the terminal's `compared_text.txt`.
+
 ## Adding a language
 
 Catalogs ship inside wineo; there's no folder to drop one into.
 
 1. Add a row to the table in `crates/wineo-l10n/src/languages.rs`: its
-   tag, its name in itself, whether the Language list shows it, and the
-   base language whose plural rules it follows. A real language uses its
+   tag, its name in itself, whether the Language list shows it, the base
+   language whose plural rules it follows, and whether it translates core's
+   messages (`core`). A language that does has to have all of them. A real language uses its
    plain tag (`de`, `pt-BR`) as both; a made-up one uses a private-use tag
    (`en-x-...`, at most eight letters a part), which only ever matches
    exactly, and borrows a real base.
 2. Copy each `locales/en-US/` folder to `locales/<tag>/` and translate the
    messages: the shared words (sizes, times, yes and no) in
    `crates/wineo-l10n/locales/`, the desktop app's catalogs in
-   `crates/wineo-gui/locales/`, and the terminal's in
-   `crates/wineo-cli/locales/`. The terminal's `help.ftl` names each
+   `crates/wineo-gui/locales/`, the terminal's in
+   `crates/wineo-cli/locales/`, and, with `core`, core's in
+   `crates/wineo-core/locales/`. Core's comments say when a message is put
+   inside another sentence, so has no capital or full stop. The terminal's `help.ftl` names each
    message after its command path (`help-rm`, `help-rm--force`, and
    `-long` for a long description). Keep every message id and every
    `{ $argument }` name; reorder arguments freely, and write plurals and
    other forms with Fluent's selectors rather than splitting sentences.
 3. Register the files: the shared one in `SHARED` in
    `crates/wineo-l10n/src/lib.rs`, the app's in `CATALOGS` in
-   `crates/wineo-gui/src/language.rs`, and the terminal's in `CATALOGS`
-   in `crates/wineo-cli/src/language.rs`.
+   `crates/wineo-gui/src/language.rs`, the terminal's in `CATALOGS` in
+   `crates/wineo-cli/src/language.rs`, and core's in `CATALOGS` in
+   `crates/wineo-core/src/text.rs`.
 4. Run `cargo test`. The guard tests check that:
    - every catalog parses, has every `en-US` message with the same argument
-     names and no others, and every `en-US` message is used by the code;
+     names and no others, the same cases when it picks between forms (a
+     plural's may differ, by the language's own rules), and every `en-US`
+     message is used by the code;
    - the desktop app's pages, flows, dialogs, menus, banners, and toasts,
      in the states the tests can reach, render under `en-x-pseudo` with no
      text that skipped the catalogs (the tests named `all_from_catalogs`
@@ -180,7 +205,19 @@ Catalogs ship inside wineo; there's no folder to drop one into.
      `compared_text.txt`. The scan goes by names, so an error in an oddly
      named variable gets past it;
    - core's messages are all in its catalogs, each with the arguments the code
-     gives it, and every error type is known to `text/layers.rs`.
+     gives it, and every error type is known to `text/layers.rs`;
+   - the desktop app keeps no text it has already translated, which would stay
+     in the old language after a switch. What it holds is a `Saying` made with
+     `said` or `framed`, or one of core's messages; `Saying::plain` is only for
+     names, paths, and text typed by a person. The scan can't see words put in a
+     variable first. The tools page's output keeps the language it was printed
+     in;
+   - core makes no error or shown value from an English string. The few that
+     stay are listed with a reason in
+     `crates/wineo-core/src/text/tests/plain_english.txt`. The scan covers how
+     errors are usually written, and doesn't follow a string through a
+     variable or a function; `plain_english` in
+     `crates/wineo-l10n/src/check.rs` lists what it can't see.
 
    English (Pirate) has one more check: a message that reads the same as
    English must be a bare name listed in `same_as_english.txt`, beside
@@ -188,7 +225,9 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    adds ", arr" or "matey" counts as the same, and the list stays under a
    quarter of the messages. Messages made only of `{ $arguments }` and
    punctuation don't count. English (Shakespearean) has the same check, with
-   the extra names it keeps plain in `same_as_english_bard.txt`.
+   the extra names it keeps plain in `same_as_english_bard.txt`, and so does
+   English (Engwish), in `same_as_english_engwish.txt`, where a line like
+   `art-picker-title[kind=icon]` is one case of a message.
 
 A language in a script Noto Sans doesn't cover needs a font first, and
 right-to-left languages aren't supported yet.

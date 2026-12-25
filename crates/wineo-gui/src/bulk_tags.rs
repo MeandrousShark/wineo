@@ -274,11 +274,12 @@ fn failure_notice(
     value: bool,
     failed: &[(String, Saying)],
     total: usize,
-) -> String {
-    failed[0].1.within(|reason| {
+) -> Saying {
+    let (change, failed) = (change.clone(), failed.to_vec());
+    failed[0].1.clone().framed(move |reason| {
         if total == 1 {
             let title = failed[0].0.as_str();
-            return match (change, value) {
+            return match (&change, value) {
                 (Change::Tag(_), true) => tr!("bulk-tag-failed", title = title, reason = reason),
                 (Change::Tag(_), false) => tr!("bulk-untag-failed", title = title, reason = reason),
                 (Change::Flag(Flag::Favorite), true) => {
@@ -296,9 +297,9 @@ fn failure_notice(
             };
         }
         let count = failed.len();
-        let titles = failed_titles(failed);
+        let titles = failed_titles(&failed);
         let titles = titles.as_str();
-        match (change, value) {
+        match (&change, value) {
             (Change::Tag(_), true) => tr!(
                 "bulk-tag-failed-some",
                 count = count,

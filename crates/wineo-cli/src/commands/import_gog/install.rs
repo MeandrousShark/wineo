@@ -458,7 +458,7 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
         rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
         let downloads = creation.downloads();
         if !downloads.is_empty() {
-            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
+            rows.push((tr!("gog-review-downloads"), language::list(&downloads)));
         }
         if creation.gamemode_off() {
             rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));

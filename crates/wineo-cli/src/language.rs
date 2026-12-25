@@ -3,13 +3,13 @@
 //! finds, so `--help` speaks it and the supervisor and completion stay
 //! English, and again after parsing when clap read a different folder.
 
-use crate::commands::FinishHint;
-use std::sync::Once;
-use wineo_core::text::Text;
+use std::sync::{Arc, Once};
 
 use wineo_core::paths::Paths;
-use wineo_core::text::{Message, Worded};
+use wineo_core::text::{Message, Text, Worded};
 use wineo_l10n::{Catalog, catalog};
+
+use crate::commands::FinishHint;
 
 pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "frame.ftl"),
@@ -75,6 +75,27 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-x-bard", "update.ftl"),
     catalog!("en-x-bard", "validate.ftl"),
     catalog!("en-x-bard", "wizard.ftl"),
+    catalog!("en-x-engwish", "frame.ftl"),
+    catalog!("en-x-engwish", "words.ftl"),
+    catalog!("en-x-engwish", "art.ftl"),
+    catalog!("en-x-engwish", "builds.ftl"),
+    catalog!("en-x-engwish", "config.ftl"),
+    catalog!("en-x-engwish", "copies.ftl"),
+    catalog!("en-x-engwish", "environments.ftl"),
+    catalog!("en-x-engwish", "epic.ftl"),
+    catalog!("en-x-engwish", "gog.ftl"),
+    catalog!("en-x-engwish", "help.ftl"),
+    catalog!("en-x-engwish", "import.ftl"),
+    catalog!("en-x-engwish", "library.ftl"),
+    catalog!("en-x-engwish", "new.ftl"),
+    catalog!("en-x-engwish", "picker.ftl"),
+    catalog!("en-x-engwish", "prompt.ftl"),
+    catalog!("en-x-engwish", "run.ftl"),
+    catalog!("en-x-engwish", "setup.ftl"),
+    catalog!("en-x-engwish", "status.ftl"),
+    catalog!("en-x-engwish", "update.ftl"),
+    catalog!("en-x-engwish", "validate.ftl"),
+    catalog!("en-x-engwish", "wizard.ftl"),
 ];
 
 static REGISTERED: Once = Once::new();
@@ -113,8 +134,25 @@ pub(crate) fn text(text: &Text) -> String {
     message(&text.clone().into()).whole()
 }
 
+/// `items`, names or the terminal's own words, as `a, b, c`.
+pub(crate) fn list(items: &[impl AsRef<str>]) -> String {
+    let items: Vec<String> = items.iter().map(|item| item.as_ref().to_owned()).collect();
+    text(&wineo_core::text::listed(&items))
+}
+
+/// `rest` and then `last` behind the joining `word`, like `a, b, and c`.
+pub(crate) fn ending_in(rest: &[&str], word: &str, last: &str) -> String {
+    let last = format!("{word} {last}");
+    let mut items = rest.to_vec();
+    items.push(&last);
+    list(&items)
+}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
+    if let Some(around) = error.downcast_ref::<Around>() {
+        return around.worded();
+    }
     if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
         return unfinished.worded();
     }
@@ -125,6 +163,71 @@ pub(crate) fn error(error: &anyhow::Error) -> Worded {
 /// effect.
 pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
     message(&Message::top_error(error))
+}
+
+/// The terminal's own sentence around an error of core's or the system's,
+/// worded when it's shown. It's always the outermost thing the error says.
+#[derive(Clone)]
+struct Around {
+    sentence: Arc<dyn Fn() -> String + Send + Sync>,
+    /// Everything the error said before.
+    below: Arc<dyn Fn() -> Worded + Send + Sync>,
+}
+
+impl Around {
+    fn worded(&self) -> Worded {
+        (self.below)().inside(|below| format!("{}: {below}", (self.sentence)()))
+    }
+}
+
+impl std::fmt::Debug for Around {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let whole = wineo_l10n::with_language("en-US", || self.worded().whole());
+        write!(f, "Around({whole})")
+    }
+}
+
+/// In English, like core's errors, for `--json` and the logs.
+impl std::fmt::Display for Around {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&wineo_l10n::with_language("en-US", || (self.sentence)()))
+    }
+}
+
+impl std::error::Error for Around {}
+
+/// anyhow's `context` for the terminal's own sentences, which it would keep
+/// in the language in effect when the error was made.
+pub(crate) trait Told<T> {
+    fn told(self, sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Result<T>;
+}
+
+impl<T, E: Into<anyhow::Error>> Told<T> for Result<T, E> {
+    fn told(self, sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Result<T> {
+        self.map_err(|error| {
+            let error = error.into();
+            let below = below(&error);
+            error.context(Around {
+                sentence: Arc::new(sentence),
+                below,
+            })
+        })
+    }
+}
+
+/// What `error` says, to be worded later. One that already holds a sentence
+/// of the terminal's keeps it that way, which core's `Message` can't.
+fn below(error: &anyhow::Error) -> Arc<dyn Fn() -> Worded + Send + Sync> {
+    if let Some(around) = error.downcast_ref::<Around>() {
+        let around = around.clone();
+        return Arc::new(move || around.worded());
+    }
+    if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
+        let unfinished = unfinished.clone();
+        return Arc::new(move || unfinished.worded());
+    }
+    let said = Message::of(error);
+    Arc::new(move || message(&said))
 }
 
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then

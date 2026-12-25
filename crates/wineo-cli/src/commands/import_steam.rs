@@ -162,9 +162,7 @@ impl Notes for Data {
     /// to the import, which says a game isn't installed.
     fn require(&self) -> anyhow::Result<()> {
         match (self, self.problem()) {
-            (Data::KeyFailed(_) | Data::Failed(_), Some(problem)) => {
-                anyhow::bail!(language::message(&problem).whole())
-            }
+            (Data::KeyFailed(_) | Data::Failed(_), Some(problem)) => Err(problem.into()),
             _ => Ok(()),
         }
     }
@@ -589,7 +587,7 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
                 tr!(
                     "import-already-summary",
                     count = report.already.len(),
-                    names = report.already.join(", ")
+                    names = language::list(&report.already)
                 )
             );
         }
@@ -604,7 +602,7 @@ fn bulk(paths: &Paths, global: &GlobalConfig, args: &Args) -> anyhow::Result<Exi
                 tr!(
                     "import-failed-summary",
                     count = report.failures.len(),
-                    names = names.join(", ")
+                    names = language::list(&names)
                 )
             );
         }

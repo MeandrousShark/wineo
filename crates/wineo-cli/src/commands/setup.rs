@@ -465,7 +465,7 @@ fn list<I: Input, W: Write>(prompt: &mut Prompt<I, W>, batch: &Batch) -> anyhow:
         let notes = if notes.is_empty() {
             String::new()
         } else {
-            format!("  {}", notes.join(", "))
+            format!("  {}", language::list(&notes))
         };
         prompt.say(format!(
             "  {}  {}{notes}",

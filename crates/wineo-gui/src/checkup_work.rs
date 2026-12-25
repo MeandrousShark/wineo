@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use anyhow::Context;
 use std::time::Duration;
 
 use iced::Task;
@@ -12,13 +11,12 @@ use wineo_core::download::{self, Provider};
 use wineo_core::error::Error as CoreError;
 use wineo_core::paths::Paths;
 use wineo_core::runtime::Runtime;
-use wineo_core::text::Message as CoreMessage;
 use wineo_core::validate::{self, Fix, Note};
 use wineo_core::winetricks::{EnsureOutput, WinetricksEvent};
 
 use crate::Message;
 use crate::checkup::{Event, Outcome, Scope};
-use crate::language::{Saying, tr};
+use crate::language::{Saying, Told, tr};
 use crate::task;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -81,7 +79,7 @@ pub(crate) fn apply_confirmed(generation: u64, paths: Paths, fix: Fix) -> Task<M
                     outcome
                 }
                 Err(error) => Outcome {
-                    failed: vec![(fix, CoreMessage::of(&error).contracted(&paths))],
+                    failed: vec![(fix, Saying::of(&error).contracted(&paths))],
                     ..Outcome::default()
                 },
             };
@@ -129,7 +127,7 @@ pub(crate) fn run_fixes(
                 outcome.skipped = unique.len() - index - 1;
                 break;
             }
-            Err(error) => outcome.failed.push((fix.clone(), CoreMessage::of(&error))),
+            Err(error) => outcome.failed.push((fix.clone(), Saying::of(&error))),
         }
     }
 
@@ -164,10 +162,10 @@ fn apply_one(
     generation: u64,
     sender: &UnboundedSender<Event>,
 ) -> anyhow::Result<Vec<Note>> {
-    let _ = sender.unbounded_send(Event::Progress(
-        generation,
-        crate::checkup::fix_label(fix).into(),
-    ));
+    let _ = sender.unbounded_send(Event::Progress(generation, {
+        let fix = fix.clone();
+        Saying::said(move || crate::checkup::fix_label(&fix))
+    }));
     let install_log = match fix {
         Fix::InstallWinetricks { environment } => {
             Some(Runtime::new(paths, environment).install_log_path())
@@ -177,8 +175,10 @@ fn apply_one(
     let output = match install_log.as_deref() {
         Some(path) => {
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("failed to create {}", parent.display()))?;
+                std::fs::create_dir_all(parent).told(|| {
+                    let path = parent.display().to_string();
+                    Saying::said(move || tr!("checkup-folder-not-created", path = path.as_str()))
+                })?;
             }
             EnsureOutput::Log(path)
         }

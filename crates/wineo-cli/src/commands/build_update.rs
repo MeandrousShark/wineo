@@ -304,11 +304,7 @@ fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
 /// The closing line after one or more families failed.
 fn summary(verb: Verb, failures: &[(&str, String)], report: &Report) -> String {
     let total = report.families.len();
-    let names = failures
-        .iter()
-        .map(|(label, _)| *label)
-        .collect::<Vec<_>>()
-        .join(", ");
+    let names = language::list(&failures.iter().map(|(label, _)| *label).collect::<Vec<_>>());
     let failed = failures.len();
     style::error_stderr(match verb {
         Verb::Check => tr!(
@@ -455,7 +451,7 @@ fn join(items: &[&str], word: &str) -> String {
         [] => String::new(),
         [one] => (*one).to_owned(),
         [first, second] => format!("{first} {word} {second}"),
-        [rest @ .., last] => format!("{}, {word} {last}", rest.join(", ")),
+        [rest @ .., last] => language::ending_in(rest, word, last),
     }
 }
 
@@ -468,5 +464,11 @@ mod tests {
         assert_eq!(join(&["a"], "and"), "a");
         assert_eq!(join(&["a", "b"], "or"), "a or b");
         assert_eq!(join(&["a", "b", "c"], "and"), "a, b, and c");
+    }
+
+    #[test]
+    fn the_comma_before_the_joining_word_is_the_languages() {
+        let shown = wineo_l10n::with_language("en-x-pseudo", || join(&["a", "b", "c"], "x"));
+        assert_eq!(shown.matches("[, ]").count(), 2, "{shown}");
     }
 }

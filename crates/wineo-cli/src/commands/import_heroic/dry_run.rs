@@ -72,11 +72,11 @@ pub(super) fn library(
 ) -> anyhow::Result<bool> {
     let backfills = library.backfills();
     if !backfills.is_empty() {
-        let names = backfills
+        let names: Vec<_> = backfills
             .iter()
             .map(|backfill| backfill.environment.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+            .collect();
+        let names = language::list(&names);
         println!(
             "{}",
             tr!(

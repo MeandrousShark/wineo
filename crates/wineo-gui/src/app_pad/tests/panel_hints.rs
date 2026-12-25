@@ -80,7 +80,7 @@ fn hint(app: &App, action: PadAction) -> bool {
 fn press_works(app: &mut App, action: PadAction, raw: Raw, field: Option<&'static str>) -> bool {
     const HELD: &str = "held by the test";
     if let Some(operation) = &mut app.operation {
-        operation.status = HELD.to_owned();
+        operation.status = HELD.into();
     }
     let name = app.selected.clone().expect("a game is selected");
     let starred = favorite(app, &name);

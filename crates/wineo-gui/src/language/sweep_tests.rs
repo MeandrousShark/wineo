@@ -276,10 +276,9 @@ fn the_windows_dialogs_menus_banners_and_toasts_are_all_from_catalogs() {
         sweep.window("stopping a hook", &app, LIBRARY);
 
         let mut app = loaded();
-        app.flag_notice(crate::language::tr!(
-            "steam-dismiss-failed",
-            error = "disk full"
-        ));
+        app.flag_notice(crate::language::Saying::said(|| {
+            crate::language::tr!("steam-dismiss-failed", error = "disk full")
+        }));
         sweep.window("a notice", &app, &[LIBRARY, &["disk full"]].concat());
 
         let mut app = loaded();
@@ -305,7 +304,7 @@ fn the_notes_dialogs_states_are_all_from_catalogs() {
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();
         // What another save stored, what was typed, and a save's failure,
-        // which is core's English.
+        // which is outside text.
         let data = [LIBRARY, &["Zorbel krant", "Vossk qorvel", "disk full"]].concat();
         let edited = || {
             let mut app = loaded();
@@ -375,7 +374,7 @@ fn the_close_prompt_while_work_finishes_is_all_from_catalogs() {
             kind: OperationKind::Start,
             token: Some(wineo_core::cancel::Token::new()),
             cancelled: true,
-            status: tr!("status-canceling"),
+            status: tr!("status-canceling").into(),
             install_done: None,
             installing: false,
             after_hook: false,
@@ -501,14 +500,6 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
         "invalid config",
         "Saved before the boss",
     ];
-    // Core's problem with the library, which stays English like its errors.
-    let unavailable = wineo_core::report::InstallReport::from(
-        wineo_core::steam::AppState::Unavailable("/mnt/steam".into()),
-    )
-    .problem
-    .expect("core says why")
-    .to_string();
-    let data = [&data[..], &[unavailable.as_str()]].concat();
     with_language(PSEUDO, || {
         let mut sweep = Sweep::default();
         let mut app = crate::tests::app();
@@ -570,7 +561,7 @@ fn the_panel_in_each_state_is_all_from_catalogs() {
                 kind,
                 token: Some(wineo_core::cancel::Token::new()),
                 cancelled,
-                status,
+                status: status.into(),
                 install_done: None,
                 installing: false,
                 after_hook,

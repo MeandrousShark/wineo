@@ -6,7 +6,8 @@
 //! caller read what they always did, and a front end words a `Message` in the
 //! language it speaks with `Message::worded`.
 //!
-//! Core's English is in `locales/en-US/`, worded by a bundle of core's own.
+//! Core's English is in `locales/en-US/`, worded by a bundle of core's own, and
+//! a language that words core sits beside it.
 //! Nothing here reads the active language or registers a catalog.
 
 use std::borrow::Cow;
@@ -60,6 +61,39 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
     catalog!("en-US", "validate.ftl"),
+    catalog!("en-x-engwish", "app.ftl"),
+    catalog!("en-x-engwish", "art.ftl"),
+    catalog!("en-x-engwish", "build.ftl"),
+    catalog!("en-x-engwish", "clone.ftl"),
+    catalog!("en-x-engwish", "config.ftl"),
+    catalog!("en-x-engwish", "download.ftl"),
+    catalog!("en-x-engwish", "epic.ftl"),
+    catalog!("en-x-engwish", "error.ftl"),
+    catalog!("en-x-engwish", "files.ftl"),
+    catalog!("en-x-engwish", "gog.ftl"),
+    catalog!("en-x-engwish", "gog-folder.ftl"),
+    catalog!("en-x-engwish", "gog-galaxy.ftl"),
+    catalog!("en-x-engwish", "gog-package.ftl"),
+    catalog!("en-x-engwish", "gog-update.ftl"),
+    catalog!("en-x-engwish", "heroic.ftl"),
+    catalog!("en-x-engwish", "heroic-args.ftl"),
+    catalog!("en-x-engwish", "import.ftl"),
+    catalog!("en-x-engwish", "keys.ftl"),
+    catalog!("en-x-engwish", "launch.ftl"),
+    catalog!("en-x-engwish", "library.ftl"),
+    catalog!("en-x-engwish", "list.ftl"),
+    catalog!("en-x-engwish", "operation.ftl"),
+    catalog!("en-x-engwish", "portable.ftl"),
+    catalog!("en-x-engwish", "prefix.ftl"),
+    catalog!("en-x-engwish", "process.ftl"),
+    catalog!("en-x-engwish", "roms.ftl"),
+    catalog!("en-x-engwish", "runners.ftl"),
+    catalog!("en-x-engwish", "snapshot.ftl"),
+    catalog!("en-x-engwish", "steam.ftl"),
+    catalog!("en-x-engwish", "supervisor.ftl"),
+    catalog!("en-x-engwish", "target.ftl"),
+    catalog!("en-x-engwish", "trash.ftl"),
+    catalog!("en-x-engwish", "validate.ftl"),
 ];
 
 static ENGLISH: LazyLock<Messages> = LazyLock::new(|| Messages::new(wineo_l10n::EN_US, CATALOGS));

@@ -156,7 +156,9 @@ pub(crate) struct Page {
     show_config: bool,
     status: Option<Saying>,
     error: Option<Saying>,
-    result: Option<String>,
+    result: Option<Saying>,
+    /// What `result_log` holds, in the language it was drawn in.
+    result_report: String,
     result_log: LogView,
     /// The result is a restore's, which offers a checkup.
     restored: bool,
@@ -198,6 +200,7 @@ impl Page {
             label: String::new(),
             review: None,
             review_report: String::new(),
+            result_report: String::new(),
             review_log: LogView::default(),
             show_config: false,
             status: None,
@@ -234,7 +237,7 @@ impl Page {
             && let Some(token) = &self.token
         {
             token.cancel();
-            self.status = Some(tr!("snapshots-canceling").into());
+            self.status = Some(Saying::said(|| tr!("snapshots-canceling")));
         }
     }
 
@@ -386,7 +389,7 @@ impl Page {
             }
             Event::Finishing(generation) if generation == self.generation && self.working => {
                 self.finishing = true;
-                self.status = Some(tr!("snapshots-finishing").into());
+                self.status = Some(Saying::said(|| tr!("snapshots-finishing")));
                 Task::none()
             }
             Event::Reviewed(generation, result)
@@ -409,7 +412,9 @@ impl Page {
                 self.clear_review();
                 match result {
                     Ok(outcome) => {
-                        let result = match &outcome {
+                        let done = outcome.clone();
+                        let paths = self.paths.clone();
+                        let result = Saying::said(move || match &done {
                             Outcome::Created(label) => {
                                 tr!("snapshots-created", label = label.as_str())
                             }
@@ -420,7 +425,7 @@ impl Page {
                                 Some(path) => tr!(
                                     "snapshots-restored-keep-prefix",
                                     label = label.as_str(),
-                                    path = self.paths.contract_text(&path.display().to_string())
+                                    path = paths.contract_text(&path.display().to_string())
                                 ),
                                 None => tr!("snapshots-restored", label = label.as_str()),
                             },
@@ -429,7 +434,7 @@ impl Page {
                             }
                             Outcome::Recovered => tr!("snapshots-recovered"),
                             Outcome::Failed => unreachable!(),
-                        };
+                        });
                         self.set_result(result);
                         self.restored = matches!(outcome, Outcome::Restored { .. });
                         self.error = None;
@@ -476,11 +481,11 @@ impl Page {
         )
     }
 
-    fn begin_work(&mut self, status: impl Into<Saying>, cancellable: bool) -> (u64, Token) {
+    fn begin_work(&mut self, status: Saying, cancellable: bool) -> (u64, Token) {
         self.generation = self.generation.wrapping_add(1);
         self.working = true;
         self.finishing = !cancellable;
-        self.status = Some(status.into());
+        self.status = Some(status);
         self.error = None;
         self.result = None;
         self.result_log = LogView::default();
@@ -521,17 +526,29 @@ impl Page {
         let _ = self.review_log.resync(&self.review_report);
     }
 
-    fn set_result(&mut self, result: String) {
+    fn set_result(&mut self, result: Saying) {
         self.restored = false;
-        self.result = Some(result.clone());
+        self.result = Some(result);
+        self.refresh_result_report();
+    }
+
+    fn refresh_result_report(&mut self) {
+        self.result_report = self.result.as_ref().map(Saying::whole).unwrap_or_default();
         self.result_log = LogView::default();
-        let _ = self.result_log.resync(&result);
+        let _ = self.result_log.resync(&self.result_report);
+    }
+
+    /// Writes the reports again after a switch of language, since a log view
+    /// keeps the text it was given.
+    pub(crate) fn reword(&mut self) {
+        self.refresh_review_report();
+        self.refresh_result_report();
     }
 
     fn report_text(&self, kind: ReportKind) -> &str {
         match kind {
             ReportKind::Review => &self.review_report,
-            ReportKind::Result => self.result.as_deref().unwrap_or_default(),
+            ReportKind::Result => &self.result_report,
         }
     }
 
@@ -548,11 +565,11 @@ impl Page {
         };
         let label = self.label.clone();
         if !name::is_valid(&label) {
-            self.error = Some(tr!("snapshots-invalid-label").into());
+            self.error = Some(Saying::said(|| tr!("snapshots-invalid-label")));
             return Task::none();
         }
         self.clear_review();
-        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
+        let (generation, token) = self.begin_work(Saying::said(|| tr!("snapshots-waiting")), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
@@ -586,7 +603,7 @@ impl Page {
             return Task::none();
         };
         self.clear_review();
-        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
+        let (generation, token) = self.begin_work(Saying::said(|| tr!("snapshots-waiting")), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
@@ -624,9 +641,11 @@ impl Page {
         };
         let cancellable = matches!(review, Review::Create(_) | Review::Restore(_));
         let status = match &review {
-            Review::Create(_) | Review::Restore(_) => tr!("snapshots-checking-reviewed"),
-            Review::Delete(_) => tr!("snapshots-deleting"),
-            Review::Recover => tr!("snapshots-rolling-back"),
+            Review::Create(_) | Review::Restore(_) => {
+                Saying::said(|| tr!("snapshots-checking-reviewed"))
+            }
+            Review::Delete(_) => Saying::said(|| tr!("snapshots-deleting")),
+            Review::Recover => Saying::said(|| tr!("snapshots-rolling-back")),
         };
         let (generation, token) = self.begin_work(status, cancellable);
         let paths = self.paths.clone();
@@ -846,12 +865,12 @@ impl Page {
                     .on_press_maybe(enabled.then_some(Event::Refresh)),
             );
         }
-        if let Some(result) = &self.result {
+        if self.result.is_some() {
             feedback = feedback
                 .push(section_heading(tr!("snapshots-result"), palette).color(palette.success));
             feedback = feedback.push(report_panel(
                 &self.result_log,
-                result,
+                &self.result_report,
                 ReportKind::Result,
                 palette,
                 72.0,
@@ -1207,7 +1226,7 @@ mod tests {
             .iter()
             .any(|text| text == "Check for problems")
         };
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Created("before".into())),
@@ -1215,7 +1234,7 @@ mod tests {
         assert!(page.result.is_some());
         assert!(!offered(&page), "a created snapshot");
 
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Restored {
@@ -1225,7 +1244,7 @@ mod tests {
         ));
         assert!(offered(&page), "a restore");
 
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Deleted("before".into())),
@@ -1236,7 +1255,7 @@ mod tests {
     #[test]
     fn cancel_does_not_interrupt_finishing_work() {
         let (mut page, _) = Page::new(test_paths());
-        let (generation, token) = page.begin_work("working", true);
+        let (generation, token) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finishing(generation));
         page.cancel();
         assert!(page.finishing());
@@ -1269,7 +1288,7 @@ mod tests {
     fn selection_cannot_replace_active_worker() {
         let (mut page, _) = Page::new(test_paths());
         page.selected = Some("first".into());
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.select("second".into());
         assert_eq!(page.selected_name(), Some("first"));
         assert_eq!(page.generation, generation);
@@ -1283,6 +1302,31 @@ mod tests {
 #[cfg(test)]
 mod language_tests {
     use super::*;
+
+    /// The logs hold text, so a switch writes them again.
+    #[test]
+    fn a_switch_of_language_words_the_result_again() {
+        use crate::language::sweep::Sweep;
+        let mut app = crate::tests::app();
+        let (mut page, _) = Page::new(app.paths.clone());
+        let (generation, _) = page.begin_work("working".into(), true);
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Outcome::Deleted("ystrad".into())),
+        ));
+        let english = page.result_report.clone();
+        assert!(english.contains("ystrad"), "{english}");
+        app.snapshots_page = Some(page);
+        app.appearance.language = Some("en-x-pirate".into());
+        let shown = wineo_l10n::with_language("en-x-pseudo", || {
+            app.sync_language();
+            app.snapshots_page.as_ref().unwrap().result_report.clone()
+        });
+        assert_ne!(shown, english);
+        let mut sweep = Sweep::default();
+        sweep.labels("the result", &[shown], &["ystrad"]);
+        sweep.done();
+    }
 
     #[test]
     fn a_snapshot_choice_reads_from_a_catalog_under_pseudo() {
@@ -1418,7 +1462,8 @@ mod language_tests {
                 Ok(Outcome::Recovered),
                 Err("disk full".into()),
             ] {
-                let (generation, _) = page.begin_work(tr!("snapshots-finishing"), true);
+                let (generation, _) =
+                    page.begin_work(Saying::said(|| tr!("snapshots-finishing")), true);
                 let _ = page.update(Event::Progress(
                     generation,
                     progress_status(&ImportProgress::Checking { entries: 3 }),

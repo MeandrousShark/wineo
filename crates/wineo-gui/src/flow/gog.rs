@@ -118,7 +118,7 @@ pub(crate) struct Candidate {
 pub(crate) struct Listing {
     games: Vec<Candidate>,
     /// Heroic records that couldn't be used, as sentences.
-    issues: Vec<String>,
+    issues: Vec<Saying>,
     /// The owned games Heroic doesn't have, by what wineo has of them.
     owned: Vec<Owned>,
     /// Why the owned games aren't all listed, like being logged out.
@@ -324,7 +324,7 @@ impl Page {
             return;
         }
         if let Some(token) = &self.token {
-            self.status = frame::request_stop(token, force).into();
+            self.status = frame::request_stop(token, force);
         }
     }
 
@@ -493,7 +493,7 @@ impl Page {
         self.listing = None;
         self.posters.found.clear();
         self.posters.stop(&mut self.grid);
-        self.status = tr!("gog-reading").into();
+        self.status = Saying::said(|| tr!("gog-reading"));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -570,7 +570,8 @@ impl Page {
         let heroic = candidate.heroic.clone();
         let migration = migration.clone();
         self.error = None;
-        self.status = tr!("gog-checking", title = candidate.game.title.as_str()).into();
+        let title = candidate.game.title.clone();
+        self.status = Saying::said(move || tr!("gog-checking", title = title.as_str()));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -582,7 +583,7 @@ impl Page {
     fn prerequisite(&mut self, operation: Prerequisite) -> Task<Event> {
         let token = Token::new();
         self.token = Some(token.clone());
-        self.status = operation.label().into();
+        self.status = operation.label();
         self.error = None;
         self.step = Step::Working;
         let generation = self.next_generation();
@@ -610,11 +611,8 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = tr!(
-            "gog-migrating",
-            title = prepared.migration.game().title.as_str()
-        )
-        .into();
+        let title = prepared.migration.game().title.clone();
+        self.status = Saying::said(move || tr!("gog-migrating", title = title.as_str()));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -765,8 +763,12 @@ impl Page {
                 self.step = Step::Review;
                 match result {
                     Ok(name) => {
-                        self.notes
-                            .push(tr!("flows-prerequisite-installed", name = name.as_str()).into());
+                        self.notes.push({
+                            let name = name.clone();
+                            Saying::said(move || {
+                                tr!("flows-prerequisite-installed", name = name.as_str())
+                            })
+                        });
                         // A copied or first runner becomes the pick; a build
                         // leaves the runner as it was.
                         let runner = self.prepared.as_ref().and_then(|prepared| {
@@ -1007,8 +1009,8 @@ impl Page {
                 Tile {
                     title,
                     poster: self.posters.get(&id),
-                    reason: reason.map(Into::into),
-                    note: note.map(Into::into),
+                    reason: reason.map(Saying::plain),
+                    note: note.map(Saying::plain),
                     chosen: false,
                     focus_ring: self.grid.focus_ring(position),
                     // Nearly every game here isn't installed, so
@@ -1177,14 +1179,12 @@ pub(crate) fn add_owned(
     let mut session = match Session::open(paths, keyring, client) {
         Ok(Some(session)) => session,
         Ok(None) => {
-            listing.owned_note = Some(tr!("gog-owned-logged-out").into());
+            listing.owned_note = Some(Saying::said(|| tr!("gog-owned-logged-out")));
             return;
         }
         Err(error) => {
             listing.owned_note = Some(
-                language::top(&error)
-                    .within(|error| tr!("gog-login-unreadable", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("gog-login-unreadable", error = error)),
             );
             return;
         }
@@ -1193,9 +1193,7 @@ pub(crate) fn add_owned(
         Ok(owned) => owned,
         Err(error) => {
             listing.owned_note = Some(
-                language::top(&error)
-                    .within(|error| tr!("store-list-owned-failed", error = error))
-                    .into(),
+                Saying::top(&error).framed(|error| tr!("store-list-owned-failed", error = error)),
             );
             return;
         }
@@ -1246,28 +1244,27 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
     let mut listing = Listing::default();
     listing
         .issues
-        .extend(found.problems.into_iter().map(|problem| match problem.id {
-            Some(id) => tr!(
-                "gog-issue-game",
-                id = id.as_str(),
-                message = language::message(&problem.message).whole()
-            ),
-            None => tr!(
-                "gog-issue-heroic",
-                message = language::message(&problem.message).whole()
-            ),
+        .extend(found.problems.into_iter().map(|problem| {
+            let id = problem.id;
+            Saying::from(problem.message).framed(move |message| match &id {
+                Some(id) => tr!("gog-issue-game", id = id.as_str(), message = message),
+                None => tr!("gog-issue-heroic", message = message),
+            })
         }));
     // A game the configs put in different folders is never dropped quietly.
     listing
         .issues
         .extend(found.conflicts.iter().map(|conflict| {
-            tr!(
-                "gog-issue-conflict",
-                id = conflict.id.as_str(),
-                count = conflict.places.len(),
-                places =
-                    language::text(&conflict.places_text(|folder| folder.display().to_string()))
-            )
+            let (id, count) = (conflict.id.clone(), conflict.places.len());
+            let places = conflict.places_text(|folder| folder.display().to_string());
+            Saying::said(move || {
+                tr!(
+                    "gog-issue-conflict",
+                    id = id.as_str(),
+                    count = count,
+                    places = language::text(&places)
+                )
+            })
         }));
     for entry in found.games {
         let source = entry.source;
@@ -1385,14 +1382,17 @@ fn run(
             environment,
             folder,
         } => {
-            report.lines.push(
-                tr!(
-                    "gog-already-migrated",
-                    name = environment.as_str(),
-                    folder = folder.display().to_string()
-                )
-                .into(),
-            );
+            report.lines.push({
+                let name = environment.clone();
+                let folder = folder.display().to_string();
+                Saying::said(move || {
+                    tr!(
+                        "gog-already-migrated",
+                        name = name.as_str(),
+                        folder = folder.as_str()
+                    )
+                })
+            });
             report.environment = Some(environment);
             return Ok(report);
         }
@@ -1427,12 +1427,9 @@ fn run(
     // Last, so a new icon is in the entries.
     match &migrated.registered {
         Some(registered) => match registered.finish(paths, &global) {
-            Ok(changes) => report.lines.extend(
-                changes
-                    .iter()
-                    .map(crate::settings::desktop_line)
-                    .map(Into::into),
-            ),
+            Ok(changes) => report
+                .lines
+                .extend(changes.iter().map(crate::settings::desktop_line)),
             Err(error) => report.warnings.push(
                 Saying::top(&error).framed(|error| tr!("flows-desktop-entry-error", error = error)),
             ),
@@ -1444,32 +1441,29 @@ fn run(
         }
         None => {}
     }
-    report.lines.insert(
-        0,
-        tr!(
-            "gog-migrated",
-            title = title.as_str(),
-            name = migrated.environment.as_str()
-        )
-        .into(),
-    );
+    report.lines.insert(0, {
+        let title = title.clone();
+        let name = migrated.environment.clone();
+        Saying::said(move || tr!("gog-migrated", title = title.as_str(), name = name.as_str()))
+    });
     if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
         let galaxy_install = crate::gog_library::galaxy_install(paths, &migrated.environment);
         report
             .lines
-            .push(interrupted_line(galaxy_install, &migrated.environment).into());
+            .push(interrupted_line(galaxy_install, &migrated.environment));
     }
-    report.lines.push(heroic_note().into());
+    report.lines.push(Saying::said(heroic_note));
     Ok(report)
 }
 
 /// What a reclaimed folder's journal leaves to do: a Galaxy first install is
 /// finished from the install page, anything else by updating.
-fn interrupted_line(galaxy_install: bool, name: &str) -> String {
+fn interrupted_line(galaxy_install: bool, name: &str) -> Saying {
+    let name = name.to_owned();
     if galaxy_install {
-        tr!("gog-interrupted-install", name = name)
+        Saying::said(move || tr!("gog-interrupted-install", name = name.as_str()))
     } else {
-        tr!("gog-interrupted-update", name = name)
+        Saying::said(move || tr!("gog-interrupted-update", name = name.as_str()))
     }
 }
 

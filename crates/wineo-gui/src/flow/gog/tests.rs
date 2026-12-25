@@ -1802,14 +1802,15 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
+    let _ = page.update(Event::Pick(0));
+    assert_eq!(page.status, "Checking RimWorld...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::Pick(0));
+        assert_eq!(page.status, "Havin' a look at RimWorld...");
     });
-    assert_eq!(page.status, "Havin' a look at RimWorld...");
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only
-/// catalog text, besides titles, names, paths, ids, and core's English:
+/// catalog text, besides titles, names, paths, ids, and outside text:
 /// the games, both reviews, the work, the report, a failure, and the
 /// owned grid in each state.
 #[test]
@@ -1838,29 +1839,18 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "1.6.4871 rev588",
             "59781086834418085",
             "1233017772",
-            "installer",
-            "galaxy",
             // The system runner, by the name the Runner picker lists.
             "wine",
             "en",
             "en-US",
-            "DLC",
             "win64",
+            // Stands for why there was no art.
+            "ystrad",
         ];
+        // The entry for its target, whose name is a word, whole.
+        let entry = tr!("settings-desktop-added-no-icon", target = "game");
+        let data = [&data[..], &[entry.as_str()]].concat();
         let mut sweep = Sweep::default();
-        // Core-composed values: the review's folders, which are paths.
-        sweep.core_composed(
-            [DISCO, RIMWORLD]
-                .iter()
-                .flat_map(|id| {
-                    let prepared = fx.prepared(id);
-                    prepared
-                        .migration
-                        .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
-                })
-                .filter(|(label, _)| matches!(label, ReviewLabel::Folder))
-                .map(|(_, value)| value),
-        );
         let playtime = wineo_core::gog::extras::Report {
             playtime: Some(wineo_core::gog::extras::Playtime {
                 gog_seconds: 41 * 3600,
@@ -1913,7 +1903,13 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             |_, _, _, _, _, _| Extras {
                 lines: playtime.iter().cloned().map(Into::into).collect(),
                 // The app's own note, around core's word on the key.
-                notes: vec![tr!("store-skipped-steamgriddb", error = "no key").into()],
+                notes: vec![
+                    tr!(
+                        "store-skipped-steamgriddb",
+                        error = language::message(&crate::language::sweep::core_failure()).whole()
+                    )
+                    .into(),
+                ],
                 icon: false,
             },
         )

@@ -345,7 +345,7 @@ fn a_busy_or_locked_page_starts_nothing() {
 }
 
 /// Under the pseudo-locale the GOG account row shows only catalog text,
-/// besides the account, paths, and core's English, in each state.
+/// besides the account, paths, and outside text, in each state.
 #[test]
 fn the_gog_row_in_each_state_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;

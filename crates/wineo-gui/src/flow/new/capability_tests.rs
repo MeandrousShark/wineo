@@ -367,7 +367,7 @@ fn crossover_is_win64_whatever_the_template_or_default_says() {
         draft,
         review,
         Token::new(),
-        |line| log.push(line),
+        |line| log.push(line.whole()),
         |_| {},
     );
     assert!(report.registered, "{:?}", report.notes);

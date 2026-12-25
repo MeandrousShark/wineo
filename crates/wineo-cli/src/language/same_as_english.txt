@@ -64,6 +64,8 @@ review-prefix
 review-source
 review-runner
 review-layout
+prefix-layout-wine
+prefix-layout-proton
 review-targets
 snapshot-review-snapshot
 snapshot-review-config
@@ -125,6 +127,12 @@ update-review-setup
 
 # import.ftl: Heroic labels, tool names, and modes typed as flags.
 heroic-native
+import-heroic-origin-native
+import-heroic-origin-explicit
+import-heroic-kind-native
+import-heroic-kind-browser
+import-heroic-kind-system
+import-heroic-kind-unknown
 import-heroic-label-source
 import-heroic-label-issue
 import-heroic-label-unresolved

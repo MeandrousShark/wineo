@@ -248,3 +248,20 @@ fn without_a_panel_every_browse_gets_a_turn() {
     assert!(first.is_some());
     assert!(turn().is_some());
 }
+
+/// The file chooser's answer comes from another thread, and its page words
+/// it.
+#[test]
+fn a_file_chooser_that_cant_open_is_worded_by_the_page() {
+    let error = std::io::Error::from_raw_os_error(2);
+    crate::language::redraw_tests::redrawn(
+        &unavailable(error),
+        &wineo_l10n::with_language("en-US", || {
+            tr!(
+                "pages-picker-unavailable",
+                error = "No such file or directory (os error 2)"
+            )
+        }),
+        &["No such file or directory (os error 2)"],
+    );
+}

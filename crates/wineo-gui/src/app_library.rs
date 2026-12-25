@@ -131,9 +131,7 @@ impl App {
                 if !self.steam_record.warned {
                     self.steam_record.warned = true;
                     self.flag_notice(
-                        error
-                            .worded()
-                            .within(|error| tr!("steam-record-failed", error = error)),
+                        error.framed(|error| tr!("steam-record-failed", error = error)),
                     );
                 }
                 Task::none()

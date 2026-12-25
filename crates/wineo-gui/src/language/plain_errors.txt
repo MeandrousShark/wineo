@@ -13,10 +13,10 @@ worker.rs: `{warning}`: the log
 picker.rs: `{error}`: the log
 
 # In the language in effect already.
-flow/epic_install.rs: `{error}`: inside `within`, which gives it worded
+flow/epic_install.rs: `{error}`: inside `inside`, which gives it worded
 flow/heroic/view.rs: `{note}`: the app's own note on a shared prefix
 flow/heroic/view.rs: `{warning}`: the app's own review warnings
-runner_label.rs: `{note}` x2: the app's own note on a runner
+runner_label.rs: `{note}`: the app's own note on a runner
 
 # The words of `Saying`, which keeps the app's own apart from core's.
 language.rs: `wineo_core::error::one_line` x2: the app's own words, and the English a saying is compared or logged by
@@ -26,4 +26,3 @@ downloads_work.rs: `{error}`: sorts the warnings and tells repeats
 flow/emulated.rs: `{work::install_detail(*emulator, install)}`: a path or an id
 settings/load.rs: `{err}`: stands for a file's text, to tell it changed
 settings/choice.rs: `ToString::to_string`: a choice's label
-remove_work.rs: `{error}` x5: the system's words, inside the app's own

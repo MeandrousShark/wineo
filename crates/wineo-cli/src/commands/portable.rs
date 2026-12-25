@@ -12,6 +12,7 @@ use wineo_core::text::listed;
 use super::transfer::{self, Cancellation};
 use crate::cancel;
 use crate::language::{self, tr};
+use crate::words;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -170,7 +171,10 @@ fn print_review(reviewed: &CopyInspection, verbose: bool) {
             path = reviewed.destination.display().to_string()
         ),
         tr!("review-runner", runner = reviewed.runner.to_string()),
-        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        tr!(
+            "review-layout",
+            layout = words::prefix_layout(reviewed.layout)
+        ),
         super::clone::targets_line(&reviewed.targets),
         snapshots_line(&reviewed.snapshots),
     ] {

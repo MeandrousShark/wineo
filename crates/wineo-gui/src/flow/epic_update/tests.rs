@@ -92,7 +92,7 @@ fn an_update_is_reviewed_applied_and_reported_like_the_terminal() {
     .unwrap();
     assert_eq!(done.lines[0], "Updated offline-game.");
     assert!(
-        done.lines.contains(&"Offline Game: 1.0 -> 0.24".to_owned()),
+        done.lines.contains(&"Offline Game: 1.0 -> 0.24".into()),
         "{done:?}"
     );
     assert!(
@@ -149,13 +149,13 @@ fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     assert_eq!(page.stage, Stage::Working);
     assert!(page.busy());
     let generation = page.generation;
-    let _ = page.update(Event::Progress(generation, "Downloading: 37%".to_owned()));
+    let _ = page.update(Event::Progress(generation, "Downloading: 37%".into()));
     let _ = page.update(Event::Stalled(generation, 5));
     let shown = texts(&page);
     assert!(shown.contains(&"Downloading: 37%".to_owned()), "{shown:?}");
     assert!(shown.contains(&crate::flow::epic_install::stalled_line(5)));
     // Progress clears the stall.
-    let _ = page.update(Event::Progress(generation, "Downloading: 38%".to_owned()));
+    let _ = page.update(Event::Progress(generation, "Downloading: 38%".into()));
     assert!(!texts(&page).contains(&crate::flow::epic_install::stalled_line(5)));
     // Back waits while it works.
     let _ = page.back();

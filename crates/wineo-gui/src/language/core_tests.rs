@@ -77,7 +77,35 @@ fn toast(result: Result<Vec<CoreMessage>, CoreMessage>) -> String {
     app.toast = Some(removal::Toast::new(removed));
     app.change = Some(removal::Change::Restore { id, name });
     let _ = app.update(AppMessage::UndoFinished(app.change_generation, result));
-    app.toast.unwrap().text
+    app.toast.unwrap().text.whole()
+}
+
+/// The toast stays up through a switch, before the undo and after it.
+#[test]
+fn a_toast_follows_a_switch_of_language() {
+    let (home, removed) = removed("kept");
+    let mut app = App::boot(home.paths.clone()).0;
+    let (id, name) = (removed.id.clone(), removed.name.clone());
+    let toast = removal::Toast::new(removed);
+    let redrawn = |toast: &removal::Toast| {
+        let english = toast.text.whole();
+        assert!(english.contains(&name), "{english}");
+        super::redraw_tests::redrawn(&toast.text, &english, &[&name]);
+    };
+    redrawn(&toast);
+    app.toast = Some(toast);
+    app.change = Some(removal::Change::Restore {
+        id,
+        name: name.clone(),
+    });
+    let _ = app.update(AppMessage::UndoFinished(
+        app.change_generation,
+        Ok(vec![super::sweep::core_failure()]),
+    ));
+    let toast = app.toast.unwrap();
+    assert!(toast.text.contains("ystrad"), "{}", toast.text);
+    let english = toast.text.whole();
+    super::redraw_tests::redrawn(&toast.text, &english, &[&name, "ystrad"]);
 }
 
 #[track_caller]
@@ -106,6 +134,24 @@ fn a_workers_failure_shows_in_the_language_in_effect() {
     let text = with_catalog(PSEUDO, CATALOG, || toast(Err(failed.clone())));
     assert!(text.contains("TAKEN game"), "{text}");
     assert!(!text.contains("already exists"), "{text}");
+}
+
+/// The same in a language wineo ships, whose own catalog words core.
+#[test]
+fn a_workers_failure_shows_in_engwish() {
+    const ENGWISH: &str = "en-x-engwish";
+    let (home, removed) = removed("kept");
+    home.config("game", "kind = 'native'\n");
+    let failed = restore(&home, &removed.id).unwrap_err();
+    let mut args = wineo_l10n::FluentArgs::new();
+    args.set("name", "game");
+    let language = wineo_l10n::find(ENGWISH).unwrap();
+    register();
+    let worded = wineo_l10n::message_in(language, "core-trash-restore-exists", &args).unwrap();
+    assert_ne!(worded, failed.to_string());
+    let text = with_language(ENGWISH, || toast(Err(failed.clone())));
+    assert!(text.contains(&worded), "{text}");
+    assert!(!text.contains(&failed.to_string()), "{text}");
 }
 
 #[test]

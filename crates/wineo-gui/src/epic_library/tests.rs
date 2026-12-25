@@ -487,7 +487,6 @@ fn an_epic_games_panel_and_menu_are_all_from_catalogs() {
         available.reason = wineo_core::epic::update::status_of("vossk", &record, &owned).reason;
         assert!(available.reason.is_some());
         let mut sweep = Sweep::default();
-        sweep.core_composed(available.reason.clone());
         app.epic_updates.insert("vossk", available);
         let data = ["vossk", "vrakt", "Offline Game"];
         for index in 0..app.cards.len() {
