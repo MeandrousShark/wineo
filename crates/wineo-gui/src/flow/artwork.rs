@@ -18,7 +18,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steamgriddb::{self, Api, Game};
 
 use crate::art_page::kind_key;
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::task;
 use crate::theme::Palette;
 use crate::ui::{PickListStyle, secondary_button};
@@ -492,13 +492,10 @@ impl Draft {
                 continue;
             }
             let could_not = |error: Saying| {
-                Saying::from(error.within(|error| {
-                    tr!(
-                        "flow-artwork-could-not-store",
-                        kind = kind_key(*kind),
-                        error = error
-                    )
-                }))
+                let kind = kind_key(*kind);
+                error.framed(move |error| {
+                    tr!("flow-artwork-could-not-store", kind = kind, error = error)
+                })
             };
             let path = match resolve(Some(paths), &local.path).and_then(|path| {
                 art::check_manual_file(&path, *kind)
@@ -545,7 +542,7 @@ impl Draft {
             && !kinds.is_empty()
         {
             let failed = |error: Saying| {
-                Saying::from(error.within(|error| tr!("flow-artwork-fetch-failed", error = error)))
+                error.framed(|error| tr!("flow-artwork-fetch-failed", error = error))
             };
             let saved = match take(&mut held, paths, name) {
                 Ok(identity) => art::save_game_for(paths, name, game.0.id, identity, None)
@@ -598,7 +595,7 @@ impl Draft {
         game: &Game,
         kinds: &[Kind],
         identity: EnvironmentIdentity,
-        (notes, failures, icon): (&mut Vec<String>, &mut Vec<FetchError>, &mut bool),
+        (notes, failures, icon): (&mut Vec<Saying>, &mut Vec<FetchError>, &mut bool),
     ) -> Vec<Kind> {
         let held_id = identity.id().is_some();
         let mut missing = Vec::new();
@@ -612,15 +609,7 @@ impl Draft {
                     Ok(art_fetch::Fetched::Stored { .. }) => *icon |= kind == Kind::Icon,
                     Ok(_) => {}
                     Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                        error
-                            .within(|error| {
-                                tr!(
-                                    "flow-artwork-could-not-fetch",
-                                    kind = kind_key(kind),
-                                    error = error
-                                )
-                            })
-                            .into()
+                        could_not_fetch(kind, error)
                     })),
                 }
             } else if self
@@ -628,11 +617,7 @@ impl Draft {
                 .get(&kind)
                 .is_some_and(|remote| remote.none_found)
             {
-                notes.push(tr!(
-                    "flow-artwork-none-found-for",
-                    kind = kind_key(kind),
-                    game = game.name.as_str()
-                ));
+                notes.push(none_found(kind, game));
             } else {
                 missing.push(kind);
             }
@@ -1087,7 +1072,7 @@ fn fetch(
     kinds: &[Kind],
     identity: EnvironmentIdentity,
     (https, token): (&Lazy<Https>, &Token),
-) -> (Result<Vec<String>, FetchError>, bool) {
+) -> (Result<Vec<Saying>, FetchError>, bool) {
     let connected = steamgriddb::require_key(
         paths,
         |key| std::env::var_os(key),
@@ -1104,6 +1089,27 @@ fn fetch(
     }
 }
 
+fn could_not_fetch(kind: Kind, error: Saying) -> Saying {
+    error.framed(move |error| {
+        tr!(
+            "flow-artwork-could-not-fetch",
+            kind = kind_key(kind),
+            error = error
+        )
+    })
+}
+
+fn none_found(kind: Kind, game: &Game) -> Saying {
+    let game = game.name.clone();
+    Saying::said(move || {
+        tr!(
+            "flow-artwork-none-found-for",
+            kind = kind_key(kind),
+            game = game.as_str()
+        )
+    })
+}
+
 /// Fetches `kinds` of `game` into `name`, and says whether an icon was
 /// stored, which the desktop entries show even when a later kind failed.
 fn fetch_with(
@@ -1113,7 +1119,7 @@ fn fetch_with(
     kinds: &[Kind],
     identity: EnvironmentIdentity,
     token: &Token,
-) -> (Result<Vec<String>, FetchError>, bool) {
+) -> (Result<Vec<Saying>, FetchError>, bool) {
     let held_id = identity.id().is_some();
     let language = steamgriddb::language(|key| std::env::var_os(key));
     let fetched =
@@ -1131,23 +1137,11 @@ fn fetch_with(
     let mut icon = false;
     for (kind, result) in fetched {
         match result {
-            Ok(art_fetch::Fetched::NoneFound) => notes.push(tr!(
-                "flow-artwork-none-found-for",
-                kind = kind_key(kind),
-                game = game.name.as_str()
-            )),
+            Ok(art_fetch::Fetched::NoneFound) => notes.push(none_found(kind, game)),
             Ok(art_fetch::Fetched::Stored { .. }) => icon |= kind == Kind::Icon,
             Ok(_) => {}
             Err(error) => failures.push(FetchError::from_error(&error, held_id, |error| {
-                error
-                    .within(|error| {
-                        tr!(
-                            "flow-artwork-could-not-fetch",
-                            kind = kind_key(kind),
-                            error = error
-                        )
-                    })
-                    .into()
+                could_not_fetch(kind, error)
             })),
         }
     }
@@ -1204,12 +1198,12 @@ pub(crate) fn fetch_default_over(
         Err(error) => return unwritten(Err(FetchError::Other(Saying::top(&error)))),
     };
     // Reported through the same notes as every other outcome here.
-    let mut notes: Vec<String> = loaded
+    let mut notes: Vec<Saying> = loaded
         .warning
         .iter()
         .map(|warning| {
-            language::message(&warning.clone().one_line())
-                .within(|warning| tr!("flow-artwork-warning", warning = warning))
+            Saying::from(warning.clone().one_line())
+                .framed(|warning| tr!("flow-artwork-warning", warning = warning))
         })
         .collect();
     let kinds = loaded.config.art.fetch.kinds();
@@ -1251,7 +1245,10 @@ pub(crate) fn fetch_default_over(
     let game = match api.search(title).map(|games| games.into_iter().next()) {
         Err(error) => return unmatched(Err(FetchError::Other(Saying::top_of(&error)))),
         Ok(None) => {
-            notes.push(tr!("flow-artwork-no-match", title = title));
+            let title = title.to_owned();
+            notes.push(Saying::said(move || {
+                tr!("flow-artwork-no-match", title = title.as_str())
+            }));
             return unmatched(Ok(notes));
         }
         Ok(Some(game)) => game,
@@ -1315,26 +1312,22 @@ pub(crate) const TARGET_NOT_ADDED: Outcome = Outcome::TargetNotAdded;
 /// fingerprint kept when the environment has no id. `outcome` says what
 /// wasn't done, like `NOT_STORED`.
 pub(crate) fn changed_message(name: &str, id: bool, outcome: Outcome) -> Saying {
-    let sentence = if id {
-        tr!(
-            "flow-artwork-replaced",
-            name = name,
-            outcome = outcome.sentence()
-        )
-    } else {
-        tr!(
-            "flow-artwork-changed",
-            name = name,
-            outcome = outcome.sentence()
-        )
-    };
-    sentence.into()
+    let name = name.to_owned();
+    Saying::said(move || {
+        let (name, outcome) = (name.as_str(), outcome.sentence());
+        if id {
+            tr!("flow-artwork-replaced", name = name, outcome = outcome)
+        } else {
+            tr!("flow-artwork-changed", name = name, outcome = outcome)
+        }
+    })
 }
 
 /// What the add flows and the Art page say when an icon was stored but the
 /// desktop entries were left alone because `library.toml` can't be read.
-pub(crate) fn entries_unreadable(name: &str) -> String {
-    tr!("flow-artwork-entries-unreadable", name = name)
+pub(crate) fn entries_unreadable(name: &str) -> Saying {
+    let name = name.to_owned();
+    Saying::said(move || tr!("flow-artwork-entries-unreadable", name = name.as_str()))
 }
 
 /// Why art after creation wasn't stored, sorted so a flow can offer what
@@ -1360,10 +1353,12 @@ impl FetchError {
 
     /// The failure as a note, with "Artwork: " in front unless it already
     /// names the environment and its artwork.
-    pub(crate) fn note(&self) -> String {
+    pub(crate) fn note(&self) -> Saying {
         match self {
-            Self::Other(error) => error.within(|error| tr!("flow-artwork-note", error = error)),
-            error => error.saying().whole(),
+            Self::Other(error) => error
+                .clone()
+                .framed(|error| tr!("flow-artwork-note", error = error)),
+            error => error.saying(),
         }
     }
 
@@ -1478,11 +1473,10 @@ pub(crate) enum EntriesError {
 /// `error` and the desktop entries' in one sentence, with what must survive
 /// of either after it.
 fn with_entry(error: &Saying, entry: &Saying) -> Saying {
-    error
-        .within(|error| {
-            entry.within(|entry| tr!("flow-artwork-with-entry", error = error, entry = entry))
-        })
-        .into()
+    let entry = entry.clone();
+    error.clone().framed(move |error| {
+        entry.within(|entry| tr!("flow-artwork-with-entry", error = error, entry = entry))
+    })
 }
 
 #[cfg(test)]
@@ -1503,7 +1497,7 @@ impl EntriesError {
 /// What a fetch after creation came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Fetched {
-    pub(crate) art: Result<Vec<String>, FetchError>,
+    pub(crate) art: Result<Vec<Saying>, FetchError>,
     /// The identity it wrote with, which the flow keeps for a Retry. None
     /// when it took none.
     pub(crate) identity: Option<EnvironmentIdentity>,
@@ -1520,7 +1514,7 @@ impl Fetched {
         identity: Option<EnvironmentIdentity>,
     ) -> Self {
         Self {
-            art,
+            art: art.map(|notes| notes.into_iter().map(Into::into).collect()),
             identity,
             icon: false,
         }
@@ -1599,7 +1593,7 @@ impl ArtOffer {
 /// so a caller can tell which half failed, and the identity to retry with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct FetchParts {
-    pub(crate) art: Result<Vec<String>, FetchError>,
+    pub(crate) art: Result<Vec<Saying>, FetchError>,
     pub(crate) entries: Result<(), EntriesError>,
     pub(crate) identity: Option<EnvironmentIdentity>,
 }
@@ -1672,9 +1666,9 @@ fn entries_for(
             .map(|_| ())
             .map_err(|error| EntriesError::Failed(Saying::top(&error))),
         Some(Currency::Changed) => Ok(()),
-        Some(Currency::LibraryUnreadable) if say && desktop::supported(paths).is_ok() => Err(
-            EntriesError::LibraryUnreadable(entries_unreadable(name).into()),
-        ),
+        Some(Currency::LibraryUnreadable) if say && desktop::supported(paths).is_ok() => {
+            Err(EntriesError::LibraryUnreadable(entries_unreadable(name)))
+        }
         Some(Currency::LibraryUnreadable) => Ok(()),
     }
 }
@@ -1687,7 +1681,7 @@ pub(crate) fn fetch_art(
     identity: Option<EnvironmentIdentity>,
     token: &Token,
     fetcher: &Fetcher,
-) -> (Result<Vec<String>, FetchError>, Option<EnvironmentIdentity>) {
+) -> (Result<Vec<Saying>, FetchError>, Option<EnvironmentIdentity>) {
     let parts = fetch_art_parts(paths, name, title, identity, token, fetcher);
     let art = match (parts.art, parts.entries) {
         (Ok(notes), Ok(())) => Ok(notes),

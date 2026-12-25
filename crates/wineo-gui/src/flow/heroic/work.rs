@@ -6,7 +6,7 @@ use wineo_core::hooks::Phase;
 
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
-use wineo_core::download::{Client, Progress, Provider};
+use wineo_core::download::{Client, Provider};
 use wineo_core::environment::{Currency, EnvironmentIdentity};
 use wineo_core::heroic::{
     HeroicCandidate, HeroicGameKind, HeroicListing, HeroicSource, SettingsReview,
@@ -21,7 +21,7 @@ use wineo_core::runners::Runners;
 
 use crate::download_progress::{Throttle, download_line};
 use crate::flow::{artwork, posters};
-use crate::language::{self, Saying, tr};
+use crate::language::{Saying, tr};
 use crate::runner_label::{self, Choice};
 use wineo_core::capabilities::Capabilities;
 
@@ -262,11 +262,8 @@ pub(super) fn plan_review(
         return Err(tr!("flow-heroic-name-needed").into());
     }
     if let Some(problem) = wineo_core::name::problem(&draft.name) {
-        return Err(tr!(
-            "flow-heroic-name-invalid",
-            problem = language::text(&problem)
-        )
-        .into());
+        return Err(Saying::from(problem)
+            .framed(|problem| tr!("flow-heroic-name-invalid", problem = problem)));
     }
     if paths.environment_config(&draft.name).exists() {
         return Err(tr!("flow-heroic-name-taken", name = draft.name.as_str()).into());
@@ -442,7 +439,7 @@ pub(super) fn finish_entries(
             .map_err(|error| artwork::EntriesError::Failed(Saying::top(&error))),
         Some(Currency::Changed) => Ok(None),
         Some(Currency::LibraryUnreadable) if wineo_core::desktop::supported(paths).is_ok() => Err(
-            artwork::EntriesError::LibraryUnreadable(artwork::entries_unreadable(name).into()),
+            artwork::EntriesError::LibraryUnreadable(artwork::entries_unreadable(name)),
         ),
         Some(Currency::LibraryUnreadable) => Ok(None),
     }
@@ -468,11 +465,7 @@ pub(super) fn finish_batch_game(
     let identity = registered.identity;
     notes.extend(store_heroic_poster(paths, name, app, poster, identity));
     if let Some(fetch) = fetch {
-        notes.extend(
-            super::art_notes(fetch(identity).art, token)
-                .into_iter()
-                .map(Saying::from),
-        );
+        notes.extend(super::art_notes(fetch(identity).art, token));
     }
     status(Saying::said(|| tr!("flow-heroic-phase-entries")));
     match finish_entries(paths, global, name, registered, identity) {
@@ -734,17 +727,9 @@ pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<String> {
     }
 }
 
-/// `playtime_saying` worded now, for GOG's flow.
-pub(crate) fn playtime_note(playtime: &Playtime) -> Option<String> {
-    playtime_saying(playtime).map(|note| note.whole())
-}
-
-pub(super) fn playtime_saying(playtime: &Playtime) -> Option<Saying> {
+pub(crate) fn playtime_saying(playtime: &Playtime) -> Option<Saying> {
     let note = |reason: &wineo_core::text::Message, sentence: fn(String) -> String| {
-        let reason = reason.clone();
-        Some(Saying::made(move || {
-            language::message(&reason).within(sentence).into()
-        }))
+        Some(Saying::from(reason.clone()).framed(sentence))
     };
     match playtime {
         Playtime::None | Playtime::Imported => None,
@@ -770,23 +755,6 @@ impl Prerequisite {
             Self::Download(provider, _) => {
                 tr!("flow-heroic-downloading", provider = provider.to_string())
             }
-        }
-    }
-}
-
-/// `download_line`, worded when it's drawn.
-fn download_saying(provider: Provider, progress: Progress) -> Saying {
-    match progress {
-        Progress::Downloading { received, total } => {
-            Saying::said(move || download_line(provider, Progress::Downloading { received, total }))
-        }
-        Progress::Verifying => Saying::said(move || download_line(provider, Progress::Verifying)),
-        Progress::Extracting => Saying::said(move || download_line(provider, Progress::Extracting)),
-        Progress::Installed(path) => {
-            Saying::said(move || download_line(provider, Progress::Installed(path.clone())))
-        }
-        Progress::AlreadyInstalled(path) => {
-            Saying::said(move || download_line(provider, Progress::AlreadyInstalled(path.clone())))
         }
     }
 }
@@ -859,7 +827,7 @@ pub(crate) fn install_prerequisite(
             client
                 .install(paths, &global, &release, token, |progress| {
                     if throttle.pass(&progress) {
-                        report(download_saying(release.provider, progress));
+                        report(download_line(release.provider, progress));
                     }
                 })
                 .map_err(|e| Saying::of(&e))?;

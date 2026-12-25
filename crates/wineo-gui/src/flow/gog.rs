@@ -1402,7 +1402,7 @@ fn run(
     if let Some(registered) = &migrated.registered {
         report
             .warnings
-            .extend(heroic::playtime_note(&registered.playtime).map(Into::into));
+            .extend(heroic::playtime_saying(&registered.playtime));
         report
             .warnings
             .extend(registered.warnings.iter().cloned().map(Into::into));

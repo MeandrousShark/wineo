@@ -126,7 +126,7 @@ impl Page {
         self.art_identity = self.art_identity.or(fetched.identity);
         match fetched.art {
             Ok(notes) => {
-                self.notes.extend(notes.into_iter().map(Into::into));
+                self.notes.extend(notes);
                 self.finish_art()
             }
             // The desktop entries now belong to whatever replaced the
@@ -141,26 +141,19 @@ impl Page {
             }
             Err(artwork::FetchError::LibraryUnreadable(error)) => {
                 // Other kinds' lines may follow the library's sentence.
-                self.error = Some(
-                    error
-                        .worded()
-                        .within(|error| {
-                            tr!(
-                                "flow-heroic-art-registered",
-                                error = language::stopped(&error)
-                            )
-                        })
-                        .into(),
-                );
+                self.error = Some(error.framed(|error| {
+                    tr!(
+                        "flow-heroic-art-registered",
+                        error = language::stopped(&error)
+                    )
+                }));
                 self.finish_art()
             }
             Err(error) => {
                 self.error = Some(
                     error
                         .saying()
-                        .worded()
-                        .within(|error| tr!("flow-heroic-art-failed", error = error))
-                        .into(),
+                        .framed(|error| tr!("flow-heroic-art-failed", error = error)),
                 );
                 self.finish_art()
             }
@@ -188,11 +181,9 @@ impl Page {
         self.token = None;
         match result {
             Ok(notes) => self.notes.extend(notes),
-            Err(error) => self.notes.push(
-                error
-                    .within(|error| tr!("flows-desktop-entry-error", error = error))
-                    .into(),
-            ),
+            Err(error) => self
+                .notes
+                .push(error.framed(|error| tr!("flows-desktop-entry-error", error = error))),
         }
         if self.error.is_some() {
             self.step = Step::Working;
