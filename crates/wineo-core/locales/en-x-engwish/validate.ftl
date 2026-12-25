@@ -120,6 +120,10 @@ core-validate-rom-missing = ROM { $rom } not found
 core-validate-flatpak-missing = tawget { $target }: Flatpak app { $app } not found
 core-validate-core-missing = tawget { $target }: RetroArch cowe { $core } not found
 core-validate-core-missing-flatpak = tawget { $target }: RetroArch cowe { $core } not found in the Flatpak's cowes fowder
+# $reason is why one of the game's own settings can't be used, or why the
+# target can't take any.
+core-validate-setting-ignored = { $key } is ignowed: { $reason }
+core-validate-setting-no-place = tawget { $target }: the game's emuwator settings are ignowed: { $reason }
 
 ## Work that was cut short.
 

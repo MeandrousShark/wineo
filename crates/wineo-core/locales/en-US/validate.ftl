@@ -120,6 +120,10 @@ core-validate-rom-missing = ROM { $rom } not found
 core-validate-flatpak-missing = target { $target }: Flatpak app { $app } not found
 core-validate-core-missing = target { $target }: RetroArch core { $core } not found
 core-validate-core-missing-flatpak = target { $target }: RetroArch core { $core } not found in the Flatpak's cores folder
+# $reason is why one of the game's own settings can't be used, or why the
+# target can't take any.
+core-validate-setting-ignored = { $key } is ignored: { $reason }
+core-validate-setting-no-place = target { $target }: the game's emulator settings are ignored: { $reason }
 
 ## Work that was cut short.
 

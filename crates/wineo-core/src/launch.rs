@@ -20,9 +20,11 @@ use crate::runners::Runners;
 use crate::text::text;
 use crate::winpath;
 
+mod emulated;
 mod exec;
 mod orchestration;
 mod stop;
+pub(crate) use emulated::default_without_place;
 pub use exec::{BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled};
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,

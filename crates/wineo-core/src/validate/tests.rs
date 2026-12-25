@@ -891,6 +891,68 @@ fn an_emulated_rom_that_is_gone_is_a_warning() {
 }
 
 #[test]
+fn an_emulated_games_ignored_settings_are_warnings() {
+    let f = Fixture::new();
+    let emulator = f.root.join("emulator");
+    executable(&emulator, "#!/bin/sh\n");
+    let rom = f.root.join("a.rvz");
+    fs::write(&rom, b"").unwrap();
+    let check = |settings: &str, targets: &str| {
+        f.native(
+            "prime",
+            &format!(
+                "[emulation]\nemulator = 'dolphin'\nrom = '{}'\n{settings}\n{}",
+                rom.display(),
+                targets
+                    .replace("EXE", &emulator.display().to_string())
+                    .replace("ROM", &rom.display().to_string())
+            ),
+        );
+        let report = f.check();
+        for problem in &report.problems {
+            assert_eq!(problem.code, Code::EmulatedSettingIgnored);
+            assert_eq!(problem.level, Level::Warning);
+            assert_eq!(problem.environment.as_deref(), Some("prime"));
+        }
+        report
+            .problems
+            .iter()
+            .map(|problem| problem.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    let game = "[targets.game]\nexe = 'EXE'\nargs = ['-e', 'ROM']\ndefault = true\n";
+    let tool = "[targets.tool]\nexe = 'EXE'\n";
+    let none: [&str; 0] = [];
+    assert_eq!(check("", game), none);
+    assert_eq!(check("resolution = 4", &format!("{game}{tool}")), none);
+    assert_eq!(
+        check(
+            "resolution = 40\nvsync = true\n[emulation.options]\nx = 'y'\n",
+            game
+        ),
+        [
+            "emulation.resolution is ignored: Dolphin takes 1 to 12, not `40`",
+            "emulation.options.x is ignored: a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, like `Graphics.Settings.wideScreenHack`",
+        ]
+    );
+    let lost = "[targets.game]\nexe = 'EXE'\nargs = ['ROM']\ndefault = true\n";
+    assert_eq!(
+        check("resolution = 4", lost),
+        [
+            "target game: the game's emulator settings are ignored: it has no `-e` with the game's ROM"
+        ]
+    );
+    // With none that apply, the target has nothing to miss.
+    assert_eq!(check("", lost), none);
+    // A ROM named from the target's own folder, which is where it runs.
+    let near = format!(
+        "[targets.game]\nexe = 'EXE'\nargs = ['-e', 'a.rvz']\ncwd = '{}'\ndefault = true\n",
+        f.root.display()
+    );
+    assert_eq!(check("resolution = 4", &near), none);
+}
+
+#[test]
 fn an_uninstalled_flatpak_emulator_is_a_warning() {
     let f = Fixture::new();
     let system = f.root.join("flatpak/system");
@@ -1967,7 +2029,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
 
 // The JSON output depends on these values, so changing one is a contract change.
 #[rustfmt::skip]
-    const RECORDED_CODES: [(Code, &str, &str, &str); 65] = [
+    const RECORDED_CODES: [(Code, &str, &str, &str); 66] = [
         (Code::GlobalConfigInvalid, "global_config_invalid", "error", "global_config"),
         (Code::DefaultIgnored, "default_ignored", "warning", "global_config"),
         (Code::TemplateInvalid, "template_invalid", "error", "template"),
@@ -1994,6 +2056,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::NativeExeInvalid, "native_exe_invalid", "error", "native_target"),
         (Code::EmulatedRomMissing, "emulated_rom_missing", "warning", "native_target"),
         (Code::EmulatedEmulatorMissing, "emulated_emulator_missing", "warning", "native_target"),
+        (Code::EmulatedSettingIgnored, "emulated_setting_ignored", "warning", "native_target"),
         (Code::TargetAmbiguous, "target_ambiguous", "warning", "environment"),
         (Code::LostRun, "lost_run", "warning", "runtime"),
         (Code::InstallerUnresolved, "installer_unresolved", "warning", "runtime"),

@@ -114,3 +114,5 @@ core-runners-emulator-option-value-dolphin = its vawue can't have `=` or contwol
 core-runners-emulator-option-value-retroarch = its vawue can't have `"` or contwol chawacters
 core-runners-emulator-option-managed = wineo sets it itsewf
 core-runners-emulator-option-covered = `emulation.{ $key }` is set, and is the same setting
+core-runners-emulator-no-place-dolphin = it has no `-e` with the game's ROM
+core-runners-emulator-no-place-retroarch = it has no `-L` with a cowe and the game's ROM

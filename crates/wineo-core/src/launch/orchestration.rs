@@ -487,6 +487,7 @@ pub fn prepare(
         )?;
         reconcile(paths, &global, &environment, &launch, &mut events)?;
         retroarch_quit_file(paths, &global, &environment, &mut events);
+        super::emulated::apply_settings(paths, &environment, &mut launch, &mut events)?;
         Ok::<_, anyhow::Error>(launch)
     })();
     let launch = match result {
@@ -702,6 +703,14 @@ fn check_not_running(
             holder_label: holder.describe(),
         });
     }
+    refuse_running(runtime, name, requested)
+}
+
+pub(super) fn refuse_running(
+    runtime: &Runtime,
+    name: &str,
+    requested: &str,
+) -> crate::error::Result<()> {
     if runtime.is_running()? {
         if let Some(run) = runtime
             .read_state()?

@@ -2,6 +2,7 @@
 
 mod build;
 mod install;
+mod place;
 mod retroarch;
 mod settings;
 mod table;
@@ -10,8 +11,11 @@ use std::path::{Path, PathBuf};
 
 use crate::paths::Paths;
 
+pub(crate) use build::folder_share;
 pub use build::{TargetCommand, build_target, custom_target, retroarch_target};
 pub use install::{Install, installs, pick_file};
+pub use place::Place;
+pub(crate) use place::{dolphin_args, flatpak_share_at, retroarch_args, retroarch_file};
 pub(crate) use retroarch::quit_file_warning;
 pub use retroarch::{
     Core, CoreFolders, CoreInfo, core_folders, cores, flatpak_cores_dir, parse_info, quit_file,
@@ -186,12 +190,20 @@ fn is_app_id(word: &str) -> bool {
 /// its form. Fails open: anything it can't read as an app id gives None, so a
 /// form it doesn't know never warns.
 pub fn flatpak_app<'a>(exe: &str, args: &'a [String]) -> Option<&'a str> {
+    let at = flatpak_app_index(exe, args)?;
+    let candidate = args[at..].iter().find(|arg| *arg != "--")?;
+    // A ref may carry an arch and branch after the id: ID//stable, ID/arch/branch.
+    candidate.split('/').next()
+}
+
+/// Where `flatpak_app`'s app is in `args`, or the `--` right before it.
+fn flatpak_app_index(exe: &str, args: &[String]) -> Option<usize> {
     if Path::new(exe).file_name()? != "flatpak" {
         return None;
     }
-    let mut args = args.iter().map(String::as_str);
+    let mut args = args.iter().map(String::as_str).enumerate();
     loop {
-        let arg = args.next()?;
+        let (_, arg) = args.next()?;
         if arg == "run" {
             break;
         }
@@ -202,21 +214,19 @@ pub fn flatpak_app<'a>(exe: &str, args: &'a [String]) -> Option<&'a str> {
             args.next()?;
         }
     }
-    let mut after_options = false;
-    let candidate = loop {
-        let arg = args.next()?;
-        if after_options || !arg.starts_with('-') {
-            break arg;
-        }
+    let (at, candidate) = loop {
+        let (at, arg) = args.next()?;
         if arg == "--" {
-            after_options = true;
-        } else if FLATPAK_RUN_VALUE_OPTIONS.contains(&arg) {
+            break (at, args.next()?.1);
+        }
+        if !arg.starts_with('-') {
+            break (at, arg);
+        }
+        if FLATPAK_RUN_VALUE_OPTIONS.contains(&arg) {
             args.next()?;
         }
     };
-    // A ref may carry an arch and branch after the id: ID//stable, ID/arch/branch.
-    let id = candidate.split('/').next()?;
-    is_app_id(id).then_some(id)
+    is_app_id(candidate.split('/').next()?).then_some(at)
 }
 
 /// Whether `app` still has its script in one of `exports`. A link left

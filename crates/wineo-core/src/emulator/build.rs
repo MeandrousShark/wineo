@@ -195,7 +195,7 @@ pub fn retroarch_target(
     let quit_file = quit_file.to_str().filter(|path| !path.contains('|'));
     // The sandbox can only read the quit file with its folder shared.
     let quit_share = if flatpak {
-        quit_file.and_then(|path| quit_folder_share(Path::new(path)))
+        quit_file.and_then(|path| folder_share(Path::new(path).parent()?))
     } else {
         None
     };
@@ -225,11 +225,10 @@ pub fn retroarch_target(
     Ok(command)
 }
 
-/// `--filesystem`'s value sharing `quit_file`'s folder read-only, or None
-/// where Flatpak would refuse the folder: one that isn't absolute, has a
-/// `..`, or is `/` itself.
-fn quit_folder_share(quit_file: &Path) -> Option<String> {
-    let dir = quit_file.parent()?;
+/// `--filesystem`'s value sharing `dir` read-only, or None where Flatpak
+/// would refuse the folder: one that isn't absolute, has a `..`, or is `/`
+/// itself.
+pub(crate) fn folder_share(dir: &Path) -> Option<String> {
     if !dir.is_absolute()
         || dir.parent().is_none()
         || dir.components().any(|part| part == Component::ParentDir)

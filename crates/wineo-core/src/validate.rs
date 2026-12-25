@@ -188,6 +188,7 @@ codes! {
     NativeExeInvalid => "native_exe_invalid", Level::Error, Area::NativeTarget;
     EmulatedRomMissing => "emulated_rom_missing", Level::Warning, Area::NativeTarget;
     EmulatedEmulatorMissing => "emulated_emulator_missing", Level::Warning, Area::NativeTarget;
+    EmulatedSettingIgnored => "emulated_setting_ignored", Level::Warning, Area::NativeTarget;
     TargetAmbiguous => "target_ambiguous", Level::Warning, Area::Environment;
     LostRun => "lost_run", Level::Warning, Area::Runtime;
     InstallerUnresolved => "installer_unresolved", Level::Warning, Area::Runtime;
@@ -1629,6 +1630,7 @@ fn check_one(
     check_targets(paths, global, &environment, &wine, &refused, report);
     if !refused.contains(&Feature::Emulators) {
         check_emulation(paths, &environment, flatpak_exports, report);
+        check_emulated_settings(paths, global, &environment, report);
     }
     check_runtime(paths, name, report)?;
     check_desktop(paths, global, &environment, &wine, entries, report)?;
@@ -2017,6 +2019,36 @@ fn check_emulation(
                 None,
             ));
         }
+    }
+}
+
+/// The game's own emulator settings that its next start would skip.
+fn check_emulated_settings(
+    paths: &Paths,
+    global: &GlobalConfig,
+    environment: &Environment,
+    report: &mut Report,
+) {
+    let Some(emulation) = &environment.config.emulation else {
+        return;
+    };
+    let mut push = |message: Text| {
+        report.push(Problem::new(
+            Code::EmulatedSettingIgnored,
+            Some(&environment.name),
+            message,
+            None,
+        ));
+    };
+    for ignored in emulator::Settings::of(emulation).ignored {
+        push(text!(
+            "core-validate-setting-ignored",
+            key = ignored.setting.shown(),
+            reason = ignored.reason.text()
+        ));
+    }
+    if let Some((target, reason)) = launch::default_without_place(paths, global, environment) {
+        push(text!("core-validate-setting-no-place", target, reason));
     }
 }
 

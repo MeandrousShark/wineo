@@ -9,6 +9,15 @@ core-launch-env-managed = { $name } is managed by wineo and can't be overridden
 # $error is that the prefix, or the folder it's in, is missing or empty.
 core-launch-prefix-setup = { $error }. Run `wineo setup { $name }` to create it there.
 
+## A game's own settings in its emulator.
+
+# $reason is one of the core-runners-emulator-setting or -option messages.
+core-launch-setting-ignored = { $key } is ignored: { $reason }.
+# $reason is one of the core-runners-emulator-no-place messages.
+core-launch-setting-no-place = Target { $target } can't take { $name }'s emulator settings: { $reason }.
+core-launch-setting-file = { $name } starts without its emulator settings: { $error }.
+core-launch-setting-path = { $name } starts without its emulator settings: RetroArch can't be given { $path }.
+
 ## A game Steam starts.
 
 core-launch-steam-env = { $name } is a Steam game, so set environment variables in its Steam launch options.
