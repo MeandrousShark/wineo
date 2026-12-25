@@ -53,4 +53,4 @@ pub mod update;
 pub mod validate;
 pub mod winetricks;
 
-pub(crate) use gog_support::FinishHint;
+pub(crate) use gog_support::{FinishHint, hinted};

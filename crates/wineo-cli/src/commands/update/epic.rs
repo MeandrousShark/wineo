@@ -17,8 +17,8 @@ use wineo_core::epic::update::{
 use wineo_core::paths::Paths;
 
 use super::Args;
-use crate::commands::gog_support::hinted;
 use crate::commands::gog_support::{update_label, warn, warn_core};
+use crate::commands::hinted;
 use crate::commands::import_epic::install::{Progress, stall};
 use crate::commands::import_epic::setup::{self, Found};
 use crate::commands::import_epic::{self, list};

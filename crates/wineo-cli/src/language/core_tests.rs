@@ -110,7 +110,7 @@ fn stands_in(line: &str, english: &str) {
 /// error line goes around both.
 #[test]
 fn a_finish_hint_leaves_notes_last_and_ends_the_failure_once() {
-    use crate::commands::gog_support::hinted;
+    use crate::commands::hinted;
     let command = "wineo update game";
     let hinted = |error| hinted(error, command.to_owned());
     let lost = hinted(failed_restore());
