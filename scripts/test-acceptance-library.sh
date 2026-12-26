@@ -143,6 +143,30 @@ else
     fail "no game with a custom prefix path"
 fi
 
+# The leftover prefixes (plan 0090): none has a config, only leftover-lost has
+# playtime, and leftover-snapshots has two snapshots, which name it by a path
+# that moves with the folder.
+for name in leftover-plain leftover-lost leftover-snapshots; do
+    if [[ -f $tmp/one/prefixes/$name/system.reg && -d $tmp/one/prefixes/$name/drive_c ]] &&
+        ! grep -rqF "$name" "$tmp/one/config"; then
+        pass
+    else
+        fail "$name isn't a prefix nothing in config/ names"
+    fi
+done
+if [[ $(find "$tmp/one/stats" "$tmp/one/art" -name 'leftover-*') == "$tmp/one/stats/leftover-lost.jsonl" ]]; then
+    pass
+else
+    fail "leftover-lost isn't the only leftover with something kept"
+fi
+snapshots=$tmp/one/prefixes/.wineo-snapshots
+if [[ $(ls -A "$snapshots") == leftover-saga ]] &&
+    [[ $(grep -lF '"prefix":"prefixes/leftover-snapshots"' "$snapshots"/leftover-saga/*/manifest.json | wc -l) -eq 2 ]]; then
+    pass
+else
+    fail "leftover-snapshots doesn't have its two snapshots"
+fi
+
 # The panel banners (plan 0083): three different PNGs, each named in its
 # game's art.toml.
 sums=''

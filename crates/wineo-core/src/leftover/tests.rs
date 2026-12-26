@@ -1813,9 +1813,9 @@ fn menu_entries_that_cant_be_read_leave_nothing_to_list() {
 }
 
 /// The library every acceptance checkpoint starts from. It has one prefix
-/// with no environment, for New to take over.
+/// with no environment for New to take over, and three for Checkup.
 #[test]
-fn the_acceptance_library_has_only_the_one_made_for_new() {
+fn the_acceptance_library_has_only_the_ones_made_for_it() {
     let root = tempfile::tempdir().unwrap();
     let library = root.path().join("library");
     let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts/acceptance-library.sh");
@@ -1827,10 +1827,26 @@ fn the_acceptance_library_has_only_the_one_made_for_new() {
     let home = OsString::from(root.path());
     let paths = Paths::select(|key| (key == "HOME").then(|| home.clone()), Some(&library)).unwrap();
     let found = find(&paths, None).unwrap();
-    let names: Vec<&str> = found.iter().map(Leftover::name).collect();
-    assert_eq!(names, ["adopt-me"]);
-    assert!(!found[0].config_missing);
-    fs::remove_dir_all(paths.default_prefix_root().join("adopt-me")).unwrap();
+    let listed: Vec<_> = found
+        .iter()
+        .map(|leftover| (leftover.name(), leftover.config_missing))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("adopt-me", false),
+            ("leftover-lost", true),
+            ("leftover-plain", false),
+            ("leftover-snapshots", false),
+        ]
+    );
+    let old = paths.default_prefix_root().join("leftover-snapshots");
+    let naming = super::naming::choose(&paths, &old).unwrap();
+    assert_eq!(naming.name, "leftover-saga");
+    assert_eq!(naming.labels, ["before-the-patch", "first-boss"]);
+    for (name, _) in listed {
+        fs::remove_dir_all(paths.default_prefix_root().join(name)).unwrap();
+    }
     assert_eq!(find(&paths, None), Ok(Vec::new()));
 }
 
