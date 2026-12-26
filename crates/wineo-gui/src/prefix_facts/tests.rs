@@ -451,4 +451,8 @@ fn a_big_library_looks_up_only_the_prefixes_it_compares() {
     let reason = app.remove_reason_with(&facts, "game-499");
     assert_eq!(reason.as_deref(), Some("Stop it first"));
     assert_eq!(app.remove_reason_with(&facts, "game-498"), None);
+    // Two without a prefix don't share one.
+    app.cards[1].prefix = None;
+    app.cards[498].prefix = None;
+    assert_eq!(app.remove_reason_with(&facts, "game-498"), None);
 }

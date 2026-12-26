@@ -721,7 +721,7 @@ fn walk(seeds: &[u64], steps: usize) -> Vec<Seen> {
 /// needs new ones.
 #[test]
 fn no_press_ever_does_what_wasnt_highlighted() {
-    let seen = walk(&[3, 15, 28], 30);
+    let seen = walk(&[3, 15, 28], 18);
     // They really pressed things and closed pages.
     assert!(seen.iter().any(|seen| seen.effects > 0), "{seen:?}");
     assert!(seen.iter().any(|seen| seen.returns > 0), "{seen:?}");

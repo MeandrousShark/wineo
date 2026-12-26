@@ -365,19 +365,25 @@ fn another_games_menu_ignores_the_controller() {
 #[test]
 fn a_page_opening_before_the_highlight_lands_gives_it_back() {
     let mut window = window();
-    let pushed = PadEvent::RightStick(PAD, Axis::Y, -1.0);
-    let entering = window.app.update(Message::Pad(pushed));
+    let pushed = || PadEvent::RightStick(PAD, Axis::Y, -1.0);
+    let entering = window.app.update(Message::Pad(pushed()));
     window.send(Message::OpenSettings);
     let field = Id::new("settings-back");
     window.run(iced::widget::operation::focus(field.clone()));
     window.run(entering);
-    // The page keeps the focus, and a field in it says nothing about the
-    // library.
+    // The page keeps the focus.
     assert_eq!(window.focused(), [field]);
     assert_eq!(window.at(), None);
     window.tap(Raw::East);
     assert!(window.app.settings.is_none() && window.app.panel_open);
     assert_eq!(window.at(), Some(Spot::Play));
+
+    let mut window = self::window();
+    let _ = window.app.update(Message::Pad(pushed()));
+    window.send(Message::OpenSettings);
+    window.send(Message::PadPanel(window.app.panel_turns, true));
+    window.tap(Raw::East);
+    assert_eq!(window.at(), Some(Spot::Play), "a field in the page");
 }
 
 /// Left and entered again before the first answer came, which said that no

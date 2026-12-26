@@ -869,7 +869,6 @@ impl App {
             || !self.input.controller
             || !self.panel_open
             || self.selected.as_deref() != Some(name)
-            || (!self.library_covered() && !self.cards.iter().any(|card| card.name == name))
     }
 
     /// Keeps the highlight true to the panel after every update: over with
