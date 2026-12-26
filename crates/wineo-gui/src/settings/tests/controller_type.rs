@@ -559,6 +559,89 @@ fn turning_the_adapter_off_takes_its_pad_off_the_tab_and_the_bar() {
 }
 
 #[test]
+fn letting_the_adapter_go_for_focus_leaves_the_tab_as_it_was() {
+    use crate::pad::adapter::{Report, State, port_info};
+    let port = PadId::Adapter(0);
+    let report = |app: &mut App, report| {
+        let _ = app.update(Message::Adapter(report));
+    };
+    let window = |app: &mut App, event| {
+        let id = app.main_window.unwrap();
+        let _ = app.update(Message::Window(id, event));
+    };
+    for other in [false, true] {
+        for back in ["there", "port empty", "adapter gone"] {
+            let case = format!("{other} {back}");
+            let (_root, paths) = setup();
+            write_library(
+                &paths,
+                "schema_version = 1\n\n[input]\ngamecube_adapter = true\n",
+            );
+            let mut app = app_in(&paths);
+            if !other {
+                leave(&mut app, PadId::Gilrs(0));
+            }
+            report(&mut app, Report::State(State::Held));
+            report(
+                &mut app,
+                Report::Pad(PadEvent::Connected(port, port_info(0))),
+            );
+            for event in [
+                PadEvent::Pressed(port, Raw::LeftBumper),
+                PadEvent::Released(port, Raw::LeftBumper),
+            ] {
+                report(&mut app, Report::Pad(event));
+            }
+            let picture = |app: &App| {
+                (
+                    page(app).pad_style,
+                    page(app).last_press,
+                    tab_shows(app, &paths, "C left"),
+                    row(app, &paths),
+                )
+            };
+            let before = picture(&app);
+            assert_eq!(before.0, Style::GameCube);
+            assert_eq!(before.2, (true, false));
+
+            window(&mut app, window::Event::Unfocused);
+            report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+            report(&mut app, Report::State(State::Free));
+            assert_eq!(picture(&app), before, "{case} unfocused");
+            // The list still says what wineo holds.
+            assert_eq!(page(&app).pads.len(), usize::from(other), "{case}");
+
+            window(&mut app, window::Event::Focused);
+            assert_eq!(picture(&app), before, "{case} refocused");
+            match back {
+                "there" => {
+                    report(&mut app, Report::State(State::Held));
+                    report(
+                        &mut app,
+                        Report::Pad(PadEvent::Connected(port, port_info(0))),
+                    );
+                    assert_eq!(picture(&app), before, "{case}");
+                    continue;
+                }
+                "port empty" => {
+                    report(&mut app, Report::State(State::Held));
+                    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+                }
+                _ => report(&mut app, Report::State(State::Absent)),
+            }
+            let (kind, bumper) = if other {
+                (Style::Nintendo, "L")
+            } else {
+                (Style::Xbox, "LB")
+            };
+            assert_eq!(page(&app).pad_style, kind, "{case}");
+            assert_eq!(page(&app).last_press, None, "{case}");
+            assert_eq!(tab_shows(&app, &paths, bumper), (true, true), "{case}");
+        }
+    }
+}
+
+#[test]
 fn the_last_button_holds_while_the_tabs_switch_is_off() {
     let (_root, paths) = setup();
     let mut app = app_in(&paths);

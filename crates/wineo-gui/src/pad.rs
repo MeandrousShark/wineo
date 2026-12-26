@@ -2,7 +2,7 @@
 //! that turn it into presses and moves. Nothing here knows gilrs, so tests
 //! drive it with made-up events and never touch `/dev/input`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
 use wineo_core::library::{self, PadButton, PadType};
@@ -276,6 +276,9 @@ pub(crate) struct Pads {
     /// The one direction that repeats. A new press of any direction takes
     /// over, so the D-pad and stick share one clock.
     held: Option<Held>,
+    /// Adapter ports let go of. They aren't read, so they're out of
+    /// `connected`, but their controllers haven't left.
+    parked: BTreeSet<PadId>,
     /// The pad pressed last. It's kept once that pad leaves, so it counts
     /// again if it comes back.
     last: Option<PadId>,
@@ -302,9 +305,9 @@ impl Pads {
         !info.steam_virtual() || self.connected.values().all(PadInfo::steam_virtual)
     }
 
-    /// Whether `id` is connected and its events count.
-    pub(crate) fn reads(&self, id: PadId) -> bool {
-        self.connected.contains_key(&id) && self.read(id)
+    /// Whether `id` is still here: connected and read, or only let go of.
+    pub(crate) fn here(&self, id: PadId) -> bool {
+        self.parked.contains(&id) || self.connected.contains_key(&id) && self.read(id)
     }
 
     /// The pad pressed last, if any.
@@ -313,11 +316,14 @@ impl Pads {
     }
 
     /// What the pad to show away from a press is taken for: the one pressed
-    /// last while it's read, else the first that is. None with no pad.
+    /// last while it's here, else the first that is. None with no pad.
     pub(crate) fn shown_style(&self) -> Option<Style> {
         self.last
-            .filter(|id| self.reads(*id))
-            .or_else(|| self.connected.keys().copied().find(|id| self.read(*id)))
+            .filter(|id| self.here(*id))
+            .or_else(|| {
+                let mut ids = self.connected.keys().chain(&self.parked).copied();
+                ids.find(|id| self.here(*id))
+            })
             .map(|id| self.style(id))
     }
 
@@ -327,16 +333,18 @@ impl Pads {
     }
 
     fn style(&self, id: PadId) -> Style {
-        self.connected
-            .get(&id)
-            .map(|info| style_of(id, info))
-            .unwrap_or_default()
+        match self.connected.get(&id) {
+            Some(info) => style_of(id, info),
+            None if self.parked.contains(&id) => Style::GameCube,
+            None => Style::default(),
+        }
     }
 
     /// Takes one event and says what it comes to.
     pub(crate) fn event(&mut self, event: PadEvent, now: Instant) -> Option<Input> {
         match event {
             PadEvent::Connected(id, info) => {
+                self.parked.remove(&id);
                 self.connected.insert(id, info);
                 // A real pad arriving silences a virtual one mid-hold.
                 if self.held.is_some_and(|held| !self.read(held.source.pad())) {
@@ -345,6 +353,7 @@ impl Pads {
                 None
             }
             PadEvent::Disconnected(id) => {
+                self.parked.remove(&id);
                 self.connected.remove(&id);
                 self.sticks.remove(&id);
                 if self.held.is_some_and(|held| held.source.pad() == id) {
@@ -426,12 +435,25 @@ impl Pads {
         Some(Input::Move(held.direction, held.style))
     }
 
-    /// Disconnects every adapter pad, for when the adapter's reader goes
-    /// away without a word, like its switch turning off.
+    /// Takes the adapter port `id` out of use without its controller leaving,
+    /// so it keeps its look until it reconnects or is found gone. False when
+    /// it wasn't connected.
+    pub(crate) fn park(&mut self, id: PadId) -> bool {
+        if !self.connected.contains_key(&id) {
+            return false;
+        }
+        self.event(PadEvent::Disconnected(id), Instant::now());
+        self.parked.insert(id);
+        true
+    }
+
+    /// Disconnects every adapter pad, for when the adapter is gone, or its
+    /// reader goes away without a word, like its switch turning off.
     pub(crate) fn drop_adapter(&mut self) -> bool {
         let ports: Vec<PadId> = self
             .connected
             .keys()
+            .chain(&self.parked)
             .copied()
             .filter(|id| matches!(id, PadId::Adapter(_)))
             .collect();

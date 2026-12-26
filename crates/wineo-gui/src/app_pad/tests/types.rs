@@ -278,3 +278,74 @@ fn a_real_pad_silencing_steams_takes_over_the_hints() {
     connect(&mut app, PAD, switch_pro());
     assert_eq!(app.pad_hint, Some(Style::Nintendo));
 }
+
+#[test]
+fn a_port_let_go_for_focus_stays_until_something_says_it_left() {
+    use crate::pad::adapter::{Report, State, port_info};
+    let port = PadId::Adapter(0);
+    let report = |app: &mut App, report| {
+        let _ = app.update(Message::Adapter(report));
+    };
+    // Pulled with the window focused, it has left.
+    let (_home, mut app) = ready();
+    app.input.gamecube_adapter = true;
+    leave(&mut app, PadId::Gilrs(0));
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Connected(port, port_info(0))),
+    );
+    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+    assert_eq!(app.pads.shown_style(), None);
+
+    // Busy and no access are another program or a rule in the way, not an
+    // unplug.
+    for (end, stays) in [
+        ("busy", true),
+        ("no access", true),
+        ("absent", false),
+        ("kernel", false),
+        ("switch off", false),
+        ("gone", false),
+    ] {
+        let (_home, mut app) = ready();
+        app.input.gamecube_adapter = true;
+        leave(&mut app, PadId::Gilrs(0));
+        report(&mut app, Report::State(State::Held));
+        report(
+            &mut app,
+            Report::Pad(PadEvent::Connected(port, port_info(0))),
+        );
+        report(
+            &mut app,
+            Report::Pad(PadEvent::Pressed(port, Raw::DPadRight)),
+        );
+        assert_eq!(app.pad_hint, Some(Style::GameCube));
+
+        let id = app.main_window.unwrap();
+        let _ = app.update(Message::Window(id, window::Event::Unfocused));
+        report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+        report(&mut app, Report::State(State::Free));
+        assert_eq!(app.pads.shown_style(), Some(Style::GameCube), "{end}");
+        focus(&mut app);
+        assert_eq!(app.pads.shown_style(), Some(Style::GameCube), "{end}");
+        assert_eq!(app.pad_hint, None, "gone with the focus, like any pad's");
+
+        match end {
+            "busy" => report(&mut app, Report::State(State::Busy)),
+            "no access" => report(&mut app, Report::State(State::NoAccess)),
+            "absent" => report(&mut app, Report::State(State::Absent)),
+            "kernel" => report(&mut app, Report::State(State::Kernel)),
+            "switch off" => {
+                app.input.gamecube_adapter = false;
+                let _ = app.update(Message::PointerMoved);
+            }
+            // A second disconnect, even with the window away again.
+            _ => {
+                let _ = app.update(Message::Window(id, window::Event::Unfocused));
+                report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+            }
+        }
+        let expected = stays.then_some(Style::GameCube);
+        assert_eq!(app.pads.shown_style(), expected, "{end}");
+    }
+}

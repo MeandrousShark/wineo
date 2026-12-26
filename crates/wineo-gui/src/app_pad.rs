@@ -238,7 +238,7 @@ impl App {
             page.pad_style = self.pads.recent_style();
             if page
                 .last_press
-                .is_some_and(|(pad, ..)| !self.pads.reads(pad))
+                .is_some_and(|(pad, ..)| !self.pads.here(pad))
             {
                 page.last_press = None;
             }
@@ -576,11 +576,28 @@ impl App {
             return Task::none();
         }
         match report {
-            pad::adapter::Report::Pad(event) => self.pad_event(event),
+            pad::adapter::Report::Pad(event) => {
+                // Unwanted, a disconnect is the reader letting go. A second
+                // one for the same port says its controller really left.
+                if let pad::PadEvent::Disconnected(id) = event
+                    && !self.adapter_wanted()
+                    && self.pads.park(id)
+                {
+                    self.follow_pads();
+                    return Task::none();
+                }
+                self.pad_event(event)
+            }
             pad::adapter::Report::State(state) => {
+                use pad::adapter::State;
                 self.adapter.shown = state;
                 if let Some(page) = &mut self.settings {
                     page.adapter = state;
+                }
+                // With no adapter for wineo to read, its ports are gone. Busy
+                // means another program has it for now.
+                if matches!(state, State::Absent | State::Kernel) && self.pads.drop_adapter() {
+                    self.follow_pads();
                 }
                 Task::none()
             }

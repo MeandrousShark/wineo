@@ -627,6 +627,42 @@ fn dropping_the_adapter_disconnects_only_its_pads() {
 }
 
 #[test]
+fn a_parked_port_keeps_its_look_without_being_read() {
+    let mut pads = pads(&[]);
+    connect_port(&mut pads, 0);
+    pads.event(PadEvent::Pressed(PORT1, Raw::DPadUp), Instant::now());
+    assert!(pads.repeat_due().is_some());
+    assert!(pads.park(PORT1));
+    assert_eq!(pads.repeat_due(), None);
+    assert!(pads.names().is_empty());
+    assert!(pads.here(PORT1));
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    // Parked already, it isn't connected to park.
+    assert!(!pads.park(PORT1));
+
+    // It outlasts another pad coming and going.
+    pads.event(PadEvent::Connected(PadId::Gilrs(0), xbox()), Instant::now());
+    press(&mut pads, 0, Raw::South);
+    pads.event(PadEvent::Disconnected(PadId::Gilrs(0)), Instant::now());
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+
+    // Its own disconnect says it left, and so does dropping the adapter.
+    pads.event(PadEvent::Disconnected(PORT1), Instant::now());
+    assert!(!pads.here(PORT1));
+    assert_eq!(pads.shown_style(), None);
+    connect_port(&mut pads, 0);
+    assert!(pads.park(PORT1));
+    assert!(pads.drop_adapter());
+    assert_eq!(pads.shown_style(), None);
+
+    // Reconnected, it's an ordinary pad again.
+    connect_port(&mut pads, 0);
+    assert!(pads.park(PORT1));
+    connect_port(&mut pads, 0);
+    assert!(pads.parked.is_empty());
+}
+
+#[test]
 fn a_gamecube_pad_lacks_only_the_stick_clicks() {
     for button in PadButton::ALL {
         let lacks = matches!(button, PadButton::Ls | PadButton::Rs);
