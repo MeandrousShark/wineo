@@ -2,7 +2,6 @@
 #![cfg(target_os = "linux")]
 
 use std::cell::{Cell, RefCell};
-use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
@@ -348,7 +347,7 @@ fn a_program_started_before_the_wait_for_wine_isnt_waited_for() {
 #[test]
 fn what_happens_while_its_read_stops_the_move() {
     type Change = fn(&Fixture, &Path) -> Option<KillOnDrop>;
-    let changes: [(&str, Change); 5] = [
+    let changes: [(&str, Change); 6] = [
         ("is using", |f, old| {
             let script = f.root.join("game.sh");
             write_script(&script, "#!/bin/sh\necho up\nread line\n");
@@ -364,6 +363,15 @@ fn what_happens_while_its_read_stops_the_move() {
         }),
         ("changed in", |_, old| {
             fs::write(old.join("drive_c/old-save"), "odd").unwrap();
+            None
+        }),
+        // As a program that unpacks or syncs files does.
+        ("changed in", |_, old| {
+            let save = old.join("drive_c/old-save");
+            let before = fs::metadata(&save).unwrap();
+            let time = filetime::FileTime::from_last_modification_time(&before);
+            fs::write(&save, "odd").unwrap();
+            filetime::set_file_mtime(&save, time).unwrap();
             None
         }),
         ("changed in", |_, old| {
@@ -447,7 +455,8 @@ fn what_the_trash_cant_take_is_refused_before_theres_a_config() {
             true
         }),
         ("socket", "isn't a file, a folder, or a link", |at| {
-            UnixListener::bind(at).unwrap();
+            // Binding one fails where the path is long.
+            make_node(at, rustix::fs::FileType::Socket);
             true
         }),
         ("file", "failed to read", |at| {
@@ -486,6 +495,66 @@ fn what_the_trash_cant_take_is_refused_before_theres_a_config() {
     }
 }
 
+/// Moving a folder elsewhere takes write access to the folder itself.
+#[test]
+fn a_folder_that_cant_be_changed_is_refused_before_theres_a_config() {
+    let folders = [
+        "old-game",
+        ".wineo-snapshots/witcher",
+        ".wineo-snapshots",
+        ".wineo-trash",
+        "",
+    ];
+    for folder in folders {
+        let f = Fixture::with_runner();
+        let old = f.prefix("old-game");
+        f.snapshot("witcher", "a", &old);
+        fs::create_dir(f.dir(".wineo-trash")).unwrap();
+        let shown = f.review("old-game").unwrap();
+        let at = match folder {
+            "" => f.paths.default_prefix_root(),
+            folder => f.dir(folder),
+        };
+        fs::set_permissions(&at, fs::Permissions::from_mode(0o555)).unwrap();
+        // Root can change anything.
+        if fs::write(at.join("x"), "").is_ok() {
+            return;
+        }
+        let refused = f.review("old-game").map(|_| ());
+        let moved = f.move_it(&shown).map(|_| ());
+        unlock(&at);
+        for result in [refused, moved] {
+            let said = result.unwrap_err().to_string();
+            let start = format!("you can't change the folder {},", at.display());
+            assert!(said.starts_with(&start), "{folder}: {said}");
+        }
+        f.untouched("old-game");
+        f.moved("old-game");
+    }
+}
+
+/// Its marker's path would say nothing to anyone.
+#[test]
+fn another_removal_still_going_at_the_last_moment_is_said_plainly() {
+    let f = Rc::new(Fixture::with_runner());
+    let old = f.prefix("old-game");
+    f.native("tool", "");
+    let shown = f.review("old-game").unwrap();
+    let other = f.clone();
+    at("leftover.before_last", move || {
+        set_trash_failpoint(Some("marker.after_publish"));
+        trash::remove(&other.paths, "tool", false).unwrap_err();
+    });
+    let said = format!("{:#}", f.move_it(&shown).unwrap_err());
+    assert!(said.starts_with("nothing is lost."), "{said}");
+    assert!(
+        said.contains("another removal or restore isn't finished"),
+        "{said}"
+    );
+    assert!(!said.contains(".toml"), "{said}");
+    assert!(old.join("system.reg").exists());
+}
+
 #[test]
 fn a_mount_in_its_snapshots_is_refused_before_theres_a_config() {
     let f = Fixture::with_runner();
@@ -518,6 +587,13 @@ fn a_name_in_a_message_cant_move_a_terminals_cursor() {
     let running = game(&old);
     clean(f.refused(odd));
     drop(running);
+    fs::set_permissions(&old, fs::Permissions::from_mode(0o555)).unwrap();
+    // Root can change anything.
+    let refused = f.review(odd).map(|_| ());
+    unlock(&old);
+    if let Err(error) = refused {
+        clean(error.to_string());
+    }
     let at = old.join("drive_c/pipe");
     pipe(&at);
     clean(f.refused(odd));

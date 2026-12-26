@@ -147,8 +147,12 @@ fn locked(path: &Path) -> bool {
 }
 
 fn pipe(at: &Path) {
+    make_node(at, rustix::fs::FileType::Fifo);
+}
+
+fn make_node(at: &Path, kind: rustix::fs::FileType) {
     let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
-    rustix::fs::mknodat(rustix::fs::CWD, at, rustix::fs::FileType::Fifo, mode, 0).unwrap();
+    rustix::fs::mknodat(rustix::fs::CWD, at, kind, mode, 0).unwrap();
 }
 
 fn unlock(path: &Path) {

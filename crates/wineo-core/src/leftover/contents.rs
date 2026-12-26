@@ -80,9 +80,11 @@ pub(super) fn check(dir: &Path, token: &Token) -> Result<()> {
 /// removed.
 pub(super) fn stamp(dir: &Path, token: &Token) -> Result<u64> {
     let mut stamp = 0_u64;
-    walk(dir, token, |_, meta| {
+    walk(dir, token, |path, meta| {
         let mut hash = DefaultHasher::new();
-        (meta.ino(), meta.ctime(), meta.ctime_nsec()).hash(&mut hash);
+        (path, meta.dev(), meta.ino(), meta.len()).hash(&mut hash);
+        (meta.mtime(), meta.mtime_nsec()).hash(&mut hash);
+        (meta.ctime(), meta.ctime_nsec()).hash(&mut hash);
         stamp = stamp.wrapping_add(hash.finish());
         Ok(())
     })?;

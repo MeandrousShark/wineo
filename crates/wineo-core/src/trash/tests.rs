@@ -3223,3 +3223,16 @@ fn a_marker_thats_gone_by_the_time_its_read_isnt_an_error() {
     });
     assert_eq!(markers(&f.paths).unwrap().len(), 1);
 }
+
+#[test]
+fn an_ordinary_removal_cant_be_canceled_once_its_reading() {
+    let f = Fixture::new();
+    f.config("game", "kind = 'native'\n");
+    let token = Token::new();
+    let entry = remove_with(&f.paths, "game", false, &token, |event| {
+        assert_eq!(event, RemoveEvent::Moving);
+        token.cancel();
+    })
+    .unwrap();
+    assert_eq!(entry.phase, Phase::Trashed);
+}

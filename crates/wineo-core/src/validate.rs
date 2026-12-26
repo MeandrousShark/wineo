@@ -723,7 +723,7 @@ pub(crate) fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
 
 fn unowned(paths: &Paths, found: &[Unowned]) -> Text {
     if let [leftover] = found {
-        let (path, ways) = (&leftover.path, leftover.ways(paths));
+        let (path, ways) = (leftover::shown(&leftover.path), leftover.ways(paths));
         return if leftover.config_missing {
             text!("core-validate-unowned-lost", path, ways = lines(&ways))
         } else {
@@ -733,7 +733,7 @@ fn unowned(paths: &Paths, found: &[Unowned]) -> Text {
     let prefixes: Vec<Text> = found
         .iter()
         .map(|leftover| {
-            let (path, ways) = (&leftover.path, leftover.ways(paths));
+            let (path, ways) = (leftover::shown(&leftover.path), leftover.ways(paths));
             if leftover.config_missing {
                 text!("core-validate-unowned-item-lost", path, ways = lines(&ways))
             } else {
@@ -748,13 +748,17 @@ fn unowned(paths: &Paths, found: &[Unowned]) -> Text {
     )
 }
 
-/// What can be done with a leftover, or why not, one line each.
+/// What can be done with a leftover, or why not, one line each. Nothing for a
+/// path that can't be printed as it is, since no command with it would work.
 pub(crate) fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
     Unowned::of(paths, leftover).ways(paths)
 }
 
 impl Unowned {
     fn ways(&self, paths: &Paths) -> Vec<Text> {
+        if leftover::shown(&self.path) != self.path.to_string_lossy() {
+            return Vec::new();
+        }
         let name = self.name.as_str();
         let mut ways = Vec::new();
         match &self.unusable {
@@ -802,11 +806,6 @@ fn shell_path(paths: &Paths, path: &Path) -> String {
 fn shell_word(text: &str) -> String {
     let mut word = String::with_capacity(text.len());
     for char in text.chars() {
-        // Stands for any one character, and unlike this one can be shown.
-        if char.is_control() {
-            word.push('?');
-            continue;
-        }
         if !char.is_alphanumeric() && !matches!(char, '/' | '.' | '-' | '_' | '+' | ',' | '@' | '%')
         {
             word.push('\\');

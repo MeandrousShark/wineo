@@ -94,6 +94,34 @@ fn a_name_that_wont_do_is_left_for_the_import_to_ask() {
     }
 }
 
+/// A command with a name like that couldn't be typed or copied.
+#[test]
+fn a_name_that_cant_be_printed_gets_no_command() {
+    let f = bare();
+    let odd = "old\x1b[2Jgame";
+    f.prefix(odd);
+    let path = shown(&f, odd).replace('\x1b', "?");
+    let message = || f.only(Code::PrefixUnowned).message.to_string();
+    assert_eq!(
+        message(),
+        format!("no environment here uses the prefix {path}")
+    );
+    fs::create_dir_all(f.paths.runtime_dir(odd)).unwrap();
+    assert_eq!(
+        message(),
+        format!("no environment here uses the prefix {path}, and its config is missing")
+    );
+    f.prefix("a");
+    let several = message();
+    assert!(!several.contains('\x1b'), "{several:?}");
+    assert!(
+        several.ends_with(&format!("\n{path}, whose config is missing")),
+        "{several:?}"
+    );
+    fs::remove_dir_all(f.paths.runtime_dir(odd)).unwrap();
+    assert!(message().ends_with(&format!("\n{path}")));
+}
+
 #[test]
 fn a_prefix_that_cant_be_used_again_says_why() {
     let f = bare();
