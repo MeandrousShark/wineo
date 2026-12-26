@@ -279,3 +279,36 @@ fn menus_dialogs_and_pages_stop_the_badge() {
         app.action_menu = None;
     }
 }
+
+#[test]
+fn a_right_click_on_the_badge_opens_the_cards_menu() {
+    for layout in [ViewLayout::Grid, ViewLayout::List] {
+        // As a button, and as what stands in while the update can't start.
+        for state in [State::Inactive, State::Running] {
+            let (_root, mut app) = fixture(false);
+            app.layout = layout;
+            app.snap_grid();
+            app.cards[0].state = state;
+            app.hovered = Some("game".into());
+            let size = grid_size(&app);
+            let at = badge_in(app.grid(), size);
+            let mut laid = lay_out(app.grid(), size);
+            let mut messages = Vec::new();
+            for event in [
+                mouse::Event::ButtonPressed(mouse::Button::Right),
+                mouse::Event::ButtonReleased(mouse::Button::Right),
+            ] {
+                messages.extend(laid.event_at(&iced::Event::Mouse(event), Cursor::Available(at)));
+            }
+            drop(laid);
+            for message in messages {
+                let _ = app.update(message);
+            }
+            assert_eq!(
+                app.action_menu.as_deref(),
+                Some("game"),
+                "{layout:?} {state:?}"
+            );
+        }
+    }
+}
