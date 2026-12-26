@@ -944,6 +944,12 @@ fn wm_class(exe: &str) -> Option<String> {
     })
 }
 
+/// Whether a file in the applications folder is named like one of wineo's.
+pub(crate) fn is_ours(name: &std::ffi::OsStr) -> bool {
+    let name = name.to_string_lossy();
+    name.starts_with(FILE_PREFIX) && name.ends_with(".desktop")
+}
+
 pub(crate) fn entry_path(paths: &Paths, environment: &str, target: &str) -> Option<PathBuf> {
     applications_dir(paths)
         .map(|dir| dir.join(format!("{FILE_PREFIX}{environment}-{target}.desktop")))

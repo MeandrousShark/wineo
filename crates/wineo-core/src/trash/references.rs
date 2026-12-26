@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 
 use crate::config::EnvironmentConfig;
+use crate::files;
 use crate::gog::folder::{self, FolderState};
 use crate::paths::Paths;
 
@@ -24,6 +25,10 @@ pub(crate) struct Reference {
     /// Its saved config, which alone says a native or Steam game from one
     /// whose config is broken. None for work begun in another root.
     pub(crate) config: Option<(PathBuf, String)>,
+    /// Its prefix is in the trash too, so it has to be there.
+    pub(crate) moved: bool,
+    /// It has play history.
+    pub(crate) started: bool,
     gog_folders: Vec<PathBuf>,
 }
 
@@ -39,11 +44,20 @@ pub(crate) enum Unknown {
 pub(crate) fn references(paths: &Paths) -> Result<Vec<Reference>, Unknown> {
     let mut found = Vec::new();
     let unreadable = |path: &Path| Unknown::Unreadable(path.to_owned());
+    // Reading a link to something missing would find no entries.
+    for dir in [marker_dir(paths), paths.trash_dir()] {
+        if !dir.exists() && !files::is_gone(&dir) {
+            return Err(unreadable(&dir));
+        }
+    }
     for (path, marker) in markers(paths).map_err(|_| unreadable(&marker_dir(paths)))? {
         if marker_matches(paths, &marker).map_err(|_| unreadable(&path))? {
             return Err(Unknown::Unfinished(path));
         }
-        let prefixes = marker_paths(paths, &marker).map_err(|_| unreadable(&path))?;
+        let mut prefixes = marker_paths(paths, &marker).map_err(|_| unreadable(&path))?;
+        if let Some(original) = &marker.manifest.prefix_reference {
+            prefixes.push(marker.root.join(original));
+        }
         found.push(reference(&marker.manifest, prefixes, None).ok_or_else(|| unreadable(&path))?);
     }
     let root = paths.trash_dir();
@@ -80,11 +94,14 @@ fn reference(
     prefixes: Vec<PathBuf>,
     config: Option<(PathBuf, String)>,
 ) -> Option<Reference> {
+    let has = |kind: Kind| manifest.payloads.iter().any(|payload| payload.kind == kind);
     Some(Reference {
         name: manifest.name.clone(),
         record: serde_json::to_value(manifest).ok()?,
         prefixes,
         config,
+        moved: has(Kind::Prefix),
+        started: has(Kind::Stats),
         gog_folders: manifest.gog_folders.clone(),
     })
 }

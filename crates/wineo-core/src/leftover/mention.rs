@@ -1,15 +1,21 @@
 //! Finding a prefix's folder in text a person wrote: a value, an argument, or
 //! a whole shell command.
+//!
+//! Nothing here runs or expands a command. A prefix counts as named by a path
+//! to it, by its name after anything unknown (`$BASE/old-game`), or by its
+//! name anywhere in text that also names the prefix folder. A hook that puts
+//! the name itself together, or that calls a script, isn't seen.
 
 use std::path::{Path, PathBuf};
 
 use crate::paths::{self, Paths};
+use crate::winpath;
 
 /// Where the prefixes are and what a path to them can start with.
 pub(super) struct Mentions {
     home: Option<String>,
-    /// The prefix folder as wineo names it and as it resolves, for `Z:`
-    /// paths, which ignore case.
+    /// The prefix folder as wineo names it and as it resolves, in lowercase,
+    /// for `Z:` paths, which ignore case.
     roots: Vec<String>,
     /// The prefix folder's own name.
     folder: String,
@@ -19,11 +25,15 @@ pub(super) struct Mentions {
 /// One text, ready to be searched for many prefixes.
 pub(super) struct Mention<'a> {
     mentions: &'a Mentions,
+    text: String,
     /// The whole text as one path, for a name with spaces in it.
     whole: Option<PathBuf>,
-    /// The text with every path in it spelled one way: as it is, and with a
-    /// shell's quotes and backslashes taken out.
+    /// The text with every path in it spelled one way: as it is, and as a
+    /// shell reads it.
     forms: Vec<String>,
+    /// `forms` in lowercase, without the paths that lead up to the prefix
+    /// folder, so those aren't taken for a prefix's name.
+    words: Vec<String>,
 }
 
 impl Mentions {
@@ -45,8 +55,13 @@ impl Mentions {
     }
 
     pub(super) fn read(&self, text: &str) -> Mention<'_> {
-        let plain = self.spell(text);
-        let shell = self.spell(&unquoted(text));
+        let mut forms = vec![
+            self.spell(text),
+            self.spell(&unquoted(text)),
+            // Not every apostrophe is a quote.
+            self.spell(&without_quotes(text)),
+        ];
+        forms.dedup();
         let whole = self.expand_home(text);
         let whole = Path::new(&whole);
         let whole = match &self.portable {
@@ -55,13 +70,23 @@ impl Mentions {
         };
         Mention {
             mentions: self,
+            text: text.to_owned(),
             whole,
-            forms: if shell == plain {
-                vec![plain]
-            } else {
-                vec![plain, shell]
-            },
+            words: forms.iter().map(|form| self.without_folder(form)).collect(),
+            forms,
         }
+    }
+
+    fn without_folder(&self, form: &str) -> String {
+        let folder = self.folder.to_lowercase();
+        let mut form = form.to_lowercase();
+        let paths: Vec<(usize, usize)> = occurrences(&form, &folder)
+            .map(|(at, start)| (at - start.len(), at + folder.len()))
+            .collect();
+        for (from, to) in paths.into_iter().rev() {
+            form.replace_range(from..to, " ");
+        }
+        form
     }
 
     /// Slashes one way and single, and the home folder written out.
@@ -113,78 +138,132 @@ impl Mentions {
 }
 
 impl Mention<'_> {
-    /// Every place the text has a whole path to, resolved.
-    pub(super) fn places(&self) -> Vec<PathBuf> {
-        let mut found: Vec<PathBuf> = self.whole.iter().map(|path| paths::resolve(path)).collect();
+    /// Every whole path in the text.
+    pub(super) fn paths(&self) -> Vec<PathBuf> {
+        let mut found: Vec<PathBuf> = self.whole.iter().cloned().collect();
         for form in &self.forms {
             found.extend(
                 form.split(separates)
                     .filter(|part| part.len() > 1 && part.starts_with('/'))
-                    .map(|part| paths::resolve(Path::new(part))),
+                    .map(PathBuf::from),
             );
         }
         found
     }
 
-    /// Whether the text has the prefix `name`, at `real`, by its folder's
-    /// name after the prefix folder's. Only a whole path that leads somewhere
-    /// else isn't it: one that starts with anything unknown could be.
-    pub(super) fn names(&self, name: &str, real: &Path) -> bool {
+    /// Every Windows path in the text, up to the next space, the next quote,
+    /// and the end, since any of them can end one.
+    pub(super) fn windows_paths(&self) -> Vec<&str> {
+        let mut found = Vec::new();
+        for (colon, _) in self.text.match_indices(':') {
+            let Some(at) = colon.checked_sub(1).filter(|at| {
+                self.text.is_char_boundary(*at) && !self.text[..*at].ends_with(is_word)
+            }) else {
+                continue;
+            };
+            let path = &self.text[at..];
+            if !winpath::is_windows_path(path) {
+                continue;
+            }
+            let until = |ends: fn(char) -> bool| {
+                let end = path[2..].find(ends).map_or(path.len(), |end| end + 2);
+                &path[..end]
+            };
+            found.extend([
+                until(separates),
+                until(|char| matches!(char, '"' | '\'')),
+                path,
+            ]);
+        }
+        found
+    }
+
+    /// Whether the text names the prefix `name`, by its folder's name after
+    /// the prefix folder's, or right after something unknown. Of whole paths,
+    /// only the ones `is_it` says yes to.
+    pub(super) fn names(&self, name: &str, is_it: impl Fn(&Path) -> bool) -> bool {
         let tail = format!("{}/{name}", self.mentions.folder);
         let folded = tail.to_lowercase();
+        let name_folded = name.to_lowercase();
         self.forms.iter().any(|form| {
-            occurrences(form, &tail).any(|start| {
-                !start.starts_with('/')
-                    || start.contains(['$', '*', '?'])
-                    || paths::resolve(Path::new(&format!("{start}{tail}"))) == real
-            }) || {
-                // A Windows path, whose case doesn't matter. Only `Z:` is
-                // known to be the whole disk.
-                let form = form.to_lowercase();
-                form.match_indices(":/").any(|(colon, _)| {
-                    let Some(drive) = form[..colon]
-                        .chars()
-                        .next_back()
-                        .filter(char::is_ascii_alphabetic)
-                    else {
-                        return false;
-                    };
-                    let path = &form[colon + 1..];
-                    occurrences(path, &folded).any(|start| {
-                        drive != 'z'
-                            || self.mentions.roots.iter().any(|root| {
-                                *root == format!("{start}{}", self.mentions.folder.to_lowercase())
+            occurrences(form, &tail)
+                .any(|(_, start)| is_unknown(start) || is_it(Path::new(&format!("{start}{tail}"))))
+                || occurrences(form, name)
+                    .any(|(_, start)| start.ends_with('/') && start.contains(UNKNOWN))
+                || {
+                    // A Windows path, whose case doesn't matter. Only `Z:` is
+                    // known to be the whole disk.
+                    let form = form.to_lowercase();
+                    form.match_indices(":/").any(|(colon, _)| {
+                        let path = &form[colon + 1..];
+                        if form[..colon].ends_with('z') {
+                            self.mentions.roots.iter().any(|root| {
+                                path.strip_prefix(root.as_str())
+                                    .and_then(|path| path.strip_prefix('/'))
+                                    .and_then(|path| path.strip_prefix(name_folded.as_str()))
+                                    .is_some_and(ends_name)
                             })
+                        } else {
+                            form[..colon].ends_with(|char: char| char.is_ascii_alphabetic())
+                                && occurrences(path, &folded).next().is_some()
+                        }
                     })
-                })
-            }
+                }
         })
+    }
+
+    /// Whether the text names the prefix folder in a way that isn't one of
+    /// `paths`.
+    pub(super) fn names_folder(&self) -> bool {
+        self.forms.iter().any(|form| {
+            occurrences(form, &self.mentions.folder).any(|(_, start)| is_unknown(start))
+        })
+    }
+
+    /// Whether the text has `name` anywhere, as a whole word, besides on the
+    /// way to the prefix folder.
+    pub(super) fn has_word(&self, name: &str) -> bool {
+        let name = name.to_lowercase();
+        self.words
+            .iter()
+            .any(|form| occurrences(form, &name).next().is_some())
     }
 }
 
-/// The start of the path before each whole `tail` in `text`: back to what
-/// can't be in a path, and empty for one that begins with `tail`.
-fn occurrences<'a>(text: &'a str, tail: &'a str) -> impl Iterator<Item = &'a str> {
+/// What a shell or Windows puts something else in place of.
+const UNKNOWN: [char; 9] = ['$', '*', '?', '{', '}', '%', '[', ')', '`'];
+
+/// Whether a path that starts like this could lead anywhere.
+fn is_unknown(start: &str) -> bool {
+    !start.starts_with('/') || start.contains(UNKNOWN)
+}
+
+/// Where each whole `tail` in `text` is, with the start of its path: back to
+/// what can't be in one, and empty for one that begins with `tail`.
+fn occurrences<'a>(text: &'a str, tail: &'a str) -> impl Iterator<Item = (usize, &'a str)> {
     text.match_indices(tail).filter_map(move |(at, _)| {
         let before = &text[..at];
-        if before.ends_with(is_name) {
+        if before.ends_with(is_name) || !ends_name(&text[at + tail.len()..]) {
             return None;
         }
-        let mut after = text[at + tail.len()..].chars();
-        let ends = match after.next() {
-            None => true,
-            // A period ending a sentence isn't part of the name.
-            Some('.') => !after.next().is_some_and(is_name),
-            Some(char) => !is_name(char),
-        };
-        ends.then(|| {
-            let from = before
-                .char_indices()
-                .rfind(|(_, char)| separates(*char))
-                .map_or(0, |(index, char)| index + char.len_utf8());
-            &before[from..]
-        })
+        let from = before
+            .char_indices()
+            // These end what a shell puts its own text in place of.
+            .rfind(|(_, char)| separates(*char) && !matches!(char, ')' | '`'))
+            .map_or(0, |(index, char)| index + char.len_utf8());
+        Some((at, &before[from..]))
     })
+}
+
+/// Whether a name can end before `after`.
+fn ends_name(after: &str) -> bool {
+    let mut after = after.chars();
+    match after.next() {
+        None => true,
+        // A period ending a sentence isn't part of the name.
+        Some('.') => !after.next().is_some_and(is_name),
+        Some(char) => !is_name(char),
+    }
 }
 
 fn is_word(char: char) -> bool {
@@ -206,7 +285,30 @@ fn separates(char: char) -> bool {
         )
 }
 
+/// `text` as a shell reads it, but a backslash before a letter or number is
+/// taken for a Windows path's.
 fn unquoted(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    let mut quote = None;
+    while let Some(char) = chars.next() {
+        match (char, quote) {
+            ('"' | '\'', None) => quote = Some(char),
+            (_, Some(end)) if char == end => quote = None,
+            ('\\', None | Some('"')) => match chars.peek() {
+                Some(next) if !next.is_alphanumeric() => {
+                    out.push(*next);
+                    chars.next();
+                }
+                _ => out.push(char),
+            },
+            _ => out.push(char),
+        }
+    }
+    out
+}
+
+fn without_quotes(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
     while let Some(char) = chars.next() {

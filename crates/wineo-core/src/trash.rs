@@ -299,6 +299,12 @@ fn entry_dir(paths: &Paths, id: &str) -> Result<PathBuf> {
     Ok(paths.trash_dir().join(id))
 }
 
+/// Where unfinished work is marked, for tests outside the trash.
+#[cfg(test)]
+pub(crate) fn pending_dir(paths: &Paths) -> PathBuf {
+    markers::marker_dir(paths)
+}
+
 fn raw_entries(paths: &Paths) -> Result<Vec<String>> {
     let root = paths.trash_dir();
     if identity(&root)?.is_none() && !pending_entries(paths)?.is_empty() {

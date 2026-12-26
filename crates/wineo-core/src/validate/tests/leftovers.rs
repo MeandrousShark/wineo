@@ -270,6 +270,36 @@ fn fix_keeps_the_signs_of_a_lost_config_while_its_prefix_is_there() {
 }
 
 #[test]
+fn fix_keeps_the_signs_of_a_lost_config_that_is_only_mentioned() {
+    for hook in [false, true] {
+        let f = bare();
+        let prefix = f.prefix("old-game");
+        f.wine_at("old-game", &prefix, HEALTHY);
+        leave_signs(&f, "old-game");
+        let library = "schema_version = 1\n[environments.old-game]\nhidden = true\n";
+        write_library(&f, library);
+        let config = f.paths.environment_config("old-game");
+        let mention = if hook {
+            fs::remove_file(&config).unwrap();
+            let text = format!("[hooks]\nafter = 'ls {}'\n", prefix.display());
+            f.native("other", &text);
+            f.paths.environment_config("other")
+        } else {
+            let aside = config.with_extension("toml.bak");
+            fs::rename(&config, &aside).unwrap();
+            aside
+        };
+        // Named, so it isn't listed, and nothing's cleared either.
+        assert!(!f.codes().contains(&Code::PrefixUnowned));
+        fix_all(&f);
+        assert!(signs_left(&f, "old-game"));
+        fs::remove_file(mention).unwrap();
+        let message = f.only(Code::PrefixUnowned).message.to_string();
+        assert!(message.contains("its config is missing"), "{message}");
+    }
+}
+
+#[test]
 fn fix_clears_whats_left_under_a_name_whose_prefix_another_game_uses() {
     let f = Fixture::new();
     let prefix = f.prefix("old");

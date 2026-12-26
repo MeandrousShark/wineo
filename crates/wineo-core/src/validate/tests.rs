@@ -2594,6 +2594,17 @@ mod gog {
     }
 
     #[test]
+    fn nothing_is_cleared_when_the_trash_is_a_dead_link() {
+        let f = Fixture::new();
+        deleted(&f, "gone", None);
+        assert_eq!(f.check().fixes().len(), 1);
+        let trash = f.paths.trash_dir();
+        fs::create_dir_all(trash.parent().unwrap()).unwrap();
+        symlink(f.root.join("unplugged"), &trash).unwrap();
+        assert_eq!(f.check().fixes(), []);
+    }
+
+    #[test]
     fn side_files_with_no_record_are_reported_and_cleared() {
         for only in [None, Some("record"), Some("support")] {
             let f = Fixture::new();

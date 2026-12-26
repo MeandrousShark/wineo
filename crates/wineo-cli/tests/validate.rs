@@ -672,3 +672,46 @@ fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
         )
     );
 }
+
+/// A real bind mount needs a mount namespace. Run with
+/// `cargo test -p wineo-cli --test integration real_bind_mount -- --ignored`;
+/// it needs `unshare` and unprivileged user namespaces, and skips without them.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore]
+fn a_prefix_used_through_a_real_bind_mount_is_not_listed() {
+    let Some(tools) = crate::snapshot::namespace_tools() else {
+        return;
+    };
+    let f = Fixture::new();
+    let prefix = leftover(&f, "old-game");
+    let mounted = f.root.path().join("mounted");
+    fs::create_dir(&mounted).unwrap();
+    for (source, used) in [
+        (prefix.as_path(), mounted.join("drive_c/x")),
+        (prefix.parent().unwrap(), mounted.join("old-game")),
+    ] {
+        let config = f.config_dir().join("environments/tool.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let text = format!(
+            "kind = 'native'\n[hooks]\nafter = 'ls {}'\n",
+            used.display()
+        );
+        fs::write(config, text).unwrap();
+        let unmounted = stdout(&f.run(&["validate"]));
+        assert!(
+            unmounted.contains("no environment here uses"),
+            "{unmounted}"
+        );
+        let output = crate::snapshot::wineo_with_bind_mount(
+            &f,
+            &tools,
+            source,
+            &mounted,
+            &["validate", "--json"],
+        );
+        let text = stdout(&output);
+        assert!(text.starts_with("{\"problems\""), "{text}");
+        assert!(!text.contains("prefix_"), "{text}");
+    }
+}
