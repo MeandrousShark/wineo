@@ -1,3 +1,4 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -245,10 +246,10 @@ pub(crate) enum Event {
     ReviewRecovery(Scope, Fix),
     ConfirmRecovery(Scope),
     DismissRecovery(Scope),
-    /// Imports the prefix no environment uses in the folder of this name.
-    UseAgain(String),
+    /// Imports the prefix no environment uses at this path.
+    UseAgain(PathBuf),
     /// Asks about moving that one to the trash.
-    MoveLeftover(String),
+    MoveLeftover(PathBuf),
     Back(Scope),
     Cancel,
     Progress(u64, Saying),
@@ -442,8 +443,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
-        Event::UseAgain(name) => app.use_leftover_again(&name),
-        Event::MoveLeftover(name) => match app.page_leftover(&name).cloned() {
+        Event::UseAgain(path) => app.use_leftover_again(&path),
+        Event::MoveLeftover(path) => match app.page_leftover(&path).cloned() {
             Some(leftover) => app.open_leftover(&leftover),
             None => Task::none(),
         },

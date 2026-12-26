@@ -11,7 +11,6 @@ use wineo_core::trash::{Entry, RemoveEvent};
 
 use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
-use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle as _, accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
 
@@ -642,7 +641,7 @@ impl App {
         }
         if let Some(Change::Remove {
             token,
-            phase: None | Some(RemoveEvent::Waiting),
+            phase: None | Some(RemoveEvent::Waiting | RemoveEvent::Reading),
             ..
         }) = &self.change
         {
@@ -715,8 +714,15 @@ impl App {
                 if let Some(dialog) = &mut self.removal {
                     dialog.error = Some(error);
                     // The keyboard and a controller can't scroll, so bring
-                    // the reason into view for them.
-                    let show = iced::widget::operation::snap_to_end(iced::widget::Id::new(BODY_ID));
+                    // the reason into view for them. A leftover's is all there
+                    // is, so it's read from the start.
+                    let body = iced::widget::Id::new(BODY_ID);
+                    let show = if leftover.is_some() {
+                        let start = iced::widget::scrollable::RelativeOffset::START;
+                        iced::widget::operation::snap_to(body, start)
+                    } else {
+                        iced::widget::operation::snap_to_end(body)
+                    };
                     // Confirm canceled the measurement, so measure again for
                     // the dialog that stays open.
                     if dialog.size.is_none()
@@ -731,7 +737,7 @@ impl App {
                         );
                         return Task::batch([show, measure, self.reload_after_uses_change()]);
                     }
-                    return Task::batch([show, self.reload_after_uses_change()]);
+                    return Task::batch([show, recheck, self.reload_after_uses_change()]);
                 }
             }
         }
@@ -923,20 +929,8 @@ impl App {
                 Message::ConfirmRemove,
             ));
         }
-        // A failure lists every cause, so it scrolls and the buttons stay in
-        // reach. 112 is what the dialog adds around it and a little margin.
-        let body = container(
-            scrollable(container(content).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
-                .id(iced::widget::Id::new(BODY_ID))
-                .wineo_style(palette)
-                .height(iced::Length::Shrink),
-        )
-        .max_height((self.window_size.height - 112.0).clamp(120.0, 480.0));
-        dialog_frame(
-            column![body, controls].spacing(16),
-            self.window_size.width,
-            palette,
-        )
+        // 112 is what the dialog adds around it and a little margin.
+        self.dialog_frame(content, controls, 112.0)
     }
 
     pub(crate) fn toast_view(&self) -> Element<'_, Message> {
@@ -975,22 +969,34 @@ impl App {
         .on_exit(Message::ToastHover(false))
         .into()
     }
-}
 
-fn dialog_frame<'a>(
-    content: iced::widget::Column<'a, Message>,
-    window: f32,
-    palette: Palette,
-) -> Element<'a, Message> {
-    container(content)
-        .padding(24)
-        .width((window - 40.0).clamp(280.0, 600.0))
-        .style(move |_| {
-            container::Style::default()
-                .background(palette.surface)
-                .border(border::rounded(8).width(1).color(palette.border))
-        })
-        .into()
+    /// A failure lists every cause and a prefix can hold a lot, so `content`
+    /// scrolls and the buttons stay in reach. `around` is the height of
+    /// everything else.
+    fn dialog_frame<'a>(
+        &self,
+        content: iced::widget::Column<'a, Message>,
+        controls: iced::widget::Row<'a, Message>,
+        around: f32,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let body = container(
+            scrollable(container(content).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
+                .id(iced::widget::Id::new(BODY_ID))
+                .wineo_style(palette)
+                .height(iced::Length::Shrink),
+        )
+        .max_height((self.window_size.height - around).clamp(120.0, 480.0));
+        container(column![body, controls].spacing(16))
+            .padding(24)
+            .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
+            .style(move |_| {
+                container::Style::default()
+                    .background(palette.surface)
+                    .border(border::rounded(8).width(1).color(palette.border))
+            })
+            .into()
+    }
 }
 
 #[cfg(test)]

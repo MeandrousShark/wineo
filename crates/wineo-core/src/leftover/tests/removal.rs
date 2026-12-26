@@ -306,7 +306,7 @@ fn a_program_started_after_the_config_was_written_stops_the_move() {
     });
     // Seen before everything is read, not after.
     let error = move_to_trash(&f.paths, &shown, &Token::new(), |event| {
-        assert_ne!(event, RemoveEvent::Moving);
+        panic!("{event:?}");
     })
     .unwrap_err();
     let said = format!("{error:#}");
@@ -386,7 +386,7 @@ fn what_happens_while_its_read_stops_the_move() {
         let shown = f.review("old-game").unwrap();
         let mut running = None;
         let error = move_to_trash(&f.paths, &shown, &Token::new(), |event| {
-            assert_eq!(event, RemoveEvent::Moving);
+            assert_eq!(event, RemoveEvent::Reading);
             running = change(&f, &old);
         })
         .unwrap_err();
@@ -727,14 +727,19 @@ fn a_folder_swapped_in_after_the_config_was_written_isnt_moved() {
             fs::rename(&from, away).unwrap();
             make_prefix(&from);
         });
-        let mut moving = false;
+        let mut events = Vec::new();
         let error = move_to_trash(&f.paths, &shown, &Token::new(), |event| {
-            moving |= event == RemoveEvent::Moving;
+            events.push(event);
         })
         .unwrap_err();
         let said = format!("{error:#}");
         assert!(said.contains("identity changed"), "{step}: {said}");
-        assert_eq!(moving, started, "{step}");
+        let expected: &[_] = if started {
+            &[RemoveEvent::Reading]
+        } else {
+            &[]
+        };
+        assert_eq!(events, expected, "{step}");
         assert!(old.join("system.reg").exists(), "{step}");
         assert_eq!(trash::list(&f.paths).unwrap(), [], "{step}");
     }
@@ -906,7 +911,7 @@ fn canceling_leaves_nothing_or_an_ordinary_environment() {
     .unwrap_err();
     assert!(is_canceled(&error));
     assert!(error.to_string().starts_with("nothing is lost."), "{error}");
-    assert!(!events.borrow().contains(&RemoveEvent::Moving));
+    assert_eq!(events.into_inner(), []);
     assert_eq!(f.configs(), ["old-game"]);
     assert!(old.exists());
 }
@@ -1068,4 +1073,41 @@ fn two_moves_at_once_both_end() {
     let count = moved.iter().filter(|moved| **moved).count();
     assert!(count > 0);
     assert_eq!(trash::list(&f.paths).unwrap().len(), count);
+}
+
+/// What a frontend turns its Cancel off by.
+#[test]
+fn its_said_to_be_moving_only_once_it_cant_be_canceled() {
+    let f = Fixture::with_runner();
+    let old = f.prefix("old-game");
+    let shown = f.review("old-game").unwrap();
+    let reading = Rc::new(Cell::new(false));
+    let last = reading.clone();
+    at("leftover.at_last", move || assert!(last.get()));
+    let token = Token::new();
+    let mut events = Vec::new();
+    move_to_trash(&f.paths, &shown, &token, |event| {
+        if event == RemoveEvent::Moving {
+            assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+            token.cancel();
+        }
+        reading.set(true);
+        events.push(event);
+    })
+    .unwrap();
+    assert_eq!(events, [RemoveEvent::Reading, RemoveEvent::Moving]);
+    assert!(!old.exists());
+
+    let f = Fixture::with_runner();
+    f.prefix("old-game");
+    let shown = f.review("old-game").unwrap();
+    let token = Token::new();
+    let mut events = Vec::new();
+    let error = move_to_trash(&f.paths, &shown, &token, |event| {
+        token.cancel();
+        events.push(event);
+    })
+    .unwrap_err();
+    assert!(is_canceled(&error));
+    assert_eq!(events, [RemoveEvent::Reading]);
 }

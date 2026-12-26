@@ -148,11 +148,14 @@ fn remove_leftover(
     }
     let cancellation = Cancellation::new()?;
     let entry = leftover::move_to_trash(paths, &review, &cancellation.token, |event| {
-        let line = match event {
-            trash::RemoveEvent::Waiting => tr!("rm-waiting", name = review.name()),
-            trash::RemoveEvent::Moving => tr!("rm-leftover-moving"),
-        };
-        eprintln!("{line}");
+        match event {
+            trash::RemoveEvent::Waiting => {
+                eprintln!("{}", tr!("rm-waiting", name = review.name()));
+            }
+            trash::RemoveEvent::Reading => eprintln!("{}", tr!("rm-leftover-moving")),
+            // Nothing after the reading takes long.
+            trash::RemoveEvent::Moving => {}
+        }
     })?;
     for warning in &entry.warnings {
         eprintln!("{}", language::warning_line(warning));

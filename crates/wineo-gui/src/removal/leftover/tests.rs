@@ -43,6 +43,10 @@ pub(crate) fn fixture() -> (TempRoot, App) {
     (root, app)
 }
 
+pub(crate) fn at(app: &App, name: &str) -> PathBuf {
+    app.paths.default_prefix_root().join(name)
+}
+
 /// A prefix nothing uses, with a save in it.
 pub(crate) fn make(paths: &Paths, name: &str) -> PathBuf {
     let dir = paths.default_prefix_root().join(name);
@@ -99,7 +103,7 @@ pub(crate) fn listed(app: &App) -> Vec<String> {
 }
 
 fn ask(app: &mut App, name: &str) -> Task<Message> {
-    app.update(Message::Checkup(Event::MoveLeftover(name.into())))
+    app.update(Message::Checkup(Event::MoveLeftover(at(app, name))))
 }
 
 fn question(app: &App) -> &Question {
@@ -108,7 +112,7 @@ fn question(app: &App) -> &Question {
 }
 
 /// Answers the question's look with core's.
-fn measured(app: &mut App) {
+pub(crate) fn measured(app: &mut App) {
     let name = app.removal.as_ref().unwrap().name.clone();
     let result = look(&app.paths, &name, &Token::new());
     let _ = app.update(Message::LeftoverReviewed(app.remove_generation, result));
@@ -121,21 +125,60 @@ fn asked(app: &mut App, name: &str) {
     assert!(question(app).review.is_some());
 }
 
-/// Does what the pressed button started, and hands back what it said.
-fn moved(app: &mut App, mut events: impl FnMut(RemoveEvent, &Token)) -> Result<Entry, RemoveError> {
-    let review = question(app).review.clone().unwrap();
+/// The running move's token.
+fn running(app: &App) -> Token {
     let Some(Change::Remove { token, .. }) = &app.change else {
         panic!("nothing is being moved");
     };
-    let token = token.clone();
+    token.clone()
+}
+
+/// Does what the pressed button started, and hands back what it said.
+fn moved(app: &mut App, mut events: impl FnMut(RemoveEvent, &Token)) -> Result<Entry, RemoveError> {
+    let review = question(app).review.clone().unwrap();
+    let token = running(app);
     move_it(&app.paths, &review, &token, |event| events(event, &token))
 }
 
 fn finish(app: &mut App, result: Result<Entry, RemoveError>) {
-    let _ = app.update(Message::RemoveFinished(app.change_generation, result));
+    let task = app.update(Message::RemoveFinished(app.change_generation, result));
+    // Without its answer the page would say it's checking for good.
+    if app.checkups.contains_key(&Scope::Global) && app.checkups[&Scope::Global].checking {
+        let generation = app.checkup_generation(&Scope::Global);
+        assert!(
+            said(task).iter().any(|message| matches!(
+                message,
+                Message::Checkup(Event::Checked(Scope::Global, of, _)) if *of == generation
+            )),
+            "nothing checks the page"
+        );
+    }
 }
 
-fn confirm_and_finish(app: &mut App) {
+/// Every message `task` ends in.
+fn said(task: Task<Message>) -> Vec<Message> {
+    use iced::futures::StreamExt;
+    let Some(stream) = iced_runtime::task::into_stream(task) else {
+        return Vec::new();
+    };
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .enable_all()
+        .build()
+        .unwrap();
+    runtime.block_on(
+        stream
+            .filter_map(|action| async {
+                match action {
+                    iced_runtime::Action::Output(message) => Some(message),
+                    _ => None,
+                }
+            })
+            .collect(),
+    )
+}
+
+pub(crate) fn confirm_and_finish(app: &mut App) {
     let _ = app.update(Message::ConfirmRemove);
     let result = moved(app, |_, _| {});
     finish(app, result);
@@ -317,7 +360,7 @@ fn it_moves_says_so_with_undo_and_checks_again() {
     );
     let mut said = Vec::new();
     let result = moved(&mut app, |event, _| said.push(event));
-    assert_eq!(said, [RemoveEvent::Moving]);
+    assert_eq!(said, [RemoveEvent::Reading, RemoveEvent::Moving]);
     finish(&mut app, result);
     assert!(app.removal.is_none() && app.change.is_none() && !old.exists());
     let toast = app.toast.as_ref().unwrap();
@@ -352,6 +395,7 @@ fn cancel_works_until_its_moving() {
     for (phase, open) in [
         (None, true),
         (Some(RemoveEvent::Waiting), true),
+        (Some(RemoveEvent::Reading), true),
         (Some(RemoveEvent::Moving), false),
     ] {
         let (_root, mut app) = fixture();
@@ -368,9 +412,10 @@ fn cancel_works_until_its_moving() {
             match phase {
                 None => "Checking it again...",
                 Some(RemoveEvent::Waiting) => "Waiting for wine to exit",
-                Some(RemoveEvent::Moving) => {
-                    "Moving it to the trash. A large prefix takes a while."
+                Some(RemoveEvent::Reading) => {
+                    "Reading it before it moves. A large prefix takes a while."
                 }
+                Some(RemoveEvent::Moving) => "Moving it to the trash...",
             },
         );
         let _ = app.update(Message::CancelRemove);
@@ -408,17 +453,31 @@ fn an_error_after_the_config_is_shown_whole_with_both_pages_fresh() {
         app.library_generation,
     );
     let _ = app.update(Message::ConfirmRemove);
-    let result = moved(&mut app, |event, token| {
-        assert_eq!(event, RemoveEvent::Moving);
-        token.cancel();
-    });
+    // Cancel as it's read, by the button.
+    let reading = Message::RemoveProgress(app.change_generation, RemoveEvent::Reading);
+    let _ = app.update(reading);
+    let result = {
+        let app = std::cell::RefCell::new(&mut app);
+        let review = question(&app.borrow()).review.clone().unwrap();
+        let (paths, token) = (app.borrow().paths.clone(), running(&app.borrow()));
+        move_it(&paths, &review, &token, |event| {
+            assert_eq!(event, RemoveEvent::Reading);
+            let _ = app.borrow_mut().update(Message::CancelRemove);
+        })
+    };
     finish(&mut app, result);
     let said = error(&app);
     assert!(
         said.starts_with("nothing is lost. old-game is an ordinary environment now"),
         "{said}"
     );
-    assert!(said.contains("This stopped it: "), "{said}");
+    assert!(
+        said.ends_with(
+            "This stopped it: removing environment canceled\n\
+             It's in the Library now. Remove it there, with its prefix, to move it to the trash."
+        ),
+        "{said}"
+    );
     says(&app, &said);
     assert!(app.paths.environment_config("old-game").exists() && old.exists());
     assert!(app.checkup_generation(&Scope::Global) > check);
@@ -594,9 +653,13 @@ fn the_question_fits_the_smallest_window_in_every_language() {
     fits(&app, "asking", &[CANCEL_ID, REMOVE_ID]);
     let _ = app.update(Message::ConfirmRemove);
     fits(&app, "checking", &[CANCEL_ID]);
-    for phase in [RemoveEvent::Waiting, RemoveEvent::Moving] {
+    for phase in [
+        RemoveEvent::Waiting,
+        RemoveEvent::Reading,
+        RemoveEvent::Moving,
+    ] {
         let _ = app.update(Message::RemoveProgress(app.change_generation, phase));
-        let on: &[&'static str] = if phase == RemoveEvent::Waiting {
+        let on: &[&'static str] = if phase != RemoveEvent::Moving {
             &[CANCEL_ID]
         } else {
             &[]
@@ -643,12 +706,41 @@ fn the_question_is_all_from_catalogs() {
         sweep.look("measured", app.remove_view(), size, &data);
         let _ = app.update(Message::ConfirmRemove);
         sweep.look("checking", app.remove_view(), size, &data);
-        for phase in [RemoveEvent::Waiting, RemoveEvent::Moving] {
+        for phase in [
+            RemoveEvent::Waiting,
+            RemoveEvent::Reading,
+            RemoveEvent::Moving,
+        ] {
             let _ = app.update(Message::RemoveProgress(app.change_generation, phase));
             sweep.look(&format!("{phase:?}"), app.remove_view(), size, &data);
         }
         finish(&mut app, Err("real failure".into()));
         sweep.look("failed", app.remove_view(), size, &data);
+        let dialog = app.removal.as_mut().unwrap();
+        let error = wineo_core::text::Text::plain("real failure").into();
+        dialog.error = Some(RemoveError::Registered(error));
+        sweep.look("stopped", app.remove_view(), size, &data);
         sweep.done();
     });
+}
+
+/// Then the trash has it, not the Library.
+#[test]
+fn one_interrupted_while_moving_is_recovered_from_the_trash() {
+    let (_root, mut app) = fixture();
+    let old = make(&app.paths, "old-game");
+    asked(&mut app, "old-game");
+    let _ = app.update(Message::ConfirmRemove);
+    let away = old.with_file_name(".away");
+    let result = moved(&mut app, |event, _| {
+        if event == RemoveEvent::Moving {
+            fs::rename(&old, &away).unwrap();
+        }
+    });
+    finish(&mut app, result);
+    let said = error(&app);
+    let start = "Removing old-game didn't finish. Recover it from Trash.\n";
+    assert!(said.starts_with(start), "{said}");
+    assert!(!said.contains("It's in the Library now"), "{said}");
+    assert!(away.exists());
 }

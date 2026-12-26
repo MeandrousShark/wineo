@@ -7,21 +7,22 @@ use std::sync::Arc;
 
 use iced::futures::channel::mpsc::unbounded;
 use iced::widget::text::Wrapping;
-use iced::widget::{Column, Space, column, container, row, scrollable, text};
+use iced::widget::{Column, Space, column, container, row, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
+use wineo_core::environment::Environment;
 use wineo_core::error::Error;
 use wineo_core::leftover::{self, Review};
-use wineo_core::paths::Paths;
+use wineo_core::paths::{self, Paths};
 use wineo_core::text::Message as CoreMessage;
-use wineo_core::trash::{Entry, RemoveEvent};
+use wineo_core::trash::{self, Entry, RemoveEvent};
 use wineo_core::validate::Unowned;
 
 use super::{CANCEL_ID, Change, Dialog, REMOVE_ID, Toast};
 use crate::language::tr;
 use crate::remove_work::RemoveError;
 use crate::theme::Palette;
-use crate::ui::{ScrollStyle, accent_base, secondary_button};
+use crate::ui::{accent_base, secondary_button};
 use crate::{App, Message, focus_button, spinner, task};
 
 /// How many things in a prefix are listed. Each is a text to lay out, and a
@@ -74,7 +75,28 @@ pub(crate) fn move_it(
     token: &Token,
     events: impl FnMut(RemoveEvent),
 ) -> Result<Entry, RemoveError> {
-    leftover::move_to_trash(paths, review, token, events).map_err(|error| failed(paths, &error))
+    let name = review.name();
+    leftover::move_to_trash(paths, review, token, events).map_err(|error| {
+        match failed(paths, &error) {
+            RemoveError::Failed(error)
+                if trash::pending_entries(paths)
+                    .is_ok_and(|entries| entries.iter().any(|entry| entry.name == name)) =>
+            {
+                RemoveError::Unfinished(error)
+            }
+            RemoveError::Failed(error) if has_environment(paths, review) => {
+                RemoveError::Registered(error)
+            }
+            error => error,
+        }
+    })
+}
+
+/// Whether the move got as far as making the prefix an environment's.
+fn has_environment(paths: &Paths, review: &Review) -> bool {
+    Environment::load(paths, review.name())
+        .and_then(|environment| environment.prefix(paths))
+        .is_ok_and(|prefix| paths::resolve(&prefix) == paths::resolve(&review.path))
 }
 
 /// All of what core says, since the outermost part only says what's left.
@@ -212,7 +234,8 @@ impl App {
         ]
         .spacing(12);
         if let Some(error) = &dialog.error {
-            body = body.push(line(error.shown(&dialog.name)).color(palette.danger));
+            body =
+                body.push(line(error.shown(&leftover::shown(&dialog.name))).color(palette.danger));
         } else {
             if let Some(review) = &question.review {
                 body = body.push(self.leftover_facts(review, palette));
@@ -233,6 +256,10 @@ impl App {
                     phase: Some(RemoveEvent::Waiting),
                     ..
                 }) => tr!("remove-waiting-for-wine"),
+                Some(Change::Remove {
+                    phase: Some(RemoveEvent::Reading),
+                    ..
+                }) => tr!("leftover-reading"),
                 Some(_) => tr!("leftover-checking"),
                 None => tr!("leftover-measuring"),
             };
@@ -273,20 +300,8 @@ impl App {
                 Message::ConfirmRemove,
             ));
         }
-        let body = container(body).padding(iced::Padding::ZERO.right(SCROLL_GUTTER));
-        // The dialog's margin and padding, the gap, and the buttons, which can
-        // be two lines of status high.
-        let room = self.window_size.height - 40.0 - 48.0 - 16.0 - 40.0;
-        super::dialog_frame(
-            column![
-                container(scrollable(body.width(Fill)).wineo_style(palette))
-                    .max_height(room.max(80.0)),
-                controls
-            ]
-            .spacing(16),
-            self.window_size.width,
-            palette,
-        )
+        // As for Remove, with room for a status of two lines.
+        self.dialog_frame(body, controls, 144.0)
     }
 
     fn leftover_facts<'a>(&'a self, review: &'a Review, palette: Palette) -> Column<'a, Message> {
@@ -337,9 +352,6 @@ impl App {
         facts
     }
 }
-
-/// Keeps scrolled text clear of the scrollbar, which draws over its content.
-const SCROLL_GUTTER: f32 = crate::ui::SCROLLBAR_WIDTH + 6.0;
 
 impl Toast {
     /// Says that the leftover in `folder` moved, and as what when its entry

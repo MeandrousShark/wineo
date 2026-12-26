@@ -1,9 +1,12 @@
 //! The prefixes no environment uses, each with its own buttons. Core's
 //! message has commands for a terminal in it, so this says it without them.
 
+use std::path::Path;
+
 use iced::Task;
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, column, row, text};
+use wineo_core::leftover;
 use wineo_core::validate::{Problem, Unowned};
 
 use super::{Event, Scope, control};
@@ -20,15 +23,15 @@ fn move_id(scope: &Scope, row: usize, index: usize) -> String {
 }
 
 impl App {
-    /// The one in the folder `name`, as the page shows it.
-    pub(super) fn page_leftover(&self, name: &str) -> Option<&Unowned> {
+    /// The one at `path`, if the page shows it.
+    pub(super) fn page_leftover(&self, path: &Path) -> Option<&Unowned> {
         let results = self.checkups.get(&Scope::Global)?;
         let report = results.report.as_ref().filter(|_| !results.checking)?;
         report
             .problems
             .iter()
             .flat_map(|problem| &problem.unowned)
-            .find(|leftover| leftover.name == name)
+            .find(|leftover| leftover.path == path)
     }
 
     /// Add also waits for a game that's starting or stopping.
@@ -36,12 +39,12 @@ impl App {
         self.leftover_ready() && self.operation.is_none()
     }
 
-    pub(super) fn use_leftover_again(&mut self, name: &str) -> Task<Message> {
+    pub(super) fn use_leftover_again(&mut self, path: &Path) -> Task<Message> {
         if self.removal_blocked() || !self.again_ready() {
             return Task::none();
         }
         let Some(leftover) = self
-            .page_leftover(name)
+            .page_leftover(path)
             .filter(|leftover| leftover.unusable.is_none())
         else {
             return Task::none();
@@ -106,10 +109,10 @@ impl App {
             }
             if let Some(why) = &leftover.unusable {
                 one = one.push(
-                    line(
-                        language::message(why)
-                            .within(|error| tr!("checkup-unowned-unusable", error = error)),
-                    )
+                    // It has the path in it, which can have any character.
+                    line(leftover::shown(language::message(why).within(|error| {
+                        tr!("checkup-unowned-unusable", error = error)
+                    })))
                     .color(palette.muted),
                 );
             }
@@ -118,7 +121,7 @@ impl App {
                     tr!("checkup-use-again"),
                     again_id(scope, problem_index, index),
                     self.again_ready(),
-                    Event::UseAgain(leftover.name.clone()),
+                    Event::UseAgain(leftover.path.clone()),
                     palette,
                 )
             });
@@ -127,7 +130,7 @@ impl App {
                     tr!("leftover-move"),
                     move_id(scope, problem_index, index),
                     self.leftover_ready(),
-                    Event::MoveLeftover(leftover.name.clone()),
+                    Event::MoveLeftover(leftover.path.clone()),
                     palette,
                 )
             });

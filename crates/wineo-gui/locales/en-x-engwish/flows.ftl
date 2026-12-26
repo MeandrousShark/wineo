@@ -85,7 +85,12 @@ leftover-snapshots-stay = Snapshots that stay: { $path }
 leftover-unchecked = wineo can't check whether other pwogwams, other wineo fowders, or your hooks and scwipts use it.
 leftover-move = Move to twash
 leftover-checking = Peeking at it again...
-leftover-moving = Moving it to the twash. A wawge pwefix takes a whiwe.
+leftover-reading = Weading it befowe it moves. A wawge pwefix takes a whiwe.
+leftover-moving = Moving it to the twash...
+# $error is what core says stopped it.
+leftover-stopped =
+    { $error }
+    It's in the Wibwawy now. Wemove it there, with its pwefix, to move it to the twash.
 
 ## The panel's words around what core says when a launch or stop can't
 ## go ahead. $holder is core's own words for what holds the environment,

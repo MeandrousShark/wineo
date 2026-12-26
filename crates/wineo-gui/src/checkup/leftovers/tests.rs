@@ -1,6 +1,7 @@
 #![cfg(target_os = "linux")]
 
 use std::fs;
+use std::path::PathBuf;
 
 use iced::Size;
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -9,13 +10,19 @@ use wineo_core::validate::{Code, Level};
 use super::*;
 use crate::focus_button::{focusables, run_task};
 use crate::layout_probe::{lay_out, probe, texts};
-use crate::removal::leftover::tests::{checked, fixture, listed, make, page};
+use crate::removal::leftover::tests::{at, checked, fixture, listed, make, page};
 use crate::sidebar::Section;
 
 const WIDE: Size = Size::new(900.0, 1200.0);
 
 fn send(app: &mut App, event: Event) -> Task<Message> {
     app.update(Message::Checkup(event))
+}
+
+/// Sends the event of the button for the one called `name`.
+fn press(app: &mut App, event: fn(PathBuf) -> Event, name: &str) -> Task<Message> {
+    let event = event(at(app, name));
+    send(app, event)
 }
 
 fn shown(app: &App) -> Vec<String> {
@@ -100,7 +107,7 @@ fn a_lost_config_leaves_only_use_again() {
     );
     assert!(!shown.contains(&"Move to trash".to_owned()));
     // Nor by an event from before.
-    let _ = send(&mut app, Event::MoveLeftover("old-game".into()));
+    let _ = press(&mut app, Event::MoveLeftover, "old-game");
     assert!(app.removal.is_none());
 }
 
@@ -114,7 +121,7 @@ fn one_that_cant_be_used_again_says_why() {
     assert_eq!(controls(&app), ["move-0-0"]);
     let why = format!("It can't be used again: prefix {path} is missing drive_c");
     assert!(shown(&app).contains(&why), "{:?}", shown(&app));
-    let _ = send(&mut app, Event::UseAgain("old-game".into()));
+    let _ = press(&mut app, Event::UseAgain, "old-game");
     assert!(app.flow.is_none());
 
     // With another prefix inside, neither way works.
@@ -160,7 +167,7 @@ fn use_again_opens_the_import_on_it_where_it_is() {
     let (_root, mut app) = fixture();
     let old = make(&app.paths, "old-game");
     page(&mut app);
-    let _ = send(&mut app, Event::UseAgain("old-game".into()));
+    let _ = press(&mut app, Event::UseAgain, "old-game");
     let Some(flow::Page::Prefix(import)) = &app.flow else {
         panic!("the prefix import is open");
     };
@@ -178,7 +185,7 @@ fn a_name_that_wont_do_is_left_empty() {
     make(&app.paths, "game");
     page(&mut app);
     for name in ["old game", "game"] {
-        let _ = send(&mut app, Event::UseAgain(name.into()));
+        let _ = press(&mut app, Event::UseAgain, name);
         let Some(flow::Page::Prefix(import)) = &app.flow else {
             panic!("the prefix import is open");
         };
@@ -225,8 +232,8 @@ fn other_work_turns_the_buttons_off_as_it_does_remove() {
     assert_eq!(shown.iter().filter(|text| *text == reason).count(), 1);
     assert!(shown.contains(&"Move to trash".to_owned()));
     for event in [
-        Event::UseAgain("old-game".into()),
-        Event::MoveLeftover("old-game".into()),
+        Event::UseAgain(at(&app, "old-game")),
+        Event::MoveLeftover(at(&app, "old-game")),
     ] {
         let _ = send(&mut app, event);
         assert!(app.flow.is_none() && app.removal.is_none());
@@ -246,7 +253,7 @@ fn other_work_turns_the_buttons_off_as_it_does_remove() {
         after_hook: false,
     });
     assert_eq!(controls(&app), ["move-0-0"]);
-    let _ = send(&mut app, Event::UseAgain("old-game".into()));
+    let _ = press(&mut app, Event::UseAgain, "old-game");
     assert!(app.flow.is_none());
 }
 
@@ -255,11 +262,11 @@ fn nothing_opens_from_a_list_thats_being_checked_or_isnt_there() {
     let (_root, mut app) = fixture();
     make(&app.paths, "old-game");
     page(&mut app);
-    let _ = send(&mut app, Event::MoveLeftover("other".into()));
+    let _ = press(&mut app, Event::MoveLeftover, "other");
     assert!(app.removal.is_none());
     let _ = send(&mut app, Event::Check(Scope::Global));
-    let _ = send(&mut app, Event::MoveLeftover("old-game".into()));
-    let _ = send(&mut app, Event::UseAgain("old-game".into()));
+    let _ = press(&mut app, Event::MoveLeftover, "old-game");
+    let _ = press(&mut app, Event::UseAgain, "old-game");
     assert!(app.removal.is_none() && app.flow.is_none());
 }
 
@@ -365,4 +372,44 @@ fn the_leftovers_are_all_from_catalogs() {
         sweep.look("the leftovers", view, WIDE, &data);
         sweep.done();
     });
+}
+
+/// Its path is what the buttons go by, and is only cleaned to be shown.
+#[test]
+fn one_whose_name_cant_be_printed_works_the_same() {
+    let (_root, mut app) = fixture();
+    let odd = make(&app.paths, "odd\u{1b}[2J\nname");
+    let broken = make(&app.paths, "bro\nken");
+    fs::remove_dir_all(broken.join("drive_c")).unwrap();
+    page(&mut app);
+    assert_eq!(controls(&app), ["move-0-0", "again-0-1", "move-0-1"]);
+    let clean = |shown: Vec<String>, wanted: &str| {
+        assert!(
+            shown.iter().all(|text| !text.contains(char::is_control)),
+            "{shown:?}"
+        );
+        assert!(shown.iter().any(|text| text.contains(wanted)), "{shown:?}");
+    };
+    clean(shown(&app), "prefixes/odd?[2J?name");
+    clean(shown(&app), "bro?ken is missing drive_c");
+
+    let _ = send(&mut app, Event::UseAgain(odd.clone()));
+    let Some(flow::Page::Prefix(import)) = &app.flow else {
+        panic!("the prefix import is open");
+    };
+    assert_eq!(import.asked(), (odd.to_str().unwrap(), "", true));
+    app.flow = None;
+
+    let _ = send(&mut app, Event::MoveLeftover(odd.clone()));
+    crate::removal::leftover::tests::measured(&mut app);
+    clean(
+        texts(app.remove_view(), WIDE),
+        "Move odd?[2J?name to the trash?",
+    );
+    crate::removal::leftover::tests::confirm_and_finish(&mut app);
+    assert!(!odd.exists() && broken.exists());
+    clean(
+        vec![app.toast.as_ref().unwrap().text.to_string()],
+        "odd?[2J?name",
+    );
 }

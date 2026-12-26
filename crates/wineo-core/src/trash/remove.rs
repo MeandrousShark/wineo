@@ -39,8 +39,11 @@ pub fn remove(paths: &Paths, name: &str, include_prefix: bool) -> Result<Entry> 
 pub enum RemoveEvent {
     /// Wine is still up after a moment. The token can still cancel.
     Waiting,
-    /// Data is read and then moved. The token is no longer checked, except for
-    /// a prefix without an environment until everything was read.
+    /// Everything is read before it moves, which can take minutes. The token
+    /// can still cancel. Only for a prefix that had no environment.
+    Reading,
+    /// Data is moved, after it's read unless `Reading` came first. The token
+    /// is no longer checked.
     Moving,
 }
 
@@ -267,7 +270,12 @@ fn remove_from(
     }
     ask(Before::Reading)?;
     not_canceled(token)?;
-    events(RemoveEvent::Moving);
+    let held = expected.is_some();
+    events(if held {
+        RemoveEvent::Reading
+    } else {
+        RemoveEvent::Moving
+    });
     // Released before the config goes, so a crash in between leaves an
     // environment whose folder has no owner, which claiming heals.
     for (lock, _) in &gog {
@@ -384,6 +392,9 @@ fn remove_from(
             .collect(),
     };
     ask(Before::Moving)?;
+    if held {
+        events(RemoveEvent::Moving);
+    }
     start_marker(paths, &manifest, Intent::Remove)?;
     write_manifest(paths, &manifest)?;
     failpoint("remove.after_manifest")?;

@@ -85,7 +85,12 @@ leftover-snapshots-stay = Snapshots that remain: { $path }
 leftover-unchecked = wineo cannot tell whether other programs, other wineo folders, or thy hooks and scripts use it.
 leftover-move = Send to trash
 leftover-checking = Beholding it once more...
-leftover-moving = Sending it unto the trash. A great prefix taketh a while.
+leftover-reading = Reading it ere it departs. A great prefix taketh a while.
+leftover-moving = Sending it unto the trash...
+# $error is what core says stopped it.
+leftover-stopped =
+    { $error }
+    It dwelleth in the Library now. Remove it there, with its prefix, to send it unto the trash.
 
 ## The panel's words around what core says when a launch or stop can't
 ## go ahead. $holder is core's own words for what holds the environment,
