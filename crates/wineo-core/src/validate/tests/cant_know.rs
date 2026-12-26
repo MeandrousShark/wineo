@@ -240,6 +240,9 @@ fn nothing_an_environment_left_is_cleared_when_the_data_folder_cant_be_read() {
             no_fix(&f, &format!("{block:?}"));
             let kept = crate::leftover::scan(&f.paths, None, None);
             assert!(kept.keeps("gone") && kept.found.is_err());
+            if block == Block::DeadLink {
+                f.only(Code::TrashInvalid);
+            }
         });
     }
 }

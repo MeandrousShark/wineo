@@ -1967,7 +1967,7 @@ fn a_path_inside_other_text_counts_by_where_it_leads() {
     for text in [
         format!("--prefix={link}"),
         format!("--prefix={link}/drive_c/gone"),
-        format!("X=~/link/a=b"),
+        "X=~/link/a=b".to_owned(),
         format!("/usr/lib:{link}:/lib"),
         format!("{link}:/lib"),
         format!("PATH=/lib:{link}"),
