@@ -812,17 +812,19 @@ batch stays until you press **Check again** or fix more, even if the batch
 finished while you were on another page.
 
 [Prefixes no environment uses](validate.md#prefixes-no-environment-uses) each
-have their own two buttons, and fixing problems never touches them:
+have their own buttons, and fixing problems never touches them:
 
 - **Use again** opens the import on that prefix, where it is, and makes it an
   environment.
 - **Move to trash** shows its size, when Windows last changed it, what's in it
   that isn't Windows' own, and which snapshots go along. Then it asks, like
   [`wineo rm --leftover`](trash.md#removing-a-leftover-prefix). wineo reads every
-  file before it moves anything, and **Cancel** works until the move starts. The
-  bar at the bottom has **Undo** afterward.
+  file before it moves anything, and **Cancel** works until the move starts. If
+  you cancel while it reads, the prefix stays where it is, as an environment in
+  the Library. The bar at the bottom has **Undo** afterward.
 
-One whose config is missing only has **Use again**.
+One whose config is missing only has **Use again**. When a prefix can't be used
+again or moved, that button isn't there and the page says why.
 
 ## Downloads
 
