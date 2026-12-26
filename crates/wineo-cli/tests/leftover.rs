@@ -5,8 +5,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Stdio;
 
+use rustix::process::{Pid, Signal, kill_process};
+
 use crate::common::pty::Pty;
-use crate::common::{Fixture, assert_success, stderr, stdout, wait_for};
+use crate::common::{Fixture, assert_success, stderr, stdout, wait_for, write_script};
 
 fn dir(f: &Fixture, name: &str) -> PathBuf {
     f.paths().default_prefix_root().join(name)
@@ -87,6 +89,87 @@ fn yes_moves_it_and_restore_brings_it_back() {
     assert_success(&f.run(&["restore", id]));
     assert!(old.join("system.reg").exists());
     assert_success(&f.run(&["validate", "old-game"]));
+}
+
+/// It's read whole first, so without a word it would look stuck.
+#[test]
+fn a_move_says_that_it_began() {
+    let f = Fixture::new();
+    leftover(&f, "old-game");
+    let moved = f.run(&["rm", "--leftover", "--yes", "old-game"]);
+    assert_success(&moved);
+    assert_eq!(
+        stderr(&moved),
+        "Moving it to trash. A large prefix takes a while.\n"
+    );
+    // A plain `rm` says no such thing.
+    f.environment("game", "");
+    let removed = f.run(&["rm", "game"]);
+    assert_success(&removed);
+    assert!(!stderr(&removed).contains("Moving it"));
+}
+
+/// Then there's an environment, and saying that nothing happened would hide it.
+#[test]
+fn ctrl_c_after_the_config_was_written_says_what_it_left() {
+    let f = Fixture::new();
+    let old = leftover(&f, "old-game");
+    write_script(
+        f.root.path().join("bin/wineserver"),
+        "#!/bin/sh\ni=0\nwhile [ $i -lt 100 ]; do sleep 0.2; i=$((i + 1)); done\n",
+    );
+    let mut pty = ask(&f, "old-game");
+    pty.send("y");
+    pty.expect("Waiting for wine to exit in old-game");
+    kill_process(Pid::from_raw(pty.id() as i32).unwrap(), Signal::INT).unwrap();
+    let (status, output) = pty.finish();
+    assert_eq!(status.code(), Some(1), "{output}");
+    assert!(
+        output.contains("nothing is lost. old-game is an ordinary environment now"),
+        "{output}"
+    );
+    assert!(!output.contains("Nothing was moved."), "{output}");
+    assert!(old.join("system.reg").exists());
+    assert!(f.config_dir().join("environments/old-game.toml").exists());
+    assert!(trash_is_empty(&f));
+}
+
+#[test]
+fn names_cant_move_the_terminals_cursor() {
+    let f = Fixture::new();
+    let old = leftover(&f, "old\x1b[2Jgame");
+    let snapshot = |name: &str, label: &str| {
+        let dir = dir(&f, ".wineo-snapshots").join(name).join(label);
+        fs::create_dir_all(dir.join("prefix")).unwrap();
+        fs::write(dir.join("config.toml"), "").unwrap();
+        let manifest = serde_json::json!({
+            "version": 1, "environment": name, "label": label, "prefix": old,
+            "layout": "Wine", "created_at": "2026-01-01T00:00:00Z",
+        });
+        fs::write(dir.join("manifest.json"), manifest.to_string()).unwrap();
+    };
+    snapshot("witcher", "one\x1b[2J");
+    let args = ["rm", "--leftover", "old\x1b[2Jgame"];
+    let along = stdout(&f.run(&args));
+    assert!(along.contains("/old?[2Jgame\n"), "{along:?}");
+    assert!(along.contains("go along: one?[2J in "), "{along:?}");
+    assert!(!along.contains('\x1b'), "{along:?}");
+    snapshot("odd\x1b[2J", "a");
+    let stays = stdout(&f.run(&args));
+    assert!(stays.contains("/odd?[2J\n"), "{stays:?}");
+    assert!(!stays.contains('\x1b'), "{stays:?}");
+    let moved = f.run(&["rm", "--leftover", "--yes", "old\x1b[2Jgame"]);
+    assert_success(&moved);
+    assert!(!stdout(&moved).contains('\x1b'), "{:?}", stdout(&moved));
+}
+
+#[test]
+fn finding_nothing_isnt_said_to_mean_theres_nothing() {
+    let f = Fixture::new();
+    leftover(&f, "old-game");
+    let asked = stdout(&f.run(&["rm", "--leftover", "old-game"]));
+    let line = "  in it that isn't Windows' own: didn't find anything\n";
+    assert!(asked.contains(line), "{asked}");
 }
 
 #[test]

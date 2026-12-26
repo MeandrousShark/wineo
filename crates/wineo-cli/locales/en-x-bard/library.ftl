@@ -77,7 +77,7 @@ rm-leftover-size = { "  " }girth: { $size }
 # $when is how long ago, like "3 days ago".
 rm-leftover-changed = { "  " }last altered by Windows: { $when }
 rm-leftover-items = { "  " }therein, and not Windows' own:
-rm-leftover-items-none = { "  " }therein, and not Windows' own: nought found
+rm-leftover-items-none = { "  " }therein, and not Windows' own: I found not anything
 rm-leftover-items-more = { "    " }{ $count } more besides (-v to list them)
 rm-leftover-name = { "  " }its name within the trash: { $name }
 # $labels are names of snapshots.
@@ -87,6 +87,7 @@ rm-leftover-unchecked = wineo cannot tell whether other programs, other wineo fo
 rm-leftover-needs-terminal = rm --leftover requireth a terminal or --yes; nought was moved
 rm-leftover-canceled = Forborne. Nought was moved.
 rm-leftover-question = Send it unto the trash?
+rm-leftover-moving = Sending it unto the trash. A great prefix taketh a while.
 rm-leftover-moved = Sent { $path } unto trash { $id } as { $name }
 
 ## prune. $removed is when an entry was removed, as its manifest says.

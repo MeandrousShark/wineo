@@ -77,7 +77,7 @@ rm-leftover-size = { "  " }size: { $size }
 # $when is how long ago, like "3 days ago".
 rm-leftover-changed = { "  " }wast changed by Windows: { $when }
 rm-leftover-items = { "  " }in it that isn't Windows' own:
-rm-leftover-items-none = { "  " }in it that isn't Windows' own: nothing found
+rm-leftover-items-none = { "  " }in it that isn't Windows' own: didn't find anything
 rm-leftover-items-more = { "    " }{ $count } mowe (-v to wist them)
 rm-leftover-name = { "  " }name in the twash: { $name }
 # $labels are names of snapshots.
@@ -87,6 +87,7 @@ rm-leftover-unchecked = wineo can't check whether other pwogwams, other wineo fo
 rm-leftover-needs-terminal = rm --leftover wequiwes a tewminal or --yes; nothing was moved
 rm-leftover-canceled = Cancewed. Nothing was moved.
 rm-leftover-question = Move it to twash?
+rm-leftover-moving = Moving it to twash. A wawge pwefix takes a whiwe.
 rm-leftover-moved = Moved { $path } to twash { $id } as { $name }
 
 ## prune. $removed is when an entry was removed, as its manifest says.

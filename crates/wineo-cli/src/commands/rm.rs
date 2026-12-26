@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use anyhow::bail;
-use wineo_core::leftover::{self, Review};
+use wineo_core::leftover::{self, Review, shown};
 use wineo_core::paths::Paths;
 use wineo_core::trash;
 
@@ -148,9 +148,11 @@ fn remove_leftover(
     }
     let cancellation = Cancellation::new()?;
     let entry = leftover::move_to_trash(paths, &review, &cancellation.token, |event| {
-        if event == trash::RemoveEvent::Waiting {
-            eprintln!("{}", tr!("rm-waiting", name = review.name()));
-        }
+        let line = match event {
+            trash::RemoveEvent::Waiting => tr!("rm-waiting", name = review.name()),
+            trash::RemoveEvent::Moving => tr!("rm-leftover-moving"),
+        };
+        eprintln!("{line}");
     })?;
     for warning in &entry.warnings {
         eprintln!("{}", language::warning_line(warning));
@@ -159,7 +161,7 @@ fn remove_leftover(
         "{}",
         tr!(
             "rm-leftover-moved",
-            path = review.path.display().to_string(),
+            path = shown(&review.path),
             id = entry.id.as_str(),
             name = entry.name.as_str()
         )
@@ -171,10 +173,7 @@ fn remove_leftover(
 
 fn print_review(review: &Review, verbose: bool) {
     println!("{}", tr!("rm-leftover-review"));
-    println!(
-        "{}",
-        tr!("review-prefix", path = review.path.display().to_string())
-    );
+    println!("{}", tr!("review-prefix", path = shown(&review.path)));
     println!(
         "{}",
         tr!("rm-leftover-size", size = style::size(review.size))
@@ -188,11 +187,11 @@ fn print_review(review: &Review, verbose: bool) {
     } else {
         println!("{}", tr!("rm-leftover-items"));
     }
-    let shown = if verbose { review.items.len() } else { FEW };
-    for item in review.items.iter().take(shown) {
+    let most = if verbose { review.items.len() } else { FEW };
+    for item in review.items.iter().take(most) {
         println!("    {}  {}", item.path, style::size(item.size));
     }
-    if let Some(hidden) = review.items.len().checked_sub(shown).filter(|&n| n > 0) {
+    if let Some(hidden) = review.items.len().checked_sub(most).filter(|&n| n > 0) {
         println!("{}", tr!("rm-leftover-items-more", count = hidden));
     }
     println!("{}", tr!("rm-leftover-name", name = review.name()));
@@ -201,19 +200,13 @@ fn print_review(review: &Review, verbose: bool) {
             "{}",
             tr!(
                 "rm-leftover-snapshots",
-                labels = review.snapshot_labels().join(", "),
-                path = snapshots.display().to_string()
+                labels = shown(review.snapshot_labels().join(", ")),
+                path = shown(snapshots)
             )
         );
     }
     for path in review.snapshots_staying() {
-        println!(
-            "{}",
-            tr!(
-                "rm-leftover-snapshots-stay",
-                path = path.display().to_string()
-            )
-        );
+        println!("{}", tr!("rm-leftover-snapshots-stay", path = shown(path)));
     }
     println!("{}", tr!("rm-leftover-unchecked"));
 }
