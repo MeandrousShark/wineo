@@ -31,7 +31,7 @@ use crate::gog::folder::{self, DeviceOf, FolderState};
 use crate::install::{self, Wanted};
 use crate::installer::{self, Cleaned};
 use crate::launch;
-use crate::leftover::{self, Leftover, Scan, Skipped};
+use crate::leftover::{self, Leftover, Scan, Skipped, Why};
 use crate::library::{self, FindingKind};
 use crate::name;
 use crate::operation::{Locks, Operation};
@@ -647,12 +647,30 @@ fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
     let (code, message) = match &leftovers.found {
         Ok(found) if found.is_empty() => return,
         Ok(found) => (Code::PrefixUnowned, unowned(paths, found)),
-        Err(Skipped { path, why }) => (
-            Code::PrefixScanSkipped,
-            text!("core-validate-prefix-scan-skipped", path, why = why.key()),
-        ),
+        Err(skipped) => (Code::PrefixScanSkipped, scan_skipped(skipped)),
     };
     report.push(Problem::new(code, None, message, None));
+}
+
+fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
+    let why = match why {
+        Why::Unreadable => "unreadable",
+        Why::Unfinished => "unfinished",
+        Why::Linked => "linked",
+        Why::Missing => "missing",
+        Why::Unplugged { environment } => {
+            return text!("core-validate-prefix-unplugged", path, name = environment);
+        }
+        Why::UnpluggedTrash { environment, id } => {
+            return text!(
+                "core-validate-prefix-unplugged-trash",
+                path,
+                name = environment,
+                id
+            );
+        }
+    };
+    text!("core-validate-prefix-scan-skipped", path, why)
 }
 
 fn unowned(paths: &Paths, found: &[Leftover]) -> Text {

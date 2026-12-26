@@ -5,13 +5,12 @@
 //! the answer "can't tell" rather than "nothing". Only the default prefix
 //! folder is looked at. This only reads.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 
 use crate::config::{EnvironmentConfig, GlobalConfig};
 use crate::crossover::bottle;
@@ -26,11 +25,10 @@ use crate::prefix;
 use crate::runtime::{RunStatus, Runtime};
 use crate::templates;
 use crate::trash::{self, Identity, Unknown};
-use crate::winpath;
 
 mod mention;
 
-use mention::Mentions;
+use mention::{Names, whole_path};
 
 /// A prefix nothing names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,7 +60,7 @@ pub struct Skipped {
     pub why: Why,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Why {
     /// It can't be read, or isn't what it should be.
     Unreadable,
@@ -70,21 +68,13 @@ pub enum Why {
     Unfinished,
     /// The prefix folder is a link to somewhere else.
     Linked,
-    /// The folder the configs are in is gone, or a prefix that's used is, and
-    /// may be on a disk that isn't mounted.
+    /// The folder the configs are in is gone.
     Missing,
-}
-
-impl Why {
-    /// Picks its sentence in a message.
-    pub(crate) fn key(self) -> &'static str {
-        match self {
-            Self::Unreadable => "unreadable",
-            Self::Unfinished => "unfinished",
-            Self::Linked => "linked",
-            Self::Missing => "missing",
-        }
-    }
+    /// The prefix this environment uses isn't there, and may be on a disk
+    /// that isn't mounted.
+    Unplugged { environment: String },
+    /// The same for a trash entry's.
+    UnpluggedTrash { environment: String, id: String },
 }
 
 /// The prefixes in the default prefix folder that nothing uses, sorted, or
@@ -193,7 +183,11 @@ enum By {
 
 struct Search<'a> {
     paths: &'a Paths,
-    mentions: Rc<Mentions>,
+    names: Names,
+    /// Files and folders beside the configs, still to be searched.
+    aside: VecDeque<PathBuf>,
+    /// The folders already looked in for them, by device and inode.
+    folders: HashSet<(u64, u64)>,
     /// The prefix folder.
     root: Place,
     candidates: Vec<Candidate>,
@@ -207,7 +201,9 @@ struct Search<'a> {
 pub(crate) fn scan(paths: &Paths, only: Option<&str>, entries: Option<&[Entry]>) -> Scan {
     let mut search = Search {
         paths,
-        mentions: Rc::new(Mentions::new(paths)),
+        names: Names::default(),
+        aside: VecDeque::new(),
+        folders: HashSet::new(),
         root: Place::of(&paths.default_prefix_root()),
         candidates: Vec::new(),
         skipped: None,
@@ -242,13 +238,11 @@ pub(crate) fn scan(paths: &Paths, only: Option<&str>, entries: Option<&[Entry]>)
     search.finish()
 }
 
-/// The folders a look through the configs has been in, by device and inode.
-type Seen = HashSet<(u64, u64)>;
-
-/// More folders than this beside the configs, or a file larger than this, and
-/// whether they name a prefix can't be told.
+/// How much is read beside the configs. A link there can lead to all of
+/// someone's files, and past any of these it can't be told what they name.
 const MOST_FOLDERS: usize = 1000;
-const MOST_BYTES: u64 = 16 << 20;
+const MOST_IN_FILE: u64 = 256 << 10;
+const MOST_IN_ALL: u64 = 16 << 20;
 
 impl Candidate {
     fn open(&self) -> bool {
@@ -316,6 +310,7 @@ impl Search<'_> {
             });
         }
         self.candidates.sort_by(|a, b| a.name.cmp(&b.name));
+        self.names = Names::new(self.candidates.iter().map(|candidate| &*candidate.name));
         true
     }
 
@@ -362,27 +357,20 @@ impl Search<'_> {
         there
     }
 
-    /// The candidates `text` names. `prefix` is what its Windows paths are
-    /// in, when that's known.
-    fn text_hits(&mut self, text: &str, prefix: Option<&Path>) -> Vec<usize> {
-        let mentions = Rc::clone(&self.mentions);
-        let mention = mentions.read(text);
-        let mut paths = mention.paths();
-        if let Some(prefix) = prefix {
-            paths.extend(
-                mention
-                    .windows_paths()
-                    .into_iter()
-                    .filter_map(|path| winpath::to_unix_lenient(prefix, path)),
-            );
+    /// The candidates `text` names, as the value of `key`. `prefix` is what
+    /// its Windows paths are in, when that's known.
+    fn text_hits(&mut self, key: &str, text: &str, prefix: Option<&Path>) -> Vec<usize> {
+        let mut hits = Vec::new();
+        if let Some(path) = whole_path(self.paths, key, text, prefix) {
+            let place = self.place(&path);
+            hits = self.hits(|candidate| place.is_in(&candidate.place));
+            // One that isn't there may as well be a whole command.
+            if path.exists() {
+                return hits;
+            }
         }
-        let places: Vec<Place> = paths.iter().map(|path| self.place(path)).collect();
-        let folder = places.iter().any(|place| place.is_in(&self.root)) || mention.names_folder();
-        self.hits(|candidate| {
-            places.iter().any(|place| place.is_in(&candidate.place))
-                || mention.names(&candidate.name, |path| Place::of(path).is(&candidate.place))
-                || folder && mention.has_word(&candidate.name)
-        })
+        hits.extend(self.names.find(text));
+        hits
     }
 
     /// The candidates `path` is, is inside of, or is around.
@@ -398,10 +386,8 @@ impl Search<'_> {
     }
 
     fn values(&mut self, by: By, value: &serde_json::Value, prefix: Option<&Path>) {
-        let mut texts = Vec::new();
-        collect_text(value, &mut texts);
-        for text in texts {
-            let hits = self.text_hits(&text, prefix);
+        for (key, text) in texts(value) {
+            let hits = self.text_hits(key, text, prefix);
             self.mark(by, hits);
         }
     }
@@ -422,13 +408,18 @@ impl Search<'_> {
     /// A used prefix that isn't there can be on a disk that isn't mounted,
     /// with links into another. When its folder's own folder is there and
     /// nothing says it was ever `started`, it was just never built.
-    fn missing_prefix(&mut self, dir: &Path, started: bool) {
+    fn missing_prefix(&mut self, dir: &Path, started: bool, why: Why) {
         if is_built(dir) {
             return;
         }
-        let gone = is_gone(dir);
-        if started || !dir.parent().is_none_or(Path::is_dir) {
-            self.skip(dir, if gone { Why::Missing } else { Why::Unreadable });
+        let parent = dir.parent().unwrap_or(dir);
+        // The prefix folder is there and was just listed, so what isn't in it
+        // was deleted. A mount point would still be.
+        if is_gone(dir) && Place::of(parent).is(&self.root) {
+            return;
+        }
+        if started || !parent.is_dir() {
+            self.skip(dir, why);
         }
     }
 
@@ -462,7 +453,7 @@ impl Search<'_> {
             Err(_) => self.unreadable(&global),
         }
         let dir = self.paths.templates_dir();
-        self.config_dir(&dir, &mut Seen::new(), |search, path, text| {
+        self.config_dir(&dir, |search, path, text| {
             search.config_text(text, None);
             templates::parse(path, text).is_ok()
         });
@@ -470,7 +461,7 @@ impl Search<'_> {
         if !dir.exists() {
             self.skip(&dir, Why::Missing);
         }
-        self.config_dir(&dir, &mut Seen::new(), |search, path, text| {
+        self.config_dir(&dir, |search, path, text| {
             let Some(prefix) = search.environment_config(path, text) else {
                 return false;
             };
@@ -479,68 +470,76 @@ impl Search<'_> {
             }
             true
         });
+        self.set_aside();
     }
 
     /// Hands every config in `dir` to `read`, which says whether it reads as
-    /// one. Whatever else is beside them only counts for what it names, and
-    /// so does everything in folders below, where `seen` isn't empty.
-    fn config_dir(
-        &mut self,
-        dir: &Path,
-        seen: &mut Seen,
-        read: fn(&mut Self, &Path, &str) -> bool,
-    ) {
-        let configs = seen.is_empty();
-        if let Ok(meta) = dir.metadata()
-            && !seen.insert((meta.dev(), meta.ino()))
-        {
-            return;
+    /// one. Whatever else is there is kept for `set_aside`.
+    fn config_dir(&mut self, dir: &Path, read: fn(&mut Self, &Path, &str) -> bool) {
+        if let Ok(meta) = dir.metadata() {
+            self.folders.insert((meta.dev(), meta.ino()));
         }
         for entry in self.entries(dir) {
             let path = entry.path();
-            // A pipe or a socket holds nothing, and reading one can wait
-            // forever.
-            let meta = match fs::metadata(&path) {
-                Ok(meta) if meta.is_file() || meta.is_dir() => meta,
-                Ok(_) => continue,
-                Err(_) => {
-                    self.unreadable(&path);
-                    continue;
-                }
-            };
-            if meta.is_dir() {
-                // Configs someone set aside. A dotted folder is a tool's own,
-                // like `.git`.
-                if entry.file_name().to_string_lossy().starts_with('.') {
-                    continue;
-                }
-                // A link can lead to all of someone's files.
-                if seen.len() == MOST_FOLDERS {
-                    return self.unreadable(&path);
-                }
-                self.config_dir(&path, seen, read);
-                continue;
-            }
-            if meta.len() > MOST_BYTES {
-                self.unreadable(&path);
-                continue;
-            }
-            let Ok(bytes) = fs::read(&path) else {
-                self.unreadable(&path);
-                continue;
-            };
-            let is_config = configs
-                && path.extension() == Some(OsStr::new("toml"))
+            let is_config = path.extension() == Some(OsStr::new("toml"))
                 && path
                     .file_stem()
                     .and_then(OsStr::to_str)
-                    .is_some_and(name::is_valid);
-            let text = String::from_utf8_lossy(&bytes);
+                    .is_some_and(name::is_valid)
+                && path.is_file();
             if !is_config {
-                self.set_aside(&text);
-            } else if std::str::from_utf8(&bytes).is_err() || !read(self, &path, &text) {
+                self.aside.push_back(path);
+            } else if !fs::read_to_string(&path).is_ok_and(|text| read(self, &path, &text)) {
                 self.unreadable(&path);
             }
+        }
+    }
+
+    /// Searches everything beside the configs, which only counts for what it
+    /// names. Stops where it gets too much.
+    fn set_aside(&mut self) {
+        let mut folders = 0;
+        let mut left = MOST_IN_ALL;
+        while let Some(path) = self.aside.pop_front() {
+            let Ok(meta) = fs::metadata(&path) else {
+                self.unreadable(&path);
+                continue;
+            };
+            if meta.is_dir() {
+                // A dotted folder is a tool's own, like `.git`.
+                let name = path.file_name().unwrap_or_default();
+                if name.to_string_lossy().starts_with('.')
+                    || !self.folders.insert((meta.dev(), meta.ino()))
+                {
+                    continue;
+                }
+                folders += 1;
+                if folders > MOST_FOLDERS {
+                    return self.unreadable(&path);
+                }
+                let entries = self.entries(&path);
+                self.aside.extend(entries.iter().map(fs::DirEntry::path));
+                continue;
+            }
+            // A pipe or a socket holds nothing, and reading one can wait
+            // forever.
+            if !meta.is_file() {
+                continue;
+            }
+            let most = left.min(MOST_IN_FILE);
+            let mut bytes = Vec::new();
+            let read =
+                fs::File::open(&path).and_then(|file| file.take(most + 1).read_to_end(&mut bytes));
+            if read.is_err() {
+                self.unreadable(&path);
+                continue;
+            }
+            let length = bytes.len() as u64;
+            if length > most {
+                return self.unreadable(&path);
+            }
+            left -= length;
+            self.set_aside_text(&String::from_utf8_lossy(&bytes));
         }
     }
 
@@ -553,14 +552,16 @@ impl Search<'_> {
                 Some(value)
             }
             Err(_) => {
-                let hits = self.text_hits(text, None);
+                let hits = self.names.find(text);
                 self.mark(By::Name, hits);
                 None
             }
         }
     }
 
-    fn set_aside(&mut self, text: &str) {
+    fn set_aside_text(&mut self, text: &str) {
+        let hits = self.names.find(text);
+        self.mark(By::Name, hits);
         let value = self.config_text(text, None);
         if let Some(prefix) = value
             .as_ref()
@@ -583,7 +584,8 @@ impl Search<'_> {
             .and_then(OsStr::to_str)
             .unwrap_or_default();
         let started = self.paths.runtime_dir(name).exists() || self.paths.stats_log(name).exists();
-        self.missing_prefix(dir, started);
+        let environment = name.to_owned();
+        self.missing_prefix(dir, started, Why::Unplugged { environment });
     }
 
     /// The prefix a config uses, if it's for Wine. None for a config that
@@ -617,7 +619,19 @@ impl Search<'_> {
             Err(Unknown::Unfinished(path)) => return self.skip(&path, Why::Unfinished),
         };
         for entry in entries {
-            self.values(By::Name, &entry.record, None);
+            // Only its paths: its own name isn't a use of the prefix's.
+            let root = self.paths.portable_root().map(Path::to_owned);
+            for (_, text) in texts(&entry.record) {
+                let path = match &root {
+                    Some(root) => root.join(text),
+                    None => PathBuf::from(text),
+                };
+                if path.is_absolute() {
+                    let place = self.place(&path);
+                    let hits = self.hits(|candidate| place.is_in(&candidate.place));
+                    self.mark(By::Name, hits);
+                }
+            }
             for prefix in &entry.prefixes {
                 self.used_prefix(prefix);
             }
@@ -627,7 +641,15 @@ impl Search<'_> {
             if let Some(prefix) = entry.prefixes.first()
                 && !there
             {
-                self.missing_prefix(prefix, entry.moved || entry.started);
+                let why = match entry.config {
+                    Some(_) => Why::UnpluggedTrash {
+                        environment: entry.name.clone(),
+                        id: entry.id.clone(),
+                    },
+                    // It isn't in this root's trash.
+                    None => Why::Unfinished,
+                };
+                self.missing_prefix(prefix, entry.moved || entry.started, why);
             }
             if let Some((path, text)) = &entry.config
                 && self.environment_config(path, text).is_none()
@@ -889,26 +911,21 @@ fn is_prefix(dir: &Path) -> io::Result<bool> {
     Ok(has(dir.join("system.reg"))? || has(pfx.join("system.reg"))?)
 }
 
-/// Every string in `value`, its keys included, and each list of them as one
-/// line, since a command's arguments mean something together.
-fn collect_text(value: &serde_json::Value, found: &mut Vec<String>) {
-    match value {
-        serde_json::Value::String(text) => found.push(text.clone()),
-        serde_json::Value::Array(items) => {
-            let line: Vec<&str> = items.iter().filter_map(|item| item.as_str()).collect();
-            found.push(line.join(" "));
-            for item in items {
-                collect_text(item, found);
+/// Every string in `value`, with the key it's the value of.
+fn texts(value: &serde_json::Value) -> Vec<(&str, &str)> {
+    let mut found = Vec::new();
+    let mut left = vec![("", value)];
+    while let Some((key, value)) = left.pop() {
+        match value {
+            serde_json::Value::String(text) => found.push((key, text.as_str())),
+            serde_json::Value::Array(items) => left.extend(items.iter().map(|item| ("", item))),
+            serde_json::Value::Object(items) => {
+                left.extend(items.iter().map(|(key, item)| (key.as_str(), item)));
             }
+            _ => {}
         }
-        serde_json::Value::Object(items) => {
-            for (key, item) in items {
-                found.push(key.clone());
-                collect_text(item, found);
-            }
-        }
-        _ => {}
     }
+    found
 }
 
 #[cfg(test)]

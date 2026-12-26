@@ -689,14 +689,11 @@ fn a_prefix_used_through_a_real_bind_mount_is_not_listed() {
     fs::create_dir(&mounted).unwrap();
     for (source, used) in [
         (prefix.as_path(), mounted.join("drive_c/x")),
-        (prefix.parent().unwrap(), mounted.join("old-game")),
+        (prefix.parent().unwrap(), mounted.join("old-game/drive_c")),
     ] {
         let config = f.config_dir().join("environments/tool.toml");
         fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let text = format!(
-            "kind = 'native'\n[hooks]\nafter = 'ls {}'\n",
-            used.display()
-        );
+        let text = format!("kind = 'native'\n[env]\nX = '{}'\n", used.display());
         fs::write(config, text).unwrap();
         let unmounted = stdout(&f.run(&["validate"]));
         assert!(

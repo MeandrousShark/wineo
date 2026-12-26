@@ -14,11 +14,12 @@ use crate::paths::Paths;
 use super::markers::{marker_dir, marker_matches, marker_paths, markers};
 use super::{Kind, Manifest, Phase, entry_dir, raw_entries, read_manifest, resolved};
 
-/// What one trash entry names. Its strings are searched and its paths
-/// compared, so neither has to be told apart by what it's for.
+/// What one trash entry names. Every path in it is compared, so none has to
+/// be told apart by what it's for.
 pub(crate) struct Reference {
+    pub(crate) id: String,
     pub(crate) name: String,
-    /// The whole record, for searching its text.
+    /// The whole record, for comparing every path in it.
     pub(crate) record: serde_json::Value,
     /// Where its prefix was, and where it's kept now.
     pub(crate) prefixes: Vec<PathBuf>,
@@ -96,6 +97,7 @@ fn reference(
 ) -> Option<Reference> {
     let has = |kind: Kind| manifest.payloads.iter().any(|payload| payload.kind == kind);
     Some(Reference {
+        id: manifest.id.clone(),
         name: manifest.name.clone(),
         record: serde_json::to_value(manifest).ok()?,
         prefixes,

@@ -208,6 +208,44 @@ fn a_skipped_look_names_what_is_in_the_way() {
     );
 }
 
+#[test]
+fn a_prefix_that_isnt_there_says_who_wants_it_and_what_to_do() {
+    let f = bare();
+    f.prefix("old-game");
+    let away = f.root.join("disk/game");
+    f.wine_at("game", &away, HEALTHY);
+    let said = || {
+        let report = f.check();
+        let found = report
+            .problems
+            .iter()
+            .find(|problem| problem.code == Code::PrefixScanSkipped);
+        found.unwrap().message.clone()
+    };
+    let start = "didn't look for prefixes no environment uses: game";
+    assert_eq!(
+        said().to_string(),
+        format!(
+            "{start} uses one at ~/disk/game, and it isn't there\n\
+             Plug in the disk it's on, or remove the environment: wineo rm game"
+        )
+    );
+    let entry = crate::trash::remove(&f.paths, "game", false).unwrap();
+    assert_eq!(
+        said().to_string(),
+        format!(
+            "{start} in the trash uses one at ~/disk/game, and it isn't there\n\
+             Plug in the disk it's on, or empty that trash entry: wineo prune {}",
+            entry.id
+        )
+    );
+    let own = "core-validate-prefix-unplugged-trash = { $name } { $path } { $id }\n";
+    assert_eq!(
+        crate::text::said_in(own, said()),
+        format!("game ~/disk/game {}", entry.id)
+    );
+}
+
 /// Everything `wineo rm` clears, left under `name`.
 fn leave_signs(f: &Fixture, name: &str) {
     fs::create_dir_all(f.paths.runtime_dir(name)).unwrap();

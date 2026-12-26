@@ -125,6 +125,14 @@ core-validate-prefix-scan-skipped =
         [missing] didn't wook for pwefixes no enviwonment uses: { $path } doesn't exist
        *[unreadable] didn't wook for pwefixes no enviwonment uses: { $path } can't be wead, and it could name one
     }
+# $name is an environment. $path is where its prefix should be.
+core-validate-prefix-unplugged =
+    didn't wook for pwefixes no enviwonment uses: { $name } uses one at { $path }, and it isn't there
+    Pwug in the disk it's on, or wemove the enviwonment: wineo rm { $name }
+# $name is what the environment was called, and $id is its trash entry.
+core-validate-prefix-unplugged-trash =
+    didn't wook for pwefixes no enviwonment uses: { $name } in the twash uses one at { $path }, and it isn't there
+    Pwug in the disk it's on, or empty that twash entwy: wineo prune { $id }
 
 ## A target, and what it needs. $exe is a path as the config has it.
 

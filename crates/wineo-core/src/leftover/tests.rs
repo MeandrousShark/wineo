@@ -198,111 +198,219 @@ fn a_crossover_bottle_never_counts() {
     assert_eq!(f.found(), Vec::<String>::new());
 }
 
+/// One value that's a whole path is compared by where it leads.
 #[test]
-fn a_config_names_it_however_it_is_written() {
+fn a_whole_path_counts_by_where_it_leads() {
     let f = Fixture::new();
-    f.prefix("old-game");
-    let full = f.dir("old-game").display().to_string();
-    let rest = full
-        .strip_prefix(&f.root.display().to_string())
-        .unwrap()
-        .to_owned();
+    let old = f.prefix("old-game");
+    fs::write(old.join("drive_c/x.exe"), "").unwrap();
+    let full = old.display().to_string();
+    let rest = full.strip_prefix(f.root.to_str().unwrap()).unwrap();
     let windows = |path: &str| path.replace('/', "\\");
-    let link = f.root.join("link");
-    symlink(f.dir("old-game"), &link).unwrap();
+    symlink(&old, f.root.join("link")).unwrap();
+    // The same names somewhere else.
+    let other = f.root.join("other/prefixes/old-game");
+    fs::create_dir_all(&other).unwrap();
+    fs::create_dir_all(f.root.join("$HOMES/old-game")).unwrap();
+    let other = other.display().to_string();
     for text in [
         full.clone(),
         format!("{full}/drive_c/x.exe"),
         format!("~{rest}"),
         format!("$HOME{rest}"),
-        format!("${{HOME}}{rest}"),
-        "prefixes/old-game".to_owned(),
-        "./prefixes/old-game/drive_c".to_owned(),
-        "ls prefixes//old-game".to_owned(),
-        "~/link/x".to_owned(),
-        "ls $HOME/link".to_owned(),
-        "ls ${HOME}/link".to_owned(),
-        // Where these lead can't be known.
-        "/mnt/$DISK/prefixes/old-game".to_owned(),
-        "$HOMES/prefixes/old-game".to_owned(),
-        "D:\\wineo\\prefixes\\old-game".to_owned(),
+        format!("${{HOME}}{rest}/drive_c"),
         format!("Z:{}", windows(&full)),
         format!("z:{full}"),
-        format!("Z:{}", windows(&full).to_uppercase()),
-        format!("z:{}\\drive_c", windows(&full).to_uppercase()),
-        format!("--prefix={full}"),
-        format!("WINEPREFIX=~{rest} wine x.exe; true"),
-        format!("rm -r \"$HOME\"{rest}"),
-        format!(
-            "{}//prefixes//old-game",
-            f.root.join(".local/share/wineo").display()
-        ),
-        format!("cp {full}. Then"),
-        "$XDG_DATA_HOME/wineo/prefixes/old-game".to_owned(),
-        link.display().to_string(),
-        format!("--dir={}/drive_c", link.display()),
-        format!("{}/../old-game", full),
+        format!("Z:{}\\DRIVE_C\\X.EXE", windows(&full).to_uppercase()),
+        "~/link".to_owned(),
+        // Missing, and still inside.
+        "~/link/drive_c/gone".to_owned(),
+        "$HOME/link/gone".to_owned(),
     ] {
-        let quoted = toml_edit::Value::from(text.as_str());
-        f.native(
-            "game",
-            &format!("[targets.game]\nexe = '/x'\nargs = [{quoted}]\n"),
-        );
+        says(&f, &text);
         assert_eq!(f.found(), Vec::<String>::new(), "{text}");
     }
     for text in [
-        format!("{full}-2"),
-        format!("{full}.bak"),
-        format!("{full}2"),
-        format!("{full}_x/y"),
-        "/mnt/prefixes/old-game".to_owned(),
-        "myprefixes/old-game".to_owned(),
+        other.clone(),
         "~/other/prefixes/old-game".to_owned(),
         "$HOME/other/prefixes/old-game".to_owned(),
         "${HOME}/other/prefixes/old-game".to_owned(),
-        "old-game".to_owned(),
-        full.to_uppercase(),
-        "Z:\\mnt\\prefixes\\old-game".to_owned(),
+        format!("Z:{}", windows(&other)),
+        format!("z:{}", windows(&other).to_uppercase()),
         f.paths.default_prefix_root().display().to_string(),
         "~".to_owned(),
+        "$HOME".to_owned(),
         "/".to_owned(),
     ] {
-        let quoted = toml_edit::Value::from(text.as_str());
-        f.native(
-            "game",
-            &format!("[targets.game]\nexe = '/x'\nargs = [{quoted}]\n"),
-        );
+        says(&f, &text);
         assert_eq!(f.found(), ["old-game"], "{text}");
     }
 }
 
 #[test]
-fn a_name_with_a_space_is_found_as_a_shell_writes_it() {
+fn a_windows_path_that_is_there_names_no_other_prefix() {
     let f = Fixture::new();
-    f.prefix("old game");
-    for command in [
-        "ls ~/.local/share/wineo/prefixes/old\\ game",
-        "ls ~/.local/share/wineo/prefixes/'old game'/x",
-        "ls \"$HOME/.local/share/wineo/prefixes/old game\"",
+    f.prefix("steam");
+    let used = f.prefix("game");
+    let steam = used.join("drive_c/Program Files (x86)/Steam");
+    fs::create_dir_all(&steam).unwrap();
+    fs::write(steam.join("steam.exe"), "").unwrap();
+    let config = wine_config(&used.display().to_string());
+    let target = |exe: &str| {
+        let exe = toml_edit::Value::from(exe);
+        f.config("game", &format!("{config}[targets.game]\nexe = {exe}\n"));
+    };
+    target("C:\\Program Files (x86)\\Steam\\steam.exe");
+    assert_eq!(f.found(), ["steam"]);
+    // What isn't there can't be told from a command.
+    target("C:\\Program Files (x86)\\Steam\\steam.exe -x");
+    assert_eq!(f.found(), Vec::<String>::new());
+}
+
+/// Anything else names it by its folder's name, whatever is around that.
+#[test]
+fn a_name_anywhere_in_other_text_counts() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    for text in [
+        "old-game",
+        "OLD-GAME",
+        "ls /gone/old-game",
+        "/gone/old-game/x",
+        "ls $BASE/old-game; true",
+        "x.exe %BASE%\\old-game\\x",
+        "ls $(cat place)/old-game",
+        "ls /mnt/*/{other,old-game}/x",
+        "cd /somewhere && ls old-game.",
+        "--prefix=old-game,other",
+        "--x=D:\\Old-Game",
+        "WINEPREFIX=~/x/old-game wine x.exe",
+        "file:///home/x/old%2Dgame/y",
+        "https://x.example/?a=%6Fld-game",
+        "ls old\\-game",
+        "ls \"old\"-'game'",
+        "ls 'x'\"/old-game\"",
+        "line\nold-game\nline",
+        "old-game...",
+        "(old-game)",
     ] {
-        let command = command.replace(
-            ".local/share/wineo/prefixes",
-            f.paths
-                .default_prefix_root()
-                .strip_prefix(&f.root)
-                .unwrap()
-                .to_str()
-                .unwrap(),
-        );
-        f.native(
-            "game",
-            &format!(
-                "[hooks]\nbefore = {}\n",
-                toml_edit::Value::from(command.as_str())
-            ),
-        );
-        assert_eq!(f.found(), Vec::<String>::new(), "{command}");
+        says(&f, text);
+        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
     }
+    for text in [
+        "ls old-game-2",
+        "ls my-old-game",
+        "ls old-game.bak",
+        "ls old-game2 old_game old-gam",
+        "ls old-game_x",
+        "ls x.old-game",
+        "ls old%20game %zz %",
+        "old game",
+    ] {
+        says(&f, text);
+        assert_eq!(f.found(), ["old-game"], "{text}");
+    }
+}
+
+#[test]
+fn a_folder_and_a_name_in_different_places_count() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let root = f.paths.default_prefix_root();
+    let root = root.display();
+    f.native(
+        "game",
+        &format!("[env]\nBASE = '{root}'\n[hooks]\nbefore = 'cd $BASE; ls old-game'\n"),
+    );
+    assert_eq!(f.found(), Vec::<String>::new());
+    f.native(
+        "game",
+        &format!("[targets.game]\nexe = '/x'\nargs = ['-C', '{root}', 'old-game']\n"),
+    );
+    assert_eq!(f.found(), Vec::<String>::new());
+    // The folder alone is no use of any one in it.
+    says(&f, &format!("ls {root}/other"));
+    assert_eq!(f.found(), ["old-game"]);
+}
+
+#[test]
+fn a_name_with_more_than_letters_is_found_as_a_shell_writes_it() {
+    for (name, texts) in [
+        (
+            "Old Game",
+            &[
+                "ls old\\ game",
+                "ls 'old game'/x",
+                "ls old%20game",
+                "old game",
+            ][..],
+        ),
+        (
+            "bob's game",
+            &[
+                "ls 'bob'\\''s game'/x",
+                "ls bob\\'s\\ game",
+                "ls \"bob's game\"",
+                "ls 'bob'\"'\"'s game'",
+                "echo it's; ls bob\\'s\\ game",
+            ],
+        ),
+        ("(old) game", &["ls '(old) game'", "ls \\(old\\)\\ game"]),
+        ("game (1)", &["ls 'game (1)'x", "ls game\\ \\(1\\)/x"]),
+        ("v1. game", &["ls 'v1. game'"]),
+        ("end.", &["ls end.", "ls end./x"]),
+        ("\u{e9}t\u{e9}", &["ls \u{c9}T\u{c9}", "ls %C3%A9t%c3%a9"]),
+        ("!!", &["ls '!!'"]),
+    ] {
+        let f = Fixture::new();
+        f.prefix(name);
+        f.prefix("other");
+        for text in texts {
+            says(&f, text);
+            assert_eq!(f.found(), ["other"], "{name}: {text}");
+        }
+        for text in [
+            "ls game",
+            "ls old",
+            "ls bob",
+            "ls gamer (1)",
+            "ls (old) games",
+        ] {
+            says(&f, text);
+            assert_eq!(f.found().len(), 2, "{name}: {text}");
+        }
+    }
+}
+
+/// A folder in two paths with the prefix folder's own name once made the
+/// search read past the end of what it had.
+#[test]
+fn a_portable_folder_inside_one_called_prefixes_is_searched_whole() {
+    let f = Fixture::at(Some("prefixes/usb"));
+    f.prefix("old-game");
+    f.prefix("prefixes");
+    f.prefix("usb");
+    let root = f.paths.default_prefix_root().display().to_string();
+    says(&f, &root);
+    assert_eq!(f.found(), ["old-game", "prefixes", "usb"]);
+    // What follows still counts.
+    says(&f, &format!("cd {root}; cd {root}/; ls old-game"));
+    assert_eq!(f.found(), Vec::<String>::new());
+    says(&f, "ls /prefixes/prefixes/prefixes old-game");
+    assert_eq!(f.found(), ["usb"]);
+}
+
+#[test]
+fn many_names_in_a_long_text_are_found_in_one_pass() {
+    let names: Vec<String> = (0..2000).map(|index| format!("game-{index}")).collect();
+    let words = Names::new(names.iter().map(String::as_str));
+    let text = format!("{} game-7", "a/prefixes/b 'c' %20 ".repeat(40_000));
+    let start = std::time::Instant::now();
+    let mut found = words.find(&text);
+    found.dedup();
+    assert_eq!(found, [7]);
+    // Looking for each on its own takes minutes in a debug build.
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
 
 #[test]
@@ -475,7 +583,7 @@ fn a_file_beside_the_configs_blocks_only_what_it_names() {
         ("game.toml.bak", format!("not toml [\n{toml}")),
         ("not valid.toml", toml.clone()),
         ("set-aside/game.toml", toml.clone()),
-        // Around it, by its real path.
+        // By where its own prefix leads, which has no name in it.
         (
             "game.toml~",
             wine_config(&link.join("inner").display().to_string()),
@@ -493,6 +601,10 @@ fn a_file_beside_the_configs_blocks_only_what_it_names() {
     let text = wine_config(&around.parent().unwrap().display().to_string());
     fs::write(dir.join("game.toml.bak"), text).unwrap();
     assert_eq!(f.found(), Vec::<String>::new());
+    // Any mention will do, also in a comment.
+    fs::write(dir.join("notes.txt"), "# was old-game's\n").unwrap();
+    fs::remove_file(dir.join("game.toml.bak")).unwrap();
+    assert_eq!(f.found(), ["other"]);
 }
 
 #[test]
@@ -995,190 +1107,6 @@ fn says(f: &Fixture, text: &str) {
 }
 
 #[test]
-fn a_name_after_something_unknown_counts() {
-    let f = Fixture::new();
-    f.prefix("old-game");
-    for text in [
-        "ls $BASE/old-game",
-        "ls \"${BASE}\"/old-game/x",
-        "ls $BASE/more/old-game",
-        "x.exe %BASE%\\old-game",
-        "ls $(cat place)/old-game",
-        "ls `cat place`/old-game",
-        "ls /mnt/*/prefixes/old-game",
-        "ls /mnt/dis?/prefixes/old-game",
-        "ls /mnt/{a,b}/prefixes/old-game",
-        "ls /mnt/{disk}/prefixes/old-game",
-        "ls /mnt/disk[12]/prefixes/old-game",
-    ] {
-        says(&f, text);
-        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
-    }
-    for text in [
-        "ls $BASE/old-game-2",
-        "echo $BASE old-game",
-        "ls /mnt/old-game",
-        "ls $HOME/old-game",
-    ] {
-        says(&f, text);
-        assert_eq!(f.found(), ["old-game"], "{text}");
-    }
-}
-
-#[test]
-fn text_naming_the_prefix_folder_and_a_name_anywhere_counts() {
-    let f = Fixture::new();
-    f.prefix("old-game");
-    let root = f.paths.default_prefix_root();
-    let link = f.root.join("link");
-    symlink(&root, &link).unwrap();
-    let (full, link) = (root.display(), link.display());
-    for text in [
-        format!("cd {full} && ls old-game"),
-        format!("ls {full}/{{other,old-game}}/x"),
-        format!("cd {full}/other; ls ../old-game"),
-        format!("for i in old-game; do ls {full}/$i; done"),
-        format!("cd {link} && ls old-game"),
-        format!("cd {full} && ls OLD-GAME"),
-        "cd ~/.local/share/wineo; cd prefixes; ls old-game".to_owned(),
-        "ls $XDG_DATA_HOME/wineo/prefixes/{other,old-game}".to_owned(),
-    ] {
-        says(&f, &text);
-        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
-    }
-    for text in [
-        format!("cd {full} && ls old-game-2 my-old-game"),
-        format!("cd {full}"),
-        "cd /mnt/prefixes && ls old-game".to_owned(),
-    ] {
-        says(&f, &text);
-        assert_eq!(f.found(), ["old-game"], "{text}");
-    }
-    // Whatever the prefix's own case is.
-    f.prefix("Other-Game");
-    says(&f, &format!("cd {full} && ls other-game"));
-    assert_eq!(f.found(), ["old-game"]);
-    fs::remove_dir_all(f.dir("Other-Game")).unwrap();
-    // A command's arguments are one text.
-    f.native(
-        "game",
-        &format!("[targets.game]\nexe = '/x'\nargs = ['-C', '{full}', 'old-game']\n"),
-    );
-    assert_eq!(f.found(), Vec::<String>::new());
-}
-
-#[test]
-fn the_way_to_the_prefix_folder_names_no_prefix() {
-    let f = Fixture::new();
-    // Each is also a folder on the way there, or the folder itself.
-    let root = f.paths.default_prefix_root();
-    let above = root
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_str()
-        .unwrap();
-    f.prefix(above);
-    f.prefix("prefixes");
-    says(&f, &format!("ls {0} {0}/", root.display()));
-    let mut expected = [above, "prefixes"];
-    expected.sort();
-    assert_eq!(f.found(), expected);
-    let text = format!("[defaults]\nprefix_root = '{}'\n", root.display());
-    fs::write(f.paths.global_config(), text).unwrap();
-    assert_eq!(f.found(), expected);
-}
-
-#[test]
-fn spaces_and_apostrophes_in_the_way_are_read() {
-    let f = Fixture::at(Some("My Bob's stick"));
-    f.prefix("old-game");
-    f.prefix("bob's game");
-    let root = f.paths.default_prefix_root().display().to_string();
-    let windows = root.replace('/', "\\").to_uppercase();
-    says(&f, &format!("x.exe \"Z:{windows}\\OLD-GAME\\x\""));
-    assert_eq!(f.found(), ["bob's game"]);
-    says(&f, &format!("x.exe \"Z:{windows}\\OLD-GAMES\""));
-    assert_eq!(f.found(), ["bob's game", "old-game"]);
-
-    let f = Fixture::new();
-    f.prefix("bob's game");
-    let root = f.paths.default_prefix_root().display().to_string();
-    for text in [
-        format!("ls '{root}/bob'\\''s game'/x"),
-        format!("ls {root}/bob\\'s\\ game"),
-        format!("ls \"{root}/bob's game\""),
-        format!("ls '{root}/bob'\"'\"'s game'"),
-    ] {
-        says(&f, &text);
-        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
-    }
-    // An apostrophe that isn't a quote.
-    f.prefix("old game");
-    says(&f, &format!("echo it's; ls {root}/old\\ game"));
-    assert_eq!(f.found(), ["bob's game"]);
-}
-
-#[test]
-fn a_drive_on_the_prefix_folder_is_followed_inside_an_argument() {
-    let f = Fixture::new();
-    f.prefix("old-game");
-    f.prefix("old game");
-    let used = f.prefix("game");
-    symlink(f.paths.default_prefix_root(), used.join("dosdevices/d:")).unwrap();
-    let config = wine_config(&used.display().to_string());
-    let both = ["old game", "old-game"];
-    for (argument, left) in [
-        ("--x=D:\\OLD-GAME\\x", &both[..1]),
-        ("-x d:/old-game", &both[..1]),
-        ("--x=\"D:\\old game\\x\" -y", &both[1..]),
-        ("D:\\old game", &both[1..]),
-        ("--x=D:\\other", &both[..]),
-        ("--x=E:\\old-game", &both[..]),
-        ("--x=AD:\\old-game", &both[..]),
-    ] {
-        let quoted = toml_edit::Value::from(argument);
-        f.config(
-            "game",
-            &format!("{config}[targets.game]\nexe = 'x.exe'\nargs = [{quoted}]\n"),
-        );
-        assert_eq!(f.found(), left, "{argument}");
-    }
-}
-
-#[test]
-fn a_windows_path_ends_where_its_quote_or_argument_does() {
-    let f = Fixture::new();
-    let old = f.prefix("old-game");
-    let used = f.prefix("game");
-    let deep = used.join("drive_c/a/b");
-    fs::create_dir_all(&deep).unwrap();
-    for name in ["games", "my games", "bob's games"] {
-        symlink(old.join("drive_c"), deep.join(name)).unwrap();
-    }
-    let config = wine_config(&used.display().to_string());
-    for (argument, named) in [
-        (r"--x=C:\a\b\games -y", true),
-        (r#"--x="C:\a\b\my games" -y"#, true),
-        (r"C:\a\b\bob's games", true),
-        (r"--x=C:\a\b\other -y", false),
-    ] {
-        let quoted = toml_edit::Value::from(argument);
-        f.config(
-            "game",
-            &format!(
-                "{config}[targets.game]
-exe = 'x.exe'
-args = [{quoted}]
-"
-            ),
-        );
-        assert_eq!(f.found().is_empty(), named, "{argument}");
-    }
-}
-
-#[test]
 fn a_windows_path_in_a_proton_prefix_is_read_in_its_pfx() {
     let f = Fixture::new();
     let old = f.prefix("old-game");
@@ -1228,7 +1156,7 @@ fn a_path_that_cant_be_looked_at_leaves_nothing_to_list() {
     f.prefix("old-game");
     let shut = f.root.join("shut");
     fs::create_dir_all(shut.join("inner")).unwrap();
-    says(&f, &format!("ls {}/inner", shut.display()));
+    says(&f, &format!("{}/inner", shut.display()));
     let denied = locked(&shut);
     let found = find(&f.paths, None);
     unlock(&shut);
@@ -1246,11 +1174,12 @@ fn a_used_prefix_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
     let f = Fixture::new();
     f.prefix("old-game");
     let missing = |path: &Path| {
+        let environment = "game".to_owned();
         assert_eq!(
             f.skipped(),
             Skipped {
                 path: path.to_owned(),
-                why: Why::Missing
+                why: Why::Unplugged { environment }
             }
         );
     };
@@ -1273,7 +1202,7 @@ fn a_used_prefix_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
     missing(&near);
     // An empty mount point is no prefix either.
     fs::create_dir(&near).unwrap();
-    f.unreadable(&near);
+    missing(&near);
     make_prefix(&near);
     assert_eq!(f.found(), ["old-game"]);
     fs::remove_dir_all(&near).unwrap();
@@ -1304,7 +1233,15 @@ fn a_trashed_prefix_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
     trash::remove(&f.paths, "game", false).unwrap();
     assert_eq!(f.found(), ["old-game"]);
     fs::rename(&disk, &away).unwrap();
-    assert_eq!(f.skipped().path, disk.join("game"));
+    let id = trash::list(&f.paths).unwrap().remove(0).id;
+    let environment = "game".to_owned();
+    assert_eq!(
+        f.skipped(),
+        Skipped {
+            path: disk.join("game"),
+            why: Why::UnpluggedTrash { environment, id }
+        }
+    );
     empty(&f);
 
     // Never built, and never started.
@@ -1332,6 +1269,45 @@ fn a_trashed_prefix_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
     // Also with another prefix where it was.
     make_prefix(&disk.join("game"));
     assert!(f.skipped().path.starts_with(&kept));
+}
+
+/// The prefix folder was just listed, so a prefix that isn't in it is gone.
+#[test]
+fn a_used_prefix_deleted_by_hand_is_no_matter() {
+    let play = |f: &Fixture| {
+        let used = f.prefix("game");
+        f.wine("game", &used);
+        f.run("game", Some(&used), RunStatus::Exited);
+        let log = f.paths.stats_log("game");
+        fs::create_dir_all(log.parent().unwrap()).unwrap();
+        fs::write(log, "").unwrap();
+        used
+    };
+    for portable in [None, Some("usb")] {
+        let f = Fixture::at(portable);
+        f.prefix("old-game");
+        // Deleted, then removed.
+        fs::remove_dir_all(play(&f)).unwrap();
+        assert_eq!(f.found(), ["old-game"]);
+        trash::remove(&f.paths, "game", false).unwrap();
+        assert_eq!(f.found(), ["old-game"]);
+        fs::remove_dir_all(f.paths.trash_dir()).unwrap();
+        // Removed, then deleted.
+        let used = play(&f);
+        trash::remove(&f.paths, "game", false).unwrap();
+        fs::remove_dir_all(&used).unwrap();
+        assert_eq!(f.found(), ["old-game"]);
+        fs::remove_dir_all(f.paths.trash_dir()).unwrap();
+
+        // A mount point is still there, and so is a link to one.
+        let used = play(&f);
+        fs::remove_dir_all(&used).unwrap();
+        fs::create_dir(&used).unwrap();
+        assert_eq!(f.skipped().path, used);
+        fs::remove_dir(&used).unwrap();
+        symlink(f.root.join("unplugged"), &used).unwrap();
+        f.unreadable(&used);
+    }
 }
 
 /// Makes `path` a link to something missing.
@@ -1411,12 +1387,12 @@ fn a_dead_link_that_leads_into_a_prefix_counts() {
     let second = f.root.join("second");
     symlink(&link, &second).unwrap();
     for link in [link.clone(), second, link.join("more")] {
-        says(&f, &format!("ls {}", link.display()));
+        says(&f, &link.display().to_string());
         assert_eq!(f.found(), Vec::<String>::new());
     }
     let around = f.root.join("around");
     symlink(&around, &around).unwrap();
-    says(&f, &format!("ls {}", around.display()));
+    says(&f, &around.display().to_string());
     // It leads nowhere, and can't be looked at.
     f.unreadable(&around);
 }
@@ -1453,12 +1429,31 @@ fn a_link_to_more_than_configs_leaves_nothing_to_list() {
     symlink(&many, &link).unwrap();
     assert!(f.skipped().path.starts_with(&link));
     fs::remove_file(&link).unwrap();
-    let huge = f.paths.environments_dir().join("huge.bak");
-    fs::File::create(&huge)
-        .unwrap()
-        .set_len(MOST_BYTES + 1)
-        .unwrap();
+    fs::remove_dir(many.join("0")).unwrap();
+    symlink(&many, &link).unwrap();
+    // The link itself is one.
+    fs::remove_dir(many.join("1")).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    fs::remove_file(&link).unwrap();
+
+    let aside = |name: &str, length: u64| {
+        let path = f.paths.environments_dir().join(name);
+        fs::write(&path, " ".repeat(length as usize)).unwrap();
+        path
+    };
+    let huge = aside("huge.bak", MOST_IN_FILE);
+    assert_eq!(f.found(), ["old-game"]);
+    aside("huge.bak", MOST_IN_FILE + 1);
     f.unreadable(&huge);
+    // Together, over folders as well.
+    for index in 0..MOST_IN_ALL / MOST_IN_FILE {
+        aside(&format!("{index}.bak"), MOST_IN_FILE);
+    }
+    fs::remove_file(huge).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    fs::create_dir_all(f.paths.templates_dir()).unwrap();
+    fs::write(f.paths.templates_dir().join("one.bak"), "x").unwrap();
+    assert_eq!(f.skipped().why, Why::Unreadable);
 }
 
 #[test]
@@ -1557,11 +1552,37 @@ fn work_begun_in_another_root_uses_its_prefix() {
             assert_eq!(found.len(), 1);
             fs::rename(&kept, &old).unwrap();
         }
-        // Neither place it could be in is there.
+        // Both places it could be in are in the folder that was listed.
         fs::remove_dir_all(&old).unwrap();
-        let found = find(&portable, None);
-        assert_eq!(found.is_err(), include, "{found:?}");
+        assert_eq!(find(&portable, None).unwrap().len(), 1);
     }
+}
+
+#[test]
+fn work_begun_in_another_root_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
+    let host = Fixture::new();
+    let home = OsString::from(&host.root);
+    let portable = Paths::select(
+        move |key| (key == "HOME").then(|| home.clone()),
+        Some(&host.root.join("usb")),
+    )
+    .unwrap();
+    fs::create_dir_all(portable.environments_dir()).unwrap();
+    make_prefix(&portable.default_prefix_root().join("other"));
+    let used = host.root.join("disk/game");
+    make_prefix(&used);
+    host.wine("game", &used);
+    trash::set_trash_failpoint(Some("remove.after_manifest"));
+    trash::remove(&host.paths, "game", false).unwrap_err();
+    assert_eq!(find(&portable, None).unwrap().len(), 1);
+    fs::remove_dir_all(host.root.join("disk")).unwrap();
+    assert_eq!(
+        find(&portable, None),
+        Err(Skipped {
+            path: used,
+            why: Why::Unfinished
+        })
+    );
 }
 
 #[test]
