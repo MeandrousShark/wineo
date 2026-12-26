@@ -794,6 +794,42 @@ fn only_the_words_people_see_have_to_be_british() {
 }
 
 #[test]
+fn an_english_uk_copy_that_only_respells_passes() {
+    let english = "a = Behavior Canceled canceling cataloged cataloging catalogs centered \
+                   centering centers colors customize favorite Unfavorite finalizing flavor gray \
+                   humor labeled labeling license organize unrecognized CANCELED\n\
+                   b = { $n ->\n    [one] { $n } color\n   *[other] Run `wineo set color` for { $n } colors\n}\n\
+                   c = { \" \" }canceled\n\
+                   d = The import was cancelled, not the color\n";
+    let british = "a = Behaviour Cancelled cancelling catalogued cataloguing catalogues centred \
+                   centring centres colours customise favourite Unfavourite finalising flavour grey \
+                   humour labelled labelling licence organise unrecognised CANCELLED\n\
+                   b = { $n ->\n    [one] { $n } colour\n   *[other] Run `wineo set color` for { $n } colours\n}\n\
+                   c = { \" \" }cancelled\n\
+                   d = The import was cancelled, not the colour\n";
+    assert_eq!(british_problems(english, british), Vec::<String>::new());
+}
+
+#[test]
+fn an_english_uk_copy_fails_until_it_follows_its_english() {
+    let english = "a = Canceled. Try again.\n\
+                   b = { $n ->\n    [one] { $n } game canceled\n   *[other] { $n } games were canceled\n}\n\
+                   c = { $n ->\n    [0] Nothing canceled\n   *[other] { $n } canceled\n}\n\
+                   d = Run `wineo set color` for color\n\
+                   e = canceled\n";
+    let british = "a = Cancelled.\n\
+                   b = { $n ->\n    [one] { $n } game cancelled\n   *[other] { $n } games cancelled\n}\n\
+                   c = { $n ->\n   *[other] { $n } cancelled\n}\n\
+                   d = Run `wineo set colour` for colour\n\
+                   e = Cancelled\n";
+    let stale: Vec<String> = ["a", "b", "c", "d", "e"]
+        .iter()
+        .map(|id| format!("en-GB/gui.ftl: {id} differs from en-US by more than spelling"))
+        .collect();
+    assert_eq!(british_problems(english, british), stale);
+}
+
+#[test]
 fn every_shared_catalog_parses_and_matches_english() {
     assert_eq!(check::catalogs(SHARED), Vec::<String>::new());
 }
