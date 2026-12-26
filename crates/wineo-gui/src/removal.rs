@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Space, checkbox, column, container, mouse_area, row, text};
+use iced::widget::{Space, checkbox, column, container, mouse_area, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 #[cfg(test)]
@@ -11,12 +11,15 @@ use wineo_core::trash::{Entry, RemoveEvent};
 
 use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
-use crate::ui::{accent_base, secondary_button};
+use crate::ui::{self, ScrollStyle as _, accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
 
 const PREFIX_ID: &str = "remove-prefix";
 const CANCEL_ID: &str = "remove-cancel";
 const REMOVE_ID: &str = "remove-confirm";
+const BODY_ID: &str = "remove-body";
+/// Room the scrollbar floats in, clear of the text.
+const SCROLL_GUTTER: f32 = ui::SCROLLBAR_WIDTH + 6.0;
 pub(crate) const TOAST_WRAPPING: iced::widget::text::Wrapping =
     iced::widget::text::Wrapping::WordOrGlyph;
 
@@ -664,6 +667,9 @@ impl App {
             Err(error) => {
                 if let Some(dialog) = &mut self.removal {
                     dialog.error = Some(error);
+                    // The keyboard and a controller can't scroll, so bring
+                    // the reason into view for them.
+                    let show = iced::widget::operation::snap_to_end(iced::widget::Id::new(BODY_ID));
                     // Confirm canceled the measurement, so measure again for
                     // the dialog that stays open.
                     if dialog.size.is_none()
@@ -676,8 +682,9 @@ impl App {
                             path,
                             dialog.measure.clone(),
                         );
-                        return Task::batch([measure, self.reload_after_uses_change()]);
+                        return Task::batch([show, measure, self.reload_after_uses_change()]);
                     }
+                    return Task::batch([show, self.reload_after_uses_change()]);
                 }
             }
         }
@@ -815,7 +822,11 @@ impl App {
                 );
         }
         if let Some(error) = &dialog.error {
-            content = content.push(text(error.shown(&dialog.name)).color(palette.danger));
+            content = content.push(
+                text(error.shown(&dialog.name))
+                    .color(palette.danger)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            );
         }
         let moving = matches!(
             self.change,
@@ -871,7 +882,16 @@ impl App {
                 Message::ConfirmRemove,
             ));
         }
-        container(content.push(controls))
+        // A failure lists every cause, so it scrolls and the buttons stay in
+        // reach. 112 is what the dialog adds around it and a little margin.
+        let body = container(
+            scrollable(container(content).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
+                .id(iced::widget::Id::new(BODY_ID))
+                .wineo_style(palette)
+                .height(iced::Length::Shrink),
+        )
+        .max_height((self.window_size.height - 112.0).clamp(120.0, 480.0));
+        container(column![body, controls].spacing(16))
             .padding(24)
             .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
             .style(move |_| {

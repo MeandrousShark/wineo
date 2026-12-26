@@ -1024,3 +1024,141 @@ fn the_removal_dialog_in_each_state_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_long_reason_leaves_the_remove_buttons_in_the_window() {
+    let (_root, mut app) = fixture(true);
+    open(&mut app);
+    let _ = app.update(Message::ConfirmRemove);
+    let reason = vec!["a cause under a cause"; 60].join("\n");
+    let _ = app.update(Message::RemoveFinished(
+        app.change_generation,
+        Err(reason.as_str().into()),
+    ));
+    for size in [
+        iced::Size::new(500.0, 300.0),
+        iced::Size::new(1200.0, 800.0),
+    ] {
+        app.window_size = size;
+        for label in ["Cancel", "Remove"] {
+            let (_, button) = crate::layout_probe::text_and_box(app.remove_view(), size, label)
+                .unwrap_or_else(|| panic!("no {label} button at {size:?}"));
+            assert!(
+                button.height == crate::ui::BUTTON_HEIGHT
+                    && button.y >= 0.0
+                    && button.y + button.height <= size.height,
+                "{label} at {size:?}: {button:?}"
+            );
+        }
+    }
+}
+
+/// The smallest window the app allows.
+const SMALLEST: iced::Size = iced::Size::new(500.0, 300.0);
+
+#[test]
+fn the_prefix_path_shows_whole_in_the_smallest_window() {
+    for language in wineo_l10n::listed() {
+        wineo_l10n::with_language(language.tag, || {
+            let (_root, mut app) = fixture(true);
+            app.window_size = SMALLEST;
+            open(&mut app);
+            let prefix = app.paths.default_prefix_root().join("game");
+            let prefix = app.paths.shown(&prefix.to_string_lossy());
+            for size in [None, Some(Ok(12 << 30))] {
+                app.removal.as_mut().unwrap().size = size;
+                let shown = crate::layout_probe::shown(app.remove_view(), SMALLEST);
+                let path = shown
+                    .iter()
+                    .find(|text| text.text.starts_with(&prefix))
+                    .expect("the prefix path");
+                let probe = crate::layout_probe::probe(&mut app.remove_view(), SMALLEST);
+                let (viewport, _) = probe.scrollables[0];
+                assert!(
+                    crate::layout_probe::within(path.bounds, viewport),
+                    "{}: {path:?} in {viewport:?}",
+                    language.tag
+                );
+            }
+        });
+    }
+}
+
+/// Runs `task`'s widget operations on `laid`, as the runtime does once the
+/// view is rebuilt.
+fn operate(laid: &mut crate::layout_probe::Laid<'_, Message>, task: iced::Task<Message>) {
+    crate::test_tasks::each_action(task, |action| {
+        if let iced_runtime::Action::Widget(operation) = action {
+            laid.run(operation);
+        }
+    });
+}
+
+/// How far the remove dialog's body is scrolled in `laid`.
+fn scrolled(laid: &mut crate::layout_probe::Laid<'_, Message>) -> f32 {
+    use std::sync::{Arc, Mutex};
+
+    use iced::advanced::widget::{Id, Operation, operation::Scrollable};
+    struct Offset(Arc<Mutex<Option<f32>>>);
+    impl Operation for Offset {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            _bounds: iced::Rectangle,
+            _content_bounds: iced::Rectangle,
+            translation: iced::Vector,
+            _state: &mut dyn Scrollable,
+        ) {
+            if id == Some(&Id::new(BODY_ID)) {
+                *self.0.lock().unwrap() = Some(translation.y);
+            }
+        }
+    }
+    let found = Arc::default();
+    laid.run(Box::new(Offset(Arc::clone(&found))));
+    found.lock().unwrap().expect("the dialog's body")
+}
+
+#[test]
+fn a_failure_scrolls_to_its_reason_and_reopening_starts_at_the_top() {
+    use crate::layout_probe::{lay_out, relay_out};
+    let (_root, mut app) = fixture(true);
+    app.window_size = SMALLEST;
+    open(&mut app);
+    let _ = app.update(Message::ConfirmRemove);
+    let tree = lay_out(app.view(), SMALLEST).into_tree();
+
+    let reason = vec!["a cause under a cause"; 60].join("\n");
+    let task = app.update(Message::RemoveFinished(
+        app.change_generation,
+        Err(reason.as_str().into()),
+    ));
+    let mut laid = relay_out(app.view(), tree, SMALLEST);
+    operate(&mut laid, task);
+    let probe = crate::layout_probe::probe(&mut app.remove_view(), SMALLEST);
+    let (viewport, content) = probe.scrollables[0];
+    assert!(content.height > viewport.height, "{content:?}");
+    let end = content.height - viewport.height;
+    assert!(
+        (scrolled(&mut laid) - end).abs() < 0.5,
+        "not at the end, {end}"
+    );
+    let tree = laid.into_tree();
+
+    let _ = app.update(Message::CancelRemove);
+    // Shorter than the app allows, so even a fresh dialog has room to scroll.
+    app.window_size.height = 230.0;
+    let short = app.window_size;
+    let tree = relay_out(app.view(), tree, short).into_tree();
+    let task = app.update(Message::Remove("game".into()));
+    let mut laid = relay_out(app.view(), tree, short);
+    operate(&mut laid, task);
+    let probe = crate::layout_probe::probe(&mut app.remove_view(), short);
+    let (viewport, content) = probe.scrollables[0];
+    assert!(content.height > viewport.height, "{content:?}");
+    assert_eq!(scrolled(&mut laid), 0.0);
+}
