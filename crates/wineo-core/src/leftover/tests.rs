@@ -146,10 +146,12 @@ fn locked(path: &Path) -> bool {
     fs::File::open(path).is_err()
 }
 
+#[cfg(target_os = "linux")]
 fn pipe(at: &Path) {
     make_node(at, rustix::fs::FileType::Fifo);
 }
 
+#[cfg(target_os = "linux")]
 fn make_node(at: &Path, kind: rustix::fs::FileType) {
     let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
     rustix::fs::mknodat(rustix::fs::CWD, at, kind, mode, 0).unwrap();
@@ -1470,9 +1472,8 @@ fn a_dead_link_where_something_is_kept_leaves_nothing_to_list() {
         // Of the store's folder, not its records'.
         f.paths.epic_games_dir().parent().unwrap().to_owned(),
     ];
-    if desktop::supported(&f.paths).is_ok() {
-        links.push(f.paths.applications_dir());
-        links.push(f.paths.applications_dir().join("wineo-game-game.desktop"));
+    if let Some(dir) = desktop::applications_dir(&f.paths) {
+        links.extend([dir.clone(), dir.join("wineo-game-game.desktop")]);
     }
     for link in links {
         // What the last one made on the way is in the way of a folder's link.

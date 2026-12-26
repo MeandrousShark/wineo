@@ -613,19 +613,25 @@ fn leftover(f: &Fixture, name: &str) -> PathBuf {
     prefix
 }
 
+/// A path as a command has it. On a Mac wineo's own folder has a space.
+fn typed(shown: &str) -> String {
+    shown.replace(' ', "\\ ")
+}
+
 #[test]
 fn a_prefix_no_environment_uses_is_listed_with_its_commands_and_never_fixed() {
     let f = Fixture::new();
     f.environment("hades", "");
     let prefix = leftover(&f, "old-game");
     let shown = f.shown(&prefix);
+    let typed = typed(&shown);
     let output = f.run(&["validate", "--fix"]);
     assert_success(&output);
     assert_eq!(
         stdout(&output),
         format!(
             "{}\n  warning  no environment here uses the prefix {shown}\n\
-             \x20          Use it again: wineo import prefix {shown} -n old-game --adopt\n\
+             \x20          Use it again: wineo import prefix {typed} -n old-game --adopt\n\
              \x20          Move it to the trash: wineo rm --leftover old-game\n\n\
              1 warning.\n",
             f.shown(prefix.parent().unwrap())
@@ -670,6 +676,7 @@ fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
     let f = Fixture::new();
     f.environment("hades", "");
     let shown = f.shown(&leftover(&f, "old-game"));
+    let typed = typed(&shown);
     let problems = || -> Vec<serde_json::Value> {
         let output = f.run(&["validate", "--json"]);
         let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
@@ -686,7 +693,7 @@ fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
     assert_eq!(
         found[0]["message"],
         format!(
-            "no environment here uses the prefix {shown}\nUse it again: wineo import prefix {shown} -n old-game --adopt\nMove it to the trash: wineo rm --leftover old-game"
+            "no environment here uses the prefix {shown}\nUse it again: wineo import prefix {typed} -n old-game --adopt\nMove it to the trash: wineo rm --leftover old-game"
         )
     );
 

@@ -14,6 +14,11 @@ fn shown(f: &Fixture, name: &str) -> String {
     f.paths.contract(&f.prefix_dir(name)).unwrap()
 }
 
+/// `shown` as the commands have it. On a Mac wineo's own folder has a space.
+fn typed(f: &Fixture, name: &str) -> String {
+    shown(f, name).replace(' ', "\\ ")
+}
+
 /// A setup with a config folder and nothing in it.
 fn bare() -> Fixture {
     let f = Fixture::new();
@@ -25,13 +30,13 @@ fn bare() -> Fixture {
 fn one_leftover_has_both_commands() {
     let f = bare();
     f.prefix("old-game");
-    let path = shown(&f, "old-game");
+    let (path, typed) = (shown(&f, "old-game"), typed(&f, "old-game"));
     let problem = f.only(Code::PrefixUnowned);
     assert_eq!(
         problem.message.to_string(),
         format!(
             "no environment here uses the prefix {path}\n\
-             Use it again: wineo import prefix {path} -n old-game --adopt\n\
+             Use it again: wineo import prefix {typed} -n old-game --adopt\n\
              Move it to the trash: wineo rm --leftover old-game"
         )
     );
@@ -48,15 +53,16 @@ fn several_leftovers_are_one_warning() {
     f.prefix("b");
     fs::create_dir_all(f.art_dir("b")).unwrap();
     let (a, b) = (shown(&f, "a"), shown(&f, "b"));
+    let (typed_a, typed_b) = (typed(&f, "a"), typed(&f, "b"));
     assert_eq!(
         f.only(Code::PrefixUnowned).message.to_string(),
         format!(
             "no environment here uses these 2 prefixes:\n\
              {a}\n\
-             Use it again: wineo import prefix {a} -n a --adopt\n\
+             Use it again: wineo import prefix {typed_a} -n a --adopt\n\
              Move it to the trash: wineo rm --leftover a\n\
              {b}, whose config is missing\n\
-             Use it again: wineo import prefix {b} -n b --adopt"
+             Use it again: wineo import prefix {typed_b} -n b --adopt"
         )
     );
 }
@@ -66,12 +72,12 @@ fn a_lost_config_offers_only_using_it_again() {
     let f = bare();
     f.prefix("old-game");
     fs::create_dir_all(f.paths.runtime_dir("old-game")).unwrap();
-    let path = shown(&f, "old-game");
+    let (path, typed) = (shown(&f, "old-game"), typed(&f, "old-game"));
     assert_eq!(
         f.only(Code::PrefixUnowned).message.to_string(),
         format!(
             "no environment here uses the prefix {path}, and its config is missing\n\
-             Use it again: wineo import prefix {path} -n old-game --adopt"
+             Use it again: wineo import prefix {typed} -n old-game --adopt"
         )
     );
 }
@@ -83,8 +89,7 @@ fn a_name_that_wont_do_is_left_for_the_import_to_ask() {
     f.prefix("taken");
     f.native("taken", "");
     let message = f.only(Code::PrefixUnowned).message.to_string();
-    let odd = shown(&f, "old game").replace(' ', "\\ ");
-    let taken = shown(&f, "taken");
+    let (odd, taken) = (typed(&f, "old game"), typed(&f, "taken"));
     for line in [
         format!("Use it again: wineo import prefix {odd} --adopt"),
         "Move it to the trash: wineo rm --leftover old\\ game".to_owned(),
@@ -286,18 +291,16 @@ fn leave_signs(f: &Fixture, name: &str) {
 
 fn signs_left(f: &Fixture, name: &str) -> bool {
     let library = fs::read_to_string(f.paths.library_file()).unwrap();
-    let mut left = vec![
+    let left = [
         f.paths.runtime_dir(name).exists(),
         f.stats_log(name).exists(),
         library.contains(&format!("[environments.{name}]")),
-    ];
-    #[cfg(target_os = "linux")]
-    left.push(
+        #[cfg(target_os = "linux")]
         f.paths
             .applications_dir()
             .join(format!("wineo-{name}-{name}.desktop"))
             .exists(),
-    );
+    ];
     assert!(left.iter().all(|sign| *sign == left[0]), "{left:?}");
     left[0]
 }
@@ -444,15 +447,17 @@ core-import-no-drive = NO C { $path }
     let f = bare();
     let said = || crate::text::said_in(OWN, f.only(Code::PrefixUnowned).message);
     let (a, b) = (shown(&f, "a"), shown(&f, "b c"));
+    let (typed_a, typed_b) = (typed(&f, "a"), typed(&f, "b c"));
     f.prefix("a");
-    assert_eq!(said(), format!("ONE {a}\nAGAIN {a} AS -n a\nTRASH a"));
+    assert_eq!(said(), format!("ONE {a}\nAGAIN {typed_a} AS -n a\nTRASH a"));
     fs::create_dir_all(f.art_dir("a")).unwrap();
-    assert_eq!(said(), format!("LOST {a}\nAGAIN {a} AS -n a"));
+    assert_eq!(said(), format!("LOST {a}\nAGAIN {typed_a} AS -n a"));
     let odd = f.prefix("b c");
-    let escaped = b.replace(' ', "\\ ");
     assert_eq!(
         said(),
-        format!("2:\nITEM LOST {a}\nAGAIN {a} AS -n a\nITEM {b}\nAGAIN {escaped}\nTRASH b\\ c")
+        format!(
+            "2:\nITEM LOST {a}\nAGAIN {typed_a} AS -n a\nITEM {b}\nAGAIN {typed_b}\nTRASH b\\ c"
+        )
     );
     fs::remove_dir_all(odd.join("drive_c")).unwrap();
     assert!(said().contains(&format!("\nNOT NO C {b}\n")));
@@ -462,7 +467,7 @@ core-import-no-drive = NO C { $path }
 fn a_name_that_looks_like_an_option_is_kept_apart_from_them() {
     let f = bare();
     f.prefix("-foo");
-    let path = shown(&f, "-foo");
+    let path = typed(&f, "-foo");
     let message = || f.only(Code::PrefixUnowned).message.to_string();
     assert_eq!(
         message().lines().skip(1).collect::<Vec<_>>(),
