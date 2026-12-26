@@ -145,6 +145,24 @@ fn a_press_on_a_button_scrolled_away_only_scrolls_back_to_it() {
     }
 }
 
+/// Two presses before the first scrolled it back. The second was on what
+/// nobody saw as well, even if it's in view by its answer.
+#[test]
+fn a_second_press_waiting_doesnt_act_once_its_scrolled_back() {
+    use crate::panel_buttons::Presser;
+    for by in [Presser::Pad, Presser::Key] {
+        let mut window = short();
+        window.go(Spot::Settings);
+        wheel(&mut window, 2000.0);
+        let turn = window.app.on_panel.as_ref().unwrap().turn;
+        window.send(Message::PanelPress(turn, by, None, false));
+        assert!(inside(&mut window));
+        window.send(Message::PanelPress(turn, by, None, true));
+        assert!(window.app.settings.is_none(), "{by:?}");
+        assert_eq!(window.at(), Some(Spot::Settings));
+    }
+}
+
 #[test]
 fn stop_scrolled_away_isnt_asked_about_until_its_back() {
     let mut window = short();

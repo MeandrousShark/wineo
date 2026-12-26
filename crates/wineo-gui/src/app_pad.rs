@@ -125,7 +125,8 @@ impl Gate {
 }
 
 impl App {
-    /// The time the pad gate goes by.
+    /// The time the pad gate goes by, and with it what a controller's press
+    /// can turn into: "Sure?" and Force stop.
     pub(crate) fn pad_now(&self) -> Instant {
         #[cfg(test)]
         if let Some(now) = self.pad_clock {
@@ -169,6 +170,12 @@ impl App {
             || self.checkup_visible()
     }
 
+    /// The library isn't what's in front: something is over it, or another
+    /// section is there, whichever it is.
+    pub(crate) fn library_covered(&self) -> bool {
+        self.section != sidebar::Section::Library || self.library_overlay_open()
+    }
+
     /// The gate is open and nothing is closing.
     pub(crate) fn pad_gate_open(&self) -> bool {
         self.pad_gate.is_open() && !self.closing && !self.exiting && self.main_window.is_some()
@@ -177,9 +184,7 @@ impl App {
     /// Whether a pad press other than Back and Start acts: the Library,
     /// with the window really focused and nothing over it.
     pub(crate) fn pad_drives_library(&self) -> bool {
-        self.pad_gate_open()
-            && self.section == sidebar::Section::Library
-            && !self.library_overlay_open()
+        self.pad_gate_open() && !self.library_covered()
     }
 
     /// Closes the gate until the next real focus, since gilrs reads the pad

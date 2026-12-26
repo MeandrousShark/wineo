@@ -23,6 +23,7 @@ use crate::panel::PanelError;
 mod asking;
 mod over;
 mod returns;
+mod sections;
 mod seen;
 mod walk;
 
@@ -443,7 +444,7 @@ fn states() -> Vec<(&'static str, Change, Vec<Spot>)> {
             |app| {
                 running(app);
                 operation(app, OperationKind::Stop, false);
-                app.force_stop_at = Some(("alpha".into(), std::time::Instant::now()));
+                app.force_stop_at = Some(("alpha".into(), app.pad_now()));
             },
             vec![Notes, Stop, Log],
         ),

@@ -5,7 +5,7 @@ use std::time::Duration;
 use super::*;
 use crate::panel_buttons::SURE_FOR;
 
-fn starting(app: &mut App) {
+pub(super) fn starting(app: &mut App) {
     operation(app, OperationKind::Start, false);
 }
 
@@ -19,7 +19,7 @@ fn fixing(app: &mut App) {
 }
 
 /// Its own before hook runs, which Stop cancels.
-fn hooking(app: &mut App) {
+pub(super) fn hooking(app: &mut App) {
     edit(app, |card| {
         card.busy = true;
         card.busy_holder = Some(CoreOperation::Hook(Phase::Before));
@@ -28,10 +28,10 @@ fn hooking(app: &mut App) {
 }
 
 /// Its own Stop has gone on long enough to be forced.
-fn stuck(app: &mut App) {
+pub(super) fn stuck(app: &mut App) {
     running(app);
     operation(app, OperationKind::Stop, false);
-    app.force_stop_at = Some(("alpha".into(), Instant::now()));
+    app.force_stop_at = Some(("alpha".into(), app.pad_now()));
 }
 
 /// What a press changes: the operation, whether it's canceled, and whether
@@ -81,8 +81,9 @@ fn the_first_press_asks_and_the_second_does_it_once() {
         assert_ne!(after, before, "{spot:?}");
         assert!(!says_sure(&window), "{spot:?}");
         // What's there next is Force stop, and mashing never gets to it.
+        let now = window.app.pad_now();
         if let Some((_, at)) = &mut window.app.force_stop_at {
-            *at = Instant::now();
+            *at = now;
         }
         for _ in 0..4 {
             window.confirm();
@@ -135,7 +136,7 @@ fn a_second_press_counts_only_for_the_same_meaning() {
     assert!(window.app.operation.is_none());
 
     // Stop turned into Force stop between them, from the tray say.
-    window.app.force_stop_at = Some(("alpha".into(), Instant::now()));
+    window.app.force_stop_at = Some(("alpha".into(), window.app.pad_now()));
     operation(&mut window.app, OperationKind::Stop, false);
     window.confirm();
     assert_eq!(state(&window.app), (true, false, false));
@@ -288,5 +289,63 @@ fn sure_fits_and_moves_nothing_in_any_language() {
                 assert!(text.height < line + 0.5, "{language} {spot:?}: {sure}");
             }
         });
+    }
+}
+
+/// What each of these means changes between the press and its answer, on
+/// the same button. The press was for what it said then.
+#[test]
+fn a_press_doesnt_do_what_its_button_came_to_mean() {
+    let cancel = |app: &mut App| {
+        if let Some(change) = app.checkup_change() {
+            change.token.cancel();
+        }
+    };
+    let cases: [(&str, Change, Spot, Change); 4] = [
+        ("Stop to Force stop", running, Spot::Stop, stuck),
+        ("Cancel to Force stop", hooking, Spot::Stop, stuck),
+        (
+            "Stop to the after hook's question",
+            running,
+            Spot::Stop,
+            over::after_hook,
+        ),
+        ("Cancel to forcing it", fixing, Spot::CheckCancel, cancel),
+    ];
+    for (name, before, spot, after) in cases {
+        for armed in [false, true] {
+            for by_key in [false, true] {
+                let name = format!("{name}, armed {armed}, key {by_key}");
+                let mut window = window();
+                before(&mut window.app);
+                window.go(spot);
+                if armed {
+                    window.confirm();
+                    assert!(window.app.asks_sure(spot), "{name}");
+                }
+                window.waiting = Some(std::collections::VecDeque::new());
+                if by_key {
+                    window.key(Named::Enter);
+                } else {
+                    window.confirm();
+                }
+                after(&mut window.app);
+                let was = state(&window.app);
+                let answers = window.waiting.take().unwrap();
+                assert!(
+                    answers
+                        .iter()
+                        .any(|message| matches!(message, Message::PanelPress(..))),
+                    "{name}"
+                );
+                for message in answers {
+                    window.send(message);
+                }
+                assert_eq!(state(&window.app), was, "{name}");
+                assert!(window.app.hook_stop_confirm.is_none(), "{name}");
+                assert!(!window.app.asks_sure(spot), "{name}");
+                assert_eq!(window.at(), Some(spot), "{name}");
+            }
+        }
     }
 }

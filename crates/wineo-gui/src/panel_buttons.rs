@@ -20,7 +20,7 @@ use crate::checkup::{self, Scope};
 use crate::keys::Direction;
 use crate::library::Card;
 use crate::pad::{self, Input};
-use crate::{App, Message, panel, sidebar};
+use crate::{App, Message, panel, sidebar, zoom};
 
 /// Kept above and below a highlighted button, so scrolling to it leaves its
 /// ring and the badge on its corner whole.
@@ -363,7 +363,7 @@ impl App {
 
     /// The controller is on the panel's buttons, with nothing over them.
     pub(crate) fn on_panel_buttons(&self) -> bool {
-        self.on_panel.is_some() && !self.library_overlay_open()
+        self.on_panel.is_some() && !self.library_covered()
     }
 
     /// A direction held through the end would go on to move the library, so
@@ -434,12 +434,18 @@ impl App {
         {
             return Task::none();
         }
-        if text_focused {
+        // A page that opened meanwhile has the focus, and may have a field of
+        // its own.
+        let covered = self.library_covered();
+        if text_focused && !covered {
             self.leave_panel_buttons();
             return Task::none();
         }
         if let Some(state) = &mut self.on_panel {
             state.entering = false;
+        }
+        if covered {
+            return self.highlight(self.first_button());
         }
         unfocus().chain(self.highlight(self.first_button()))
     }
@@ -556,24 +562,38 @@ impl App {
             return Task::none();
         };
         let turn = state.turn;
+        let asks = state.at.and_then(|at| self.asks(at));
         iced::advanced::widget::operate(crate::library_menu::seek(id, |found| {
             Some(found.is_some_and(|found| found.in_view()))
         }))
-        .map(move |in_view| Message::PanelPress(turn, by, in_view))
+        .map(move |in_view| Message::PanelPress(turn, by, asks, in_view))
     }
 
-    /// The answer to `press_seen`. The wheel can scroll the button away, and
-    /// a press on what nobody sees only brings it back.
-    pub(crate) fn panel_pressed(&mut self, turn: u64, by: Presser, in_view: bool) -> Task<Message> {
-        if !self
-            .on_panel
-            .as_ref()
-            .is_some_and(|state| state.turn == turn)
-        {
+    /// The answer to `press_seen`, dropped if the button has come to mean
+    /// something else since. The wheel can scroll the button away, and a
+    /// press on what nobody sees only brings it back.
+    pub(crate) fn panel_pressed(
+        &mut self,
+        turn: u64,
+        by: Presser,
+        asks: Option<Asks>,
+        in_view: bool,
+    ) -> Task<Message> {
+        let same = self.on_panel.as_ref().is_some_and(|state| {
+            state.turn == turn && state.at.and_then(|at| self.asks(at)) == asks
+        });
+        if !same {
             return Task::none();
         }
+        if !in_view {
+            // Another press already waiting was on what nobody saw too.
+            let turn = self.next_turn();
+            if let Some(state) = &mut self.on_panel {
+                state.turn = turn;
+            }
+            return self.reveal_highlighted();
+        }
         match by {
-            _ if !in_view => self.reveal_highlighted(),
             Presser::Pad => self.confirm_highlighted(),
             Presser::Key => self.press_highlighted(),
         }
@@ -618,6 +638,9 @@ impl App {
     /// What's over the panel's buttons, if the controller can use it.
     fn cover(&self) -> Option<Cover> {
         let state = self.on_panel.as_ref()?;
+        if self.section != sidebar::Section::Library {
+            return None;
+        }
         if self.hook_stop_confirm.is_some() {
             let on_top = !self.close_prompt && self.notes.is_none();
             return on_top.then_some(Cover::Question);
@@ -751,9 +774,9 @@ impl App {
     /// highlighted one, Tab goes on from it, and any other leaves them and
     /// does what it does. None lets the key through.
     ///
-    /// A widget's own press comes before its key does, so the Enter that
-    /// closed a page arrives here once the highlight is back. It pressed
-    /// what it was for.
+    /// What a widget made of a key comes before the key does. By then a page
+    /// the key closed is gone, so a key a widget took ends nothing here. The
+    /// shortcuts taken over the library end it by what they send.
     pub(crate) fn panel_key(
         &mut self,
         message: &Message,
@@ -770,8 +793,11 @@ impl App {
             {
                 (key, *modifiers)
             }
-            Message::Key(key, ..) if !mouse_back && presses(key) => return None,
-            Message::Key(..) => {
+            Message::Key(..) if !mouse_back => return None,
+            Message::Key(..)
+            | Message::Section(_)
+            | Message::Undo
+            | Message::Zoom(zoom::Event::Key(_)) => {
                 self.leave_panel_buttons();
                 return None;
             }
@@ -833,6 +859,19 @@ impl App {
             || self.flow.as_ref().is_some_and(crate::flow::Page::busy)
     }
 
+    /// Whether the panel the controller was on isn't there to come back to.
+    /// With what someone does to leave it (`leave_panel_buttons`), that's all
+    /// that makes a press the library's again. Anything else over the panel
+    /// or in its place only waits, so a page or section this doesn't know of
+    /// can't turn a press into Play.
+    fn panel_gone(&self, name: &str) -> bool {
+        !self.pad_gate_open()
+            || !self.input.controller
+            || !self.panel_open
+            || self.selected.as_deref() != Some(name)
+            || (!self.library_covered() && !self.cards.iter().any(|card| card.name == name))
+    }
+
     /// Keeps the highlight true to the panel after every update: over with
     /// its game or its panel, and on no button once its own is gone or
     /// disabled.
@@ -840,15 +879,9 @@ impl App {
         let Some(state) = &self.on_panel else {
             return Task::none();
         };
-        let here = self.pad_gate_open()
-            && self.input.controller
-            && self.section == sidebar::Section::Library
-            && self
-                .panel_card()
-                .is_some_and(|card| card.name == state.name);
-        let covered = self.library_overlay_open();
+        let covered = self.library_covered();
         let clicked_shut = state.clicking.is_some() && state.covered && !covered;
-        if !here || clicked_shut || (covered && state.entering) {
+        if self.panel_gone(&state.name) || clicked_shut {
             self.leave_panel_buttons();
             return Task::none();
         }

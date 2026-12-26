@@ -401,7 +401,7 @@ impl App {
         let own_hook = (matches!(card.busy_holder, Some(CoreOperation::Hook(_)))
             || self.after_hook_active(card))
             && own_start;
-        self.force_stop_ready(card, Instant::now())
+        self.force_stop_ready(card, self.pad_now())
             || (self.after_hook_active(card) && !operation_busy)
             || self.own_stop_waiting_on_after(card)
             || own_hook
@@ -661,7 +661,7 @@ impl App {
         if self.after_hook_active(card) {
             return None;
         }
-        if self.force_stop_ready(card, Instant::now()) {
+        if self.force_stop_ready(card, self.pad_now()) {
             return Some(Asks::Force);
         }
         let own_start = self.operation.as_ref().filter(|operation| {
@@ -704,7 +704,7 @@ impl App {
         else {
             return Task::none();
         };
-        if self.force_stop_ready(card, Instant::now()) {
+        if self.force_stop_ready(card, self.pad_now()) {
             let name = card.name.clone();
             if let Some(operation) = &mut self.operation {
                 operation.cancelled = true;
@@ -786,7 +786,7 @@ impl App {
             installing: false,
             after_hook: false,
         });
-        let at = Instant::now() + FORCE_STOP_DELAY;
+        let at = self.pad_now() + FORCE_STOP_DELAY;
         self.force_stop_at = Some((name.clone(), at));
         self.clear_panel_messages(&name);
         Task::batch([
@@ -1218,7 +1218,7 @@ impl App {
                 );
             }
         }
-        let label = if self.force_stop_ready(card, Instant::now()) {
+        let label = if self.force_stop_ready(card, self.pad_now()) {
             tr!("panel-force-stop")
         } else {
             tr!("panel-stop")

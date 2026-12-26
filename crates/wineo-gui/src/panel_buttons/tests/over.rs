@@ -363,16 +363,21 @@ fn another_games_menu_ignores_the_controller() {
 /// The page came from elsewhere, so the highlight has no button to go back
 /// to.
 #[test]
-fn a_page_opening_before_the_highlight_lands_ends_it() {
+fn a_page_opening_before_the_highlight_lands_gives_it_back() {
     let mut window = window();
     let pushed = PadEvent::RightStick(PAD, Axis::Y, -1.0);
     let entering = window.app.update(Message::Pad(pushed));
     window.send(Message::OpenSettings);
-    assert!(window.app.on_panel.is_none());
+    let field = Id::new("settings-back");
+    window.run(iced::widget::operation::focus(field.clone()));
     window.run(entering);
+    // The page keeps the focus, and a field in it says nothing about the
+    // library.
+    assert_eq!(window.focused(), [field]);
+    assert_eq!(window.at(), None);
     window.tap(Raw::East);
     assert!(window.app.settings.is_none() && window.app.panel_open);
-    assert!(window.app.on_panel.is_none());
+    assert_eq!(window.at(), Some(Spot::Play));
 }
 
 /// Left and entered again before the first answer came, which said that no
@@ -397,7 +402,7 @@ fn an_answer_for_an_earlier_push_lands_nothing() {
     window.go(Spot::Art);
     let turn = window.app.on_panel.as_ref().unwrap().turn;
     window.go(Spot::Settings);
-    let press = Message::PanelPress(turn, crate::panel_buttons::Presser::Pad, true);
+    let press = Message::PanelPress(turn, crate::panel_buttons::Presser::Pad, None, true);
     window.send(press);
     assert!(!window.app.library_overlay_open());
 }

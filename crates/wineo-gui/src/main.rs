@@ -859,9 +859,14 @@ pub(crate) enum Message {
     /// The panel's highlighted button is somewhere new in what scrolls,
     /// tagged with its highlight.
     PanelPlace(u64, (f32, f32)),
-    /// The panel's highlighted button was pressed, by what, and whether it's
-    /// in view, tagged with its highlight.
-    PanelPress(u64, panel_buttons::Presser, bool),
+    /// The panel's highlighted button was pressed, by what, what it asked
+    /// about then, and whether it's in view, tagged with its highlight.
+    PanelPress(
+        u64,
+        panel_buttons::Presser,
+        Option<panel_buttons::Asks>,
+        bool,
+    ),
     /// The focused row or button of what's over the panel, which the
     /// controller's confirm chooses.
     PadChose(panel_buttons::Cover, Option<iced::widget::Id>),
@@ -2289,7 +2294,9 @@ impl App {
             }
             Message::PadPanel(turn, focused) => self.panel_entered(turn, focused),
             Message::PanelPlace(turn, place) => self.highlight_placed(turn, place),
-            Message::PanelPress(turn, by, in_view) => self.panel_pressed(turn, by, in_view),
+            Message::PanelPress(turn, by, asks, in_view) => {
+                self.panel_pressed(turn, by, asks, in_view)
+            }
             Message::PadChose(cover, id) => self.pad_chose(cover, id),
             Message::SureOver(generation) => {
                 // `sync_panel_buttons` does the rest.
@@ -2308,12 +2315,17 @@ impl App {
             }
             // `update_message` turns these into a `Key` or drops them.
             Message::KeyRepeat(..) | Message::MouseBack => Task::none(),
-            Message::KeyWithFocus(key, modifiers, status, focused) => self.handle_key(
-                key,
-                modifiers,
-                focused,
-                status == iced::event::Status::Captured,
-            ),
+            Message::KeyWithFocus(key, modifiers, status, focused) => {
+                let on_panel = self.on_panel_buttons();
+                let captured = status == iced::event::Status::Captured;
+                let task = self.handle_key(key, modifiers, focused, captured);
+                // A coverflow card can stand for the same game, so choosing
+                // one can leave the selection as it was.
+                if on_panel && self.panel_hidden_by_card() {
+                    self.leave_panel_buttons();
+                }
+                task
+            }
             Message::SearchFocusChanged(focused) => {
                 self.search_focused = focused;
                 Task::none()

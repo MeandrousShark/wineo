@@ -1140,7 +1140,7 @@ fn a_remap_names_the_printed_button_on_a_nintendo_pad_too() {
 /// Coverflow over sections a, b, and c of two games each, with b collapsed,
 /// a pad connected and the gate open, and the cursor on a-0 with its panel
 /// shut.
-fn coverflow_ready() -> (tempfile::TempDir, App) {
+pub(crate) fn coverflow_ready() -> (tempfile::TempDir, App) {
     let (home, mut app) = booted();
     app.group = wineo_core::library::GroupBy::Tag;
     let cards = ["a-0", "a-1", "b-0", "b-1", "c-0", "c-1"]

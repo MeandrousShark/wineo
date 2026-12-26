@@ -33,6 +33,20 @@ fn with_config(window: &mut Window) {
     std::fs::write(config, "schema_version = 1\nkind = 'native'\n").unwrap();
 }
 
+/// With everything Wine games have in the Actions menu.
+fn wine_game(window: &mut Window) {
+    let prefix = std::path::PathBuf::from("/games/alpha-prefix");
+    window.edit(|card| {
+        card.kind = Some(CardKind::Wine);
+        card.prefix = Some(prefix.clone());
+    });
+}
+
+fn fixing(window: &mut Window) {
+    let scope = Scope::Environment("alpha".into());
+    window.app.change = Some(checkup::Change::for_test(scope, true));
+}
+
 fn gog_game(window: &mut Window) {
     window.edit(|card| {
         card.kind = Some(CardKind::Wine);
@@ -170,6 +184,52 @@ fn opened() -> Vec<Opened> {
             &[Control("checkup-environment-alpha-back")],
         ),
         actions("Clone", |window| row(window, "action-menu-clone"), &[]),
+        from("The install log", fixing, Spot::CheckLog, &[Click("Back")]),
+        actions(
+            "Copy to portable",
+            |window| row(window, "action-menu-copy"),
+            &[Click("Back")],
+        ),
+        Opened {
+            before: with_config,
+            ..actions(
+                "Art from Actions",
+                |window| row(window, "action-menu-art"),
+                &[Click("Back")],
+            )
+        },
+        Opened {
+            before: gog_game,
+            ..actions(
+                "Version from Actions",
+                |window| row(window, "action-menu-version"),
+                &[Click("Back")],
+            )
+        },
+        Opened {
+            before: wine_game,
+            ..actions(
+                "Snapshots",
+                |window| row(window, "action-menu-snapshots"),
+                &[Click("Back")],
+            )
+        },
+        Opened {
+            before: wine_game,
+            ..actions(
+                "Run a program",
+                |window| row(window, "action-menu-run"),
+                &[Click("Back")],
+            )
+        },
+        Opened {
+            before: wine_game,
+            ..actions(
+                "Winetricks",
+                |window| row(window, "action-menu-winetricks"),
+                &[Click("Back")],
+            )
+        },
     ]
 }
 
@@ -180,7 +240,7 @@ impl Opened {
         window.go(self.spot);
         window.confirm();
         (self.on)(&mut window);
-        assert!(window.app.library_overlay_open(), "{}", self.name);
+        assert!(window.app.library_covered(), "{}", self.name);
         window
     }
 
@@ -188,23 +248,23 @@ impl Opened {
     /// that opened it, and only that one is pressed next.
     fn returns(&self, mut window: Window, how: &str) {
         let name = format!("{} closed by {how}", self.name);
-        assert!(!window.app.library_overlay_open(), "{name}: still open");
+        assert!(!window.app.library_covered(), "{name}: still open");
         assert_eq!(window.at(), Some(self.spot), "{name}");
         assert!(window.idle() && window.app.marked.is_empty(), "{name}");
         window.confirm();
         (self.on)(&mut window);
-        assert!(window.app.library_overlay_open(), "{name}: A");
+        assert!(window.app.library_covered(), "{name}: A");
         window.tap(Raw::East);
         assert_eq!(window.at(), Some(self.spot), "{name}: Back");
         window.key(Named::Enter);
-        assert!(window.app.library_overlay_open(), "{name}: Enter");
+        assert!(window.app.library_covered(), "{name}: Enter");
         assert!(window.app.operation.is_none() && window.app.steam_request.is_none());
     }
 
     /// Closed with the mouse, a press is the library's again.
     fn leaves(&self, mut window: Window, how: &str) {
         let name = format!("{} closed by {how}", self.name);
-        assert!(!window.app.library_overlay_open(), "{name}: still open");
+        assert!(!window.app.library_covered(), "{name}: still open");
         assert!(window.app.on_panel.is_none(), "{name}");
         let plays = window
             .app
@@ -212,7 +272,7 @@ impl Opened {
             .iter()
             .any(|button| button.spot == Spot::Play && button.enabled);
         window.confirm();
-        assert!(!window.app.library_overlay_open(), "{name}: A opens it");
+        assert!(!window.app.library_covered(), "{name}: A opens it");
         assert_eq!(window.app.operation.is_some(), plays, "{name}: A");
     }
 }
@@ -287,6 +347,20 @@ fn pages_give_the_highlight_back_unless_the_mouse_closed_them() {
 }
 
 #[test]
+fn what_actions_opens_gives_the_highlight_back_unless_the_mouse_closed_it() {
+    check(&[
+        "Copy to portable",
+        "Art from Actions",
+        "Version from Actions",
+    ]);
+}
+
+#[test]
+fn a_wine_games_pages_give_the_highlight_back_unless_the_mouse_closed_them() {
+    check(&["Snapshots", "Run a program", "Winetricks"]);
+}
+
+#[test]
 fn notes_and_questions_give_the_highlight_back_unless_the_mouse_closed_them() {
     check(&["Notes", "Remove", "The after hook's question"]);
 }
@@ -300,6 +374,7 @@ fn menus_give_the_highlight_back_unless_the_mouse_closed_them() {
 fn logs_and_downloads_give_the_highlight_back_unless_the_mouse_closed_them() {
     check(&[
         "Log",
+        "The install log",
         "Checkup",
         "Finish a GOG download",
         "Finish an Epic download",
