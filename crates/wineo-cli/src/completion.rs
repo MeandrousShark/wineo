@@ -10,6 +10,7 @@ use wineo_core::components::{Builds, Component};
 use wineo_core::config::GlobalConfig;
 use wineo_core::emulator::Emulator;
 use wineo_core::environment::{self, Environment};
+use wineo_core::leftover;
 use wineo_core::library::{self, Progress};
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
@@ -141,11 +142,24 @@ pub fn environments(current: &OsStr) -> Vec<CompletionCandidate> {
     if command == "winetricks" && !first_winetricks_value(args) {
         return Vec::new();
     }
+    if matches!(command, "rm" | "remove") && args.iter().any(|arg| arg == "--leftover") {
+        return leftovers(&paths, prefix);
+    }
     environment::names(&paths)
         .unwrap_or_default()
         .into_iter()
         .filter(|name| name.starts_with(prefix))
         .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// The prefixes no environment uses, by folder name.
+fn leftovers(paths: &Paths, prefix: &str) -> Vec<CompletionCandidate> {
+    leftover::find(paths, None)
+        .unwrap_or_default()
+        .iter()
+        .filter(|leftover| leftover.can_move() && leftover.name().starts_with(prefix))
+        .map(|leftover| CompletionCandidate::new(leftover.name()))
         .collect()
 }
 
