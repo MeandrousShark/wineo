@@ -695,9 +695,11 @@ fn a_prefix_used_through_a_real_bind_mount_is_not_listed() {
         fs::create_dir_all(config.parent().unwrap()).unwrap();
         let text = format!("kind = 'native'\n[env]\nX = '{}'\n", used.display());
         fs::write(config, text).unwrap();
+        // With the prefix's name in it, a path that isn't there counts too.
         let unmounted = stdout(&f.run(&["validate"]));
-        assert!(
+        assert_eq!(
             unmounted.contains("no environment here uses"),
+            source == prefix,
             "{unmounted}"
         );
         let output = crate::snapshot::wineo_with_bind_mount(
