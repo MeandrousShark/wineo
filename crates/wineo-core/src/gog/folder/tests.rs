@@ -586,6 +586,39 @@ fn forget_drops_an_install_whose_config_was_never_written() {
 }
 
 #[test]
+fn forget_keeps_an_install_whose_config_cant_be_looked_for() {
+    let (root, paths) = setup();
+    let folder = root.path().join("g");
+    fs::create_dir_all(&folder).unwrap();
+    save(&paths, &pending_install(&folder, "rimworld"));
+    let configs = paths.environments_dir();
+    fs::create_dir_all(configs.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink(root.path().join("unplugged"), &configs).unwrap();
+    assert!(forget(&paths, &folder, NEVER).is_err());
+    assert!(state_path(&paths, &folder).exists());
+    fs::remove_file(configs).unwrap();
+    assert!(forget(&paths, &folder, NEVER).unwrap());
+}
+
+#[test]
+fn a_portable_folder_forgets_no_deleted_game() {
+    let (root, paths) = setup();
+    let folder = root.path().join("g");
+    fs::create_dir_all(&folder).unwrap();
+    let mut state = game(&folder, Some("nobody"), 1);
+    state.stamp_filesystem(&folder).unwrap();
+    fs::remove_dir(&folder).unwrap();
+    save(&paths, &state);
+    let home = std::ffi::OsString::from(root.path());
+    let usb = root.path().join("usb");
+    let portable =
+        Paths::select(move |key| (key == "HOME").then(|| home.clone()), Some(&usb)).unwrap();
+    // No environment there has the name, which says nothing of the host's.
+    assert!(forget_deleted(&portable, &folder, &device_of, NEVER).is_err());
+    assert!(forget_deleted(&paths, &folder, &device_of, NEVER).unwrap());
+}
+
+#[test]
 fn forget_keeps_refusing_an_install_whose_config_exists() {
     let (root, paths) = setup();
     let folder = root.path().join("g");

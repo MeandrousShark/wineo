@@ -69,6 +69,27 @@ trash-unreadable = unreadable
 trash-unreadable-reason = { $reason }; see `wineo validate`
 trash-empty = Trash is empty
 
+## rm --leftover. $path is the prefix or a folder of snapshots, $name the name
+## it gets in the trash, and $id its trash entry's id.
+
+rm-leftover-review = Move a prefix no environment uses to trash
+rm-leftover-size = { "  " }size: { $size }
+# $when is how long ago, like "3 days ago".
+rm-leftover-changed = { "  " }last changed by Windows: { $when }
+rm-leftover-items = { "  " }in it that isn't Windows' own:
+rm-leftover-items-none = { "  " }in it that isn't Windows' own: didn't find anything
+rm-leftover-items-more = { "    " }{ $count } more (-v to list them)
+rm-leftover-name = { "  " }name in the trash: { $name }
+# $labels are names of snapshots.
+rm-leftover-snapshots = { "  " }snapshots that go along: { $labels } in { $path }
+rm-leftover-snapshots-stay = { "  " }snapshots that stay: { $path }
+rm-leftover-unchecked = wineo can't check whether other programs, other wineo folders, or your hooks and scripts use it.
+rm-leftover-needs-terminal = rm --leftover requires a terminal or --yes; nothing was moved
+rm-leftover-canceled = Canceled. Nothing was moved.
+rm-leftover-question = Move it to trash?
+rm-leftover-moving = Moving it to trash. A large prefix takes a while.
+rm-leftover-moved = Moved { $path } to trash { $id } as { $name }
+
 ## prune. $removed is when an entry was removed, as its manifest says.
 
 prune-age-form = age must be positive whole days, such as 30d

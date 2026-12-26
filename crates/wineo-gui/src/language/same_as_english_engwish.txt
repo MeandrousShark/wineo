@@ -154,6 +154,10 @@ remove-waiting-for-wine
 flows-no
 flows-yes
 flows-copy-to
+leftover-size
+leftover-items
+leftover-items-none
+leftover-snapshots-stay
 
 # frame.ftl
 tray-open
@@ -351,6 +355,8 @@ log-jump-to-end
 legendary-path
 legendary-no
 legendary-yes
+checkup-unowned-unusable
+checkup-use-again
 
 # settings.ftl
 settings-switch-gamemode

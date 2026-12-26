@@ -34,6 +34,7 @@
 #   installers/setup.exe            a fake installer the fake runner runs
 #   import/legacy-app/              a standalone fake prefix for Import prefix
 #   prefixes/adopt-me               a prefix with no environment, for New to adopt
+#   prefixes/leftover-*             three more, for Checkup's leftovers (below)
 #   host/                           a throwaway HOME for Add emulated games (below)
 #   hook-markers.log                not written here: the hook games append to it
 #                                   when launched (see Hooks below)
@@ -261,6 +262,41 @@ printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=wi
 printf 'WINE REGISTRY Version 2\n' >"$adopt_prefix/user.reg"
 printf 'WINE REGISTRY Version 2\n' >"$adopt_prefix/userdef.reg"
 ln -s ../drive_c "$adopt_prefix/dosdevices/c:"
+
+# Covers leftover prefixes in Checkup, "wineo validate", and "wineo rm
+# --leftover" (plan 0090), with adopt-me above as a fourth and nothing else.
+# Use again needs the "fake" runner picked.
+# - leftover-plain: Use again and Move to trash, with a save in it, last
+#   changed by Windows in 2025.
+# - leftover-lost: its playtime is still there, so its config is missing and
+#   it has only Use again.
+# - leftover-snapshots: its two snapshots go to the trash with it, under the
+#   name they were taken for, leftover-saga.
+leftover_prefix() {
+    local prefix=$root/prefixes/$1
+    mkdir -p "$prefix/dosdevices" "$prefix/drive_c/Games/$1/Saves"
+    printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n' \
+        >"$prefix/system.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/user.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/userdef.reg"
+    ln -s ../drive_c "$prefix/dosdevices/c:"
+    : >"$prefix/drive_c/Games/$1/game.exe"
+    printf 'level 3\n' >"$prefix/drive_c/Games/$1/Saves/one.sav"
+}
+leftover_prefix leftover-plain
+touch -t 202506011200 "$root/prefixes/leftover-plain/"{system,user,userdef}.reg
+leftover_prefix leftover-lost
+printf '{"started_at":"2026-10-01T18:00:00Z","ended_at":"2026-10-01T19:00:00Z"}\n' >"$root/stats/leftover-lost.jsonl"
+leftover_prefix leftover-snapshots
+for label in first-boss before-the-patch; do
+    snapshot=$root/prefixes/.wineo-snapshots/leftover-saga/$label
+    mkdir -p "$snapshot/prefix/drive_c"
+    printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' >"$snapshot/prefix/system.reg"
+    printf 'schema_version = 1\nprefix = "prefixes/leftover-snapshots"\nrunner = "fake"\narch = "win64"\n' \
+        >"$snapshot/config.toml"
+    printf '{"version":1,"environment":"leftover-saga","label":"%s","prefix":"prefixes/leftover-snapshots","layout":"Wine","created_at":"2026-10-01T18:00:00Z"}\n' \
+        "$label" >"$snapshot/manifest.json"
+done
 
 # Eight 600x900 posters (2:3), sized for coverflow, whose middle cover decodes
 # up to 960x1440. Each has its own color, a grid of straight lines and a

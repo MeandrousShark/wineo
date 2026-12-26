@@ -36,8 +36,8 @@ mod fingerprint;
 mod runner_copy;
 
 pub use config_text::register_native;
-use config_text::{config_text, stored_settings};
-pub(crate) use config_text::{native_config, write_config_once, write_native_config};
+use config_text::stored_settings;
+pub(crate) use config_text::{config_text, native_config, write_config_once, write_native_config};
 #[cfg(test)]
 pub(crate) use copy::{ARMED_DROPS, copy_tree_strict_reflink};
 pub(crate) use copy::{
@@ -298,6 +298,30 @@ pub(crate) fn holds_other_prefixes(root: &Path) -> bool {
         let child = entry.path();
         child.join("system.reg").is_file() || child.join("pfx/system.reg").is_file()
     })
+}
+
+/// Why no runner could adopt the prefix at `source`, from what the folder
+/// alone says. None when one could, which may still have to be installed, or
+/// be told the arch.
+pub(crate) fn unadoptable(source: &Path) -> Option<Message> {
+    let check = || -> Result<()> {
+        if holds_other_prefixes(source) {
+            fail!("core-import-holds-others", path = source);
+        }
+        let direct = is_prefix_shape(source);
+        let pfx = source.join("pfx");
+        if direct && is_prefix_shape(&pfx) {
+            return Ok(());
+        }
+        let proton = !direct && pfx.join("system.reg").is_file();
+        let wine_prefix = if proton { pfx.as_path() } else { source };
+        validate_prefix(wine_prefix)?;
+        if registry_arch(wine_prefix)? == Some(Arch::Win32) && proton {
+            fail!("core-import-proton-win32", path = wine_prefix);
+        }
+        Ok(())
+    };
+    check().err().map(|error| Message::of(&error))
 }
 
 pub(crate) fn root_layout_ambiguous(source: &Path) -> bool {

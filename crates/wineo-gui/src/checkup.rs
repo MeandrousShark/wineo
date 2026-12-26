@@ -1,10 +1,11 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{button, checkbox, column, row, scrollable, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
-use wineo_core::validate::{Area, Fix, Level, Problem, Report};
+use wineo_core::validate::{Area, Code, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::language::{self, Saying, tr};
@@ -13,6 +14,8 @@ use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
 use crate::ui::{ScrollStyle, secondary_button, section, section_heading};
 use crate::{App, Message, checkup_work, focus_button, spinner};
+
+mod leftovers;
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Scope {
@@ -41,6 +44,8 @@ enum Group {
     Global,
     /// `library.toml` as a whole, not one environment's entry.
     Library,
+    /// The prefix folder, for the prefixes nothing uses.
+    Prefixes,
     Template(String),
     Environment(String),
     Leftover(String),
@@ -57,6 +62,8 @@ impl Group {
             Self::Leftover(name.clone())
         } else if problem.area == Area::Library {
             Self::Library
+        } else if matches!(problem.code, Code::PrefixUnowned | Code::PrefixScanSkipped) {
+            Self::Prefixes
         } else {
             Self::Global
         }
@@ -78,6 +85,7 @@ impl Group {
         match self {
             Self::Global => shown(paths.global_config()),
             Self::Library => shown(paths.library_file()),
+            Self::Prefixes => shown(paths.default_prefix_root()),
             Self::Template(name) => shown(paths.templates_dir().join(format!("{name}.toml"))),
             Self::Environment(name) | Self::Leftover(name) => name.clone(),
             Self::Panel => String::new(),
@@ -178,6 +186,8 @@ pub(crate) struct Results {
     showing: bool,
     report: Option<Report>,
     checked: Vec<Fix>,
+    /// What the user unticked, which only a check they ask for forgets.
+    unticked: Vec<Fix>,
     error: Option<Saying>,
     outcome: Option<Outcome>,
     clear_outcome_on_accept: bool,
@@ -190,10 +200,12 @@ impl Results {
         self.checking = false;
         if self.clear_outcome_on_accept {
             self.outcome = None;
+            self.unticked.clear();
         }
         match report {
             Ok(report) => {
                 self.checked = report.fixes();
+                self.checked.retain(|fix| !self.unticked.contains(fix));
                 self.report = Some(report);
                 self.error = None;
             }
@@ -238,6 +250,10 @@ pub(crate) enum Event {
     ReviewRecovery(Scope, Fix),
     ConfirmRecovery(Scope),
     DismissRecovery(Scope),
+    /// Imports the prefix no environment uses at this path.
+    UseAgain(PathBuf),
+    /// Asks about moving that one to the trash.
+    MoveLeftover(PathBuf),
     Back(Scope),
     Cancel,
     Progress(u64, Saying),
@@ -339,8 +355,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     .is_some_and(|report| report.fixes().contains(&fix))
             {
                 results.checked.retain(|chosen| chosen != &fix);
+                results.unticked.retain(|left| left != &fix);
                 if checked {
                     results.checked.push(fix);
+                } else {
+                    results.unticked.push(fix);
                 }
             }
             Task::none()
@@ -431,6 +450,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
+        Event::UseAgain(path) => app.use_leftover_again(&path),
+        Event::MoveLeftover(path) => match app.page_leftover(&path).cloned() {
+            Some(leftover) => app.open_leftover(&leftover),
+            None => Task::none(),
+        },
         Event::ConfirmRecovery(scope) => {
             if app.management_busy() || app.close_prompt {
                 return Task::none();
@@ -637,6 +661,20 @@ impl App {
         checkup_work::check(scope, results.generation, self.paths.clone())
     }
 
+    /// Checks the page again after something it lists changed. One nobody
+    /// looks at is checked when it's opened, unless it still has an answer.
+    pub(crate) fn recheck_page(&mut self) -> Task<Message> {
+        let stale = self
+            .checkups
+            .get(&Scope::Global)
+            .is_some_and(|results| results.report.is_some() || results.checking);
+        if stale || self.section == crate::sidebar::Section::Checkup {
+            self.check(Scope::Global, false)
+        } else {
+            Task::none()
+        }
+    }
+
     pub(crate) fn refresh_feature_checkups(&mut self) -> Task<Message> {
         let mut scopes: Vec<_> = self
             .checkups
@@ -839,6 +877,7 @@ impl App {
                     if !running && problem.fix.is_some() {
                         ids.push(scope.id(&format!("fix-{index}")));
                     }
+                    ids.extend(self.leftover_controls_of(scope, index, problem));
                 }
             }
         }
@@ -936,6 +975,10 @@ impl App {
                     };
                 }
                 for (index, problem) in problems {
+                    if !problem.unowned.is_empty() {
+                        issue_rows = issue_rows.push(self.leftovers_view(&scope, index, problem));
+                        continue;
+                    }
                     let (marker, color) = match problem.level {
                         Level::Error => ("x", palette.danger),
                         Level::Warning => ("!", palette.warning),
@@ -1292,6 +1335,9 @@ pub(crate) fn fix_label(fix: &Fix) -> String {
             owner = owner.as_str(),
             folder = folder.display().to_string()
         ),
+        Fix::RemoveGogFiles { path, .. } => {
+            tr!("checkup-fix-gog-files", path = path.display().to_string())
+        }
         Fix::RenameDeprecatedKeys(config) => match config {
             Config::Global => tr!("checkup-fix-rename-global"),
             Config::Environment(name) => {

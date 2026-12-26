@@ -43,6 +43,7 @@ fn problem(code: Code, fix: Option<Fix>) -> Problem {
     Problem {
         environment: Some("game".into()),
         template: None,
+        unowned: Vec::new(),
         stray: None,
         area: code.area(),
         level: code.level(),
@@ -953,6 +954,33 @@ fn library_wide_problems_get_a_library_toml_heading_after_the_global_config() {
 }
 
 #[test]
+fn prefixes_nothing_uses_are_under_the_prefix_folder_with_nothing_to_pick() {
+    let (_root, app) = fixture();
+    let root = app.paths.default_prefix_root();
+    let prefix = root.join("old-game");
+    std::fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    std::fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    let heading = app.paths.contract(&root).unwrap();
+    let under = |app: &App| {
+        grouped(app)
+            .into_iter()
+            .find(|(found, _)| *found == heading)
+            .map(|(_, codes)| codes)
+    };
+    assert_eq!(under(&app), Some(vec![Code::PrefixUnowned]));
+    let report = crate::checkup_work::check_report(&app.paths, &Scope::Global).unwrap();
+    let problem = report
+        .problems
+        .iter()
+        .find(|problem| problem.code == Code::PrefixUnowned)
+        .unwrap();
+    assert_eq!(problem.fix, None);
+
+    std::fs::write(app.paths.environments_dir().join("bad.toml"), "[").unwrap();
+    assert_eq!(under(&app), Some(vec![Code::PrefixScanSkipped]));
+}
+
+#[test]
 fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environment() {
     let (_root, app) = fixture();
     std::fs::write(
@@ -1047,6 +1075,10 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
         Fix::ReleaseGogFolder {
             folder: "/tmp/gog".into(),
             owner: "game".into(),
+        },
+        Fix::RemoveGogFiles {
+            key: "key".into(),
+            path: "/tmp/gog.json".into(),
         },
         Fix::RenameDeprecatedKeys(Config::Global),
         Fix::RenameDeprecatedKeys(Config::Environment("game".into())),

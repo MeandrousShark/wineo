@@ -69,6 +69,27 @@ trash-unreadable = unweadabwe
 trash-unreadable-reason = { $reason }; see `wineo validate`
 trash-empty = Twash is empty :3
 
+## rm --leftover. $path is the prefix or a folder of snapshots, $name the name
+## it gets in the trash, and $id its trash entry's id.
+
+rm-leftover-review = Move a pwefix no enviwonment uses to twash
+rm-leftover-size = { "  " }size: { $size }
+# $when is how long ago, like "3 days ago".
+rm-leftover-changed = { "  " }wast changed by Windows: { $when }
+rm-leftover-items = { "  " }in it that isn't Windows' own:
+rm-leftover-items-none = { "  " }in it that isn't Windows' own: didn't find anything
+rm-leftover-items-more = { "    " }{ $count } mowe (-v to wist them)
+rm-leftover-name = { "  " }name in the twash: { $name }
+# $labels are names of snapshots.
+rm-leftover-snapshots = { "  " }snapshots that go awong: { $labels } in { $path }
+rm-leftover-snapshots-stay = { "  " }snapshots that stay: { $path }
+rm-leftover-unchecked = wineo can't check whether other pwogwams, other wineo fowders, or your hooks and scwipts use it.
+rm-leftover-needs-terminal = rm --leftover wequiwes a tewminal or --yes; nothing was moved
+rm-leftover-canceled = Cancewed. Nothing was moved.
+rm-leftover-question = Move it to twash?
+rm-leftover-moving = Moving it to twash. A wawge pwefix takes a whiwe.
+rm-leftover-moved = Moved { $path } to twash { $id } as { $name }
+
 ## prune. $removed is when an entry was removed, as its manifest says.
 
 prune-age-form = age must be positive whole days, such as 30d

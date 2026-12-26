@@ -7,34 +7,31 @@ use std::path::Path;
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 
+use crate::cancel::Token;
 use crate::config::{self, GlobalConfig};
 use crate::desktop;
 use crate::environment::{self, Environment};
+use crate::error::{Error, Work};
 use crate::gog::folder::{self, FolderError};
-use crate::operation::{Locks, Operation};
+use crate::operation::{Guard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::prefix;
 use crate::runtime::Runtime;
 use crate::text::{Message, Say, fail, list, text};
 
-use super::identity::{create_storage, delete_owned, identity, parent, sync};
+use super::identity::{create_storage, delete_owned, identity, parent, require, sync};
 use super::manifest::write_manifest;
 use super::markers::{finish_marker, retire_marker, start_marker};
 use super::payload::{make_payload, move_out};
 use super::{
-    Entry, Intent, Kind, Manifest, Payload, Phase, VERSION, entry_dir, failpoint, info, stored,
+    Entry, Identity, Intent, Kind, Manifest, Payload, Phase, VERSION, entry_dir, failpoint, info,
+    stored,
 };
 
 /// Moves owned data into a unique entry. A failure after publication leaves a
 /// `removing` record for explicit rollback; it never falls back to deletion.
 pub fn remove(paths: &Paths, name: &str, include_prefix: bool) -> Result<Entry> {
-    remove_with(
-        paths,
-        name,
-        include_prefix,
-        &crate::cancel::Token::new(),
-        |_| {},
-    )
+    remove_with(paths, name, include_prefix, &Token::new(), |_| {})
 }
 
 /// What a removal is doing, for a frontend's status line.
@@ -42,7 +39,11 @@ pub fn remove(paths: &Paths, name: &str, include_prefix: bool) -> Result<Entry> 
 pub enum RemoveEvent {
     /// Wine is still up after a moment. The token can still cancel.
     Waiting,
-    /// Data starts moving. The token is no longer checked.
+    /// Everything is read before it moves, which can take minutes. The token
+    /// can still cancel. Only for a prefix that had no environment.
+    Reading,
+    /// Data is moved, after it's read unless `Reading` came first. The token
+    /// is no longer checked.
     Moving,
 }
 
@@ -50,7 +51,7 @@ pub fn remove_with(
     paths: &Paths,
     name: &str,
     include_prefix: bool,
-    token: &crate::cancel::Token,
+    token: &Token,
     events: impl FnMut(RemoveEvent),
 ) -> Result<Entry> {
     remove_with_force(paths, name, include_prefix, false, token, events)
@@ -63,7 +64,61 @@ pub fn remove_with_force(
     name: &str,
     include_prefix: bool,
     force: bool,
-    token: &crate::cancel::Token,
+    token: &Token,
+    events: impl FnMut(RemoveEvent),
+) -> Result<Entry> {
+    remove_from(paths, name, include_prefix, force, None, token, events)
+}
+
+/// What a caller that already holds an environment's locks knows about it.
+pub(crate) struct Held<'a> {
+    /// Exclusive, for the environment's name and its prefix.
+    pub(crate) guard: Guard,
+    /// The only folder that may be moved as its prefix.
+    pub(crate) prefix: Identity,
+    /// Asked at each of these, whether it can go on.
+    pub(crate) check: &'a mut dyn FnMut(Before) -> Result<()>,
+}
+
+/// Where a removal asks its caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Before {
+    /// Before waiting for Wine to end.
+    Waiting,
+    /// Before reading everything that goes along, which can take minutes.
+    Reading,
+    /// Once everything was read. Nothing has moved yet, and all of it does
+    /// after this.
+    Moving,
+}
+
+pub(crate) fn not_canceled(token: &Token) -> Result<()> {
+    if token.is_canceled() {
+        return Err(Error::Canceled(Work::Removing).into());
+    }
+    Ok(())
+}
+
+/// `remove_with` for an environment whose locks are `held` since before it
+/// had a config, so nothing gets to its prefix in between. The prefix goes
+/// along, and only if it's still that one.
+pub(crate) fn remove_held(
+    paths: &Paths,
+    name: &str,
+    held: Held<'_>,
+    token: &Token,
+    events: impl FnMut(RemoveEvent),
+) -> Result<Entry> {
+    remove_from(paths, name, true, false, Some(held), token, events)
+}
+
+fn remove_from(
+    paths: &Paths,
+    name: &str,
+    include_prefix: bool,
+    force: bool,
+    held: Option<Held<'_>>,
+    token: &Token,
     mut events: impl FnMut(RemoveEvent),
 ) -> Result<Entry> {
     Environment::ensure_exists(paths, name)?;
@@ -74,11 +129,25 @@ pub fn remove_with_force(
         .filter(|prefix| paths.check_prefix(prefix).is_ok());
     let initial_resolved = initial_prefix.as_deref().map(paths::resolve);
     let locks = Locks::new(paths);
-    let _operation = locks.acquire(
-        Operation::Remove,
-        name,
-        &initial_prefix.as_deref().into_iter().collect::<Vec<_>>(),
-    )?;
+    let (_operation, expected, mut check) = match held {
+        Some(Held {
+            mut guard,
+            prefix,
+            check,
+        }) => {
+            guard.relabel(Operation::Remove)?;
+            (guard, Some(prefix), Some(check))
+        }
+        None => {
+            let prefixes: Vec<&Path> = initial_prefix.as_deref().into_iter().collect();
+            let guard = locks.acquire(Operation::Remove, name, &prefixes)?;
+            (guard, None, None)
+        }
+    };
+    let mut ask = |before| check.as_mut().map_or(Ok(()), |check| check(before));
+    // Only a held one can still be stopped once it's being read.
+    let never = Token::new();
+    let reading = if expected.is_some() { token } else { &never };
     // GOG games live in the host library, so a portable environment of the
     // same name never owns one.
     let gog = if paths.portable_root().is_none() {
@@ -162,6 +231,13 @@ pub fn remove_with_force(
         }
     }
     let prefix_present = prefix_path.as_deref().map(identity).transpose()?.flatten();
+    if let Some(expected) = expected {
+        let prefix = prefix_path.as_deref();
+        require(
+            prefix.say(|| text!("core-trash-remove-prefix-unknown", name))?,
+            expected,
+        )?;
+    }
     if include_prefix && let (Some(prefix_path), Some(_)) = (&prefix_path, prefix_present) {
         if !prefix::holds_prefix(prefix_path) {
             fail!("core-trash-remove-not-prefix", path = prefix_path, name);
@@ -186,15 +262,20 @@ pub fn remove_with_force(
         environment::check_nesting(paths, name, prefix_path)?;
         let global =
             GlobalConfig::load_or_default(paths)?.note_with(|warning| warnings.push(warning));
+        ask(Before::Waiting)?;
         current
             .as_ref()
             .unwrap()
             .wait_idle_for_remove(paths, &global, token, || events(RemoveEvent::Waiting))?;
     }
-    if token.is_canceled() {
-        return Err(crate::error::Error::Canceled(crate::error::Work::Removing).into());
-    }
-    events(RemoveEvent::Moving);
+    ask(Before::Reading)?;
+    not_canceled(token)?;
+    let held = expected.is_some();
+    events(if held {
+        RemoveEvent::Reading
+    } else {
+        RemoveEvent::Moving
+    });
     // Released before the config goes, so a crash in between leaves an
     // environment whose folder has no owner, which claiming heals.
     for (lock, _) in &gog {
@@ -223,7 +304,7 @@ pub fn remove_with_force(
     let mut payloads = Vec::new();
     let config = paths.environment_config(name);
     let add = |payloads: &mut Vec<Payload>, kind, source: &Path, target: &Path| -> Result<()> {
-        if let Some(payload) = make_payload(paths, kind, source, target)? {
+        if let Some(payload) = make_payload(paths, kind, source, target, reading)? {
             payloads.push(payload);
         }
         Ok(())
@@ -255,6 +336,14 @@ pub fn remove_with_force(
             prefix_path,
             &container.join("prefix"),
         )?;
+        // The move takes only what's noted here, so this is the last look.
+        if let Some(expected) = expected
+            && !payloads
+                .iter()
+                .any(|payload| payload.kind == Kind::Prefix && expected.matches(payload.identity))
+        {
+            fail!("core-trash-identity-changed", path = prefix_path);
+        }
         if let Some(snapshots) = &snapshots
             && let Some(snapshot_meta) = identity(snapshots)?
         {
@@ -302,6 +391,10 @@ pub fn remove_with_force(
             .map(|(_, state)| state.folder.clone())
             .collect(),
     };
+    ask(Before::Moving)?;
+    if held {
+        events(RemoveEvent::Moving);
+    }
     start_marker(paths, &manifest, Intent::Remove)?;
     write_manifest(paths, &manifest)?;
     failpoint("remove.after_manifest")?;

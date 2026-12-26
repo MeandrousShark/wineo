@@ -42,6 +42,52 @@ the same `epic_id`, naming it, and the entry stays in the trash.
 After a plain `rm` it also lists the prefix and snapshots left in place,
 which pruning does not delete.
 
+## Removing a leftover prefix
+
+A prefix that a plain `rm` left behind can go to the trash later, once
+nothing uses it. `wineo validate` lists
+[prefixes no environment uses](validate.md#prefixes-no-environment-uses).
+
+```sh
+wineo rm --leftover old-game
+```
+
+The name is the folder's name in wineo's `prefixes` folder, never a path. For
+one that starts with a hyphen, use `wineo rm --leftover -- -old-game`.
+
+It shows the prefix's size, when Windows last changed it, and what's in it that
+isn't Windows' own, such as games and saves. Then it asks, and the default is
+no. `--yes` skips the question. With no terminal and no `--yes`, it shows the
+same and moves nothing.
+
+wineo can't check whether other programs, such as Heroic or Steam, other wineo
+folders, or your hooks and scripts use the prefix. If one did, restore it.
+
+It refuses, and changes nothing, when:
+
+- something in wineo uses the prefix, or its config is missing
+- a program is using it, even a shell whose working folder is inside
+- something is mounted in it, or another prefix is inside
+- there's something in it, or in snapshots that go along, that the trash can't
+  keep, such as a file you can't read or a pipe
+- you can't change the folder, as when root owns it after `sudo wine`
+
+Every file is read before anything moves, which can take minutes with a large
+prefix. Ctrl+C stops it until then. So does a program that starts using the
+prefix meanwhile.
+
+In the trash it's an ordinary entry, so `wineo restore` brings it back as an
+environment you can start, and pruning it frees the space. Snapshots taken of
+the prefix go along when they're in a folder of their own. The entry then has
+that folder's name, and otherwise the prefix's, with a number added when
+that name is taken.
+
+If it's stopped after the question, nothing is lost: the prefix may be an
+ordinary environment then, and the message gives the command that finishes the
+move.
+
+## Listing and restoring
+
 `wineo trash` (or `wineo trash list`) shows each ID, name, how long ago it was
 removed, and whether the prefix was included. An empty trash prints `Trash is
 empty` on stderr, leaving stdout empty for scripts. An entry wineo can't
