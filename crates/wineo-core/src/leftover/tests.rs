@@ -1888,6 +1888,34 @@ fn an_empty_folder_around_a_missing_prefix_is_a_disk_that_isnt_there() {
     assert_eq!(f.found(), ["old-game"]);
 }
 
+/// The disk can be mounted right where the prefix is, too.
+#[test]
+fn an_empty_prefix_that_was_never_started_is_a_disk_that_isnt_there() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let disk = f.root.join("disk");
+    let used = disk.join("game");
+    fs::create_dir_all(&used).unwrap();
+    fs::write(disk.join("other"), "").unwrap();
+    f.wine("game", &used);
+    let environment = "game".to_owned();
+    let why = Why::Unplugged { environment };
+    assert_eq!(
+        f.skipped(),
+        Skipped {
+            path: used.clone(),
+            why
+        }
+    );
+    // Something in it was put there without a disk.
+    fs::write(used.join("notes"), "").unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    // In wineo's own prefix folder it's only a prefix that isn't built yet.
+    fs::create_dir_all(f.dir("game")).unwrap();
+    f.wine("game", &f.dir("game"));
+    assert_eq!(f.found(), ["old-game"]);
+}
+
 #[test]
 fn a_trashed_prefix_that_was_there_has_to_be_found() {
     let f = Fixture::new();

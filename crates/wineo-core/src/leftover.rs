@@ -436,8 +436,8 @@ impl Search<'_> {
 
     /// A used prefix that isn't there can be on a disk that isn't mounted,
     /// with links into another. When the folder it goes in holds other things
-    /// and nothing says it was ever `built`, it just wasn't. An empty one can be
-    /// where a disk goes, as for `prefix::build_plan`.
+    /// and nothing says it was ever `built`, it just wasn't. An empty one, or an
+    /// empty prefix, can be where a disk goes, as for `prefix::build_plan`.
     fn missing_prefix(&mut self, dir: &Path, built: bool, why: Why) {
         if is_built(dir) {
             return;
@@ -450,7 +450,8 @@ impl Search<'_> {
             return;
         }
         let unplugged = fs::read_dir(parent).is_err()
-            || prefix::is_empty_dir(parent) && !around.is_in(&self.root);
+            || prefix::is_empty_dir(parent) && !around.is_in(&self.root)
+            || prefix::is_empty_dir(dir) && !Place::of(dir).is_in(&self.root);
         if built || unplugged {
             self.skip(dir, why);
         }
