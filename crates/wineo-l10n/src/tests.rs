@@ -41,16 +41,14 @@ fn a_posix_locale_becomes_a_tag() {
         .map(|language| language.tag)
     };
     // The system step itself matches, rather than leaving it to the last.
-    assert_eq!(system(&[("LANG", "en_GB.UTF-8@euro")]), Some("en-US"));
+    assert_eq!(system(&[("LANG", "en_GB.UTF-8@euro")]), Some("en-GB"));
     assert_eq!(system(&[("LANG", "de_DE.UTF-8")]), None);
-    // Nothing ships in German, so only the region-less fallback to English
-    // shows the conversion; `en_GB.UTF-8` must reach `en-US` through it.
     assert_eq!(resolved(&[("LANG", "de_DE.UTF-8")], None), "en-US");
     assert_eq!(
         resolved(&[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "en_GB")], None),
-        "en-US"
+        "en-GB"
     );
-    assert_eq!(resolved(&[("LANG", "en_GB.UTF-8@euro")], None), "en-US");
+    assert_eq!(resolved(&[("LANG", "en_GB.UTF-8@euro")], None), "en-GB");
     assert_eq!(
         resolved(
             &[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "en-x-pirate")],
@@ -121,16 +119,35 @@ fn the_language_list_comes_before_the_locale() {
 }
 
 #[test]
-fn british_english_gets_us_english() {
-    assert_eq!(
-        matching("en-GB").map(|language| language.tag),
-        Some("en-US")
-    );
-    assert_eq!(matching("en").map(|language| language.tag), Some("en-US"));
-    assert_eq!(
-        matching("EN-us").map(|language| language.tag),
-        Some("en-US")
-    );
+fn a_country_that_spells_the_british_way_gets_english_uk() {
+    let got = |tag| matching(tag).map(|language| language.tag);
+    for tag in [
+        "en-GB",
+        "en-gb",
+        "en-Latn-GB",
+        "en-CA",
+        "en-IE",
+        "en-AU",
+        "en-NZ",
+        "en-ZA",
+        "en-IN",
+    ] {
+        assert_eq!(got(tag), Some("en-GB"), "{tag}");
+    }
+    for tag in ["en", "en-US", "EN-us", "en-Latn", "en-SG", "en-PH"] {
+        assert_eq!(got(tag), Some("en-US"), "{tag}");
+    }
+    // Another language in one of those countries isn't English.
+    assert_eq!(got("cy-GB"), None);
+    assert_eq!(got("fr-CA"), None);
+
+    for locale in ["en_GB.UTF-8", "en_CA.UTF-8", "en_IE@euro"] {
+        assert_eq!(resolved(&[("LANG", locale)], None), "en-GB", "{locale}");
+    }
+    // A saved choice wins over the computer's.
+    let british = [("LANG", "en_GB.UTF-8")];
+    assert_eq!(resolved(&british, Some("en-US")), "en-US");
+    assert_eq!(resolved(&[("LANG", "en_US.UTF-8")], Some("en-AU")), "en-GB");
 }
 
 #[test]
@@ -223,11 +240,11 @@ fn underscores_and_spaces_make_a_tag_malformed() {
     // The system's POSIX names still convert.
     assert_eq!(
         resolved(&[("LANG", "de_DE"), ("LANGUAGE", "en_GB")], None),
-        "en-US"
+        "en-GB"
     );
     assert_eq!(
         negotiate::system(&|name: &str| (name == "LANG").then(|| "en_GB".to_owned())),
-        Some(EN_US)
+        find("en-GB")
     );
 }
 
@@ -259,6 +276,7 @@ fn only_real_languages_are_listed() {
         listed,
         [
             ("en-US", "English"),
+            ("en-GB", "English (UK)"),
             ("en-x-pirate", "English (Pirate)"),
             ("en-x-bard", "English (Shakespearean)"),
             ("en-x-engwish", "English (Engwish)")
@@ -646,6 +664,133 @@ fn shared_helpers_speak_engwish() {
         assert_eq!(shared::size(1536 * 1024), "1.5 MiB");
         assert_eq!((shared::yes(), shared::no()), ("yes".into(), "no".into()));
     });
+}
+
+#[test]
+fn english_uk_puts_the_day_first() {
+    let now = ts("2026-12-26T20:00:00Z");
+    let day = |date: &str| shared::day_label(now, ts(date), &TimeZone::UTC);
+    with_language("en-GB", || {
+        let months = [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ];
+        for (month, name) in (1..).zip(months) {
+            assert_eq!(
+                day(&format!("2026-{month:02}-04T09:00:00Z")),
+                format!("4 {name}")
+            );
+        }
+        // The rest is read from American English.
+        assert_eq!(day("2026-12-25T09:00:00Z"), "yesterday");
+    });
+}
+
+#[test]
+fn english_uk_ends_a_sentence_as_american_english_does() {
+    with_language("en-GB", || {
+        for text in ["a", "a?", "a!", "a >w<", "a :3"] {
+            assert_eq!(stopped(text), format!("{text}."));
+        }
+        assert_eq!(stopped("a."), "a.");
+    });
+}
+
+/// What the check says of English (UK) alone, beside `english`.
+fn british_problems(english: &'static str, british: &'static str) -> Vec<String> {
+    let catalogs = [
+        Catalog {
+            tag: "en-US",
+            file: "en-US/gui.ftl",
+            source: english,
+        },
+        Catalog {
+            tag: "en-GB",
+            file: "en-GB/gui.ftl",
+            source: british,
+        },
+    ];
+    check::catalogs(&catalogs)
+        .into_iter()
+        .filter(|problem| problem.starts_with("en-GB"))
+        .collect()
+}
+
+#[test]
+fn english_uk_may_leave_out_only_what_reads_the_same() {
+    let english = "a = Add to favorites\nb = Unfavorite\nc = Colors\nd = Plain\n\
+                   e = Behavior\nf = Center\ng = Gray\nh = License\ni = Organize\n\
+                   j = Customize\nk = Labeled\nl = Unrecognized\nm = Finalizing\n\
+                   n = Flavor\no = Catalog\np = Humor\nq = Canceling\n";
+    let missing: Vec<String> = british_problems(english, "");
+    let named: Vec<&str> = missing
+        .iter()
+        .filter_map(|problem| problem.strip_prefix("en-GB: ")?.split(' ').next())
+        .collect();
+    assert_eq!(
+        named,
+        [
+            "a", "b", "c", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"
+        ],
+        "{missing:#?}"
+    );
+    assert_eq!(missing[0], "en-GB: a is missing, and en-US has favorites");
+}
+
+#[test]
+fn english_uk_needs_its_own_date() {
+    let without: Vec<Catalog> = SHARED
+        .iter()
+        .filter(|catalog| catalog.tag != "en-GB")
+        .copied()
+        .collect();
+    assert_eq!(
+        check::catalogs(&without),
+        ["en-GB: day-date is missing, and has to differ"]
+    );
+}
+
+#[test]
+fn an_english_uk_message_differs_and_has_no_american_spelling_in_any_form() {
+    let english = "a = { $n ->\n    [one] Canceled.\n   *[other] { $n } canceled\n}\n\
+                   b = Plain\n";
+    assert_eq!(
+        british_problems(
+            english,
+            "a = { $n ->\n    [one] Cancelled.\n   *[other] { $n } canceled\n}\n\
+             b = Plain\ngone = Gone\n",
+        ),
+        [
+            "en-GB: gone isn't in en-US",
+            "en-GB/gui.ftl: a still has canceled",
+            "en-GB/gui.ftl: b is the same as en-US; leave it out",
+        ]
+    );
+}
+
+#[test]
+fn one_form_of_an_english_uk_message_may_be_all_that_differs() {
+    let english = "a = { $n ->\n    [one] Canceled.\n   *[other] { $n } left\n}\n";
+    let british = "a = { $n ->\n    [one] Cancelled.\n   *[other] { $n } left\n}\n";
+    assert_eq!(british_problems(english, british), Vec::<String>::new());
+}
+
+#[test]
+fn only_the_words_people_see_have_to_be_british() {
+    // Ids, arguments, and what's typed in backticks, argument and all.
+    let typed = "color-a = { $color }\nb = Run `wineo set color`\n\
+                 c = Run `wineo { $favorite } color` now\n";
+    assert_eq!(british_problems(typed, ""), Vec::<String>::new());
+    // Words that only start like an American one.
+    let british = "d = A humorous one, licensed for licensing\ne = Catalog\n";
+    assert_eq!(
+        british_problems(british, "e = Catalogue\n"),
+        Vec::<String>::new()
+    );
+    // What follows the backticks is seen again.
+    assert_eq!(
+        british_problems("f = Run `wineo` in color\n", ""),
+        ["en-GB: f is missing, and en-US has color"]
+    );
 }
 
 #[test]

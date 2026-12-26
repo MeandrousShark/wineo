@@ -75,6 +75,7 @@ macro_rules! tr {
 /// The shared words' own catalogs, which every front end has.
 pub const SHARED: &[Catalog] = &[
     catalog!("en-US", "shared.ftl"),
+    catalog!("en-GB", "shared.ftl"),
     catalog!("en-x-pirate", "shared.ftl"),
     catalog!("en-x-bard", "shared.ftl"),
     catalog!("en-x-engwish", "shared.ftl"),
@@ -164,11 +165,13 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
 }
 
 /// `text`, worded in the active language, as a finished sentence for another
-/// to follow it. English counts only a full stop as an end, as it always has.
-/// The rest end in other marks too, and some in a face.
+/// to follow it. English, American or built on it, counts only a full stop as
+/// an end, as it always has. The rest end in other marks too, and some in a
+/// face.
 pub fn stopped(text: &str) -> String {
-    let ended = text.ends_with('.')
-        || (active() != EN_US && (text.ends_with(['?', '!']) || ends_in_a_face(text)));
+    let english = active() == EN_US || active().partial;
+    let ended =
+        text.ends_with('.') || (!english && (text.ends_with(['?', '!']) || ends_in_a_face(text)));
     format!("{text}{}", if ended { "" } else { "." })
 }
 

@@ -7,7 +7,7 @@ use fluent_syntax::ast::{
 };
 
 use crate::arguments::is_plural;
-use crate::languages::EN_US;
+use crate::languages::{EN_US, LANGUAGES};
 use crate::{Catalog, ends_in_a_face};
 
 /// Every message `tag` leaves word for word as `en-US` is in `listed`, an id a
@@ -94,6 +94,88 @@ pub(super) fn choices(catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// The starts of words British English spells another way, with or without
+/// `un` before them.
+const AMERICAN: [&str; 17] = [
+    "behavior",
+    "canceled",
+    "canceling",
+    "catalog",
+    "center",
+    "color",
+    "customiz",
+    "favorite",
+    "finaliz",
+    "flavor",
+    "gray",
+    "humor",
+    "labeled",
+    "labeling",
+    "license",
+    "organiz",
+    "recogniz",
+];
+
+/// Starts of words that begin like one of `AMERICAN` and are British already,
+/// each with why.
+const BRITISH_TOO: [(&str, &str); 4] = [
+    ("catalogu", "it's how British spells catalogue"),
+    ("humorous", "British drops the u here too"),
+    ("licensed", "only the noun is licence, not the verb"),
+    ("licensing", "only the noun is licence, not the verb"),
+];
+
+/// Messages a language built on `en-US` words for itself though no spelling in
+/// them differs. `day-date` puts the day before the month.
+const MUST_DIFFER: [&str; 1] = ["day-date"];
+
+/// A language built on `en-US` leaves out only what reads the same in it, so
+/// a message with an American spelling, or in `MUST_DIFFER`, needs its own.
+/// One it has isn't the same as `en-US`'s, and has no American spelling in any
+/// of its forms.
+pub(super) fn partial(catalogs: &[Catalog]) -> Vec<String> {
+    let english = values_of(catalogs, EN_US.tag);
+    let mut problems = Vec::new();
+    for language in LANGUAGES.iter().filter(|language| language.partial) {
+        let tag = language.tag;
+        let own = values_of(catalogs, tag);
+        for (id, (_, english)) in &english {
+            let Some((file, value)) = own.get(id) else {
+                if MUST_DIFFER.contains(id) {
+                    problems.push(format!("{tag}: {id} is missing, and has to differ"));
+                } else if let Some(word) = american(english) {
+                    problems.push(format!("{tag}: {id} is missing, and en-US has {word}"));
+                }
+                continue;
+            };
+            if value == english {
+                problems.push(format!("{file}: {id} is the same as en-US; leave it out"));
+            }
+            if let Some(word) = american(value) {
+                problems.push(format!("{file}: {id} still has {word}"));
+            }
+        }
+    }
+    problems
+}
+
+/// The first word `pattern` shows, in any form, that's spelled the American
+/// way. What's in backticks is typed, so it stays as it is.
+fn american(pattern: &Pattern<&str>) -> Option<String> {
+    // Joined first, since an argument inside backticks splits the text.
+    let shown = texts(pattern).join(" ");
+    let differs = |word: &str| {
+        AMERICAN.iter().any(|start| word.starts_with(start))
+            && !BRITISH_TOO.iter().any(|(start, _)| word.starts_with(start))
+    };
+    shown
+        .split('`')
+        .step_by(2)
+        .flat_map(|part| part.split(|c: char| !c.is_alphabetic()))
+        .map(str::to_lowercase)
+        .find(|word| differs(word) || word.strip_prefix("un").is_some_and(differs))
 }
 
 /// No translation puts a face, like `>w<`, or a joke, like `yay`, in a message

@@ -213,3 +213,34 @@ fn a_failed_launchs_log_is_english_in_engwish() {
     // Only the screen's is in Engwish.
     assert_ne!(worded[0], plain[0]);
 }
+
+/// English (UK) holds only what differs, so what core says on a British
+/// computer is that and American English together, and `--json` stays
+/// American.
+#[test]
+fn a_british_computer_reads_cores_words_in_british_spelling() {
+    let f = Fixture::new();
+    let library = f.config_dir().join("library.toml");
+    let broken = "[environments.game]\nhidden = true\nbroken = [\n";
+    let british = |args: &[&str]| {
+        fs::write(&library, broken).unwrap();
+        let mut command = f.wineo();
+        command
+            .env_remove("WINEO_LANGUAGE")
+            .env_remove("LANGUAGE")
+            .env_remove("LC_MESSAGES")
+            .env("LC_ALL", "en_GB.UTF-8")
+            .args(args);
+        let output = command.output().unwrap();
+        assert_success(&output);
+        stdout(&output)
+    };
+    f.environment("game", "");
+    let said = british(&["validate", "--fix"]);
+    assert!(
+        said.contains("recognised entry") && said.contains("Original saved as"),
+        "{said}"
+    );
+    let json = british(&["validate", "--fix", "--json"]);
+    assert!(json.contains("recognized entry"), "{json}");
+}
