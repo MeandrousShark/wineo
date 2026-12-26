@@ -642,6 +642,70 @@ fn letting_the_adapter_go_for_focus_leaves_the_tab_as_it_was() {
 }
 
 #[test]
+fn a_busy_adapter_moves_the_rows_to_the_pad_being_read() {
+    use crate::pad::adapter::{Report, State, port_info};
+    let port = PadId::Adapter(0);
+    let report = |app: &mut App, report| {
+        let _ = app.update(Message::Adapter(report));
+    };
+    let (_root, paths) = setup();
+    write_library(
+        &paths,
+        "schema_version = 1\n\n[input]\ngamecube_adapter = true\n",
+    );
+    let mut app = app_in(&paths);
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Connected(port, port_info(0))),
+    );
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Pressed(port, Raw::LeftBumper)),
+    );
+    let id = app.main_window.unwrap();
+    let _ = app.update(Message::Window(id, window::Event::Unfocused));
+    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+    let _ = app.update(Message::Window(id, window::Event::Focused));
+    let last_press = page(&app).last_press;
+
+    report(&mut app, Report::State(State::Busy));
+    assert_eq!(page(&app).pad_style, Style::Nintendo);
+    assert!(!tab_shows(&app, &paths, "C left").0);
+    // The last button stays: its port hasn't left.
+    assert_eq!(page(&app).last_press, last_press);
+}
+
+#[test]
+fn a_port_already_let_go_leaves_a_waiting_row_waiting() {
+    use crate::pad::adapter::{Report, port_info};
+    let port = PadId::Adapter(0);
+    let report = |app: &mut App, report| {
+        let _ = app.update(Message::Adapter(report));
+    };
+    let (_root, paths) = setup();
+    write_library(
+        &paths,
+        "schema_version = 1\n\n[input]\ngamecube_adapter = true\n",
+    );
+    let mut app = app_in(&paths);
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Connected(port, port_info(0))),
+    );
+    let id = app.main_window.unwrap();
+    let _ = app.update(Message::Window(id, window::Event::Unfocused));
+    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+    let _ = app.update(Message::Window(id, window::Event::Focused));
+
+    set(&mut app, Event::CaptureButton(PadAction::Favorite));
+    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+    assert_eq!(page(&app).capturing(), Some(PadAction::Favorite));
+    // A connected pad leaving still ends the wait.
+    leave(&mut app, PadId::Gilrs(0));
+    assert_eq!(page(&app).capturing(), None);
+}
+
+#[test]
 fn the_last_button_holds_while_the_tabs_switch_is_off() {
     let (_root, paths) = setup();
     let mut app = app_in(&paths);

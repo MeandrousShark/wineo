@@ -61,6 +61,14 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
     catalog!("en-US", "validate.ftl"),
+    catalog!("en-GB", "epic.ftl"),
+    catalog!("en-GB", "error.ftl"),
+    catalog!("en-GB", "gog.ftl"),
+    catalog!("en-GB", "gog-update.ftl"),
+    catalog!("en-GB", "library.ftl"),
+    catalog!("en-GB", "portable.ftl"),
+    catalog!("en-GB", "prefix.ftl"),
+    catalog!("en-GB", "validate.ftl"),
     catalog!("en-x-engwish", "app.ftl"),
     catalog!("en-x-engwish", "art.ftl"),
     catalog!("en-x-engwish", "build.ftl"),
@@ -291,7 +299,7 @@ enum Voice<'a> {
     /// Core's own, which always says something.
     English,
     /// A language's catalogs, where anything missing leaves the whole
-    /// message unsaid.
+    /// message unsaid, unless the language is built on English.
     In(&'a Language),
 }
 
@@ -341,7 +349,14 @@ impl Words {
             }
         }
         match voice {
-            Voice::In(language) => wineo_l10n::message_in(language, id, &values),
+            Voice::In(language) => wineo_l10n::message_in(language, id, &values).or_else(|| {
+                // The rest of such a language is this same English, so a
+                // message in two of them is no mix.
+                language
+                    .partial
+                    .then(|| ENGLISH.format(id, &values))
+                    .flatten()
+            }),
             Voice::English => Some(
                 ENGLISH
                     .format(id, &values)

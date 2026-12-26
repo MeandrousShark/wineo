@@ -1832,6 +1832,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
     let listed = [
         "Follow the system",
         "English",
+        "English (UK)",
         "English (Pirate)",
         "English (Shakespearean)",
         "English (Engwish)",
@@ -1843,6 +1844,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
         [
             "Follow the system",
             "English",
+            "English (UK)",
             "English (Pirate)",
             "English (Shakespearean)",
             "English (Engwish)",
@@ -1860,6 +1862,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
             [
                 "Follow yer system",
                 "English",
+                "English (UK)",
                 "English (Pirate)",
                 "English (Shakespearean)",
                 "English (Engwish)",
@@ -1962,7 +1965,9 @@ fn language_row_shown(app: &App) -> (Vec<String>, bool) {
 #[test]
 fn a_saved_language_shows_what_it_gets_why_it_gets_nothing_or_that_it_isnt_a_tag() {
     for (saved, expected) in [
-        ("en-GB", "en-GB (English)"),
+        ("en-GB", "English (UK)"),
+        ("en-SG", "en-SG (English)"),
+        ("en-AU", "en-AU (English (UK))"),
         ("de", "de (not in this version)"),
         ("pirate", "pirate (not a language tag)"),
     ] {

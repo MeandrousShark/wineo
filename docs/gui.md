@@ -610,8 +610,9 @@ isn't installed, like its card.
 A [GOG game](gog.md) shows an **Update** row in its panel: **Up to date**,
 **Update available**, **Update on GOG**, or **Can't compare**. Games with
 an update, on either track, get an **Update available** badge on their
-poster and **Update** in the Actions and right-click menus, and the
-panel's **Update available** is a button that does the same. **Update**
+poster or list row and **Update** in the Actions and right-click menus.
+Clicking the badge, or the panel's **Update available** button, does the
+same as **Update**; Coverflow covers have no badge. **Update**
 opens a page with the same review as `wineo update NAME`, then progress,
 then what changed and the lists of your files it moved aside, kept, or
 overwrote. On the installer track the review shows versions, the download
@@ -746,7 +747,8 @@ until **Clean up**.
 
 If wine is still running in the prefix, the dialog waits for it to exit,
 and **Cancel** stops the removal without changing anything. Once data starts
-moving, it can't be canceled.
+moving, it can't be canceled. If the removal fails, the dialog gives the
+whole reason.
 
 Afterward, a bar at the bottom says what was removed and what was left in
 place, with **Undo** for 10 seconds. The timer pauses while the pointer is
@@ -1560,9 +1562,9 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
-  - **Language**: **Follow the system** (the default), English,
+  - **Language**: **Follow the system** (the default), English, English (UK),
     English (Pirate), English (Shakespearean), or English (Engwish) (plans
-    0075 and 0084). Picking one switches the whole app at once, and **Save**
+    0075, 0084, and 0091). Picking one switches the whole app at once, and **Save**
     keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this

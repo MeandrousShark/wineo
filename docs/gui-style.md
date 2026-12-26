@@ -427,6 +427,11 @@ chips, and badges keep their sizes at every zoom.
   24 px badge instead: a circle in the pill's color with a 14 px down arrow
   in its ink color. The panel keeps the words. At 60 to 62% with a chip,
   a badge, and a mark, the badge sits flush against the mark.
+- The Update available pill or badge is a button that opens the update
+  review, here and in a list row; the other GOG and Epic pills are plain. It
+  takes the accent button's hover and press at once, and like the star it
+  keeps its press from the card and has no tooltip or Tab stop. While the
+  update can't start it does nothing, with a plain pointer and no hover.
 - A card marked for a bulk action (plan 0062) gets a 25% primary wash over
   its art, under the title overlay and the corner layers, and the selected
   card's border still draws over it. Its check leads the top-left corner: a

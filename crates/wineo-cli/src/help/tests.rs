@@ -44,7 +44,12 @@ fn every_help_text_has_a_message_and_no_message_is_left_over() {
     for language in wineo_l10n::listed() {
         let tag = language.tag;
         let catalog = catalog_ids(tag);
-        let missing: Vec<_> = tree.iter().filter(|id| !catalog.contains(id)).collect();
+        // English (UK) has only what it words differently, which the catalog
+        // check holds it to.
+        let missing: Vec<_> = tree
+            .iter()
+            .filter(|id| !language.partial && !catalog.contains(id))
+            .collect();
         assert!(missing.is_empty(), "{tag} has no message for {missing:?}");
         let left_over: Vec<_> = catalog.iter().filter(|id| !tree.contains(id)).collect();
         assert!(

@@ -5,8 +5,9 @@ use unic_langid::LanguageIdentifier;
 use crate::languages::{EN_US, LANGUAGES, Language, find, has_private_use};
 
 /// The shipped language a tag gets: its own catalog when there is one, else
-/// one in the same language (`en-GB` gets `en-US`). A private-use tag
-/// matches only its own catalog. None for a malformed tag or one nothing
+/// the one for its country (`en-AU` gets `en-GB`), else one in the same
+/// language (`en-SG` gets `en-US`). A private-use tag matches only its own
+/// catalog. None for a malformed tag or one nothing
 /// matches. Underscores and spaces make a tag malformed, as `validate`
 /// says, even though unic-langid would take them.
 pub fn matching(tag: &str) -> Option<&'static Language> {
@@ -26,15 +27,21 @@ pub fn matching(tag: &str) -> Option<&'static Language> {
     let same_script = |base: &LanguageIdentifier| {
         wanted.script.is_none() || base.script.is_none() || wanted.script == base.script
     };
+    let same_language = |language: &&Language| {
+        let base = language.base();
+        base.language == wanted.language && same_script(&base)
+    };
+    let country = wanted.region.as_ref().map(|region| region.as_str());
     shipped
         .clone()
         .find(|language| language.base() == wanted)
         .or_else(|| {
-            shipped.find(|language| {
-                let base = language.base();
-                base.language == wanted.language && same_script(&base)
+            shipped.clone().find(|language| {
+                same_language(language)
+                    && country.is_some_and(|country| language.countries.contains(&country))
             })
         })
+        .or_else(|| shipped.find(same_language))
 }
 
 /// Which language a process shows, highest first: `WINEO_LANGUAGE`, the

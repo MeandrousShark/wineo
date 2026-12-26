@@ -28,9 +28,9 @@ fn removal(home: &Home, name: &str, include_prefix: bool) -> String {
     home.fixed(&message)
 }
 
-/// Only the top of the error is shown, so what caused it isn't.
+/// A removal shows the whole chain, with the home as a tilde.
 #[test]
-fn a_failed_removal_shows_the_top_of_its_error() {
+fn a_failed_removal_shows_its_whole_error() {
     let home = Home::new();
     assert_eq!(
         removal(&home, "missing", false),
@@ -46,17 +46,21 @@ fn a_failed_removal_shows_the_top_of_its_error() {
     fs::write(markers.join("trash-broken.toml"), "version = [\n").unwrap();
     assert_eq!(
         removal(&home, "game", false),
-        "invalid pending marker at /LOCKS/.trash-pending/trash-broken.toml"
+        "invalid pending marker at ~LOCKS/.trash-pending/trash-broken.toml"
     );
-    // This one has a cause the app leaves out: the path is not a folder.
+    // This one has a cause: the path is not a folder.
     let home = Home::new();
     home.config("game", "kind = 'native'\n");
     let state = home.paths.runtime_dir("game");
     fs::create_dir_all(state.parent().unwrap()).unwrap();
     fs::write(&state, "").unwrap();
-    let shown = removal(&home, "game", false)
-        .replace(home.fixed(state.to_str().unwrap()).as_str(), "/STATE");
-    assert_eq!(shown, "failed to read /STATE/operation.toml");
+    let state_shown = state.strip_prefix(home.path()).unwrap();
+    let shown =
+        removal(&home, "game", false).replace(&format!("~/{}", state_shown.display()), "~STATE");
+    assert_eq!(
+        shown,
+        "failed to read ~STATE/operation.toml: Not a directory (os error 20)"
+    );
 }
 
 /// An undo shows the whole chain, with the home as a tilde.
