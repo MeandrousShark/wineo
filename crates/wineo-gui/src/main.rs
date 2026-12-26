@@ -616,6 +616,8 @@ pub(crate) enum Message {
     LogFinished(u64, Result<(), Saying>),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(scrollable::Viewport),
+    /// A controller scrolled the log.
+    LogStepped(logview::Reached),
     LogFollow,
     CopyLog,
     Hover(Option<slot::SlotId>),
@@ -1939,7 +1941,10 @@ impl App {
                 Self::follow_if(self.log_view && self.log_buffer.act(action))
             }
             Message::LogScrolled(viewport) => {
-                Self::follow_if(self.log_view && self.log_buffer.scrolled(viewport))
+                Self::follow_if(self.log_view && self.log_buffer.scrolled(viewport.into()))
+            }
+            Message::LogStepped(reached) => {
+                Self::follow_if(self.log_view && self.log_buffer.scrolled(reached))
             }
             Message::LogFollow => Self::follow_if(self.log_buffer.follow()),
             Message::CopyLog => iced::clipboard::write(self.log_buffer.copy()),

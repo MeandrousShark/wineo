@@ -562,8 +562,8 @@ impl App {
                 } else {
                     LOG_STEP
                 };
-                let by = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
-                iced::widget::operation::scroll_by(Id::new(panel::LOG_ID), by)
+                iced::advanced::widget::operate(crate::logview::scroll_by(panel::LOG_ID, y))
+                    .map(Message::LogStepped)
             }
             _ => Task::none(),
         })

@@ -195,13 +195,11 @@ impl LogBuffer {
             .follow(|| Self::render(&self.lines, &self.pending))
     }
     #[must_use]
-    pub(crate) fn scrolled(&mut self, viewport: scrollable::Viewport) -> bool {
-        self.view.scrolled(
-            viewport.absolute_offset().y,
-            viewport.bounds().height,
-            viewport.content_bounds().height,
-            || Self::render(&self.lines, &self.pending),
-        )
+    pub(crate) fn scrolled(&mut self, reached: logview::Reached) -> bool {
+        self.view
+            .scrolled(reached.offset, reached.height, reached.content, || {
+                Self::render(&self.lines, &self.pending)
+            })
     }
     pub(crate) fn has_text(&self) -> bool {
         !self.lines.is_empty() || !self.pending.is_empty()
