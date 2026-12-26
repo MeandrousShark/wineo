@@ -220,6 +220,23 @@ if [[ $(hook_text "$envs_dir/hooks-native-sleep.toml" started) == *'; sleep 600'
 else
     fail "hooks-native-sleep doesn't have a sleeping started hook and a running game"
 fi
+# The panel's games (plan 0087): one that ignores a polite stop after filling
+# its log, one that ends by itself, and one whose hooks at both ends are slow.
+stubborn=$tmp/one/games/panel-stubborn.sh
+if sh -n "$stubborn" && grep -qxF "trap '' TERM HUP INT" "$stubborn" &&
+    [[ $(sed '/^exec sleep/d' "$stubborn" | sh | wc -l) -eq 300 ]]; then
+    pass
+else
+    fail "panel-stubborn doesn't ignore a stop and print 300 lines"
+fi
+if grep -qx 'exec sleep 15' "$tmp/one/games/panel-quits.sh"; then pass; else fail "panel-quits doesn't end by itself"; fi
+if [[ $(hook_text "$envs_dir/panel-slow-hooks.toml" before) == *'; sleep 60' &&
+    $(hook_text "$envs_dir/panel-slow-hooks.toml" after) == *'; sleep 120' ]]; then
+    pass
+else
+    fail "panel-slow-hooks' hooks aren't slow"
+fi
+if grep -qxF 'this line is not TOML' "$envs_dir/panel-unreadable.toml"; then pass; else fail "panel-unreadable can be read"; fi
 if grep -qxF 'kind = "proxied"' "$envs_dir/hooks-steam-all.toml"; then pass; else fail "hooks-steam-all isn't a Steam game"; fi
 # The several-line hook is over three lines, and the others stay on one.
 if [[ $(hook_text "$envs_dir/hooks-several-lines.toml" before | wc -l) -eq 3 &&
