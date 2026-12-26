@@ -29,6 +29,9 @@ panel-install = Bring aboard
 panel-stop = Drop anchor
 panel-force-stop = Cut the line
 panel-cancel = Belay that
+# In place of Stop, Force stop, or Cancel for a few seconds after a controller
+# presses it, for a second press. At most as long as each of them.
+panel-sure = Aye?
 panel-finish-install = Finish loadin'
 panel-finish-update = Finish refittin'
 panel-launch-target = Target to launch:

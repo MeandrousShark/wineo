@@ -1335,6 +1335,7 @@ pub(super) fn action_label(action: PadAction) -> String {
         PadAction::Layout => tr!("settings-action-layout"),
         PadAction::Fullscreen => tr!("settings-action-fullscreen"),
         PadAction::Random => tr!("settings-action-random"),
+        PadAction::Panel => tr!("settings-action-panel"),
     }
 }
 

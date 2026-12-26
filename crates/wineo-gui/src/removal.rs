@@ -515,10 +515,15 @@ impl App {
         if let Some(change) = &self.change {
             return Some(change.reason());
         }
+        // Looked up once, since this runs for each redraw of a big library.
+        let own = self.cards.iter().find(|card| card.name == name);
+        let resolved = |card: &crate::library::Card| facts.resolved(card.prefix.as_deref()?);
+        let prefix = own.and_then(resolved);
         if let Some(other) = self.cards.iter().find(|card| {
             card.name != name
-                && self.same_prefix_with(facts, name, &card.name)
                 && (card.needs_cleanup() || card.active() || card.busy)
+                && prefix.is_some()
+                && resolved(card) == prefix
         }) {
             return Some(if other.needs_cleanup() {
                 tr!("reason-stop-first-clean-up")
@@ -533,7 +538,7 @@ impl App {
         {
             return Some(tr!("reason-stop-first"));
         }
-        let card = self.cards.iter().find(|card| card.name == name)?;
+        let card = own?;
         if card.needs_cleanup() {
             Some(tr!("reason-stop-first-clean-up"))
         } else if card.active()

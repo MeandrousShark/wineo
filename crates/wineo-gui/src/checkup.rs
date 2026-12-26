@@ -9,6 +9,7 @@ use wineo_core::validate::{Area, Code, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::language::{self, Saying, tr};
+use crate::panel_buttons::Spot;
 use crate::prefix_facts::{Facts, Live};
 use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
@@ -31,7 +32,7 @@ impl Scope {
         }
     }
 
-    fn id(&self, control: &str) -> String {
+    pub(crate) fn id(&self, control: &str) -> String {
         match self {
             Self::Global => format!("checkup-global-{control}"),
             Self::Environment(name) => format!("checkup-environment-{name}-{control}"),
@@ -230,12 +231,12 @@ impl Results {
 
 pub(crate) struct Change {
     pub(crate) scope: Scope,
-    token: Token,
+    pub(crate) token: Token,
     status: Saying,
-    install: Option<(String, Token)>,
+    pub(crate) install: Option<(String, Token)>,
     problem_fixes: Vec<Fix>,
     affects_downloads: bool,
-    noncancellable: bool,
+    pub(crate) noncancellable: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -646,6 +647,22 @@ pub(crate) fn key(
             .discard(),
         ),
         _ => None,
+    }
+}
+
+#[cfg(test)]
+impl Change {
+    /// A fix running in `scope`, `installing` when it's running winetricks.
+    pub(crate) fn for_test(scope: Scope, installing: bool) -> RunningChange {
+        RunningChange::Checkup(Self {
+            scope,
+            token: Token::new(),
+            status: "Fixing...".into(),
+            install: installing.then(|| ("winetricks".to_owned(), Token::new())),
+            problem_fixes: Vec::new(),
+            affects_downloads: false,
+            noncancellable: false,
+        })
     }
 }
 
@@ -1165,28 +1182,36 @@ impl App {
             .align_y(Center)
         ]
         .spacing(8);
-        let mut controls = row![control(
-            if change.token.is_canceled() {
-                tr!("tools-force-stop")
-            } else {
-                tr!("pages-cancel")
-            },
-            scope.id("cancel"),
-            !change.noncancellable,
-            Event::Cancel,
-            palette,
-        )]
-        .spacing(8);
+        let label = if change.token.is_canceled() {
+            tr!("tools-force-stop")
+        } else {
+            tr!("pages-cancel")
+        };
+        // The Checkup page isn't a panel, and nothing is highlighted there.
+        let cancel = if self.asks_sure(Spot::CheckCancel) {
+            let message = Message::Checkup(Event::Cancel);
+            crate::panel::sure_button(&label, scope.id("cancel"), message, palette)
+        } else {
+            control(
+                label,
+                scope.id("cancel"),
+                !change.noncancellable,
+                Event::Cancel,
+                palette,
+            )
+        };
+        let mut controls = row![self.at_spot(cancel, Spot::CheckCancel)].spacing(8);
         if change.install.is_some() {
             let message = Message::Checkup(Event::OpenInstallLog(scope.clone()));
-            controls = controls.push(focus_button::control(
+            let log = focus_button::control(
                 secondary_button(tr!("checkup-install-log"), palette)
                     .on_press(message.clone())
                     .into(),
                 true,
                 scope.id("log"),
                 message,
-            ));
+            );
+            controls = controls.push(self.at_spot(log, Spot::CheckLog));
         }
         body = body.push(controls);
         body.into()

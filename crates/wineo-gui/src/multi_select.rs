@@ -47,6 +47,7 @@ impl App {
             self.toggle_mark_at(&name, slot);
             Task::none()
         } else {
+            self.leave_panel_buttons();
             self.clear_marks();
             self.leave_header();
             if let Some(slot) = slot {

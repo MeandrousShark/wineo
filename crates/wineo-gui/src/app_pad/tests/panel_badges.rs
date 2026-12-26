@@ -222,6 +222,7 @@ fn a_badge_is_drawn_over_what_its_button_shows() {
         button.into(),
         PadAction::Confirm,
         Some((Style::Xbox, PadButton::Start)),
+        false,
         crate::theme::Palette::DARK,
     );
     let mut view = iced::widget::container(badge).padding(20).into();

@@ -699,6 +699,13 @@ Library's size.
   never moves anything. One that doesn't fit whole, or whose button is partly
   scrolled away, isn't drawn, and none is while the panel slides. It shows
   only when pressing the button now would do what's under it.
+- A panel button highlighted from a controller (plan 0087) has the usual
+  focus ring and the confirm badge in the same corner, which takes the
+  favorite one's place on the star. Moving onto the panel clears keyboard
+  focus, so there's only ever one ring. **Sure?** keeps the width of the
+  button it replaces, so nothing moves, and has to fit in every language.
+- The Actions menu opens under its button, with its first entry focused; a
+  right-click opens the card's menu at the pointer.
 - The bar fits its room and never clips or wraps: a hint that doesn't fit
   goes whole, with every hint after it, and with no room for the first
   the bar isn't drawn. With no panel the room is the window and the bar is

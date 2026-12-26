@@ -745,6 +745,9 @@ impl App {
         }
         if let Some(next) = pick(&places, self.cursor_stop(&places)) {
             self.set_stop(&places, next);
+            // A card can stand for the panel's own game, and hides it.
+            let game = self.selected.clone();
+            self.player_chose(game.as_deref().filter(|_| !self.panel_hidden_by_card()));
         }
         if self.selected != old {
             self.selection_changed();

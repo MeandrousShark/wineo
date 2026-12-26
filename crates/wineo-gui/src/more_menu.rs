@@ -273,7 +273,7 @@ fn folded(app: &mut App, folds: Folds) -> Task<Message> {
 }
 
 /// The id of the focused control, or None, always answering.
-fn focused_id() -> impl iced::advanced::widget::Operation<Option<iced::widget::Id>> {
+pub(crate) fn focused_id() -> impl iced::advanced::widget::Operation<Option<iced::widget::Id>> {
     struct Focused(Option<iced::widget::Id>);
 
     impl iced::advanced::widget::Operation<Option<iced::widget::Id>> for Focused {

@@ -321,6 +321,61 @@ fn a_disconnect_or_release_all_stops_the_repeat() {
     );
 }
 
+fn right_stick(pads: &mut Pads, axis: Axis, value: f32, now: Instant) -> Option<Input> {
+    pads.event(PadEvent::RightStick(PadId::Gilrs(0), axis, value), now)
+}
+
+#[test]
+fn the_right_stick_is_its_own_input_with_its_own_repeats() {
+    let mut pads = pads(&[(0, switch_pro())]);
+    let start = Instant::now();
+    assert_eq!(right_stick(&mut pads, Axis::Y, -0.49, start), None);
+    let down = Some(Input::Right(Direction::Down, Style::Nintendo));
+    assert_eq!(right_stick(&mut pads, Axis::Y, -0.5, start), down);
+    assert_eq!(pads.recent_style(), Style::Nintendo);
+    assert_eq!(right_stick(&mut pads, Axis::Y, -0.9, start), None);
+    assert_eq!(pads.repeat(start + REPEAT_AFTER), down);
+    assert_eq!(right_stick(&mut pads, Axis::Y, -0.34, start), None);
+    assert_eq!(pads.repeat_due(), None);
+}
+
+#[test]
+fn the_two_sticks_hold_the_same_way_apart() {
+    let mut pads = pads_with_xbox();
+    let now = Instant::now();
+    let left = |value| PadEvent::Stick(PadId::Gilrs(0), Axis::X, value);
+    pads.event(left(1.0), now);
+    let right = Some(Input::Right(Direction::Right, Style::Xbox));
+    assert_eq!(right_stick(&mut pads, Axis::X, 1.0, now), right);
+    // The left one letting go leaves the right one's repeat.
+    pads.event(left(0.0), now);
+    assert_eq!(pads.repeat(now + REPEAT_AFTER), right);
+    // And the other way round.
+    pads.event(left(1.0), now);
+    assert_eq!(right_stick(&mut pads, Axis::X, 0.0, now), None);
+    assert_eq!(
+        pads.repeat(now + REPEAT_AFTER),
+        Some(Input::Move(Direction::Right, Style::Xbox))
+    );
+}
+
+#[test]
+fn a_disconnect_or_release_all_lets_go_of_the_right_stick() {
+    let mut pads = pads_with_xbox();
+    let now = Instant::now();
+    let up = Some(Input::Right(Direction::Up, Style::Xbox));
+    assert_eq!(right_stick(&mut pads, Axis::Y, 1.0, now), up);
+    pads.release_all();
+    assert_eq!(pads.repeat_due(), None);
+    // Still held, it counts as a new press once it moves again.
+    assert_eq!(right_stick(&mut pads, Axis::Y, 0.95, now), up);
+    pads.event(PadEvent::Disconnected(PadId::Gilrs(0)), now);
+    assert_eq!(pads.repeat_due(), None);
+    // Back again, nothing of the old push is left.
+    pads.event(PadEvent::Connected(PadId::Gilrs(0), xbox()), now);
+    assert_eq!(right_stick(&mut pads, Axis::Y, 0.9, now), up);
+}
+
 /// Made-up time for the pump: it moves only when a read says it took a
 /// while or the pump sleeps, so nothing here really waits.
 #[derive(Clone)]

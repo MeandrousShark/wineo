@@ -104,7 +104,9 @@ notice-sort-not-saved = Could not inscribe the order: { $error }
 
 hint-open = Unfold
 hint-play = Play on
+hint-press = Strike
 hint-back = Turn back
+hint-library = Library
 hint-favorite = Beloved
 hint-mark = Mark
 hint-random = At random

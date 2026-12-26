@@ -685,7 +685,9 @@ action that isn't on its default, so it's absent until you remap
 something. The actions and their default buttons are `confirm` (`a`),
 `back` (`b`), `favorite` (`y`), `mark` (`x`), `page_left` (`lb`),
 `page_right` (`rb`), `first` (`lt`), `last` (`rt`), `layout` (`view`),
-`fullscreen` (`start`), and `random` (`ls`). The buttons are `a`, `b`,
+`fullscreen` (`start`), `random` (`ls`), and `panel` (`rs`, 1.16.0, plan
+0087). A file that already gives `rs` to another action keeps that, and
+`panel` has no button. The buttons are `a`, `b`,
 `x`, `y`, `lb`, `rb`, `lt`, `rt`, `view`, `start`, `ls`, and `rs`, named
 by their Xbox labels, so `a` is the button printed A on any pad, which a
 Nintendo pad has on the right. They're stored as if `nintendo_swap_ab` were

@@ -1660,6 +1660,14 @@ In the panel's Progress menu:
 | Enter, Space | Pick the value and save it |
 | Esc | Close the menu, leaving the panel open |
 
+In the panel's Actions menu, which opens on its first entry:
+
+| Key | Does |
+|---|---|
+| Up, Down, Home, End | Move through the entries |
+| Enter | Choose the entry |
+| Esc | Close the menu, leaving the panel open |
+
 In the action bar's Progress menu:
 
 | Key | Does |
@@ -1774,9 +1782,11 @@ by the layout of the controller you used last.
 | View | Next layout (Ctrl+L) |
 | Start (Menu) | Full screen (F11) |
 | Left stick click | Pick at random (R) |
+| Right stick | With the panel open, move onto its buttons |
+| Right stick click | The same, or back to the library |
 
 Every button above can be changed in [Global settings](#global-settings);
-movement can't.
+moving the sticks and D-pad can't.
 
 After you press a button or move the stick, a bar at the bottom of the
 Library shows what the buttons do: open or play, back, favorite, mark,
@@ -1792,8 +1802,8 @@ right until it fits.
 The open panel shows the same buttons on its own: a small badge on Play, on
 the star, and on the close button. A badge is there only while the button on
 your controller would do that, so a game that can't start has none on Play,
-and the bar leaves Play out too. The panel's other buttons have no controller
-button.
+and the bar leaves Play out too. For the panel's other buttons, see
+[The panel's buttons](#the-panels-buttons).
 
 Moving or clicking the mouse, or pressing a key, hides the bar and the
 badges, and **Show button hints** in [Global settings](#global-settings)
@@ -1805,6 +1815,43 @@ running a tool, or hiding the window stops it until the window has focus
 again or you press a key or click. With Steam running, Steam's desktop
 layout can turn controller presses into keys, which moves twice for each
 press; turn that off in Steam's controller settings.
+
+### The panel's buttons
+
+With a game's panel open, push the right stick, or click it, to move onto the
+panel. On a GameCube controller, push the C-stick up or down. The first push
+lands on Stop if it's there, then on Play or whatever is in its place, then on
+the first button that works. From there both sticks and the D-pad move, A
+presses the highlighted button, and B goes back to the library with the panel
+still open.
+
+- **Stop**, **Force stop**, and **Cancel** change to **Sure?** for 3 seconds,
+  and a second press does it. A click or a key doesn't ask. Stopping during an
+  after hook opens its question, on Cancel.
+- **Log** opens, and the sticks and D-pad scroll it. Scrolling up pauses
+  following new lines until you're back at the bottom. **Actions** and
+  **Progress** open, and you can pick from them.
+- **Update**, **Finish**, **Checkup**, **Settings**, **Art**, notes, and
+  **Version** open too, but on those pages only B does anything. So does an
+  entry in Actions that asks a question, like Remove.
+- If the highlighted button goes away, such as Stop when the game quits,
+  nothing is highlighted and A does nothing until you push again. A press meant
+  for Stop never starts the game. It's the same when wineo selects another game,
+  such as a clone that just finished. If the panel closed too, that push moves in
+  the library.
+- If the mouse wheel scrolled the highlighted button out of view, the first
+  press only scrolls back to it.
+
+Closing a page or menu with B or a key goes back to the button that opened it,
+and closing it with a click goes back to the library.
+
+Moving the mouse, clicking, pressing a key, choosing another game, or leaving
+the window ends it, and so does a shortcut like Ctrl+1 or Ctrl+Z. Enter, Space,
+and Tab work from the highlighted button instead. With nothing highlighted,
+Enter and Space do nothing, like A, and Tab goes back to the library.
+
+After you start something from the controller, wineo stops reading it until its
+window has focus again, so you can't reach Cancel with it right away.
 
 ### Nintendo and other layouts
 
@@ -1849,11 +1896,12 @@ work; they aren't tested.
 | A, B, X, Y | The same as on any controller, by the letter printed on them |
 | L, R | A screenful back or forward |
 | C-stick left, right | First or last game |
+| C-stick up, down | With the panel open, move onto its buttons |
 | Z | Next layout |
 | Start | Full screen |
 
 L and R press halfway down, or at the click on a controller whose triggers
-have little travel. The C-stick does nothing up or down. No button picks at
+have little travel. No button picks at
 random until you give it one: the remap rows work as for any controller,
 and show the buttons as L, R, Z, C left, and C right. A button, trigger, or
 C-stick direction that is already down when wineo starts reading does
@@ -1887,7 +1935,7 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", ATTRS{idP
 With a kernel module for the adapter installed, its controllers are
 ordinary game controllers already; wineo leaves the adapter alone and the
 switch does nothing. One adapter is read. Rumble, and using the triggers
-or C-stick as more than buttons, aren't supported.
+or C-stick as more than buttons or directions, aren't supported.
 
 ## Look
 

@@ -15,6 +15,7 @@ use super::poster_tests::{
 use super::*;
 use crate::layout_probe::{Laid, bounds_at, lay_out, relay_out, render};
 use crate::library_actions::STAR_TARGET;
+use crate::library_actions::{Event, Flag};
 
 /// An app on its own throwaway HOME with `names` loaded, the ones in
 /// `favorites` starred and the ones in `hidden` hidden.

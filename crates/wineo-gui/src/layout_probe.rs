@@ -283,6 +283,15 @@ impl<M> Laid<'_, M> {
         event: &iced::Event,
         cursor: iced::mouse::Cursor,
     ) -> Vec<M> {
+        self.overlay_event_with_status(event, cursor).0
+    }
+
+    /// `overlay_event_at`, and whether one took the event.
+    pub(crate) fn overlay_event_with_status(
+        &mut self,
+        event: &iced::Event,
+        cursor: iced::mouse::Cursor,
+    ) -> (Vec<M>, iced::event::Status) {
         let mut messages = Vec::new();
         let viewport = Rectangle::with_size(self.size);
         let Some(mut overlay) = self.element.as_widget_mut().overlay(
@@ -292,7 +301,7 @@ impl<M> Laid<'_, M> {
             &viewport,
             Vector::ZERO,
         ) else {
-            return messages;
+            return (messages, iced::event::Status::Ignored);
         };
         let node = overlay.as_overlay_mut().layout(&self.renderer, self.size);
         let mut shell = iced::advanced::Shell::new(&mut messages);
@@ -304,8 +313,9 @@ impl<M> Laid<'_, M> {
             &mut iced::advanced::clipboard::Null,
             &mut shell,
         );
+        let status = shell.event_status();
         drop(overlay);
-        messages
+        (messages, status)
     }
 
     /// Runs `operation`, and any operation it chains to, on the tree's
@@ -328,6 +338,38 @@ impl<M> Laid<'_, M> {
                 &self.renderer,
                 operation.as_mut(),
             );
+            match operation.finish() {
+                iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+                _ => break,
+            }
+        }
+    }
+
+    /// Runs `operation` as the window does, over the tree and its overlays
+    /// in one pass.
+    pub(crate) fn run_everywhere(&mut self, mut operation: Box<dyn Operation>) {
+        let window = Rectangle::with_size(self.size);
+        loop {
+            self.element.as_widget_mut().operate(
+                &mut self.tree,
+                Layout::new(&self.node),
+                &self.renderer,
+                operation.as_mut(),
+            );
+            if let Some(mut overlay) = self.element.as_widget_mut().overlay(
+                &mut self.tree,
+                Layout::new(&self.node),
+                &self.renderer,
+                &window,
+                Vector::ZERO,
+            ) {
+                let node = overlay.as_overlay_mut().layout(&self.renderer, self.size);
+                overlay.as_overlay_mut().operate(
+                    Layout::new(&node),
+                    &self.renderer,
+                    operation.as_mut(),
+                );
+            }
             match operation.finish() {
                 iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
                 _ => break,

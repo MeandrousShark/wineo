@@ -26,10 +26,11 @@ pub enum PadAction {
     Layout,
     Fullscreen,
     Random,
+    Panel,
 }
 
 impl PadAction {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Confirm,
         Self::Back,
         Self::Favorite,
@@ -41,6 +42,7 @@ impl PadAction {
         Self::Layout,
         Self::Fullscreen,
         Self::Random,
+        Self::Panel,
     ];
 
     /// The key `[input.buttons]` holds.
@@ -57,6 +59,7 @@ impl PadAction {
             Self::Layout => "layout",
             Self::Fullscreen => "fullscreen",
             Self::Random => "random",
+            Self::Panel => "panel",
         }
     }
 
@@ -80,6 +83,7 @@ impl PadAction {
             Self::Layout => PadButton::View,
             Self::Fullscreen => PadButton::Start,
             Self::Random => PadButton::Ls,
+            Self::Panel => PadButton::Rs,
         }
     }
 }

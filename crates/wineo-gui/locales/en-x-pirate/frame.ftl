@@ -104,7 +104,9 @@ notice-sort-not-saved = Couldn't keep the order: { $error }
 
 hint-open = Board
 hint-play = Set sail
+hint-press = Shove it
 hint-back = Back out
+hint-library = Library
 hint-favorite = Treasure
 hint-mark = Mark it
 hint-random = Roll
