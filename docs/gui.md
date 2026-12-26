@@ -1836,7 +1836,9 @@ still open.
   entry in Actions that asks a question, like Remove.
 - If the highlighted button goes away, such as Stop when the game quits,
   nothing is highlighted and A does nothing until you push again. A press meant
-  for Stop never starts the game.
+  for Stop never starts the game. It's the same when wineo selects another game,
+  such as a clone that just finished. If the panel closed too, that push moves in
+  the library.
 - If the mouse wheel scrolled the highlighted button out of view, the first
   press only scrolls back to it.
 
@@ -1846,7 +1848,7 @@ and closing it with a click goes back to the library.
 Moving the mouse, clicking, pressing a key, choosing another game, or leaving
 the window ends it, and so does a shortcut like Ctrl+1 or Ctrl+Z. Enter, Space,
 and Tab work from the highlighted button instead. With nothing highlighted,
-Enter and Space do nothing, like A.
+Enter and Space do nothing, like A, and Tab goes back to the library.
 
 After you start something from the controller, wineo stops reading it until its
 window has focus again, so you can't reach Cancel with it right away.
