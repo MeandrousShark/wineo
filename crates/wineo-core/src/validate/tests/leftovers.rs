@@ -417,15 +417,60 @@ core-import-no-drive = NO C { $path }
     let said = || crate::text::said_in(OWN, f.only(Code::PrefixUnowned).message);
     let (a, b) = (shown(&f, "a"), shown(&f, "b c"));
     f.prefix("a");
-    assert_eq!(said(), format!("ONE {a}\nAGAIN {a} AS a\nTRASH a"));
+    assert_eq!(said(), format!("ONE {a}\nAGAIN {a} AS -n a\nTRASH a"));
     fs::create_dir_all(f.art_dir("a")).unwrap();
-    assert_eq!(said(), format!("LOST {a}\nAGAIN {a} AS a"));
+    assert_eq!(said(), format!("LOST {a}\nAGAIN {a} AS -n a"));
     let odd = f.prefix("b c");
     let escaped = b.replace(' ', "\\ ");
     assert_eq!(
         said(),
-        format!("2:\nITEM LOST {a}\nAGAIN {a} AS a\nITEM {b}\nAGAIN {escaped}\nTRASH b\\ c")
+        format!("2:\nITEM LOST {a}\nAGAIN {a} AS -n a\nITEM {b}\nAGAIN {escaped}\nTRASH b\\ c")
     );
     fs::remove_dir_all(odd.join("drive_c")).unwrap();
     assert!(said().contains(&format!("\nNOT NO C {b}\n")));
+}
+
+#[test]
+fn a_name_that_looks_like_an_option_is_kept_apart_from_them() {
+    let f = bare();
+    f.prefix("-foo");
+    let path = shown(&f, "-foo");
+    let message = || f.only(Code::PrefixUnowned).message.to_string();
+    assert_eq!(
+        message().lines().skip(1).collect::<Vec<_>>(),
+        [
+            format!("Use it again: wineo import prefix {path} -n=-foo --adopt"),
+            "Move it to the trash: wineo rm --leftover -- -foo".to_owned(),
+        ]
+    );
+    let away = f.root.join("disk/game");
+    f.wine_at("-bar", &away, HEALTHY);
+    let skipped = f.only(Code::PrefixScanSkipped).message.to_string();
+    assert!(skipped.contains(": -bar uses one at "), "{skipped}");
+    assert!(skipped.ends_with(": wineo rm -- -bar"), "{skipped}");
+}
+
+#[test]
+fn a_home_folder_with_a_space_is_still_a_tilde_in_commands() {
+    let root = tempfile::tempdir().unwrap();
+    let home = root.path().canonicalize().unwrap().join("my ~home");
+    let paths = Fixture::xdg(&home, None);
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    let dir = paths.default_prefix_root().join("old game~");
+    fs::create_dir_all(dir.join("drive_c")).unwrap();
+    fs::write(dir.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    let path = paths.contract(&dir).unwrap();
+    let typed = path.replace(' ', "\\ ").replace("game~", "game\\~");
+    let report = check_all(&paths).unwrap();
+    let message = report.problems[0].message.to_string();
+    let lines: Vec<_> = message.lines().collect();
+    assert!(path.starts_with("~/"));
+    assert_eq!(
+        lines[0],
+        format!("no environment here uses the prefix {path}")
+    );
+    assert_eq!(
+        lines[1],
+        format!("Use it again: wineo import prefix {typed} --adopt")
+    );
 }

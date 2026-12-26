@@ -113,8 +113,9 @@ core-validate-unowned-lost = no environment here uses the prefix { $path }, and 
 core-validate-unowned-several = no environment here uses these { $number } prefixes:{ $prefixes }
 core-validate-unowned-item = { $path }{ $ways }
 core-validate-unowned-item-lost = { $path }, whose config is missing{ $ways }
-# $path and $name are escaped for a shell.
-core-validate-unowned-again = Use it again: wineo import prefix { $path } -n { $name } --adopt
+# $path and $name are escaped for a shell. In core-validate-unowned-again $name
+# is `-n` with the name.
+core-validate-unowned-again = Use it again: wineo import prefix { $path } { $name } --adopt
 core-validate-unowned-again-unnamed = Use it again: wineo import prefix { $path } --adopt
 core-validate-unowned-trash = Move it to the trash: wineo rm --leftover { $name }
 core-validate-unowned-unusable = It can't be used again: { $error }
@@ -125,10 +126,11 @@ core-validate-prefix-scan-skipped =
         [missing] didn't look for prefixes no environment uses: { $path } doesn't exist
        *[unreadable] didn't look for prefixes no environment uses: { $path } can't be read, and it could name one
     }
-# $name is an environment. $path is where its prefix should be.
+# $name is an environment, and $argument is that for a shell. $path is where its
+# prefix should be.
 core-validate-prefix-unplugged =
     didn't look for prefixes no environment uses: { $name } uses one at { $path }, and it isn't there
-    Plug in the disk it's on, or remove the environment: wineo rm { $name }
+    Plug in the disk it's on, or remove the environment: wineo rm { $argument }
 # $name is what the environment was called, and $id is its trash entry.
 core-validate-prefix-unplugged-trash =
     didn't look for prefixes no environment uses: { $name } in the trash uses one at { $path }, and it isn't there

@@ -113,8 +113,9 @@ core-validate-unowned-lost = no enviwonment here uses the pwefix { $path }, and 
 core-validate-unowned-several = no enviwonment here uses these { $number } pwefixes:{ $prefixes }
 core-validate-unowned-item = { $path }{ $ways }
 core-validate-unowned-item-lost = { $path }, whose config is missing{ $ways }
-# $path and $name are escaped for a shell.
-core-validate-unowned-again = Use it again: wineo import prefix { $path } -n { $name } --adopt
+# $path and $name are escaped for a shell. In core-validate-unowned-again $name
+# is `-n` with the name.
+core-validate-unowned-again = Use it again: wineo import prefix { $path } { $name } --adopt
 core-validate-unowned-again-unnamed = Use it again: wineo import prefix { $path } --adopt
 core-validate-unowned-trash = Move it to the twash: wineo rm --leftover { $name }
 core-validate-unowned-unusable = It can't be used again: { $error }
@@ -125,10 +126,11 @@ core-validate-prefix-scan-skipped =
         [missing] didn't wook for pwefixes no enviwonment uses: { $path } doesn't exist
        *[unreadable] didn't wook for pwefixes no enviwonment uses: { $path } can't be wead, and it could name one
     }
-# $name is an environment. $path is where its prefix should be.
+# $name is an environment, and $argument is that for a shell. $path is where its
+# prefix should be.
 core-validate-prefix-unplugged =
     didn't wook for pwefixes no enviwonment uses: { $name } uses one at { $path }, and it isn't there
-    Pwug in the disk it's on, or wemove the enviwonment: wineo rm { $name }
+    Pwug in the disk it's on, or wemove the enviwonment: wineo rm { $argument }
 # $name is what the environment was called, and $id is its trash entry.
 core-validate-prefix-unplugged-trash =
     didn't wook for pwefixes no enviwonment uses: { $name } in the twash uses one at { $path }, and it isn't there

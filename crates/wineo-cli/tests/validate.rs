@@ -634,6 +634,37 @@ fn a_prefix_no_environment_uses_is_listed_with_its_commands_and_never_fixed() {
     assert!(prefix.join("system.reg").exists());
 }
 
+/// The forms validate prints for a name that looks like an option.
+#[test]
+fn a_name_that_starts_with_a_hyphen_is_taken_the_way_its_printed() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let prefix = leftover(&f, "-foo");
+    let printed = stdout(&f.run(&["validate"]));
+    assert!(printed.contains(" -n=-foo --adopt\n"), "{printed}");
+    assert!(
+        printed.contains("wineo rm --leftover -- -foo\n"),
+        "{printed}"
+    );
+    assert_success(&f.run(&[
+        "import",
+        "prefix",
+        prefix.to_str().unwrap(),
+        "-n=-foo",
+        "--adopt",
+        "--arch",
+        "win64",
+        "--runner",
+        "wine",
+    ]));
+    let config = f.paths().environment_config("-foo");
+    assert!(config.exists());
+    assert!(!f.run(&["rm", "-foo"]).status.success());
+    assert!(config.exists());
+    assert_success(&f.run(&["rm", "--", "-foo"]));
+    assert!(!config.exists());
+}
+
 #[test]
 fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
     let f = Fixture::new();

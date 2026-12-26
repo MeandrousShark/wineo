@@ -659,7 +659,12 @@ fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
         Why::Linked => "linked",
         Why::Missing => "missing",
         Why::Unplugged { environment } => {
-            return text!("core-validate-prefix-unplugged", path, name = environment);
+            return text!(
+                "core-validate-prefix-unplugged",
+                path,
+                name = environment,
+                argument = argument(environment)
+            );
         }
         Why::UnpluggedTrash { environment, id } => {
             return text!(
@@ -707,10 +712,13 @@ fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
     match crate::import::unadoptable(&leftover.path) {
         Some(error) => ways.push(text!("core-validate-unowned-unusable", error)),
         None => {
-            let path = shell_word(&leftover.path.to_string_lossy());
+            let path = shell_path(paths, &leftover.path);
             // The guided import asks for a name when the folder's won't do.
             let free = name::is_valid(name) && !paths.environment_config(name).exists();
             ways.push(if free {
+                // An option's value needs the `=` to start like an option.
+                let joint = if name.starts_with('-') { "=" } else { " " };
+                let name = format!("-n{joint}{name}");
                 text!("core-validate-unowned-again", path, name)
             } else {
                 text!("core-validate-unowned-again-unnamed", path)
@@ -719,12 +727,27 @@ fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
     }
     // Moving it to the trash would take the one inside along.
     if !leftover.config_missing && !crate::import::holds_other_prefixes(&leftover.path) {
-        ways.push(text!(
-            "core-validate-unowned-trash",
-            name = shell_word(name)
-        ));
+        ways.push(text!("core-validate-unowned-trash", name = argument(name)));
     }
     ways
+}
+
+/// `text` as a command's last argument, also when it looks like an option.
+fn argument(text: &str) -> String {
+    let options_end = if text.starts_with('-') { "-- " } else { "" };
+    format!("{options_end}{}", shell_word(text))
+}
+
+/// `path` as one word of a shell command, with `~` for the home folder, which
+/// `contract` can't find once it's escaped.
+fn shell_path(paths: &Paths, path: &Path) -> String {
+    let path = paths
+        .contract(path)
+        .unwrap_or_else(|_| path.to_string_lossy().into_owned());
+    match path.strip_prefix("~/") {
+        Some(rest) => format!("~/{}", shell_word(rest)),
+        None => shell_word(&path),
+    }
 }
 
 /// `text` as one word of a shell command. Quotes would keep the `~` a
