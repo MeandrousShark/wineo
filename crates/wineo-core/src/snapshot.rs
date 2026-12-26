@@ -918,6 +918,22 @@ fn read_manifest(
     Ok(manifest)
 }
 
+/// The prefix the snapshot at `path` was taken of, when everything about it
+/// says it's `name`'s.
+pub(crate) fn taken_of(paths: &Paths, path: &Path, name: &str) -> Result<PathBuf> {
+    let label = path.file_name().and_then(|label| label.to_str());
+    let label = label.say(|| text!("core-snapshot-no-parent"))?;
+    ensure_directory(path)?;
+    ensure_regular(&path.join(MANIFEST))?;
+    let manifest: Manifest = serde_json::from_slice(&fs::read(path.join(MANIFEST))?)?;
+    let prefix = match paths.portable_root() {
+        Some(root) => root.join(&manifest.prefix),
+        None => manifest.prefix,
+    };
+    read_manifest(paths, path, name, label, &prefix)?;
+    Ok(prefix)
+}
+
 fn ensure_storage_dirs(parent: &Path) -> Result<()> {
     let root = parent
         .parent()

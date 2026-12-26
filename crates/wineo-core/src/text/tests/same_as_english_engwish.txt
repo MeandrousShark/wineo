@@ -201,6 +201,11 @@ core-keys-keychain-not-key
 # launch.ftl
 core-launch-after-hook-failed
 
+# leftover.ftl
+core-leftover-used
+core-leftover-mounted
+core-leftover-name-changed
+
 # library.ftl
 core-library-value-hidden
 core-library-value-added

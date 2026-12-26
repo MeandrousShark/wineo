@@ -36,8 +36,8 @@ mod fingerprint;
 mod runner_copy;
 
 pub use config_text::register_native;
-use config_text::{config_text, stored_settings};
-pub(crate) use config_text::{native_config, write_config_once, write_native_config};
+use config_text::stored_settings;
+pub(crate) use config_text::{config_text, native_config, write_config_once, write_native_config};
 #[cfg(test)]
 pub(crate) use copy::{ARMED_DROPS, copy_tree_strict_reflink};
 pub(crate) use copy::{

@@ -652,7 +652,8 @@ fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
     report.push(Problem::new(code, None, message, None));
 }
 
-fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
+/// Why no prefix can be called one nothing uses.
+pub(crate) fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
     let why = match why {
         Why::Unreadable => "unreadable",
         Why::Unfinished => "unfinished",
@@ -706,7 +707,7 @@ fn unowned(paths: &Paths, found: &[Leftover]) -> Text {
 }
 
 /// What can be done with a leftover, or why not, one line each.
-fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
+pub(crate) fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
     let name = leftover.name();
     let mut ways = Vec::new();
     match crate::import::unadoptable(&leftover.path) {
@@ -725,15 +726,14 @@ fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
             });
         }
     }
-    // Moving it to the trash would take the one inside along.
-    if !leftover.config_missing && !crate::import::holds_other_prefixes(&leftover.path) {
+    if leftover.can_move() {
         ways.push(text!("core-validate-unowned-trash", name = argument(name)));
     }
     ways
 }
 
 /// `text` as a command's last argument, also when it looks like an option.
-fn argument(text: &str) -> String {
+pub(crate) fn argument(text: &str) -> String {
     let options_end = if text.starts_with('-') { "-- " } else { "" };
     format!("{options_end}{}", shell_word(text))
 }

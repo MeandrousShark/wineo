@@ -35,7 +35,7 @@ pub(super) fn stored_settings(
     Ok(stored)
 }
 
-pub(super) fn config_text(
+pub(crate) fn config_text(
     prefix: &str,
     runner: &str,
     arch: Arch,

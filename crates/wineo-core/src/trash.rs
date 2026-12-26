@@ -54,6 +54,7 @@ use payload::{retained_identity, verified_retained, verify_parents};
 #[cfg(any(test, feature = "test-support"))]
 pub use rebind::rebind_identities;
 pub(crate) use references::{GogClaims, Unknown, out_of_reach, references};
+pub(crate) use remove::{Held, remove_held};
 pub use remove::{RemoveEvent, remove, remove_with, remove_with_force};
 use restore::{complete_entry, restore_locked};
 pub use restore::{epic_owner, restore};
@@ -162,7 +163,7 @@ impl Identity {
         identity(path)
     }
 
-    fn matches(self, current: Self) -> bool {
+    pub(crate) fn matches(self, current: Self) -> bool {
         self.inode == current.inode
             && self.birth == current.birth
             && match (self.birth, self.fsid, current.fsid) {
@@ -646,7 +647,7 @@ pub fn set_trash_failpoint(at: Option<&'static str>) {
     TRASH_FAILPOINT.with(|point| point.set(at));
 }
 
-fn failpoint(_at: &str) -> Result<()> {
+pub(crate) fn failpoint(_at: &str) -> Result<()> {
     #[cfg(any(test, feature = "test-support"))]
     TRASH_FAILPOINT.with(|point| -> Result<()> {
         if point.get() == Some(_at) {

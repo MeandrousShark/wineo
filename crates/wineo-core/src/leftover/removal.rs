@@ -1,0 +1,280 @@
+//! Moving a prefix nothing uses to the trash.
+//!
+//! It's given an ordinary config first, and then removed like any other
+//! environment, so the trash gives it back like one too. `review` says what
+//! that would do and changes nothing. `move_to_trash` does it, and only when
+//! everything it looks at again, with the locks held, is still what was shown.
+//!
+//! A prefix that's being made has no config yet, but `new` and `import` hold
+//! its path's lock from before the first file until the config is written.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::Result;
+use jiff::Timestamp;
+
+use crate::cancel::Token;
+use crate::config::{Arch, EnvironmentConfig, GlobalConfig};
+use crate::error::{Error, Work};
+use crate::files::is_gone;
+use crate::import::{config_text, write_config_once};
+use crate::operation::{Guard, Locks, Operation};
+use crate::paths::{self, Paths};
+use crate::prefix;
+use crate::runner::Runner;
+use crate::runner_alias::ALIASES;
+use crate::runners::{CandidateKind, Runners};
+use crate::text::{Say, fail, lines, text};
+use crate::trash::{self, Held, Identity, RemoveEvent, failpoint};
+use crate::validate::{argument, scan_skipped, ways};
+
+use super::naming::{self, Naming};
+use super::{Item, Leftover, contents, find, is_prefix, running};
+
+/// What moving a prefix to the trash would do.
+#[derive(Debug, Clone)]
+pub struct Review {
+    pub path: PathBuf,
+    /// Without following links.
+    pub size: u64,
+    /// When Windows last changed something in it.
+    pub changed: Option<Timestamp>,
+    /// What's in it that isn't Windows' own, the largest first.
+    pub items: Vec<Item>,
+    identity: Identity,
+    naming: Naming,
+}
+
+impl Review {
+    /// The name it gets in the trash.
+    pub fn name(&self) -> &str {
+        &self.naming.name
+    }
+
+    /// The folder of its snapshots, which goes along.
+    pub fn snapshots(&self) -> Option<&Path> {
+        self.naming.snapshots.as_deref()
+    }
+
+    /// The labels of the snapshots that go along.
+    pub fn snapshot_labels(&self) -> &[String] {
+        &self.naming.labels
+    }
+
+    /// Folders with snapshots of it that stay where they are.
+    pub fn snapshots_staying(&self) -> &[PathBuf] {
+        &self.naming.staying
+    }
+}
+
+/// Looks at the leftover prefix in the folder `name`, and at everything that
+/// would stop it from being moved. The token can stop the measuring.
+pub fn review(paths: &Paths, name: &str, token: &Token) -> Result<Review> {
+    let leftover = leftover(paths, name)?;
+    let contents = unused(paths, &leftover.path, token)?;
+    Ok(Review {
+        size: contents.size,
+        changed: contents::last_change(&leftover.path),
+        items: contents.items,
+        identity: leftover.identity,
+        naming: naming::choose(paths, &leftover.path)?,
+        path: leftover.path,
+    })
+}
+
+/// Moves the prefix that was shown to the trash, with its snapshots. It's
+/// refused when anything isn't as it was in `review` any more. Stopped part
+/// way, it leaves an ordinary environment, and the error says how to go on.
+pub fn move_to_trash(
+    paths: &Paths,
+    review: &Review,
+    token: &Token,
+    events: impl FnMut(RemoveEvent),
+) -> Result<trash::Entry> {
+    let (path, name) = (&review.path, review.name());
+    let guard = Locks::new(paths).acquire(Operation::Create, name, &[path])?;
+    step("leftover.after_locks")?;
+    let folder = path.file_name().unwrap_or_default().to_string_lossy();
+    let leftover = leftover(paths, &folder)?;
+    if !review.identity.matches(leftover.identity) {
+        fail!("core-leftover-changed", path);
+    }
+    if naming::choose(paths, path)? != review.naming {
+        fail!("core-leftover-name-changed", path);
+    }
+    unused(paths, path, token)?;
+    let config = config(paths, path)?;
+    step("leftover.before_config")?;
+    if token.is_canceled() {
+        return Err(Error::Canceled(Work::Removing).into());
+    }
+    register(paths, name, &config)
+        .and_then(|()| remove(paths, review, guard, token, events))
+        .or_else(|error| stopped(paths, name, &config, error))
+}
+
+fn remove(
+    paths: &Paths,
+    review: &Review,
+    guard: Guard,
+    token: &Token,
+    events: impl FnMut(RemoveEvent),
+) -> Result<trash::Entry> {
+    step("leftover.after_config")?;
+    let mut check = || {
+        step("leftover.before_check")?;
+        check_running(paths, &review.path)?;
+        step("leftover.before_move")
+    };
+    let held = Held {
+        guard,
+        prefix: review.identity,
+        check: &mut check,
+    };
+    trash::remove_held(paths, review.name(), held, token, events)
+}
+
+/// The leftover in the folder `name`, or why it isn't one that can be moved.
+fn leftover(paths: &Paths, name: &str) -> Result<Leftover> {
+    if name.contains('/') {
+        fail!("core-leftover-path", name);
+    }
+    let root = paths.default_prefix_root();
+    let found = find(paths, Some(name)).map_err(|skipped| scan_skipped(&skipped))?;
+    let Some(leftover) = found.into_iter().next() else {
+        let path = root.join(name);
+        if name.is_empty() || name == "." || name == ".." || is_gone(&path) {
+            fail!("core-leftover-none", name, path = root);
+        }
+        let real = path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
+        if real && !name.starts_with('.') && is_prefix(&path).unwrap_or(false) {
+            fail!("core-leftover-used", path);
+        }
+        fail!("core-leftover-not-prefix", path);
+    };
+    if leftover.config_missing {
+        let (path, ways) = (&leftover.path, ways(paths, &leftover));
+        fail!("core-leftover-config-missing", path, ways = lines(&ways));
+    }
+    Ok(leftover)
+}
+
+/// Everything about the prefix at `path` itself that keeps it where it is.
+fn unused(paths: &Paths, path: &Path, token: &Token) -> Result<contents::Contents> {
+    if let Some(mount) = trash::foreign_mount(path)? {
+        fail!("core-leftover-mounted", path = mount);
+    }
+    let contents = contents::measure(path, token)?;
+    check_running(paths, path)?;
+    Ok(contents)
+}
+
+fn check_running(paths: &Paths, path: &Path) -> Result<()> {
+    running::check(paths, Path::new("/proc"), path)
+}
+
+/// The config of an environment with the prefix at `path`, which doesn't need
+/// its runner to be installed. A broken one would keep every other game's
+/// prefix from being looked at, so it's read back here first.
+fn config(paths: &Paths, path: &Path) -> Result<String> {
+    let global = GlobalConfig::load_or_default(paths)?.config;
+    let text = config_text(
+        &paths.store_prefix(path)?,
+        &runner(paths, &global, path)?,
+        arch(path)?,
+        None,
+    )?;
+    let read = EnvironmentConfig::parse(Path::new("<leftover>"), &text)?;
+    let prefix = read.wine().map(|wine| paths.config_path(&wine.prefix));
+    let same = |prefix: &PathBuf| paths::resolve(prefix) == paths::resolve(path);
+    if !prefix.transpose()?.as_ref().is_some_and(same) {
+        fail!("core-leftover-config-wrong", path);
+    }
+    paths.check_prefix(path)?;
+    Ok(text)
+}
+
+/// The default runner when it fits, else an installed one that does, else the
+/// usual name of one.
+fn runner(paths: &Paths, global: &GlobalConfig, path: &Path) -> Result<String> {
+    let fits = |runner: &Runner| prefix::check_layout(runner, path).is_ok();
+    let runners = Runners::new(paths, global)?;
+    let default = &global.defaults.runner;
+    if runners.resolve(default).is_ok_and(|runner| fits(&runner)) {
+        return Ok(default.clone());
+    }
+    let proton = prefix::layout(path) == Some(prefix::Layout::Proton);
+    let installed = if proton {
+        runners.newest_proton()?.filter(fits)
+    } else {
+        runners
+            .candidates(&runners.list()?)
+            .into_iter()
+            .filter(|candidate| candidate.kind != CandidateKind::Alias)
+            .filter_map(|candidate| candidate.runner.ok())
+            .find(fits)
+    };
+    Ok(match installed {
+        Some(runner) => runner.name().to_owned(),
+        None if proton => ALIASES[0].to_owned(),
+        None => Runner::SYSTEM.to_owned(),
+    })
+}
+
+/// What the registry says, or else what the Windows folder has.
+fn arch(path: &Path) -> Result<Arch> {
+    let wine = prefix::wine_prefix_in(path).unwrap_or_else(|| path.to_owned());
+    if let Some(arch) = prefix::detect_arch(&wine)? {
+        return Ok(arch);
+    }
+    let mut dir = wine.join("drive_c");
+    for wanted in ["windows", "syswow64"] {
+        let found = std::fs::read_dir(&dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .find(|entry| entry.file_name().eq_ignore_ascii_case(wanted));
+        let Some(found) = found else {
+            return Ok(Arch::Win32);
+        };
+        dir = found.path();
+    }
+    Ok(Arch::Win64)
+}
+
+fn register(paths: &Paths, name: &str, text: &str) -> Result<()> {
+    let file = paths.environment_config(name);
+    let _config = Locks::new(paths).config(&file)?;
+    write_config_once(&file, text)
+}
+
+/// Says what's left when `error` stopped the move after its config was
+/// written. A config that isn't the one meant for it is somebody else's.
+fn stopped(paths: &Paths, name: &str, config: &str, error: anyhow::Error) -> Result<trash::Entry> {
+    let command = argument(name);
+    if trash::check_pending(paths, name, &[]).is_err() {
+        return Err(error).say(|| text!("core-leftover-stopped-moving", name, command));
+    }
+    let written = std::fs::read_to_string(paths.environment_config(name));
+    if written.is_ok_and(|written| written == config) {
+        return Err(error).say(|| text!("core-leftover-stopped", name, command));
+    }
+    Err(error)
+}
+
+/// Where a test can stop the move, or do something in the middle of it.
+fn step(at: &'static str) -> Result<()> {
+    #[cfg(test)]
+    if let Some((_, hook)) = STEP.with(|step| step.borrow_mut().take_if(|(name, _)| *name == at)) {
+        hook();
+    }
+    failpoint(at)
+}
+
+#[cfg(test)]
+type Hook = Option<(&'static str, Box<dyn FnOnce()>)>;
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static STEP: std::cell::RefCell<Hook> = const { std::cell::RefCell::new(None) };
+}

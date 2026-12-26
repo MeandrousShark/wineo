@@ -18,6 +18,7 @@ use crate::desktop::{self, Entry};
 use crate::epic;
 use crate::files::{cant_tell, is_gone, is_nowhere};
 use crate::gog::folder;
+use crate::import;
 use crate::library;
 use crate::name;
 use crate::paths::{self, Paths, SNAPSHOTS};
@@ -26,9 +27,15 @@ use crate::runtime::{RunStatus, Runtime};
 use crate::templates;
 use crate::trash::{self, Identity, Unknown};
 
+mod contents;
 mod mention;
+mod naming;
+mod removal;
+mod running;
 
+pub use contents::Item;
 use mention::{Names, pieces, whole_path};
+pub use removal::{Review, move_to_trash, review};
 
 /// A prefix nothing names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,6 +57,12 @@ impl Leftover {
             .file_name()
             .and_then(OsStr::to_str)
             .unwrap_or_default()
+    }
+
+    /// Whether moving it to the trash is offered. With its config lost it was
+    /// never given up, and moving it would take a prefix inside along.
+    pub fn can_move(&self) -> bool {
+        !self.config_missing && !import::holds_other_prefixes(&self.path)
     }
 }
 

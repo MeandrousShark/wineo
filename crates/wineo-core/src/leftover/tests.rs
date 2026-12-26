@@ -11,6 +11,11 @@ use crate::runners::Runners;
 use crate::runtime::{OperationState, RunMode, RunState};
 use crate::test_script::write_script;
 
+mod contents;
+mod naming;
+mod removal;
+mod running;
+
 const NEVER: &dyn Fn() -> bool = &|| false;
 
 struct Fixture {
