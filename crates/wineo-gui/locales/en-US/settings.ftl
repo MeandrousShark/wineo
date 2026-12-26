@@ -286,6 +286,7 @@ settings-action-last = Last game
 settings-action-layout = Next layout
 settings-action-fullscreen = Full screen
 settings-action-random = Pick at random
+settings-action-panel = Panel
 
 ## Saved keys, and the GOG and Epic logins. $variable is an environment variable's name, $url a web address.
 

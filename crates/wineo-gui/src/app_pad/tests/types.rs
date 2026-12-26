@@ -128,12 +128,14 @@ fn swapped_panel() -> (tempfile::TempDir, App) {
     app.input.buttons = [
         (PadAction::Back, PadButton::Y),
         (PadAction::Favorite, PadButton::B),
+        // Leaves Panel unbound and RT on nothing.
+        (PadAction::Last, PadButton::Rs),
     ]
     .into();
     connect(&mut app, PAD, switch_pro());
     let _ = app.update(Message::OpenCard("alpha".into()));
     app.panel_motion.snap(true);
-    press(&mut app, PAD, Raw::RightStick);
+    press(&mut app, PAD, Raw::RightTrigger);
     (home, app)
 }
 

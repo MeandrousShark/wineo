@@ -430,6 +430,7 @@ settings-gamecube-adapter-switch
 settings-adapter-free
 settings-unbound
 settings-action-back
+settings-action-panel
 settings-account
 settings-legendary
 settings-steamgriddb-key

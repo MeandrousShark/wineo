@@ -746,11 +746,23 @@ fn a_clean_input_table_has_no_findings() {
     let inspection = inspect_text("[input]\ncontroller = false\n");
     assert_eq!(inspection.findings, []);
     let inspection = inspect_text(
-        "[input]\ncontroller = true\n[input.buttons]\nconfirm = \"b\"\nback = \"a\"\nfavorite = \"rs\"\nlayout = \"view\"\n",
+        "[input]\ncontroller = true\n[input.buttons]\nconfirm = \"b\"\nback = \"a\"\nfavorite = \"rs\"\nlayout = \"view\"\npanel = \"y\"\n",
     );
     assert_eq!(inspection.findings, []);
     let inspection = inspect_text("[input]\n");
     assert_eq!(inspection.findings, []);
+}
+
+/// A file from before the action existed, whose own rs keeps it.
+#[test]
+fn an_older_remap_onto_rs_says_panel_has_no_button() {
+    let inspection = inspect_text("[input.buttons]\nfavorite = \"rs\"\n");
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            "library.toml: input.buttons: panel can't use rs, which favorite uses; panel has no button"
+        ]
+    );
 }
 
 #[test]

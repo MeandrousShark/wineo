@@ -48,17 +48,22 @@ fn capture(page: &mut Page, action: PadAction) {
 #[test]
 fn a_free_button_moves_the_action_and_saving_writes_only_that() {
     let (_root, paths) = setup();
+    // Confirm on Y leaves Favorite without a button and A free.
+    write_library(
+        &paths,
+        "schema_version = 1\n\n[input.buttons]\nconfirm = \"y\"\n",
+    );
     let mut page = controller_page(&paths);
-    capture(&mut page, PadAction::Favorite);
-    assert!(page.take_capture(PadButton::Rs));
+    capture(&mut page, PadAction::Mark);
+    assert!(page.take_capture(PadButton::A));
     assert_eq!(page.capturing(), None);
-    assert_eq!(button(&page, PadAction::Favorite), Some(PadButton::Rs));
-    assert_eq!(button(&page, PadAction::Confirm), Some(PadButton::A));
+    assert_eq!(button(&page, PadAction::Mark), Some(PadButton::A));
+    assert_eq!(button(&page, PadAction::Confirm), Some(PadButton::Y));
     assert_eq!(page.changes(), 1);
     assert!(save(&paths, &page).failed.is_none());
     assert_eq!(
         fs::read_to_string(paths.library_file()).unwrap(),
-        "schema_version = 1\n\n[input.buttons]\nfavorite = \"rs\"\n"
+        "schema_version = 1\n\n[input.buttons]\nconfirm = \"y\"\nmark = \"a\"\n"
     );
     // No capture waiting, a press changes nothing.
     let mut page = controller_page(&paths);
@@ -159,7 +164,7 @@ fn unknown_actions_and_buttons_read_as_unset() {
     let (_root, paths) = setup();
     write_library(
         &paths,
-        "schema_version = 1\n\n[input.buttons]\nteleport = \"a\"\nfavorite = \"zz\"\nmark = \"rs\"\n",
+        "schema_version = 1\n\n[input.buttons]\nteleport = \"a\"\nfavorite = \"zz\"\nmark = \"rs\"\npanel = \"x\"\n",
     );
     let page = controller_page(&paths);
     assert_eq!(button(&page, PadAction::Favorite), Some(PadButton::Y));

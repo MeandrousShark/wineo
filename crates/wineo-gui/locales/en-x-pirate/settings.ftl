@@ -286,6 +286,7 @@ settings-action-last = Last game o' the fleet
 settings-action-layout = Switch the layout
 settings-action-fullscreen = Full screen
 settings-action-random = Pick by chance
+settings-action-panel = Panel
 
 ## Saved keys, and the GOG and Epic logins. $variable is an environment variable's name, $url a web address.
 

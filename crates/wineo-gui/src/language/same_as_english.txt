@@ -219,6 +219,7 @@ settings-field-dxvk-root
 settings-field-vkd3d-root
 settings-field-games-root
 settings-action-fullscreen
+settings-action-panel
 settings-legendary
 settings-steamgriddb-key
 settings-steam-key

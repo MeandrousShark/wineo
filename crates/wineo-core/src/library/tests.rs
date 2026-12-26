@@ -1951,13 +1951,13 @@ fn the_default_buttons_are_the_documented_map() {
         (PadAction::Layout, PadButton::View),
         (PadAction::Fullscreen, PadButton::Start),
         (PadAction::Random, PadButton::Ls),
+        (PadAction::Panel, PadButton::Rs),
     ];
     assert_eq!(expected.len(), PadAction::ALL.len());
     for (action, button) in expected {
         assert_eq!(bindings.button(action), Some(button), "{action:?}");
         assert_eq!(bindings.action(button), Some(action), "{button:?}");
     }
-    assert_eq!(bindings.action(PadButton::Rs), None);
     assert!(Input::default().conflicts().is_empty());
 }
 
@@ -1983,7 +1983,8 @@ fn the_stored_names_parse_back_to_what_they_name() {
             "last",
             "layout",
             "fullscreen",
-            "random"
+            "random",
+            "panel"
         ]
     );
     let buttons: Vec<&str> = PadButton::ALL.map(PadButton::as_str).to_vec();
@@ -2154,6 +2155,37 @@ fn a_default_taken_by_a_remap_leaves_the_later_action_unbound() {
     assert_eq!(bindings.button(PadAction::Fullscreen), None);
     assert_eq!(input.conflicts().len(), 1);
     assert_eq!(input.conflicts()[0].action, PadAction::Fullscreen);
+}
+
+#[test]
+fn an_older_remap_onto_rs_keeps_it_and_leaves_panel_unbound() {
+    for action in PadAction::ALL {
+        if action == PadAction::Panel {
+            continue;
+        }
+        let fixture = Fixture::new();
+        let text = format!(
+            "schema_version = 1\n[input.buttons]\n{} = \"rs\"\n",
+            action.as_str()
+        );
+        fixture.write(&text);
+        let input = load(&fixture.paths).input;
+        let bindings = input.bindings();
+        for each in PadAction::ALL {
+            let wanted = match each {
+                PadAction::Panel => None,
+                each if each == action => Some(PadButton::Rs),
+                each => Some(each.default_button()),
+            };
+            assert_eq!(bindings.button(each), wanted, "{action:?}: {each:?}");
+        }
+        // Saving it again leaves the file as it was.
+        assert!(!set_input(&fixture.paths, &input).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(fixture.paths.library_file()).unwrap(),
+            text
+        );
+    }
 }
 
 #[test]

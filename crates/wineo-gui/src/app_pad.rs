@@ -19,7 +19,8 @@ use crate::pad::{self, Input};
 use crate::{App, Message, sidebar};
 
 /// The key a pad action stands for, so the pad never does something a key
-/// can't. Back and Fullscreen aren't here: they skip the filter.
+/// can't. Back and Fullscreen aren't here: they skip the filter. Panel has no
+/// key, since Tab is the keyboard's way into the panel.
 pub(crate) fn twin(action: PadAction) -> Option<(Key, Modifiers)> {
     let none = Modifiers::empty();
     Some(match action {
@@ -32,7 +33,7 @@ pub(crate) fn twin(action: PadAction) -> Option<(Key, Modifiers)> {
         PadAction::Last => (Key::Named(Named::End), none),
         PadAction::Layout => (Key::Character("l".into()), crate::modifiers::primary_key()),
         PadAction::Random => (Key::Character("r".into()), none),
-        PadAction::Back | PadAction::Fullscreen => return None,
+        PadAction::Back | PadAction::Fullscreen | PadAction::Panel => return None,
     })
 }
 
@@ -262,7 +263,7 @@ impl App {
             self.pads.release_all();
             return Task::none();
         }
-        let (Input::Button(_, style) | Input::Move(_, style)) = input;
+        let (Input::Button(_, style) | Input::Move(_, style) | Input::Right(_, style)) = input;
         // Hints already up keep the last answer until this press's own, so
         // they don't blink. A click or a key may have moved focus since hints
         // that were cleared, so those start with none.
@@ -299,16 +300,17 @@ impl App {
     fn pad_act(&mut self, input: Input) -> Task<Message> {
         let (key, modifiers) = match input {
             Input::Move(direction, _) => (arrow(direction), Modifiers::empty()),
+            Input::Right(..) => return Task::none(),
             Input::Button(button, detected) => {
                 match self
                     .input
                     .bindings()
                     .action(pad::bound(&self.input, button, detected))
                 {
-                    None => return Task::none(),
+                    None | Some(PadAction::Panel) => return Task::none(),
                     Some(PadAction::Back) => return self.update(back_message()),
                     Some(PadAction::Fullscreen) => return self.update(start_message()),
-                    Some(action) => twin(action).expect("Back and Fullscreen are handled above"),
+                    Some(action) => twin(action).expect("the rest have a key"),
                 }
             }
         };

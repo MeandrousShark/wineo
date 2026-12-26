@@ -286,6 +286,7 @@ settings-action-last = Wast game
 settings-action-layout = Next wayout
 settings-action-fullscreen = Full scween
 settings-action-random = Pick at wandom
+settings-action-panel = Panel
 
 ## Saved keys, and the GOG and Epic logins. $variable is an environment variable's name, $url a web address.
 
