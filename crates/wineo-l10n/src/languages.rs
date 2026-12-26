@@ -120,7 +120,7 @@ pub fn listed() -> impl Iterator<Item = &'static Language> {
 }
 
 /// The shipped language with exactly this tag, ignoring case. Unlike
-/// `matching`, `en-GB` finds nothing here.
+/// `matching`, `en-AU` finds nothing here.
 pub fn find(tag: &str) -> Option<&'static Language> {
     LANGUAGES
         .iter()

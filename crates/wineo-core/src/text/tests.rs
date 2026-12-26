@@ -392,6 +392,9 @@ core-list-and = { " AND " }
 core-files-create = X { $absent }
 core-trash-remove-shared = X { $absent }
 core-trash-manifest-unreadable = X { $absent }
+core-portable-library-unreadable = BRITISH { $name }: { $error }
+core-list-comma = X { $absent }
+core-list-last-and = X { $absent }
 "#;
     let failed = Err::<(), _>(io("/a"))
         .say(|| text!("core-trash-config-missing"))
@@ -407,7 +410,31 @@ core-trash-manifest-unreadable = X { $absent }
         file = "m",
         error = error.clone()
     );
+    // A British sentence around a part it leaves to English, and British
+    // items with the joiners left to it.
+    let around = text!(
+        "core-portable-library-unreadable",
+        name = "game",
+        error = text!("core-files-create", path = Path::new("/a")),
+    );
+    let three = text!(
+        "core-trash-remove-shared",
+        path = Path::new("/p"),
+        names = all_of(&[
+            text!("core-trash-config-missing"),
+            Text::plain("b"),
+            Text::plain("c")
+        ]),
+    );
     for (message, british) in [
+        (
+            around.into(),
+            "BRITISH game: failed to create /a".to_owned(),
+        ),
+        (
+            three.into(),
+            "prefix /p is also used by BRITISH, b, and c".to_owned(),
+        ),
         (error, format!("BRITISH: failed to create /a: {NOT_FOUND}")),
         (
             list.into(),

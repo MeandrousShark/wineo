@@ -720,7 +720,10 @@ fn english_uk_may_leave_out_only_what_reads_the_same() {
     let english = "a = Add to favorites\nb = Unfavorite\nc = Colors\nd = Plain\n\
                    e = Behavior\nf = Center\ng = Gray\nh = License\ni = Organize\n\
                    j = Customize\nk = Labeled\nl = Unrecognized\nm = Finalizing\n\
-                   n = Flavor\no = Catalog\np = Humor\nq = Canceling\n";
+                   n = Flavor\no = Catalog\np = Humor\nq = Canceling\n\
+                   r = Unfavorable\ns = Initialize\nt = Minimize\nu = Maximize\n\
+                   v = Optimize\nw = Synchronize\nx = Authorized\ny = Reorganize\n\
+                   z = Signaled\nz1 = Analyzes\nz2 = Favor\n";
     let missing: Vec<String> = british_problems(english, "");
     let named: Vec<&str> = missing
         .iter()
@@ -729,7 +732,8 @@ fn english_uk_may_leave_out_only_what_reads_the_same() {
     assert_eq!(
         named,
         [
-            "a", "b", "c", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q"
+            "a", "b", "c", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r",
+            "s", "t", "u", "v", "w", "x", "y", "z", "z1", "z2"
         ],
         "{missing:#?}"
     );
@@ -800,13 +804,19 @@ fn an_english_uk_copy_that_only_respells_passes() {
                    humor labeled labeling license organize unrecognized CANCELED\n\
                    b = { $n ->\n    [one] { $n } color\n   *[other] Run `wineo set color` for { $n } colors\n}\n\
                    c = { \" \" }canceled\n\
-                   d = The import was cancelled, not the color\n";
+                   d = The import was cancelled, not the color\n\
+                   e = cataloger colorize colorizing colorization unfavorable initializes \
+                   minimized maximizing optimizes synchronized authorization reorganized \
+                   signaled analyzed analysis\n";
     let british = "a = Behaviour Cancelled cancelling catalogued cataloguing catalogues centred \
                    centring centres colours customise favourite Unfavourite finalising flavour grey \
                    humour labelled labelling licence organise unrecognised CANCELLED\n\
                    b = { $n ->\n    [one] { $n } colour\n   *[other] Run `wineo set color` for { $n } colours\n}\n\
                    c = { \" \" }cancelled\n\
-                   d = The import was cancelled, not the colour\n";
+                   d = The import was cancelled, not the colour\n\
+                   e = cataloguer colourise colourising colourisation unfavourable initialises \
+                   minimised maximising optimises synchronised authorisation reorganised \
+                   signalled analysed analysis\n";
     assert_eq!(british_problems(english, british), Vec::<String>::new());
 }
 
@@ -827,6 +837,49 @@ fn an_english_uk_copy_fails_until_it_follows_its_english() {
         .map(|id| format!("en-GB/gui.ftl: {id} differs from en-US by more than spelling"))
         .collect();
     assert_eq!(british_problems(english, british), stale);
+}
+
+#[test]
+fn a_name_keeps_its_spelling_in_english_uk() {
+    let english = "a = A Game Boy Color game\nb = Game Boy Color colors\n\
+                   c = Game Boy Color colors\n";
+    assert_eq!(
+        british_problems(
+            english,
+            "b = Game Boy Color colours\nc = Game Boy Colour colours\n"
+        ),
+        ["en-GB/gui.ftl: c differs from en-US by more than spelling"]
+    );
+}
+
+#[test]
+fn an_english_uk_copy_that_respells_too_much_fails() {
+    let english = "a = licensed color\nb = licensing color\nc = humorous color\n\
+                   d = centering color\ne = coloration color\nf = licensee color\n";
+    let british = "a = licenced colour\nb = licencing colour\nc = humourous colour\n\
+                   d = centreing colour\ne = colouration colour\nf = licencee colour\n";
+    let misspelled: Vec<String> = british_problems(english, british)
+        .into_iter()
+        .filter(|problem| problem.contains("misspells"))
+        .collect();
+    assert_eq!(
+        misspelled,
+        [
+            "en-GB/gui.ftl: a misspells licenced",
+            "en-GB/gui.ftl: b misspells licencing",
+            "en-GB/gui.ftl: c misspells humourous",
+            "en-GB/gui.ftl: d misspells centreing",
+            "en-GB/gui.ftl: e misspells colouration",
+            "en-GB/gui.ftl: f misspells licencee",
+        ]
+    );
+}
+
+#[test]
+fn english_uk_needs_no_copy_of_what_british_spells_the_same() {
+    let english = "a = licensed\nb = licensee\nc = licensing\nd = coloration\n\
+                   e = colorimetry\nf = humorist\ng = humorous\nh = analysis\n";
+    assert_eq!(british_problems(english, ""), Vec::<String>::new());
 }
 
 #[test]

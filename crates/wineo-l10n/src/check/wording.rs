@@ -9,7 +9,7 @@ use fluent_syntax::ast::{
 use fluent_syntax::serializer::serialize;
 
 use crate::arguments::is_plural;
-use crate::languages::{EN_US, LANGUAGES};
+use crate::languages::EN_US;
 use crate::{Catalog, ends_in_a_face};
 
 /// Every message `tag` leaves word for word as `en-US` is in `listed`, an id a
@@ -101,97 +101,148 @@ pub(super) fn choices(catalogs: &[Catalog]) -> Vec<String> {
 /// The starts of words British English spells another way, the American one
 /// first, with or without `un` before them. A British one that begins another
 /// comes after it.
-const SPELLINGS: [(&str, &str); 21] = [
+const SPELLINGS: [(&str, &str); 34] = [
+    ("analyz", "analys"),
+    ("authoriz", "authoris"),
     ("behavior", "behaviour"),
     ("canceled", "cancelled"),
     ("canceling", "cancelling"),
     ("cataloged", "catalogued"),
+    ("cataloger", "cataloguer"),
     ("cataloging", "cataloguing"),
     ("catalog", "catalogue"),
     ("centered", "centred"),
     ("centering", "centring"),
     ("center", "centre"),
+    ("colorization", "colourisation"),
+    ("colorize", "colourise"),
+    ("colorizing", "colourising"),
     ("color", "colour"),
     ("customiz", "customis"),
-    ("favorite", "favourite"),
+    ("favor", "favour"),
     ("finaliz", "finalis"),
     ("flavor", "flavour"),
     ("gray", "grey"),
     ("humor", "humour"),
+    ("initializ", "initialis"),
     ("labeled", "labelled"),
     ("labeling", "labelling"),
     ("license", "licence"),
+    ("maximiz", "maximis"),
+    ("minimiz", "minimis"),
+    ("optimiz", "optimis"),
     ("organiz", "organis"),
     ("recogniz", "recognis"),
+    ("reorganiz", "reorganis"),
+    ("signaled", "signalled"),
+    ("synchroniz", "synchronis"),
 ];
 
 /// Starts of words that begin like an American one and are British already,
 /// each with why.
-const BRITISH_TOO: [(&str, &str); 4] = [
+const BRITISH_TOO: [(&str, &str); 7] = [
     ("catalogu", "it's how British spells catalogue"),
+    ("coloration", "British drops the u here too"),
+    ("colorimet", "British drops the u here too"),
+    ("humorist", "British drops the u here too"),
     ("humorous", "British drops the u here too"),
     ("licensed", "only the noun is licence, not the verb"),
-    ("licensing", "only the noun is licence, not the verb"),
+    ("licensee", "British keeps the s"),
+];
+
+/// Starts of words that come of respelling too much, which no English writes.
+const MISSPELLED: [&str; 6] = [
+    "centreing",
+    "colouration",
+    "humourous",
+    "licenced",
+    "licencee",
+    "licencing",
+];
+
+/// Names, typed words, and other phrases that keep their spelling, each with
+/// why. They're taken out of both texts before any spelling is looked at.
+const EXCUSED: [(&str, &str); 3] = [
+    ("Game Boy Color", "a console's name"),
+    ("Neo Geo Pocket Color", "a console's name"),
+    (
+        "authorizationCode",
+        "what Epic's page calls the code to paste",
+    ),
 ];
 
 /// Messages a language built on `en-US` words for itself though no spelling in
 /// them differs. `day-date` puts the day before the month.
 const MUST_DIFFER: [&str; 1] = ["day-date"];
 
-/// A language built on `en-US` leaves out only what reads the same in it, so
-/// a message with an American spelling, or in `MUST_DIFFER`, needs its own.
-/// One it has isn't the same as `en-US`'s, and has no American spelling in any
-/// of its forms. It differs by spelling alone, unless it's in `MUST_DIFFER`,
-/// so one whose `en-US` is reworded fails until it follows.
-pub(super) fn partial(catalogs: &[Catalog]) -> Vec<String> {
-    let english = values_of(catalogs, EN_US.tag);
+/// `tag`, a language built on `en-US`, leaves out only what reads the same in
+/// it, so a message with an American spelling, or in `MUST_DIFFER`, needs its
+/// own. One it has isn't the same as `en-US`'s, and has no American or
+/// misspelled word in any of its forms. It differs by spelling alone, unless
+/// it's in `MUST_DIFFER`, so one whose `en-US` is reworded fails until it
+/// follows.
+pub(super) fn partial(catalogs: &[Catalog], tag: &str) -> Vec<String> {
     let mut problems = Vec::new();
-    for language in LANGUAGES.iter().filter(|language| language.partial) {
-        let tag = language.tag;
-        let own = values_of(catalogs, tag);
-        for (id, (_, english)) in &english {
-            let Some((file, value)) = own.get(id) else {
-                if MUST_DIFFER.contains(id) {
-                    problems.push(format!("{tag}: {id} is missing, and has to differ"));
-                } else if let Some(word) = american(english) {
-                    problems.push(format!("{tag}: {id} is missing, and en-US has {word}"));
-                }
-                continue;
-            };
-            if value == english {
-                problems.push(format!("{file}: {id} is the same as en-US; leave it out"));
+    let own = values_of(catalogs, tag);
+    for (id, (_, english)) in &values_of(catalogs, EN_US.tag) {
+        let Some((file, value)) = own.get(id) else {
+            if MUST_DIFFER.contains(id) {
+                problems.push(format!("{tag}: {id} is missing, and has to differ"));
+            } else if let Some(word) = american(english) {
+                problems.push(format!("{tag}: {id} is missing, and en-US has {word}"));
             }
-            if let Some(word) = american(value) {
-                problems.push(format!("{file}: {id} still has {word}"));
-            }
-            // `en-US`'s is turned back too, for any British word it has.
-            if !MUST_DIFFER.contains(id)
-                && turned_back(&written(value)) != turned_back(&written(english))
-            {
-                problems.push(format!(
-                    "{file}: {id} differs from en-US by more than spelling"
-                ));
-            }
+            continue;
+        };
+        if value == english {
+            problems.push(format!("{file}: {id} is the same as en-US; leave it out"));
+        }
+        if let Some(word) = american(value) {
+            problems.push(format!("{file}: {id} still has {word}"));
+        }
+        if let Some(word) = shown_word(value, |word| {
+            MISSPELLED.iter().any(|start| word.starts_with(start))
+        }) {
+            problems.push(format!("{file}: {id} misspells {word}"));
+        }
+        // `en-US`'s is turned back too, for any British word it has.
+        let plain = |pattern| turned_back(&unexcused(&written(pattern)));
+        if !MUST_DIFFER.contains(id) && plain(value) != plain(english) {
+            problems.push(format!(
+                "{file}: {id} differs from en-US by more than spelling"
+            ));
         }
     }
     problems
 }
 
+/// `text` without the phrases in `EXCUSED`.
+fn unexcused(text: &str) -> String {
+    EXCUSED.iter().fold(text.to_owned(), |text, (phrase, _)| {
+        text.replace(phrase, "")
+    })
+}
+
 /// The first word `pattern` shows, in any form, that's spelled the American
-/// way. What's in backticks is typed, so it stays as it is.
+/// way.
 fn american(pattern: &Pattern<&str>) -> Option<String> {
-    // Joined first, since an argument inside backticks splits the text.
-    let shown = texts(pattern).join(" ");
-    let differs = |word: &str| {
+    shown_word(pattern, |word| {
         SPELLINGS.iter().any(|(start, _)| word.starts_with(start))
             && !BRITISH_TOO.iter().any(|(start, _)| word.starts_with(start))
-    };
+    })
+}
+
+/// The first word `pattern` shows, in any form, that `wanted` picks, with or
+/// without `un` before it. What's in backticks is typed, so it isn't read,
+/// and nor is what's in `EXCUSED`.
+fn shown_word(pattern: &Pattern<&str>, wanted: impl Fn(&str) -> bool) -> Option<String> {
+    // Joined first, since an argument inside backticks splits the text.
+    let shown = unexcused(&texts(pattern).join(" "));
     shown
         .split('`')
         .step_by(2)
         .flat_map(|part| part.split(|c: char| !c.is_alphabetic()))
         .map(str::to_lowercase)
-        .find(|word| differs(word) || word.strip_prefix("un").is_some_and(differs))
+        .find(|word| wanted(word) || word.strip_prefix("un").is_some_and(&wanted))
 }
 
 /// `pattern` written out one way, however its source is spaced, with all its

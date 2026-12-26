@@ -170,7 +170,7 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
         let translated = messages_of(catalogs, tag);
         for (id, args) in &reference {
             match translated.get(id) {
-                // `wording::partial` says which of these it may leave out.
+                // `wording::partial`, below, says which it may leave out.
                 None if language.partial => {}
                 None => problems.push(format!("{tag}: {id} is missing")),
                 Some(found) if found != args => problems.push(format!(
@@ -182,9 +182,11 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
         for id in translated.keys().filter(|id| !reference.contains_key(*id)) {
             problems.push(format!("{tag}: {id} isn't in en-US"));
         }
+        if language.partial {
+            problems.extend(wording::partial(catalogs, tag));
+        }
     }
     problems.extend(wording::choices(catalogs));
-    problems.extend(wording::partial(catalogs));
     problems
 }
 
