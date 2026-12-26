@@ -301,7 +301,9 @@ fn older_copies_go_only_when_nothing_runs_from_them() {
     assert!(dir.join("legendary-0.20.0").exists());
     assert!(dir.join("legendary-9.9.9").exists());
 
-    drop(busy);
+    // Closing it isn't enough: a program another test is just starting has a
+    // copy of the file for a moment, and with it the lock.
+    flock(&busy, FlockOperation::Unlock).unwrap();
     assert_eq!(
         remove_older(&setup.paths, "9.9.9").unwrap(),
         [dir.join("legendary-0.20.0")]
