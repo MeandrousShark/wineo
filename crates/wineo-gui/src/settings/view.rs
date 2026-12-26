@@ -9,7 +9,7 @@ use wineo_core::capabilities::{Capabilities, Feature};
 use wineo_core::components::Component;
 use wineo_core::config::{self, Arch};
 use wineo_core::key_store::KeySource;
-use wineo_core::library::{CloseWindow, Desktop, OnStart, OnStop, PadAction};
+use wineo_core::library::{CloseWindow, Desktop, OnStart, OnStop, PadAction, PadType};
 
 use super::choice::{Menu, choice};
 use super::form::{
@@ -62,6 +62,7 @@ pub(super) const DEFAULT_ARCH_ID: &str = "settings-default-arch";
 const CLOSE_ID: &str = "settings-closing-window";
 const ON_START_ID: &str = "settings-when-starts";
 const ON_STOP_ID: &str = "settings-when-stops";
+pub(super) const PAD_TYPE_ID: &str = "settings-pad-type";
 pub(super) fn advanced_switch_label() -> String {
     tr!("settings-advanced-switch")
 }
@@ -1127,8 +1128,33 @@ fn desktop_rows<'a>(
     rows.into()
 }
 
-/// The controller switch, the pads connected now, and a row per action
-/// with its button. No pad is no problem, so it reads as a plain note.
+/// The controller type dropdown's label. The brands are names, so they're
+/// the same in every language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PadTypeChoice(pub(super) Option<PadType>);
+
+impl PadTypeChoice {
+    pub(super) fn all() -> impl Iterator<Item = Self> {
+        std::iter::once(None)
+            .chain(PadType::ALL.map(Some))
+            .map(Self)
+    }
+}
+
+impl std::fmt::Display for PadTypeChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.0 {
+            None => f.write_str(&tr!("settings-pad-type-automatic")),
+            Some(PadType::Xbox) => f.write_str("Xbox"),
+            Some(PadType::PlayStation) => f.write_str("PlayStation"),
+            Some(PadType::Nintendo) => f.write_str("Nintendo"),
+        }
+    }
+}
+
+/// The controller switches, the pads connected now, what kind they are, and a
+/// row per action with its button. No pad is no problem, so it reads as a
+/// plain note.
 fn controller_rows<'a>(
     input: &wineo_core::library::Input,
     page: &'a Page,
@@ -1187,23 +1213,65 @@ fn controller_rows<'a>(
     let bindings = input.bindings();
     // The rows wait for a pad, so they need the switch on.
     let rows_locked = locked || !input.controller;
+    // Dimmed while locked, so a full-color button doesn't look live.
+    let glyph = move |style, button| {
+        let opacity = if rows_locked {
+            crate::panel::DIMMED_OPACITY
+        } else {
+            1.0
+        };
+        crate::pad::glyph::glyph_view(style, button, palette, opacity)
+    };
+    let kind = PadTypeChoice(input.pad_type);
+    let kinds: Element<'a, Message> = if rows_locked {
+        locked_choice(&kind.to_string(), palette)
+    } else {
+        choice(
+            page.menu.as_ref(),
+            PAD_TYPE_ID,
+            PadTypeChoice::all(),
+            Some(&kind),
+            |choice| Event::GlobalPadType(choice.0),
+            palette,
+        )
+    };
+    rows = rows.push(
+        column![
+            setting_row(pad_type_label(), kinds, None, palette),
+            text(pad_type_note()).size(13).color(palette.muted),
+        ]
+        .spacing(12),
+    );
+    let last: Element<'a, Message> = match page.last_press {
+        Some((_, button, detected)) => glyph(
+            crate::pad::kind(input, detected),
+            crate::pad::printed(input, button, detected),
+        ),
+        None => text(last_button_none())
+            .size(13)
+            .color(palette.muted)
+            .into(),
+    };
+    rows = rows.push(setting_row(last_button_label(), last, None, palette));
+    rows = rows.push(switch_row(
+        "settings-nintendo-swap",
+        nintendo_swap_switch(),
+        input.nintendo_swap_ab,
+        None,
+        |on| send(Event::GlobalNintendoSwap(on)),
+        None,
+        rows_locked,
+        palette,
+    ));
     for action in PadAction::ALL {
         let content: Element<'a, Message> = if page.capturing() == Some(action) {
             text(capture_prompt()).size(13).color(palette.muted).into()
         } else {
             match bindings.button(action) {
-                // Dimmed while locked, so a full-color button doesn't look
-                // live.
-                Some(button) => crate::pad::glyph::glyph_view(
-                    page.pad_style,
-                    button,
-                    palette,
-                    if rows_locked {
-                        crate::panel::DIMMED_OPACITY
-                    } else {
-                        1.0
-                    },
-                ),
+                Some(button) => {
+                    let (style, button) = crate::pad::drawn(input, button, page.pad_style);
+                    glyph(style, button)
+                }
                 None => text(unbound()).size(13).color(palette.warning).into(),
             }
         };
@@ -1287,6 +1355,21 @@ pub(super) fn hint_bar_switch() -> String {
 }
 pub(super) fn gamecube_adapter_switch() -> String {
     tr!("settings-gamecube-adapter-switch")
+}
+pub(super) fn pad_type_label() -> String {
+    tr!("settings-pad-type")
+}
+pub(super) fn pad_type_note() -> String {
+    tr!("settings-pad-type-note")
+}
+pub(super) fn last_button_label() -> String {
+    tr!("settings-last-button")
+}
+pub(super) fn last_button_none() -> String {
+    tr!("settings-last-button-none")
+}
+pub(super) fn nintendo_swap_switch() -> String {
+    tr!("settings-nintendo-swap-switch")
 }
 pub(super) fn no_controller() -> String {
     tr!("settings-no-controller")

@@ -782,6 +782,25 @@ fn the_hint_bar_key_is_known_and_a_wrong_type_warns() {
 }
 
 #[test]
+fn the_controller_type_and_swap_keys_are_known_and_bad_values_warn() {
+    for kind in ["xbox", "playstation", "nintendo"] {
+        let inspection = inspect_text(&format!(
+            "[input]\ntype = \"{kind}\"\nnintendo_swap_ab = true\n"
+        ));
+        assert_eq!(inspection.findings, [], "{kind}");
+    }
+    let inspection = inspect_text("[input]\ntype = \"steamdeck\"\nnintendo_swap_ab = \"true\"\n");
+    assert_eq!(messages(&inspection, FindingKind::KeyUnknown).len(), 0);
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            "library.toml: input.type: expected one of xbox, playstation, nintendo, found \"steamdeck\"",
+            "library.toml: input.nintendo_swap_ab: expected true or false, found \"true\"",
+        ]
+    );
+}
+
+#[test]
 fn bad_input_values_are_field_findings_and_unknown_keys_are_reported() {
     let inspection = inspect_text(
         "[input]\ncontroller = \"yes\"\nextra = true\n[input.buttons]\nmark = \"z\"\nfavorite = 3\njump = \"a\"\nback = \"b\"\n",

@@ -36,7 +36,7 @@ pub use cache::Cache;
 pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
 pub use id::Id;
-pub use input::{Bindings, Conflict, Input, PadAction, PadButton, set_input};
+pub use input::{Bindings, Conflict, Input, PadAction, PadButton, PadType, set_input};
 pub use notes::{
     NOTES_MAX_CHARS, NotesSaved, clean as clean_notes, clear_stray_notes, replace_notes_for,
     set_notes_for, write_edit_file as write_notes_edit_file,

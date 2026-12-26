@@ -627,6 +627,61 @@ fn dropping_the_adapter_disconnects_only_its_pads() {
 }
 
 #[test]
+fn a_parked_port_keeps_its_look_without_being_read() {
+    let mut pads = pads(&[]);
+    connect_port(&mut pads, 0);
+    pads.event(PadEvent::Pressed(PORT1, Raw::DPadUp), Instant::now());
+    assert!(pads.repeat_due().is_some());
+    assert!(pads.park(PORT1));
+    assert_eq!(pads.repeat_due(), None);
+    assert!(pads.names().is_empty());
+    assert!(pads.here(PORT1));
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    // Parked already, it isn't connected to park.
+    assert!(!pads.park(PORT1));
+
+    // It outlasts another pad coming and going.
+    pads.event(PadEvent::Connected(PadId::Gilrs(0), xbox()), Instant::now());
+    press(&mut pads, 0, Raw::South);
+    pads.event(PadEvent::Disconnected(PadId::Gilrs(0)), Instant::now());
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+
+    // Its own disconnect says it left, and so does dropping the adapter.
+    pads.event(PadEvent::Disconnected(PORT1), Instant::now());
+    assert!(!pads.here(PORT1));
+    assert_eq!(pads.shown_style(), None);
+    connect_port(&mut pads, 0);
+    assert!(pads.park(PORT1));
+    assert!(pads.drop_adapter());
+    assert_eq!(pads.shown_style(), None);
+
+    // Reconnected, it's an ordinary pad again.
+    connect_port(&mut pads, 0);
+    assert!(pads.park(PORT1));
+    connect_port(&mut pads, 0);
+    assert!(pads.parked.is_empty());
+}
+
+#[test]
+fn a_busy_adapter_puts_a_read_pad_before_a_parked_port() {
+    let mut pads = pads(&[(0, xbox())]);
+    connect_port(&mut pads, 0);
+    pads.event(PadEvent::Pressed(PORT1, Raw::South), Instant::now());
+    assert!(pads.park(PORT1));
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    // The bar's answer never names the port.
+    assert_eq!(pads.read_style(), Some(Style::Xbox));
+    assert!(pads.set_adapter_busy(true));
+    assert!(!pads.set_adapter_busy(true));
+    assert_eq!(pads.shown_style(), Some(Style::Xbox));
+    // With nothing read, the port is what there is.
+    pads.event(PadEvent::Disconnected(PadId::Gilrs(0)), Instant::now());
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    assert_eq!(pads.read_style(), None);
+    assert!(pads.set_adapter_busy(false));
+}
+
+#[test]
 fn a_gamecube_pad_lacks_only_the_stick_clicks() {
     for button in PadButton::ALL {
         let lacks = matches!(button, PadButton::Ls | PadButton::Rs);
@@ -662,4 +717,70 @@ fn gamecube_glyphs_are_its_own_words() {
             "{button:?}"
         );
     }
+}
+
+#[test]
+fn a_row_shows_the_button_pressed_under_every_type_and_swap() {
+    use wineo_core::library::{Input as Settings, PadType};
+    let styles = [
+        Style::Xbox,
+        Style::PlayStation,
+        Style::Nintendo,
+        Style::GameCube,
+    ];
+    for pad_type in std::iter::once(None).chain(PadType::ALL.map(Some)) {
+        for nintendo_swap_ab in [false, true] {
+            let settings = Settings {
+                pad_type,
+                nintendo_swap_ab,
+                ..Settings::default()
+            };
+            for detected in styles {
+                for button in PadButton::ALL {
+                    let stored = bound(&settings, button, detected);
+                    let shown = drawn(&settings, stored, detected);
+                    let expected = (
+                        kind(&settings, detected),
+                        printed(&settings, button, detected),
+                    );
+                    assert_eq!(
+                        shown, expected,
+                        "{pad_type:?} {nintendo_swap_ab} {detected:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_chosen_type_reads_the_face_buttons_as_that_make_prints_them() {
+    use wineo_core::library::{Input as Settings, PadType};
+    let typed = |pad_type| Settings {
+        pad_type: Some(pad_type),
+        ..Settings::default()
+    };
+    let nintendo = typed(PadType::Nintendo);
+    // An 8BitDo pad that says it's an Xbox one.
+    for (read, printed_there) in [
+        (PadButton::A, PadButton::B),
+        (PadButton::B, PadButton::A),
+        (PadButton::X, PadButton::Y),
+        (PadButton::Y, PadButton::X),
+        (PadButton::Lb, PadButton::Lb),
+    ] {
+        assert_eq!(printed(&nintendo, read, Style::Xbox), printed_there);
+        assert_eq!(printed(&nintendo, read, Style::Nintendo), read);
+        // And back for a Nintendo pad taken for an Xbox one.
+        let xbox = typed(PadType::Xbox);
+        assert_eq!(printed(&xbox, read, Style::Nintendo), printed_there);
+        assert_eq!(printed(&xbox, read, Style::PlayStation), read);
+        assert_eq!(printed(&nintendo, read, Style::GameCube), read);
+    }
+    assert_eq!(kind(&nintendo, Style::GameCube), Style::GameCube);
+    assert_eq!(kind(&nintendo, Style::PlayStation), Style::Nintendo);
+    assert_eq!(
+        kind(&Settings::default(), Style::PlayStation),
+        Style::PlayStation
+    );
 }

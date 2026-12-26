@@ -124,6 +124,10 @@ pub(crate) enum Event {
     GlobalHintBar(bool),
     /// Controller's GameCube adapter switch.
     GlobalGamecubeAdapter(bool),
+    /// Controller's type dropdown; None is Automatic.
+    GlobalPadType(Option<wineo_core::library::PadType>),
+    /// Controller's switch that has the bottom button confirm on Nintendo.
+    GlobalNintendoSwap(bool),
     /// A remap row: waits for the next pad button for that action, or
     /// stops waiting when it already is.
     CaptureButton(wineo_core::library::PadAction),
@@ -379,6 +383,8 @@ impl Event {
                 | Event::GlobalController(_)
                 | Event::GlobalHintBar(_)
                 | Event::GlobalGamecubeAdapter(_)
+                | Event::GlobalPadType(_)
+                | Event::GlobalNintendoSwap(_)
                 | Event::ResetButtons
                 | Event::Appearance(_)
                 | Event::Target(..)
@@ -532,9 +538,16 @@ pub(crate) struct Page {
     pub(crate) reveal: Option<Reveal>,
     /// The controllers connected, by name, which the app keeps current.
     pub(crate) pads: Vec<Saying>,
-    /// Whose labels the remap rows show: the last pad pressed, else the
-    /// first connected.
+    /// What the last pad pressed was taken for, else the first connected,
+    /// else Xbox. The draft's type applies on top.
     pub(crate) pad_style: crate::pad::Style,
+    /// The last button pressed with the page open and its switch on, as the
+    /// reader gave it, while that pad stays.
+    pub(crate) last_press: Option<(
+        crate::pad::PadId,
+        wineo_core::library::PadButton,
+        crate::pad::Style,
+    )>,
     /// Where the GameCube adapter stands, which the app keeps current.
     pub(crate) adapter: crate::pad::adapter::State,
     /// The remap row waiting for a pad button.
@@ -725,6 +738,7 @@ impl Page {
             reveal: None,
             pads: Vec::new(),
             pad_style: crate::pad::Style::default(),
+            last_press: None,
             adapter: crate::pad::adapter::State::default(),
             capture: None,
             resolving: None,
@@ -889,6 +903,13 @@ impl Page {
     pub(crate) fn draft_gamecube_adapter(&self) -> Option<bool> {
         match &self.view {
             View::Global(editor) => Some(editor.form.draft.input.gamecube_adapter),
+            _ => None,
+        }
+    }
+    /// `[input]` as the draft has it, on the global page.
+    pub(crate) fn draft_input(&self) -> Option<&wineo_core::library::Input> {
+        match &self.view {
+            View::Global(editor) => Some(&editor.form.draft.input),
             _ => None,
         }
     }

@@ -183,12 +183,17 @@ impl App {
             event,
             pad::PadEvent::Connected(..) | pad::PadEvent::Disconnected(_)
         );
-        let disconnect = matches!(event, pad::PadEvent::Disconnected(_));
+        // One for a pad that isn't connected, like a port let go of, takes
+        // nothing a remap row could be waiting on.
+        let disconnect = matches!(
+            event,
+            pad::PadEvent::Disconnected(id) if self.pads.is_connected(id)
+        );
         let input = self.pads.event(event, self.pad_now());
+        if connection {
+            self.follow_pads();
+        }
         if let Some(page) = &mut self.settings {
-            if connection {
-                page.pads = self.pads.names();
-            }
             if disconnect {
                 page.capture = None;
             }
@@ -196,13 +201,24 @@ impl App {
         }
         // A remap row waiting takes the next button before anything else,
         // whichever action it's bound to now and whatever the saved switch
-        // says, since the page's own switch may be on in its draft.
-        if let Some(Input::Button(button, _)) = input
+        // says, since the page's own switch may be on in its draft. The row
+        // goes by the draft's type and swap for the same reason.
+        if let Some(Input::Button(button, detected)) = input
             && self.pad_gate_open()
             && let Some(page) = self.settings.as_mut()
-            && page.take_capture(button)
         {
-            return Task::none();
+            // Off, the tab's rows are locked, and the last button with them.
+            if page.draft_controller() == Some(true)
+                && let Some(pad) = self.pads.last()
+            {
+                page.last_press = Some((pad, button, detected));
+            }
+            let bound = page
+                .draft_input()
+                .map_or(button, |draft| pad::bound(draft, button, detected));
+            if page.take_capture(bound) {
+                return Task::none();
+            }
         }
         if !self.input.controller {
             self.pads.release_all();
@@ -211,6 +227,26 @@ impl App {
         match input {
             Some(input) => self.pad_input(input),
             None => Task::none(),
+        }
+    }
+
+    /// Brings what was worked out from a pad along once pads have come or
+    /// gone, without waiting for a press.
+    fn follow_pads(&mut self) {
+        // The bar never comes up by itself: it changes, or goes with the
+        // last pad being read.
+        if self.pad_hint.is_some() {
+            self.pad_hint = self.pads.read_style();
+        }
+        if let Some(page) = &mut self.settings {
+            page.pads = self.pads.names();
+            page.pad_style = self.pads.recent_style();
+            if page
+                .last_press
+                .is_some_and(|(pad, ..)| !self.pads.here(pad))
+            {
+                page.last_press = None;
+            }
         }
     }
 
@@ -268,12 +304,18 @@ impl App {
     fn pad_act(&mut self, input: Input) -> Task<Message> {
         let (key, modifiers) = match input {
             Input::Move(direction, _) => (arrow(direction), Modifiers::empty()),
-            Input::Button(button, _) => match self.input.bindings().action(button) {
-                None => return Task::none(),
-                Some(PadAction::Back) => return self.update(back_message()),
-                Some(PadAction::Fullscreen) => return self.update(start_message()),
-                Some(action) => twin(action).expect("Back and Fullscreen are handled above"),
-            },
+            Input::Button(button, detected) => {
+                match self
+                    .input
+                    .bindings()
+                    .action(pad::bound(&self.input, button, detected))
+                {
+                    None => return Task::none(),
+                    Some(PadAction::Back) => return self.update(back_message()),
+                    Some(PadAction::Fullscreen) => return self.update(start_message()),
+                    Some(action) => twin(action).expect("Back and Fullscreen are handled above"),
+                }
+            }
         };
         if !self.pad_drives_library() {
             return Task::none();
@@ -381,13 +423,23 @@ impl App {
     }
 
     pub(crate) fn pad_hint_view(&self) -> Option<iced::Element<'_, Message>> {
-        let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
+        let detected = self.pad_hint.filter(|_| self.pad_hint_shown())?;
         Some(pad::glyph::bar(
             self.pad_hints(),
-            style,
+            pad::kind(&self.input, detected),
             self.palette,
             self.hint_room(),
         ))
+    }
+
+    /// The button to draw for `action` while the hint bar shows, and in whose
+    /// look: the one that does it on the pad pressed last, by the saved
+    /// settings. None when the action has no button or that pad lacks it.
+    pub(crate) fn pad_button(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
+        let detected = self.pad_hint.filter(|_| self.pad_hint_shown())?;
+        let button = self.input.bindings().button(action)?;
+        let (style, button) = pad::drawn(&self.input, button, detected);
+        style.has(button).then_some((style, button))
     }
 
     /// The glyph on the game panel's button for `action`: Confirm's is Play,
@@ -397,10 +449,9 @@ impl App {
     /// press works while the panel slides open, so this doesn't ask about
     /// that; a badge drawn on the button also waits for the slide to end.
     pub(crate) fn panel_hint(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
-        let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
-        let button = self.input.bindings().button(action)?;
+        let (style, button) = self.pad_button(action)?;
         let card = self.panel_card()?;
-        if !style.has(button) || !self.pad_drives_library() {
+        if !self.pad_drives_library() {
             return None;
         }
         // Until the check answers, whether a field has focus isn't known.
@@ -429,7 +480,8 @@ impl App {
     /// button the last pad lacks is left out, since that pad can't press
     /// it, and a hint left with no button goes too.
     pub(crate) fn pad_hints(&self) -> Vec<pad::glyph::Hint> {
-        let style = self.pad_hint.unwrap_or_default();
+        let detected = self.pad_hint.unwrap_or_default();
+        let style = pad::kind(&self.input, detected);
         let bindings = self.input.bindings();
         let panel_open = self.panel_open && !self.panel_hidden_by_card();
         let mut hints = pad::glyph::hints(&bindings, panel_open, self.header_cursor().is_some());
@@ -445,6 +497,10 @@ impl App {
             });
         }
         hints.retain(|hint| !hint.buttons.is_empty());
+        // Everything above asks the bindings, so what's pressed comes last.
+        for button in hints.iter_mut().flat_map(|hint| &mut hint.buttons) {
+            *button = pad::drawn(&self.input, *button, detected).1;
+        }
         hints
     }
 
@@ -510,10 +566,11 @@ impl App {
         if let Some(page) = &mut self.settings {
             page.adapter = pad::adapter::State::Absent;
             if dropped {
-                page.pads = self.pads.names();
                 page.capture = None;
-                page.pad_style = self.pads.recent_style();
             }
+        }
+        if dropped {
+            self.follow_pads();
         }
     }
 
@@ -524,11 +581,30 @@ impl App {
             return Task::none();
         }
         match report {
-            pad::adapter::Report::Pad(event) => self.pad_event(event),
+            pad::adapter::Report::Pad(event) => {
+                // Unwanted, a disconnect is the reader letting go. A second
+                // one for the same port says its controller really left.
+                if let pad::PadEvent::Disconnected(id) = event
+                    && !self.adapter_wanted()
+                    && self.pads.park(id)
+                {
+                    self.follow_pads();
+                    return Task::none();
+                }
+                self.pad_event(event)
+            }
             pad::adapter::Report::State(state) => {
+                use pad::adapter::State;
                 self.adapter.shown = state;
                 if let Some(page) = &mut self.settings {
                     page.adapter = state;
+                }
+                // With no adapter for wineo to read, its ports are gone. Busy
+                // means another program has it for now.
+                let gone = matches!(state, State::Absent | State::NoAccess | State::Kernel);
+                let dropped = gone && self.pads.drop_adapter();
+                if self.pads.set_adapter_busy(state == State::Busy) || dropped {
+                    self.follow_pads();
                 }
                 Task::none()
             }
