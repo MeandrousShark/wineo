@@ -679,8 +679,11 @@ impl Walk {
             }
             31 => {
                 let name = self.dice.pick(&["alpha", "alpha", "beta"]);
-                self.hear(Message::Select(name.into()));
-                self.window.app.panel_motion.snap(true);
+                // No card can be clicked under a page.
+                if !self.window.app.library_covered() {
+                    self.hear(Message::Select(name.into()));
+                    self.window.app.panel_motion.snap(true);
+                }
             }
             32 => {
                 focus_shut(&mut self.window.app);
