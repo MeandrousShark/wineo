@@ -817,23 +817,24 @@ impl App {
             return Some(self.press_seen(Presser::Key));
         }
         if *key == Key::Named(Named::Tab) && !crate::modifiers::primary(modifiers) {
-            return Some(self.tab_from_highlighted(modifiers));
+            return self.tab_from_highlighted(modifiers);
         }
         self.leave_panel_buttons();
         None
     }
 
-    fn tab_from_highlighted(&mut self, modifiers: Modifiers) -> Task<Message> {
-        let Some(id) = self.highlighted_id() else {
-            return Task::none();
-        };
+    /// Leaves the panel for the control after or before the highlighted
+    /// one. With none, Tab does what it does in the library.
+    fn tab_from_highlighted(&mut self, modifiers: Modifiers) -> Option<Task<Message>> {
+        let id = self.highlighted_id();
         self.leave_panel_buttons();
+        let id = id?;
         let walk = if modifiers.shift() {
             iced::widget::operation::focus_previous()
         } else {
             iced::widget::operation::focus_next()
         };
-        iced::widget::operation::focus(id).chain(walk)
+        Some(iced::widget::operation::focus(id).chain(walk))
     }
 
     /// The pointer moved or pressed. Over a page or menu the buttons aren't
@@ -864,8 +865,9 @@ impl App {
             || self.flow.as_ref().is_some_and(crate::flow::Page::busy)
     }
 
-    /// The player chose the game `name`, which ends the highlight on
-    /// another's panel.
+    /// The player moved to the game `name`, which ends the highlight on
+    /// another's panel. Only for what a press, a click, or the wheel does:
+    /// a selection the app makes leaves nothing highlighted instead.
     pub(crate) fn player_chose(&mut self, name: Option<&str>) {
         if self
             .on_panel

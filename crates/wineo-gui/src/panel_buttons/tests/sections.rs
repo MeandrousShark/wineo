@@ -289,3 +289,105 @@ fn a_game_gone_before_the_highlight_lands_waits_for_a_push() {
     window.push();
     assert_eq!(window.at(), Some(Spot::Play));
 }
+
+fn returned(app: &App, name: &str) -> Message {
+    let action = crate::flow::Action::Library {
+        name: Some(name.into()),
+        launch: false,
+    };
+    Message::FlowReturned(app.flow_generation, action, Ok(app.cards.clone()))
+}
+
+/// Clone's done page closes, and the library it read again selects the
+/// clone a moment later.
+#[test]
+fn a_clone_selected_after_its_page_closed_isnt_played() {
+    let mut window = window();
+    window.go(Spot::Actions);
+    window.confirm();
+    window.run(iced::widget::operation::focus(Id::new("action-menu-clone")));
+    window.confirm();
+    assert!(window.app.flow.is_some());
+    window.tap(Raw::East);
+    assert_eq!(window.at(), Some(Spot::Actions));
+    let returned = returned(&window.app, "beta");
+    window.send(returned);
+    assert_eq!(window.app.selected.as_deref(), Some("beta"));
+    does_nothing(&mut window, "the clone");
+    window.app.panel_motion.snap(true);
+    window.push();
+    assert_eq!(window.app.on_panel.as_ref().unwrap().name, "beta");
+    assert!(window.at().is_some());
+}
+
+/// Each of these opens something for a game and selects it on the way,
+/// which nobody pressed.
+#[test]
+fn a_page_for_another_game_leaves_a_press_doing_nothing() {
+    let environment = |name: &str| Scope::Environment(name.into());
+    let open = |name: &str| crate::version_picker::Event::Open(name.into());
+    let messages = |name: &str| {
+        [
+            ("Settings", Message::ContextSettings(name.into())),
+            ("Art", Message::ContextArt(name.into())),
+            ("Version", Message::Version(open(name))),
+            (
+                "Checkup",
+                Message::Checkup(checkup::Event::Open(environment(name))),
+            ),
+            (
+                "Checkup's own row",
+                Message::Checkup(checkup::Event::Environment(name.into())),
+            ),
+            ("Snapshots", Message::SnapshotsEnvironment(name.into())),
+            ("Copy to portable", Message::CopyPortable(name.into())),
+            ("the tray or Uninstall", Message::OpenCard(name.into())),
+        ]
+    };
+    for at in 0..messages("beta").len() {
+        let (name, message) = messages("beta")[at].clone();
+        let mut window = window();
+        let mut cards = window.app.cards.clone();
+        for card in &mut cards {
+            card.kind = Some(CardKind::Wine);
+            card.prefix = Some(std::path::PathBuf::from("/games").join(&card.name));
+            card.gog = gog(false);
+        }
+        window.app.cards = cards;
+        let config = window.app.paths.environment_config("beta");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(config, "schema_version = 1\nkind = 'native'\n").unwrap();
+        window.go(Spot::Settings);
+        window.send(message);
+        assert_eq!(window.app.selected.as_deref(), Some("beta"), "{name}");
+        if window.app.library_covered() {
+            window.tap(Raw::East);
+        }
+        does_nothing(&mut window, name);
+    }
+}
+
+/// With nothing highlighted Tab is the library's, whether the panel is
+/// still there or went with its game.
+#[test]
+fn tab_with_nothing_highlighted_leaves_and_goes_on() {
+    for gone in [false, true] {
+        for modifiers in [Modifiers::empty(), Modifiers::SHIFT] {
+            let mut plain = window();
+            let mut window = window();
+            window.go(Spot::Settings);
+            if gone {
+                reload(&mut window, |card| card != "alpha");
+                reload(&mut plain, |card| card != "alpha");
+            } else {
+                window.app.on_panel.as_mut().unwrap().at = None;
+            }
+            for window in [&mut window, &mut plain] {
+                window.key_with(Key::Named(Named::Tab), modifiers);
+            }
+            assert!(window.app.on_panel.is_none(), "gone {gone}");
+            assert_eq!(window.focused().len(), 1, "gone {gone}");
+            assert_eq!(window.focused(), plain.focused(), "gone {gone}");
+        }
+    }
+}

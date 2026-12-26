@@ -263,7 +263,14 @@ impl Walk {
             .as_ref()
             .map(|state| state.name.clone());
         let was_covered = self.window.app.library_covered();
-        let ends = self.clicking || Self::ends(&message, was_covered);
+        // With no panel to move on, a push is the library's.
+        let pushed = matches!(
+            message,
+            Message::Pad(PadEvent::Pressed(..) | PadEvent::Stick(..) | PadEvent::RightStick(..))
+        );
+        let ends = self.clicking
+            || Self::ends(&message, was_covered)
+            || pushed && self.window.app.panel_card().is_none();
         let said = format!("{message:?}");
         self.window.send(message);
         let after = World::of(&self.window.app);
@@ -278,7 +285,7 @@ impl Walk {
         }
         let app = &self.window.app;
         self.seen.returns += usize::from(was_covered && app.highlighted().is_some());
-        let here = app.pad_gate_open() && app.panel_open && app.selected == on;
+        let here = app.pad_gate_open();
         assert!(
             ends || on.is_none() || !here || app.on_panel.is_some(),
             "{said} ended it: {:#?}",
@@ -305,7 +312,10 @@ impl Walk {
             Message::Key(key, _, status) => {
                 !presses(key) && *status == iced::event::Status::Ignored
             }
-            Message::PointerMoved | Message::OpenCard(_) | Message::Section(_) => true,
+            Message::PointerMoved | Message::Select(_) | Message::Section(_) => true,
+            // One pressed before moving onto the panel, which moves the
+            // library once its answer is here.
+            Message::KeyWithFocus(key, ..) => !presses(key),
             // A text field had the focus.
             Message::PadPanel(_, focused) => *focused,
             _ => false,
@@ -457,7 +467,7 @@ impl Walk {
 
     /// Something changes that no press here did.
     fn world(&mut self) {
-        let what = self.dice.roll(15);
+        let what = self.dice.roll(16);
         self.change(what);
     }
 
@@ -496,8 +506,20 @@ impl Walk {
                     card.steam = crate::tests::steam_card("", AppState::NotInstalled).steam;
                 });
             }
+            // A page closed a while ago asked for this game.
+            14 => {
+                let action = crate::flow::Action::Library {
+                    name: Some("beta".into()),
+                    launch: false,
+                };
+                let cards = Ok(app.cards.clone());
+                let returned = Message::FlowReturned(app.flow_generation, action, cards);
+                self.hear(returned);
+                self.window.app.panel_motion.snap(true);
+            }
             _ => edit(app, |card| card.steam = None),
         }
+        let app = &mut self.window.app;
         // Without one, forcing a start looks like canceling it.
         if let Some(op) = &mut app.operation {
             op.token.get_or_insert_with(wineo_core::cancel::Token::new);
@@ -657,7 +679,7 @@ impl Walk {
             }
             31 => {
                 let name = self.dice.pick(&["alpha", "alpha", "beta"]);
-                self.hear(Message::OpenCard(name.into()));
+                self.hear(Message::Select(name.into()));
                 self.window.app.panel_motion.snap(true);
             }
             32 => {
@@ -723,13 +745,13 @@ fn walk(seeds: &[u64], steps: usize) -> Vec<Seen> {
     seen
 }
 
-/// Between them these seeds find three things that were wrong once: the
-/// Enter that closes a page ending the highlight, Snapshots ending it, and a
-/// press doing what its button came to mean. A change to how a walk goes
-/// needs new ones.
+/// Between them these seeds find four things that were wrong once: the Enter
+/// that closes a page ending the highlight, Snapshots ending it, a game the
+/// app selected ending it, and a press doing what its button came to mean. A
+/// change to how a walk goes needs new ones.
 #[test]
 fn no_press_ever_does_what_wasnt_highlighted() {
-    let seen = walk(&[3, 15, 28], 18);
+    let seen = walk(&[11, 15, 28], 18);
     // They really pressed things and closed pages.
     assert!(seen.iter().any(|seen| seen.effects > 0), "{seen:?}");
     assert!(seen.iter().any(|seen| seen.returns > 0), "{seen:?}");

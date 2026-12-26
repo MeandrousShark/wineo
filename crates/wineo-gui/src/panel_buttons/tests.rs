@@ -887,11 +887,15 @@ fn leaving_ends_on_another_game_a_closed_panel_and_a_lost_window() {
         ("the next game by a controller's button", |window| {
             window.tap(Raw::RightTrigger);
         }),
+        ("a random game by a controller's button", |window| {
+            window.tap(Raw::LeftStick);
+            assert_eq!(window.app.selected.as_deref(), Some("beta"));
+        }),
         ("the panel closed", |window| {
             window.send(Message::ClosePanel);
         }),
         ("its own card closing the panel", |window| {
-            window.send(Message::OpenCard("alpha".into()));
+            window.send(Message::Select("alpha".into()));
         }),
         ("another section", |window| {
             window.send(Message::Section(sidebar::Section::Downloads));
@@ -987,16 +991,15 @@ fn tab_goes_on_from_the_highlighted_button_as_keyboard_focus() {
         assert!(window.app.on_panel.is_none());
         assert_eq!(window.focused(), [next]);
     }
-    // With nothing highlighted it stays put, like the other two.
+    // With nothing highlighted it's the library's, unlike the other two.
     let mut window = window();
     window.go(Spot::Play);
     window.edit(|card| card.busy = true);
     window.key(Named::Tab);
-    assert!(window.app.on_panel.is_some());
-    assert_eq!(window.focused(), []);
+    assert!(window.app.on_panel.is_none());
+    assert_eq!(window.focused().len(), 1);
     // And moving onto the panel takes the focus Tab had left.
     window.edit(|card| card.busy = false);
-    window.tap(Raw::East);
     let focus = iced::widget::operation::focus::<Message>(settings.clone());
     window.run(focus);
     assert_eq!(window.focused(), [settings]);

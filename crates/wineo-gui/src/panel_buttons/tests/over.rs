@@ -360,8 +360,7 @@ fn another_games_menu_ignores_the_controller() {
     assert!(window.app.action_menu.is_some());
 }
 
-/// The page came from elsewhere, so the highlight has no button to go back
-/// to.
+/// The first highlight waits under the page and is there once it closes.
 #[test]
 fn a_page_opening_before_the_highlight_lands_gives_it_back() {
     let mut window = window();
