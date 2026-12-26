@@ -146,6 +146,8 @@ configs counts too, so a hook that names it keeps it off the list. So does a
 word that only happens to match, like a tag. A hook that builds the name from
 pieces, calls a script, or gets there through a link isn't seen.
 
+A prefix whose name can't be printed safely is listed without commands.
+
 If playtime, art, or saved state is left for a prefix, `wineo rm` didn't remove
 its environment, so its config was lost some other way. validate says "its
 config is missing" and only offers to use it again, and `--fix` leaves those

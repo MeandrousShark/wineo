@@ -70,6 +70,7 @@ It refuses, and changes nothing, when:
 - something is mounted in it, or another prefix is inside
 - there's something in it, or in snapshots that go along, that the trash can't
   keep, such as a file you can't read or a pipe
+- you can't change the folder, as when root owns it after `sudo wine`
 
 Every file is read before anything moves, which can take minutes with a large
 prefix. Ctrl+C stops it until then. So does a program that starts using the
