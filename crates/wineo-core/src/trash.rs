@@ -30,6 +30,7 @@ mod markers;
 mod payload;
 #[cfg(any(test, feature = "test-support"))]
 mod rebind;
+mod references;
 mod remove;
 mod restore;
 mod unreadable;
@@ -52,6 +53,7 @@ use markers::{
 use payload::{retained_identity, verified_retained, verify_parents};
 #[cfg(any(test, feature = "test-support"))]
 pub use rebind::rebind_identities;
+pub(crate) use references::{GogClaims, Unknown, references};
 pub use remove::{RemoveEvent, remove, remove_with, remove_with_force};
 use restore::{complete_entry, restore_locked};
 pub use restore::{epic_owner, restore};
@@ -136,8 +138,9 @@ enum Step {
     Deleted,
 }
 
+/// What a file or folder is recognized by after it was looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Identity {
+pub struct Identity {
     device: u64,
     inode: u64,
     #[serde(default)]
@@ -153,6 +156,12 @@ struct Identity {
 }
 
 impl Identity {
+    /// The identity of what's at `path`, not following a link. None when
+    /// nothing is there.
+    pub fn of(path: &Path) -> Result<Option<Self>> {
+        identity(path)
+    }
+
     fn matches(self, current: Self) -> bool {
         self.inode == current.inode
             && self.birth == current.birth

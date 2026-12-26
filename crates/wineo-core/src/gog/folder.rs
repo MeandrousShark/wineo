@@ -30,6 +30,7 @@ use crate::files;
 use crate::name;
 use crate::paths::Paths;
 use crate::text::{Message, Say, Text, all_of, count, fail, text};
+use crate::trash::{GogClaims, Unknown};
 
 mod holders;
 mod in_use;
@@ -739,11 +740,7 @@ impl FolderLock {
     /// Removes the Galaxy record, if there is one.
     pub fn remove_sidecar(&self) -> Result<()> {
         self.require_exclusive()?;
-        remove_stale_temps(&self.dir, &sidecar_temp_prefix(&key(&self.folder)))?;
-        if files::remove_if_present(&self.sidecar_path())? {
-            sync_dir(&self.dir)?;
-        }
-        Ok(())
+        remove_sidecar_of(&self.dir, &key(&self.folder))
     }
 
     /// The folder's state, if it has one.
@@ -842,11 +839,7 @@ impl FolderLock {
     pub fn remove_galaxy_files(&self) -> Result<()> {
         self.require_exclusive()?;
         self.remove_sidecar()?;
-        match fs::remove_dir_all(&self.support) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(error).say(|| text!("core-files-remove", path = self.support)),
-        }
+        remove_support(&self.support)
     }
 
     /// Removes the state file, with the Galaxy record and support files that
@@ -1405,9 +1398,36 @@ pub fn surely_deleted(state: &FolderState, device_of: DeviceOf<'_>) -> bool {
     false
 }
 
-/// Removes a state that is safe to drop: no journal, no owner, and its
-/// folder surely deleted. Checked again under the lock. Returns whether it
-/// was removed.
+/// Whether a state is safe to drop: no journal, no environment that owns it,
+/// and its folder surely deleted.
+pub(crate) fn forgettable(
+    paths: &Paths,
+    state: &FolderState,
+    device_of: DeviceOf<'_>,
+) -> Result<bool> {
+    if state.journal.is_some() || !surely_deleted(state, device_of) {
+        return Ok(false);
+    }
+    match &state.owner {
+        Some(owner) => Ok(!owner_exists(paths, owner)?),
+        None => Ok(true),
+    }
+}
+
+/// Whether an entry in the trash would claim this state again. Fails when the
+/// trash can't be read.
+fn in_trash(paths: &Paths, claimed: impl FnOnce(&GogClaims) -> bool) -> Result<bool> {
+    match GogClaims::read(paths) {
+        Ok(claims) => Ok(claimed(&claims)),
+        Err(Unknown::Unreadable(path) | Unknown::Unfinished(path)) => {
+            fail!("core-gog-folder-trash-unknown", path)
+        }
+    }
+}
+
+/// Removes a state that is safe to drop: no journal, no owner, its folder
+/// surely deleted, and no trash entry claims it. Checked again under the
+/// lock. Returns whether it was removed.
 pub fn remove_if_deleted(
     paths: &Paths,
     folder: &Path,
@@ -1421,7 +1441,84 @@ pub fn remove_if_deleted(
     if state.journal.is_some() || state.owner.is_some() || !surely_deleted(&state, device_of) {
         return Ok(false);
     }
+    if in_trash(paths, |trash| trash.claims(&state))? {
+        return Ok(false);
+    }
     lock.remove()?;
+    Ok(true)
+}
+
+/// Galaxy files kept for a folder that has no state any more.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SideFiles {
+    pub key: String,
+    /// One of them, for naming them in a message.
+    pub path: PathBuf,
+}
+
+/// Every folder key with a Galaxy record or support files but no state file,
+/// sorted. A state file that's there but can't be read still counts as one.
+pub fn side_files(paths: &Paths) -> Result<Vec<SideFiles>> {
+    let mut found = BTreeMap::new();
+    let support = paths.gog_support_dir("x");
+    let support = support.parent().expect("a key's folder has a parent");
+    for (dir, suffix) in [
+        (support, ""),
+        (paths.gog_folders_dir().as_path(), SIDECAR_SUFFIX),
+    ] {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => return Err(error).say(|| text!("core-files-read", path = dir)),
+        };
+        for entry in entries {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(key) = name.to_str().and_then(|name| name.strip_suffix(suffix)) else {
+                continue;
+            };
+            if is_key(key) && !state_exists(paths, key)? {
+                found.insert(key.to_owned(), entry.path());
+            }
+        }
+    }
+    Ok(found
+        .into_iter()
+        .map(|(key, path)| SideFiles { key, path })
+        .collect())
+}
+
+/// Whether `text` is a `key`, so a name made up by someone else is never
+/// joined to a folder.
+fn is_key(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn state_exists(paths: &Paths, key: &str) -> Result<bool> {
+    let path = paths.gog_folders_dir().join(format!("{key}.toml"));
+    match fs::symlink_metadata(&path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error).say(|| text!("core-files-inspect", path)),
+    }
+}
+
+/// Removes the Galaxy files of a folder with no state, looking for the state
+/// again under the folder's lock. Returns whether they were removed.
+pub fn remove_side_files(paths: &Paths, key: &str, cancel: &dyn Fn() -> bool) -> Result<bool> {
+    if !is_key(key) {
+        return Ok(false);
+    }
+    // `FolderLock` needs the folder, which only the state named.
+    let _lock = lock_file(&paths.gog_folder_lock(key), true, cancel)?;
+    if state_exists(paths, key)? || in_trash(paths, |trash| trash.claims_key(key))? {
+        return Ok(false);
+    }
+    remove_sidecar_of(&paths.gog_folders_dir(), key)?;
+    remove_support(&paths.gog_support_dir(key))?;
     Ok(true)
 }
 
@@ -1446,6 +1543,9 @@ pub fn release_missing_owner(
     }
     match &state.owner {
         Some(owner) if !owner_exists(paths, owner)? => {
+            if in_trash(paths, |trash| trash.claims(&state))? {
+                return Ok(false);
+            }
             lock.release()?;
             Ok(true)
         }
@@ -1505,6 +1605,22 @@ fn write_durable(dir: &Path, path: &Path, prefix: &str, text: &str) -> Result<()
     failpoint("write.before_rename")?;
     temp.persist(path).map_err(|error| error.error)?;
     sync_dir(dir)
+}
+
+fn remove_sidecar_of(dir: &Path, key: &str) -> Result<()> {
+    remove_stale_temps(dir, &sidecar_temp_prefix(key))?;
+    if files::remove_if_present(&dir.join(format!("{key}{SIDECAR_SUFFIX}")))? {
+        sync_dir(dir)?;
+    }
+    Ok(())
+}
+
+fn remove_support(support: &Path) -> Result<()> {
+    match fs::remove_dir_all(support) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error).say(|| text!("core-files-remove", path = support)),
+    }
 }
 
 fn temp_prefix(key: &str) -> String {
