@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use jiff::Timestamp;
+use rustix::fs::{Access, AtFlags, CWD, accessat};
+use rustix::io::Errno;
 
 use crate::cancel::Token;
 use crate::config::{Arch, EnvironmentConfig, GlobalConfig};
@@ -28,7 +30,7 @@ use crate::trash::{self, Before, Held, Identity, RemoveEvent, failpoint};
 use crate::validate::{argument, scan_skipped, ways};
 
 use super::naming::{self, Naming};
-use super::{Item, Leftover, contents, find, find_beside, is_prefix, running, shown};
+use super::{Item, Leftover, Why, contents, find, find_beside, is_prefix, running, shown};
 
 /// What moving a prefix to the trash would do.
 #[derive(Debug, Clone)]
@@ -165,7 +167,11 @@ fn leftover(paths: &Paths, name: &str, own: Option<&str>) -> Result<Leftover> {
         Some(own) => find_beside(paths, name, own),
         None => find(paths, Some(name)),
     }
-    .map_err(|skipped| scan_skipped(&skipped))?;
+    .map_err(|skipped| match skipped.why {
+        // The path of its marker would say nothing here.
+        Why::Unfinished if own.is_some() => text!("core-leftover-other-unfinished"),
+        _ => scan_skipped(&skipped),
+    })?;
     let Some(leftover) = found.into_iter().next() else {
         let path = root.join(name);
         if name.is_empty() || name == "." || name == ".." || is_gone(&path) {
@@ -194,6 +200,7 @@ fn unused(
 ) -> Result<contents::Contents> {
     let snapshots = naming.snapshots.as_deref();
     for dir in [Some(path), snapshots].into_iter().flatten() {
+        check_movable(dir)?;
         if let Some(mount) = trash::foreign_mount(dir, token)? {
             fail!("core-leftover-mounted", path = shown(mount));
         }
@@ -204,6 +211,28 @@ fn unused(
     }
     check_running(paths, path)?;
     Ok(contents)
+}
+
+/// Moving a folder into another takes write access to both and to the folder
+/// itself, which the trash would only find out half way.
+fn check_movable(dir: &Path) -> Result<()> {
+    let around = dir.parent().unwrap_or(dir);
+    let trash = around.join(".wineo-trash");
+    for dir in [dir, around, &trash] {
+        let wanted = Access::WRITE_OK | Access::EXEC_OK;
+        match accessat(CWD, dir, wanted, AtFlags::EACCESS) {
+            Ok(()) => {}
+            Err(Errno::NOENT) if dir == trash => {}
+            Err(Errno::ACCESS | Errno::PERM | Errno::ROFS) => {
+                fail!("core-leftover-locked", path = shown(dir));
+            }
+            Err(err) => {
+                return Err(std::io::Error::from(err))
+                    .say(|| text!("core-files-inspect", path = shown(dir)));
+            }
+        }
+    }
+    Ok(())
 }
 
 fn check_running(paths: &Paths, path: &Path) -> Result<()> {
