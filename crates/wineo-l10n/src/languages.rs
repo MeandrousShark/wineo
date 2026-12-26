@@ -16,17 +16,34 @@ pub struct Language {
     /// Whether it words core's messages too. Without them, core's errors and
     /// warnings show in English.
     pub core: bool,
+    /// Whether it builds on American English, so its catalogs hold only what
+    /// it words differently.
+    pub partial: bool,
+    /// The countries whose tags in its base's language get it.
+    pub(crate) countries: &'static [&'static str],
 }
 
 const PSEUDO: &str = "en-x-pseudo";
 
-pub(crate) static LANGUAGES: [Language; 5] = [
+pub(crate) static LANGUAGES: [Language; 6] = [
     Language {
         tag: "en-US",
         base: "en-US",
         name: "English",
         listed: true,
         core: true,
+        partial: false,
+        countries: &[],
+    },
+    Language {
+        tag: "en-GB",
+        base: "en-GB",
+        name: "English (UK)",
+        listed: true,
+        core: true,
+        partial: true,
+        // Canada writes nearly all of these spellings too.
+        countries: &["GB", "IE", "AU", "NZ", "ZA", "IN", "CA"],
     },
     Language {
         tag: "en-x-pirate",
@@ -34,6 +51,8 @@ pub(crate) static LANGUAGES: [Language; 5] = [
         name: "English (Pirate)",
         listed: true,
         core: false,
+        partial: false,
+        countries: &[],
     },
     Language {
         // A private-use subtag holds at most eight letters, which rules out
@@ -43,6 +62,8 @@ pub(crate) static LANGUAGES: [Language; 5] = [
         name: "English (Shakespearean)",
         listed: true,
         core: false,
+        partial: false,
+        countries: &[],
     },
     Language {
         tag: "en-x-engwish",
@@ -50,6 +71,8 @@ pub(crate) static LANGUAGES: [Language; 5] = [
         name: "English (Engwish)",
         listed: true,
         core: true,
+        partial: false,
+        countries: &[],
     },
     Language {
         tag: PSEUDO,
@@ -57,6 +80,8 @@ pub(crate) static LANGUAGES: [Language; 5] = [
         name: "Pseudo",
         listed: false,
         core: true,
+        partial: false,
+        countries: &[],
     },
 ];
 
@@ -95,7 +120,7 @@ pub fn listed() -> impl Iterator<Item = &'static Language> {
 }
 
 /// The shipped language with exactly this tag, ignoring case. Unlike
-/// `matching`, `en-GB` finds nothing here.
+/// `matching`, `en-AU` finds nothing here.
 pub fn find(tag: &str) -> Option<&'static Language> {
     LANGUAGES
         .iter()

@@ -381,6 +381,76 @@ fn a_language_that_leaves_core_out_shows_its_english() {
     }
 }
 
+/// What English (UK) leaves out is this same English, so its errors are worded
+/// a part at a time. Another language's stay whole.
+#[test]
+fn english_uk_is_worded_a_part_at_a_time() {
+    // `$absent` stands for a part a language can't word.
+    const PARTS: &str = r#"
+core-trash-config-missing = BRITISH
+core-list-and = { " AND " }
+core-files-create = X { $absent }
+core-trash-remove-shared = X { $absent }
+core-trash-manifest-unreadable = X { $absent }
+core-portable-library-unreadable = BRITISH { $name }: { $error }
+core-list-comma = X { $absent }
+core-list-last-and = X { $absent }
+"#;
+    let failed = Err::<(), _>(io("/a"))
+        .say(|| text!("core-trash-config-missing"))
+        .unwrap_err();
+    let error = Message::of(&failed);
+    let list = text!(
+        "core-trash-remove-shared",
+        path = Path::new("/p"),
+        names = all_of(&[text!("core-trash-config-missing"), Text::plain("b")]),
+    );
+    let inside = text!(
+        "core-trash-manifest-unreadable",
+        file = "m",
+        error = error.clone()
+    );
+    // A British sentence around a part it leaves to English, and British
+    // items with the joiners left to it.
+    let around = text!(
+        "core-portable-library-unreadable",
+        name = "game",
+        error = text!("core-files-create", path = Path::new("/a")),
+    );
+    let three = text!(
+        "core-trash-remove-shared",
+        path = Path::new("/p"),
+        names = all_of(&[
+            text!("core-trash-config-missing"),
+            Text::plain("b"),
+            Text::plain("c")
+        ]),
+    );
+    for (message, british) in [
+        (
+            around.into(),
+            "BRITISH game: failed to create /a".to_owned(),
+        ),
+        (
+            three.into(),
+            "prefix /p is also used by BRITISH, b, and c".to_owned(),
+        ),
+        (error, format!("BRITISH: failed to create /a: {NOT_FOUND}")),
+        (
+            list.into(),
+            "prefix /p is also used by BRITISH AND b".to_owned(),
+        ),
+        (
+            inside.into(),
+            format!("m can't be read: BRITISH: failed to create /a: {NOT_FOUND}"),
+        ),
+    ] {
+        let worded = |tag| with_catalog(tag, PARTS, || message.worded(find(tag).unwrap()).whole());
+        assert_eq!(worded("en-GB"), british);
+        assert_eq!(worded("en-x-engwish"), message.to_string());
+    }
+}
+
 #[test]
 fn finishing_touches_are_done_to_every_wording() {
     let catalog = "core-files-create = CREATE { $path }..\n    now. ";

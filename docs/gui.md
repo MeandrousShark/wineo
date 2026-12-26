@@ -1555,9 +1555,9 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
-  - **Language**: **Follow the system** (the default), English,
+  - **Language**: **Follow the system** (the default), English, English (UK),
     English (Pirate), English (Shakespearean), or English (Engwish) (plans
-    0075 and 0084). Picking one switches the whole app at once, and **Save**
+    0075, 0084, and 0091). Picking one switches the whole app at once, and **Save**
     keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this

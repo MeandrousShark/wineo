@@ -1,8 +1,8 @@
 # Languages
 
-wineo speaks English, English (Pirate), English (Shakespearean), and English
-(Engwish), in the desktop app and in the terminal (plans 0075 and 0084). The
-words change; what wineo does, what it saves, and what scripts read don't.
+wineo speaks English, English (UK), English (Pirate), English
+(Shakespearean), and English (Engwish), in the desktop app and in the terminal
+(plans 0075, 0084, and 0091). The words change; what wineo does, what it saves, and what scripts read don't.
 
 ## Choosing a language
 
@@ -39,8 +39,10 @@ wineo picks the language in this order:
    `de-DE`.
 4. English.
 
-A tag matches a language wineo has exactly, or by its language: `en-GB`
-gets English, and so would `en` or `en-AU`. A tag wineo has no catalog for,
+A tag matches a language wineo has exactly, then by its country, then by its
+language. The UK, Ireland, Australia, New Zealand, South Africa, India, and
+Canada get English (UK), so `en-AU` does too. Plain `en`, and every other
+country, gets English. A tag wineo has no catalog for,
 like `de`, falls through to the next step, and the Language row shows it as
 "de (not in this version)" so the setting isn't lost. Tags use hyphens
 (`en-US`), not underscores, and a value with an underscore or a space never
@@ -49,6 +51,7 @@ matches. The tags are:
 | Tag | Language |
 |---|---|
 | `en-US` | English |
+| `en-GB` | English (UK) |
 | `en-x-pirate` | English (Pirate) |
 | `en-x-bard` | English (Shakespearean) |
 | `en-x-engwish` | English (Engwish) |
@@ -101,6 +104,16 @@ stays as you set it.
   made in until it's replaced. Errors, and everything on screen that the app
   draws again (labels, buttons, menus, pages, the tray), switch right away.
 
+## English (UK)
+
+English (UK) is English with British spelling, like "cancelled", "favourite",
+and "colour", and dates like "4 Sep". Everything else is the same, "trash"
+included. wineo's own errors and warnings are spelled that way too. Commands,
+settings, logs, and `--json` keep the American spelling.
+
+Canada gets it because it shares nearly all of these spellings. A few
+messages have "recognised" or "finalised", which Canadians write with a z.
+
 ## English (Pirate)
 
 Pirate English is a full second catalog, and it's how wineo keeps itself
@@ -146,7 +159,9 @@ Catalogs ship inside wineo; there's no folder to drop one into.
 1. Add a row to the table in `crates/wineo-l10n/src/languages.rs`: its
    tag, its name in itself, whether the Language list shows it, the base
    language whose plural rules it follows, and whether it translates core's
-   messages (`core`). A language that does has to have all of them. A real language uses its
+   messages (`core`). A language that does has to have all of them, unless it's
+   partial (below). `countries` lists the ones that get it for its base's
+   language. A real language uses its
    plain tag (`de`, `pt-BR`) as both; a made-up one uses a private-use tag
    (`en-x-...`, at most eight letters a part), which only ever matches
    exactly, and borrows a real base.
@@ -167,7 +182,8 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    `crates/wineo-cli/src/language.rs`, and core's in `CATALOGS` in
    `crates/wineo-core/src/text.rs`.
 4. Run `cargo test`. The guard tests check that:
-   - every catalog parses, has every `en-US` message with the same argument
+   - every catalog parses, has every `en-US` message (a partial
+     language only the ones it words differently), with the same argument
      names and no others, the same cases when it picks between forms (a
      plural's may differ, by the language's own rules), and every `en-US`
      message is used by the code;
@@ -228,6 +244,26 @@ Catalogs ship inside wineo; there's no folder to drop one into.
    the extra names it keeps plain in `same_as_english_bard.txt`, and so does
    English (Engwish), in `same_as_english_engwish.txt`, where a line like
    `art-picker-title[kind=icon]` is one case of a message.
+
+### A partial language
+
+`partial` marks a language built on American English, like English (UK). Its
+catalogs hold only the messages it words differently, and the rest come from
+`en-US`. Core's errors fall back one part at a time for it, since a mix reads
+the same.
+
+Its guard is in `crates/wineo-l10n/src/check/wording.rs`, and works from
+one list of spelling pairs:
+
+- An `en-US` message with a listed American spelling needs a British copy. So
+  does one on the short list of messages that always differ, like the date.
+- A copy may differ from `en-US` only in those spellings. When you reword the
+  `en-US` message, reword its copy too.
+- `EXCUSED` holds names that keep their spelling, like "Game Boy Color", each
+  with its reason. Text in backticks is never respelled.
+
+So a new `en-US` message with a word like "color" or "canceled" fails until
+`en-GB` has it too.
 
 A language in a script Noto Sans doesn't cover needs a font first, and
 right-to-left languages aren't supported yet.
