@@ -6,15 +6,19 @@
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use jiff::Timestamp;
 
 use crate::cancel::Token;
-use crate::error::{Error, Work};
 use crate::prefix;
 use crate::text::{Say, fail, text};
+use crate::trash::{self, Part};
+
+use super::shown as clean;
 
 /// Something in a prefix that isn't Windows' own.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -31,41 +35,31 @@ pub(super) struct Contents {
     pub(super) items: Vec<Item>,
 }
 
-/// Measures the prefix in `dir`. Fails when another one is inside it, or part
-/// of it can't be read.
+/// Measures the prefix in `dir`. Fails when another one is inside it, or the
+/// trash can't take part of it.
 pub(super) fn measure(dir: &Path, token: &Token) -> Result<Contents> {
     let proton = prefix::is_prefix(&dir.join("pfx"));
     let mut size = 0;
     let mut items: BTreeMap<PathBuf, u64> = BTreeMap::new();
-    let mut left = vec![PathBuf::new()];
-    while let Some(folder) = left.pop() {
-        let at = dir.join(&folder);
-        for entry in fs::read_dir(&at).say(|| text!("core-files-read", path = at))? {
-            if token.is_canceled() {
-                return Err(Error::Canceled(Work::Removing).into());
-            }
-            let entry = entry.say(|| text!("core-files-read", path = at))?;
-            let path = folder.join(entry.file_name());
-            let whole = entry.path();
-            let meta =
-                fs::symlink_metadata(&whole).say(|| text!("core-files-inspect", path = whole))?;
-            if meta.is_dir() {
-                left.push(path);
-                continue;
-            }
-            size += meta.len();
-            if entry.file_name() == "system.reg"
-                && ![Path::new(""), Path::new("pfx")].contains(&&*folder)
-            {
-                fail!("core-leftover-holds-another", path = dir, inside = at);
-            }
-            if meta.is_file()
-                && let Some(item) = item(&path, proton)
-            {
-                *items.entry(item).or_default() += meta.len();
-            }
+    walk(dir, token, |path, meta| {
+        if meta.is_dir() {
+            return Ok(());
         }
-    }
+        size += meta.len();
+        let folder = path.parent().unwrap_or(path);
+        if path.file_name() == Some(OsStr::new("system.reg"))
+            && ![Path::new(""), Path::new("pfx")].contains(&folder)
+        {
+            let inside = clean(dir.join(folder));
+            fail!("core-leftover-holds-another", path = clean(dir), inside);
+        }
+        if meta.is_file()
+            && let Some(item) = item(path, proton)
+        {
+            *items.entry(item).or_default() += meta.len();
+        }
+        Ok(())
+    })?;
     let mut items: Vec<Item> = items
         .into_iter()
         .map(|(path, size)| Item {
@@ -75,6 +69,48 @@ pub(super) fn measure(dir: &Path, token: &Token) -> Result<Contents> {
         .collect();
     items.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.path.cmp(&b.path)));
     Ok(Contents { size, items })
+}
+
+/// Fails when the trash can't take everything in `dir`.
+pub(super) fn check(dir: &Path, token: &Token) -> Result<()> {
+    walk(dir, token, |_, _| Ok(()))
+}
+
+/// Something that's different once anything in `dir` was changed, added, or
+/// removed.
+pub(super) fn stamp(dir: &Path, token: &Token) -> Result<u64> {
+    let mut stamp = 0_u64;
+    walk(dir, token, |_, meta| {
+        let mut hash = DefaultHasher::new();
+        (meta.ino(), meta.ctime(), meta.ctime_nsec()).hash(&mut hash);
+        stamp = stamp.wrapping_add(hash.finish());
+        Ok(())
+    })?;
+    Ok(stamp)
+}
+
+/// Hands `dir` and everything in it to `seen`, by its path in there. Fails at
+/// what the trash couldn't read later.
+fn walk(
+    dir: &Path,
+    token: &Token,
+    mut seen: impl FnMut(&Path, &fs::Metadata) -> Result<()>,
+) -> Result<()> {
+    let mut left = vec![dir.to_owned()];
+    while let Some(path) = left.pop() {
+        trash::not_canceled(token)?;
+        let meta =
+            fs::symlink_metadata(&path).say(|| text!("core-files-inspect", path = clean(&path)))?;
+        let part =
+            trash::part(&path, &meta).say(|| text!("core-files-read", path = clean(&path)))?;
+        match part {
+            Some(Part::Folder(inside)) => left.extend(inside),
+            Some(Part::File(_) | Part::Link(_)) => {}
+            None => fail!("core-leftover-unsupported", path = clean(&path)),
+        }
+        seen(path.strip_prefix(dir).unwrap_or(&path), &meta)?;
+    }
+    Ok(())
 }
 
 /// When Windows last changed something: it writes its registry out whenever a
@@ -103,6 +139,38 @@ const BESIDE: [&str; 11] = [
     "creation_sync_guard",
 ];
 
+/// What Windows and Wine themselves keep in a `Microsoft` folder. Microsoft's
+/// games have theirs beside them.
+const MICROSOFT: [&str; 27] = [
+    "assistance",
+    "clr_v2.0",
+    "clr_v2.0_32",
+    "clr_v4.0",
+    "clr_v4.0_32",
+    "credentials",
+    "crypto",
+    "cryptneturlcache",
+    "device stage",
+    "drm",
+    "feeds",
+    "feeds cache",
+    "input method",
+    "inputmethod",
+    "internet explorer",
+    "media player",
+    "netframework",
+    "network",
+    "protect",
+    "search",
+    "systemcertificates",
+    "user account pictures",
+    "vault",
+    "windows",
+    "windows media",
+    "windows nt",
+    "windows sidebar",
+];
+
 /// What the file at `path` in the prefix is part of, or None for Windows' own.
 fn item(path: &Path, proton: bool) -> Option<PathBuf> {
     let parts: Vec<&OsStr> = path.iter().collect();
@@ -113,6 +181,7 @@ fn item(path: &Path, proton: bool) -> Option<PathBuf> {
     let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
     let start = usize::from(proton && names[0] == "pfx");
     names.drain(..start);
+    let microsoft = |name, depth| (!MICROSOFT.contains(&name)).then_some(depth);
     // How much of the path names the whole thing.
     let depth = match names[..] {
         ["drive_c", "windows", ..] => return None,
@@ -124,8 +193,8 @@ fn item(path: &Path, proton: bool) -> Option<PathBuf> {
             _,
             ..,
         ] => return None,
-        // Proton's stand-in for Steam, unless games were put there.
-        ["drive_c", _, "steam", "steamapps", _, ..] if proton => 4,
+        // Proton's stand-in for Steam, unless games or saves were put there.
+        ["drive_c", _, "steam", "steamapps" | "userdata", _, ..] if proton => 4,
         [
             "drive_c",
             "program files" | "program files (x86)",
@@ -135,7 +204,7 @@ fn item(path: &Path, proton: bool) -> Option<PathBuf> {
         ] if proton => {
             return None;
         }
-        ["drive_c", "programdata", "microsoft", _, ..] => return None,
+        ["drive_c", "programdata", "microsoft", name, ..] => microsoft(name, 4)?,
         ["drive_c", "users", _, "temp", _, ..] => return None,
         [
             "drive_c",
@@ -143,21 +212,29 @@ fn item(path: &Path, proton: bool) -> Option<PathBuf> {
             _,
             "appdata",
             "local" | "locallow" | "roaming",
-            "microsoft" | "temp",
+            "microsoft",
+            name,
+            ..,
+        ] => microsoft(name, 7)?,
+        [
+            "drive_c",
+            "users",
+            _,
+            "appdata",
+            "local" | "locallow" | "roaming",
+            "temp",
             _,
             ..,
-        ] => {
-            return None;
-        }
+        ] => return None,
         [
             "drive_c",
             "users",
             _,
             "application data",
             "microsoft",
-            _,
+            name,
             ..,
-        ] => return None,
+        ] => microsoft(name, 6)?,
         [
             "drive_c",
             "users",
@@ -176,11 +253,9 @@ fn item(path: &Path, proton: bool) -> Option<PathBuf> {
             "local settings",
             "application data",
             "microsoft",
-            _,
+            name,
             ..,
-        ] => {
-            return None;
-        }
+        ] => microsoft(name, 7)?,
         ["drive_c", "users", _, "appdata" | "local settings", ..] => 6,
         ["drive_c", "users", _, "application data", ..] => 5,
         ["drive_c", "users", ..] => 4,
@@ -205,8 +280,5 @@ fn shown(path: &Path) -> String {
         }
         _ => text.into_owned(),
     };
-    // A name can hold what would move a terminal's cursor.
-    text.chars()
-        .map(|char| if char.is_control() { '?' } else { char })
-        .collect()
+    clean(text)
 }

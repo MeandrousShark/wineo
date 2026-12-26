@@ -15,7 +15,6 @@ use jiff::Timestamp;
 
 use crate::cancel::Token;
 use crate::config::{Arch, EnvironmentConfig, GlobalConfig};
-use crate::error::{Error, Work};
 use crate::files::is_gone;
 use crate::import::{config_text, write_config_once};
 use crate::operation::{Guard, Locks, Operation};
@@ -25,11 +24,11 @@ use crate::runner::Runner;
 use crate::runner_alias::ALIASES;
 use crate::runners::{CandidateKind, Runners};
 use crate::text::{Say, fail, lines, text};
-use crate::trash::{self, Held, Identity, RemoveEvent, failpoint};
+use crate::trash::{self, Before, Held, Identity, RemoveEvent, failpoint};
 use crate::validate::{argument, scan_skipped, ways};
 
 use super::naming::{self, Naming};
-use super::{Item, Leftover, contents, find, is_prefix, running};
+use super::{Item, Leftover, contents, find, find_beside, is_prefix, running, shown};
 
 /// What moving a prefix to the trash would do.
 #[derive(Debug, Clone)]
@@ -70,14 +69,15 @@ impl Review {
 /// Looks at the leftover prefix in the folder `name`, and at everything that
 /// would stop it from being moved. The token can stop the measuring.
 pub fn review(paths: &Paths, name: &str, token: &Token) -> Result<Review> {
-    let leftover = leftover(paths, name)?;
-    let contents = unused(paths, &leftover.path, token)?;
+    let leftover = leftover(paths, name, None)?;
+    let naming = naming::choose(paths, &leftover.path)?;
+    let contents = unused(paths, &leftover.path, &naming, token)?;
     Ok(Review {
         size: contents.size,
         changed: contents::last_change(&leftover.path),
         items: contents.items,
         identity: leftover.identity,
-        naming: naming::choose(paths, &leftover.path)?,
+        naming,
         path: leftover.path,
     })
 }
@@ -95,22 +95,24 @@ pub fn move_to_trash(
     let guard = Locks::new(paths).acquire(Operation::Create, name, &[path])?;
     step("leftover.after_locks")?;
     let folder = path.file_name().unwrap_or_default().to_string_lossy();
-    let leftover = leftover(paths, &folder)?;
-    if !review.identity.matches(leftover.identity) {
-        fail!("core-leftover-changed", path);
-    }
+    same_as_shown(review, &leftover(paths, &folder, None)?)?;
     if naming::choose(paths, path)? != review.naming {
-        fail!("core-leftover-name-changed", path);
+        fail!("core-leftover-name-changed", path = shown(path));
     }
-    unused(paths, path, token)?;
+    unused(paths, path, &review.naming, token)?;
     let config = config(paths, path)?;
     step("leftover.before_config")?;
-    if token.is_canceled() {
-        return Err(Error::Canceled(Work::Removing).into());
-    }
+    trash::not_canceled(token)?;
     register(paths, name, &config)
         .and_then(|()| remove(paths, review, guard, token, events))
         .or_else(|error| stopped(paths, name, &config, error))
+}
+
+fn same_as_shown(review: &Review, leftover: &Leftover) -> Result<()> {
+    if !review.identity.matches(leftover.identity) {
+        fail!("core-leftover-changed", path = shown(&review.path));
+    }
+    Ok(())
 }
 
 fn remove(
@@ -121,10 +123,28 @@ fn remove(
     events: impl FnMut(RemoveEvent),
 ) -> Result<trash::Entry> {
     step("leftover.after_config")?;
-    let mut check = || {
-        step("leftover.before_check")?;
-        check_running(paths, &review.path)?;
-        step("leftover.before_move")
+    let path = &review.path;
+    let mut stamp = None;
+    let mut check = |before| match before {
+        Before::Waiting => check_running(paths, path),
+        Before::Reading => {
+            step("leftover.before_check")?;
+            check_running(paths, path)?;
+            stamp = Some(contents::stamp(path, token)?);
+            step("leftover.before_move")
+        }
+        Before::Moving => {
+            step("leftover.before_last")?;
+            let folder = path.file_name().unwrap_or_default().to_string_lossy();
+            same_as_shown(review, &leftover(paths, &folder, Some(review.name()))?)?;
+            // The trash gives it back only as it was when it was read.
+            if stamp != Some(contents::stamp(path, token)?) {
+                fail!("core-leftover-written", path = shown(path));
+            }
+            check_running(paths, path)?;
+            step("leftover.at_last")?;
+            trash::not_canceled(token)
+        }
     };
     let held = Held {
         guard,
@@ -135,36 +155,53 @@ fn remove(
 }
 
 /// The leftover in the folder `name`, or why it isn't one that can be moved.
-fn leftover(paths: &Paths, name: &str) -> Result<Leftover> {
+/// The environment `own` was made for it, and is no use of it.
+fn leftover(paths: &Paths, name: &str, own: Option<&str>) -> Result<Leftover> {
     if name.contains('/') {
-        fail!("core-leftover-path", name);
+        fail!("core-leftover-path", name = shown(name));
     }
     let root = paths.default_prefix_root();
-    let found = find(paths, Some(name)).map_err(|skipped| scan_skipped(&skipped))?;
+    let found = match own {
+        Some(own) => find_beside(paths, name, own),
+        None => find(paths, Some(name)),
+    }
+    .map_err(|skipped| scan_skipped(&skipped))?;
     let Some(leftover) = found.into_iter().next() else {
         let path = root.join(name);
         if name.is_empty() || name == "." || name == ".." || is_gone(&path) {
-            fail!("core-leftover-none", name, path = root);
+            fail!("core-leftover-none", name = shown(name), path = shown(root));
         }
         let real = path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
         if real && !name.starts_with('.') && is_prefix(&path).unwrap_or(false) {
-            fail!("core-leftover-used", path);
+            fail!("core-leftover-used", path = shown(path));
         }
-        fail!("core-leftover-not-prefix", path);
+        fail!("core-leftover-not-prefix", path = shown(path));
     };
     if leftover.config_missing {
-        let (path, ways) = (&leftover.path, ways(paths, &leftover));
+        let (path, ways) = (shown(&leftover.path), ways(paths, &leftover));
         fail!("core-leftover-config-missing", path, ways = lines(&ways));
     }
     Ok(leftover)
 }
 
-/// Everything about the prefix at `path` itself that keeps it where it is.
-fn unused(paths: &Paths, path: &Path, token: &Token) -> Result<contents::Contents> {
-    if let Some(mount) = trash::foreign_mount(path)? {
-        fail!("core-leftover-mounted", path = mount);
+/// Everything about the prefix at `path` itself, and the snapshots that go
+/// along, that keeps it where it is.
+fn unused(
+    paths: &Paths,
+    path: &Path,
+    naming: &Naming,
+    token: &Token,
+) -> Result<contents::Contents> {
+    let snapshots = naming.snapshots.as_deref();
+    for dir in [Some(path), snapshots].into_iter().flatten() {
+        if let Some(mount) = trash::foreign_mount(dir, token)? {
+            fail!("core-leftover-mounted", path = shown(mount));
+        }
     }
     let contents = contents::measure(path, token)?;
+    if let Some(dir) = snapshots {
+        contents::check(dir, token)?;
+    }
     check_running(paths, path)?;
     Ok(contents)
 }
@@ -188,7 +225,7 @@ fn config(paths: &Paths, path: &Path) -> Result<String> {
     let prefix = read.wine().map(|wine| paths.config_path(&wine.prefix));
     let same = |prefix: &PathBuf| paths::resolve(prefix) == paths::resolve(path);
     if !prefix.transpose()?.as_ref().is_some_and(same) {
-        fail!("core-leftover-config-wrong", path);
+        fail!("core-leftover-config-wrong", path = shown(path));
     }
     paths.check_prefix(path)?;
     Ok(text)

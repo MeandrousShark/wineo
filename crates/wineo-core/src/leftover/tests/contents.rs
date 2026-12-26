@@ -40,9 +40,11 @@ fn what_windows_put_there_isnt_shown() {
         "drive_c/users/me/Temp/x",
         "drive_c/users/me/AppData/Local/Temp/x",
         "drive_c/users/me/AppData/Roaming/Microsoft/Windows/x",
-        "drive_c/users/me/Application Data/Microsoft/x",
+        "drive_c/users/me/AppData/LocalLow/Microsoft/CryptnetUrlCache/x",
+        "drive_c/users/me/AppData/Local/Microsoft/Windows/x",
+        "drive_c/users/me/Application Data/Microsoft/Protect/x",
         "drive_c/users/me/Local Settings/Temp/x",
-        "drive_c/users/me/Local Settings/Application Data/Microsoft/x",
+        "drive_c/users/me/Local Settings/Application Data/Microsoft/Media Player/x",
     ] {
         put(&dir, path, 10);
     }
@@ -98,6 +100,29 @@ fn games_saves_and_documents_are_shown_as_windows_writes_them() {
     assert_eq!(first.path, "notes.txt");
 }
 
+/// Some of Microsoft's games save right beside what Windows keeps there.
+#[test]
+fn a_microsoft_games_own_folder_is_shown() {
+    let f = Fixture::new();
+    let dir = f.prefix("old-game");
+    let mut shown = Vec::new();
+    for folder in [
+        "ProgramData",
+        "users\\me\\AppData\\Local",
+        "users\\me\\AppData\\LocalLow",
+        "users\\me\\AppData\\Roaming",
+        "users\\me\\Application Data",
+        "users\\me\\Local Settings\\Application Data",
+    ] {
+        let at = format!("drive_c/{}/Microsoft", folder.replace('\\', "/"));
+        put(&dir, &format!("{at}/A Game/Saves/x"), 3);
+        put(&dir, &format!("{at}/Windows/x"), 3);
+        shown.push((format!("C:\\{folder}\\Microsoft\\A Game"), 3));
+    }
+    shown.sort();
+    assert_eq!(items(&dir), shown);
+}
+
 #[test]
 fn protons_own_files_arent_shown_and_its_games_are() {
     let f = Fixture::new();
@@ -121,11 +146,17 @@ fn protons_own_files_arent_shown_and_its_games_are() {
         "pfx/drive_c/Program Files (x86)/Steam/steamapps/common/G/x",
         2,
     );
+    put(
+        &dir,
+        "pfx/drive_c/Program Files (x86)/Steam/userdata/1/2/remote/x",
+        4,
+    );
     put(&dir, "pfx/drive_c/users/steamuser/Saved Games/x", 3);
     assert_eq!(
         items(&dir),
         [
             ("C:\\Program Files (x86)\\Steam\\steamapps".to_owned(), 2),
+            ("C:\\Program Files (x86)\\Steam\\userdata".to_owned(), 4),
             ("C:\\users\\steamuser\\Saved Games".to_owned(), 3),
         ]
     );

@@ -35,6 +35,7 @@ mod remove;
 mod restore;
 mod unreadable;
 
+pub(crate) use digest::{Part, part};
 pub(crate) use identity::foreign_mount;
 #[cfg(test)]
 pub(crate) use identity::set_fake_mounts;
@@ -54,7 +55,7 @@ use payload::{retained_identity, verified_retained, verify_parents};
 #[cfg(any(test, feature = "test-support"))]
 pub use rebind::rebind_identities;
 pub(crate) use references::{GogClaims, Unknown, out_of_reach, references};
-pub(crate) use remove::{Held, remove_held};
+pub(crate) use remove::{Before, Held, not_canceled, remove_held};
 pub use remove::{RemoveEvent, remove, remove_with, remove_with_force};
 use restore::{complete_entry, restore_locked};
 pub use restore::{epic_owner, restore};

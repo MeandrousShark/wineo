@@ -24,7 +24,7 @@ use crate::paths::Paths;
 use crate::text::{Say, fail, text};
 use crate::winpath;
 
-use super::{Place, pieces, whole_path};
+use super::{Place, pieces, shown, whole_path};
 
 /// Fails when a program in `proc`, which is `/proc`, uses the prefix at `path`
 /// or could.
@@ -50,14 +50,13 @@ pub(super) fn check(paths: &Paths, proc: &Path, path: &Path) -> Result<()> {
         };
         match program.uses(paths, &prefix) {
             Uses::No => {}
-            Uses::Yes => fail!("core-leftover-in-use", program = program.name, pid, path),
+            Uses::Yes => {
+                let (program, path) = (shown(program.name), shown(path));
+                fail!("core-leftover-in-use", program, pid, path)
+            }
             Uses::Unknown => {
-                fail!(
-                    "core-leftover-maybe-in-use",
-                    program = program.name,
-                    pid,
-                    path
-                )
+                let (program, path) = (shown(program.name), shown(path));
+                fail!("core-leftover-maybe-in-use", program, pid, path)
             }
         }
     }
@@ -156,7 +155,9 @@ impl Program {
             _ => Vec::new(),
         };
         let name = field("Name:").to_owned();
-        let wine = is_wine(&name) || words.iter().any(|word| is_wine(word));
+        // What a wrapper starts comes after a `--`, and is a program of its own.
+        let mut own = words.iter().take_while(|word| *word != "--");
+        let wine = is_wine(&name) || own.any(|word| is_wine(word));
         let user = field("Uid:").split_whitespace().next();
         let mine = user == Some(&rustix::process::getuid().as_raw().to_string());
         if !mine && !wine {
@@ -169,6 +170,14 @@ impl Program {
             wine,
             shares_mounts,
         })
+    }
+
+    fn link(&self, name: &str) -> io::Result<PathBuf> {
+        #[cfg(test)]
+        if HIDDEN.get() == Some(name) {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        fs::read_link(self.dir.join(name))
     }
 
     fn uses(&self, paths: &Paths, prefix: &Prefix) -> Uses {
@@ -186,7 +195,7 @@ impl Program {
             None => {}
         }
         for link in ["cwd", "exe"] {
-            match Look::at(fs::read_link(self.dir.join(link))) {
+            match Look::at(self.link(link)) {
                 Some(Look::Seen(path)) if self.is_inside(&path, prefix) => return Uses::Yes,
                 Some(Look::Hidden) => hidden = true,
                 _ => {}
@@ -309,4 +318,12 @@ fn is_wine(text: &str) -> bool {
         || name.ends_with(".exe")
         || name.starts_with("wine") && !name.starts_with("wineo")
         || matches!(name.as_str(), "proton" | "umu-run")
+}
+
+// Which of every program's links can't be read. Only the kernel can hide just
+// one of a program's.
+#[cfg(test)]
+thread_local! {
+    pub(super) static HIDDEN: std::cell::Cell<Option<&'static str>> =
+        const { std::cell::Cell::new(None) };
 }

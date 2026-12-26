@@ -97,6 +97,23 @@ pub fn find(paths: &Paths, only: Option<&str>) -> Result<Vec<Leftover>, Skipped>
     scan(paths, only, None).found
 }
 
+/// `find` for just the folder `only`, as if the environment `own`, which the
+/// caller made for it, had no config.
+fn find_beside(paths: &Paths, only: &str, own: &str) -> Result<Vec<Leftover>, Skipped> {
+    let own = paths.environment_config(own);
+    scan_beside(paths, Some(only), None, Some(own)).found
+}
+
+/// `text` for a terminal, whose cursor a name with control characters in it
+/// could move.
+pub fn shown(text: impl AsRef<OsStr>) -> String {
+    text.as_ref()
+        .to_string_lossy()
+        .chars()
+        .map(|char| if char.is_control() { '?' } else { char })
+        .collect()
+}
+
 /// `find`, with the names whose left behind state has to stay.
 pub(crate) struct Scan {
     pub(crate) found: Result<Vec<Leftover>, Skipped>,
@@ -197,6 +214,8 @@ enum By {
 
 struct Search<'a> {
     paths: &'a Paths,
+    /// A config that's left out.
+    own: Option<PathBuf>,
     names: Names,
     /// Files and folders beside the configs, still to be searched.
     aside: VecDeque<PathBuf>,
@@ -220,8 +239,18 @@ struct Search<'a> {
 
 /// `entries` are the desktop entries, for a caller that has read them.
 pub(crate) fn scan(paths: &Paths, only: Option<&str>, entries: Option<&[Entry]>) -> Scan {
+    scan_beside(paths, only, entries, None)
+}
+
+fn scan_beside(
+    paths: &Paths,
+    only: Option<&str>,
+    entries: Option<&[Entry]>,
+    own: Option<PathBuf>,
+) -> Scan {
     let mut search = Search {
         paths,
+        own,
         names: Names::default(),
         aside: VecDeque::new(),
         folders: HashSet::new(),
@@ -527,6 +556,9 @@ impl Search<'_> {
         }
         for entry in self.entries(dir) {
             let path = entry.path();
+            if self.own.as_ref() == Some(&path) {
+                continue;
+            }
             let is_config = path.extension() == Some(OsStr::new("toml"))
                 && path
                     .file_stem()

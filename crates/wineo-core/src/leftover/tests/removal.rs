@@ -1,8 +1,11 @@
 //! Moving a leftover to the trash. It looks through the real `/proc`.
 #![cfg(target_os = "linux")]
 
+use std::cell::{Cell, RefCell};
+use std::os::unix::net::UnixListener;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::rc::Rc;
 
 use super::super::removal::STEP;
 use super::*;
@@ -10,6 +13,7 @@ use crate::cancel::Token;
 use crate::config::Arch;
 use crate::error::Error;
 use crate::operation::Locks;
+use crate::operation::lock_wait_hooks::on_config_wait;
 use crate::snapshot;
 use crate::test_script::KillOnDrop;
 use crate::trash::{self, RemoveEvent, set_fake_mounts, set_trash_failpoint};
@@ -17,12 +21,14 @@ use crate::validate;
 
 /// Every place the move can be stopped, and whether its config is written by
 /// then.
-const STEPS: [(&str, bool); 5] = [
+const STEPS: [(&str, bool); 7] = [
     ("leftover.after_locks", false),
     ("leftover.before_config", false),
     ("leftover.after_config", true),
     ("leftover.before_check", true),
     ("leftover.before_move", true),
+    ("leftover.before_last", true),
+    ("leftover.at_last", true),
 ];
 
 impl Fixture {
@@ -97,6 +103,10 @@ fn at(step: &'static str, hook: impl FnOnce() + 'static) {
 fn game(prefix: &Path) -> KillOnDrop {
     let script = prefix.join("drive_c/game.sh");
     write_script(&script, "#!/bin/sh\necho up\nread line\n");
+    started(&script, prefix)
+}
+
+fn started(script: &Path, prefix: &Path) -> KillOnDrop {
     let mut child = Command::new(script)
         .env("WINEPREFIX", prefix)
         .stdin(Stdio::piped())
@@ -290,12 +300,16 @@ fn a_program_started_after_the_config_was_written_stops_the_move() {
     let f = Fixture::with_runner();
     let old = f.prefix("old-game");
     let shown = f.review("old-game").unwrap();
-    let running = std::rc::Rc::new(std::cell::RefCell::new(None));
+    let running = Rc::new(RefCell::new(None));
     let (slot, prefix) = (running.clone(), old.clone());
     at("leftover.before_check", move || {
         slot.replace(Some(game(&prefix)));
     });
-    let error = f.move_it(&shown).unwrap_err();
+    // Seen before everything is read, not after.
+    let error = move_to_trash(&f.paths, &shown, &Token::new(), |event| {
+        assert_ne!(event, RemoveEvent::Moving);
+    })
+    .unwrap_err();
     let said = format!("{error:#}");
     assert!(said.starts_with("nothing is lost."), "{said}");
     assert!(said.contains("is using"), "{said}");
@@ -303,6 +317,227 @@ fn a_program_started_after_the_config_was_written_stops_the_move() {
     assert!(old.join("system.reg").exists());
     assert_eq!(f.configs(), ["old-game"]);
     assert_eq!(trash::list(&f.paths).unwrap(), []);
+}
+
+/// Wine's own wait would only end once the game did, and then move the prefix
+/// that was just played in.
+#[test]
+fn a_program_started_before_the_wait_for_wine_isnt_waited_for() {
+    let f = Fixture::with_runner();
+    let old = f.prefix("old-game");
+    let waited = f.root.join("waited");
+    write_script(
+        f.paths.default_runner_root().join("fake/bin/wineserver"),
+        format!("#!/bin/sh\ntouch '{}'\n", waited.display()),
+    );
+    let shown = f.review("old-game").unwrap();
+    let running = Rc::new(RefCell::new(None));
+    let (slot, prefix) = (running.clone(), old.clone());
+    at("leftover.after_config", move || {
+        slot.replace(Some(game(&prefix)));
+    });
+    let said = format!("{:#}", f.move_it(&shown).unwrap_err());
+    assert!(said.contains("is using"), "{said}");
+    assert!(!waited.exists());
+    assert!(running.take().is_some());
+    trash::remove(&f.paths, "old-game", true).unwrap();
+    assert!(waited.exists());
+}
+
+/// Every file is read first, which can take minutes.
+#[test]
+fn what_happens_while_its_read_stops_the_move() {
+    type Change = fn(&Fixture, &Path) -> Option<KillOnDrop>;
+    let changes: [(&str, Change); 5] = [
+        ("is using", |f, old| {
+            let script = f.root.join("game.sh");
+            write_script(&script, "#!/bin/sh\necho up\nread line\n");
+            Some(started(&script, old))
+        }),
+        ("something still uses", |f, old| {
+            f.wine("game", old);
+            None
+        }),
+        ("changed in", |_, old| {
+            fs::write(old.join("drive_c/save"), "new").unwrap();
+            None
+        }),
+        ("changed in", |_, old| {
+            fs::write(old.join("drive_c/old-save"), "odd").unwrap();
+            None
+        }),
+        ("changed in", |_, old| {
+            fs::remove_file(old.join("drive_c/old-save")).unwrap();
+            None
+        }),
+    ];
+    for (why, change) in changes {
+        let f = Fixture::with_runner();
+        let old = f.prefix("old-game");
+        fs::write(old.join("drive_c/old-save"), "old").unwrap();
+        let shown = f.review("old-game").unwrap();
+        let mut running = None;
+        let error = move_to_trash(&f.paths, &shown, &Token::new(), |event| {
+            assert_eq!(event, RemoveEvent::Moving);
+            running = change(&f, &old);
+        })
+        .unwrap_err();
+        let said = format!("{error:#}");
+        assert!(said.starts_with("nothing is lost."), "{why}: {said}");
+        assert!(said.contains(why), "{why}: {said}");
+        assert!(old.join("system.reg").exists(), "{why}");
+        assert_eq!(trash::list(&f.paths).unwrap(), [], "{why}");
+        assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+    }
+}
+
+#[test]
+fn a_folder_swapped_in_after_it_was_read_isnt_moved() {
+    let f = Fixture::with_runner();
+    let old = f.prefix("old-game");
+    let shown = f.review("old-game").unwrap();
+    let (from, away) = (old.clone(), f.root.join("away"));
+    at("leftover.before_last", move || {
+        fs::rename(&from, away).unwrap();
+        make_prefix(&from);
+    });
+    let said = format!("{:#}", f.move_it(&shown).unwrap_err());
+    assert!(said.contains("isn't the folder that was shown"), "{said}");
+    assert!(old.join("system.reg").exists());
+    assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+}
+
+/// Right away while it's read, and at the last moment too.
+#[test]
+fn canceling_while_its_read_leaves_an_ordinary_environment() {
+    for last in [false, true] {
+        let f = Fixture::with_runner();
+        let old = f.prefix("old-game");
+        let shown = f.review("old-game").unwrap();
+        let token = Token::new();
+        let read = Rc::new(Cell::new(false));
+        let (seen, cancel) = (read.clone(), token.clone());
+        at("leftover.at_last", move || {
+            seen.set(true);
+            cancel.cancel();
+        });
+        let error = move_to_trash(&f.paths, &shown, &token, |_| {
+            if !last {
+                token.cancel();
+            }
+        })
+        .unwrap_err();
+        assert!(is_canceled(&error), "{error:#}");
+        assert!(error.to_string().starts_with("nothing is lost."), "{error}");
+        assert_eq!(read.get(), last);
+        assert_eq!(f.configs(), ["old-game"]);
+        assert!(old.join("system.reg").exists());
+        assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+        trash::remove(&f.paths, "old-game", true).unwrap();
+    }
+}
+
+/// The trash can't take these, and would only say so once there's a config.
+#[test]
+fn what_the_trash_cant_take_is_refused_before_theres_a_config() {
+    type Put = fn(&Path) -> bool;
+    let puts: [(&str, &str, Put); 4] = [
+        ("pipe", "isn't a file, a folder, or a link", |at| {
+            pipe(at);
+            true
+        }),
+        ("socket", "isn't a file, a folder, or a link", |at| {
+            UnixListener::bind(at).unwrap();
+            true
+        }),
+        ("file", "failed to read", |at| {
+            fs::write(at, "").unwrap();
+            locked(at)
+        }),
+        ("folder", "failed to read", |at| {
+            fs::create_dir(at).unwrap();
+            locked(at)
+        }),
+    ];
+    for (name, why, put) in puts {
+        for inside in ["old-game/drive_c", ".wineo-snapshots/witcher/a/prefix"] {
+            let f = Fixture::with_runner();
+            let old = f.prefix("old-game");
+            f.snapshot("witcher", "a", &old);
+            let shown = f.review("old-game").unwrap();
+            assert!(shown.snapshots().is_some());
+            let at = f.dir(inside).join(name);
+            // Root can read anything.
+            if !put(&at) {
+                continue;
+            }
+            let refused = f.review("old-game").map(|_| ()).unwrap_err();
+            let moved = f.move_it(&shown).unwrap_err();
+            for error in [refused, moved] {
+                let said = error.to_string();
+                assert!(said.contains(why), "{name}: {said}");
+                assert!(said.contains(at.to_str().unwrap()), "{name}: {said}");
+            }
+            f.untouched("old-game");
+            if name == "folder" {
+                unlock(&at);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_mount_in_its_snapshots_is_refused_before_theres_a_config() {
+    let f = Fixture::with_runner();
+    let old = f.prefix("old-game");
+    let snapshot = f.snapshot("witcher", "a", &old);
+    let shown = f.review("old-game").unwrap();
+    set_fake_mounts(vec![snapshot.join("prefix")]);
+    let refused = f.review("old-game").map(|_| ()).unwrap_err();
+    let moved = f.move_it(&shown).unwrap_err();
+    set_fake_mounts(Vec::new());
+    for error in [refused, moved] {
+        let said = error.to_string();
+        assert!(said.starts_with("something is mounted at"), "{said}");
+    }
+    f.untouched("old-game");
+}
+
+#[test]
+fn a_name_in_a_message_cant_move_a_terminals_cursor() {
+    let f = Fixture::with_runner();
+    let odd = "old\x1b[2Jgame";
+    let old = f.prefix(odd);
+    let clean = |said: String| {
+        assert!(!said.contains('\x1b'), "{said:?}");
+        assert!(said.contains("?[2J"), "{said:?}");
+    };
+    let shown = f.review(odd).unwrap();
+    clean(f.refused("gone\x1b[2J"));
+    clean(f.refused("a/\x1b[2J"));
+    let running = game(&old);
+    clean(f.refused(odd));
+    drop(running);
+    let at = old.join("drive_c/pipe");
+    pipe(&at);
+    clean(f.refused(odd));
+    fs::remove_file(at).unwrap();
+    set_fake_mounts(vec![old.join("drive_c")]);
+    let said = f.refused(odd);
+    set_fake_mounts(Vec::new());
+    clean(said);
+    make_prefix(&old.join("drive_c/inner"));
+    clean(f.refused(odd));
+    fs::remove_dir_all(old.join("drive_c/inner")).unwrap();
+    f.wine("game", &old);
+    clean(f.refused(odd));
+    clean(f.move_it(&shown).unwrap_err().to_string());
+    fs::remove_file(f.paths.environment_config("game")).unwrap();
+    f.config("x", "x = [");
+    fs::create_dir(f.paths.environments_dir().join("a\x1b[2J.toml")).unwrap();
+    fs::remove_file(f.paths.environment_config("x")).unwrap();
+    symlink("gone", f.paths.environments_dir().join("b\x1b[2J")).unwrap();
+    clean(f.refused(odd));
 }
 
 /// Everything that can change while someone reads the question.
@@ -332,7 +567,7 @@ fn what_changed_since_it_was_shown_stops_the_move() {
         // The locks only keep other wineo commands out, so it's looked at
         // once they're held.
         for held in [false, true] {
-            let f = std::rc::Rc::new(Fixture::with_runner());
+            let f = Rc::new(Fixture::with_runner());
             let old = f.prefix("old-game");
             let shown = f.review("old-game").unwrap();
             if held {
@@ -545,6 +780,26 @@ fn a_config_that_turned_up_is_never_taken_for_its_own() {
     assert_eq!(trash::list(&f.paths).unwrap(), []);
 }
 
+/// Another command writing the same file holds its lock meanwhile.
+#[test]
+fn the_config_is_only_written_under_its_lock() {
+    let f = Fixture::with_runner();
+    f.prefix("old-game");
+    let shown = f.review("old-game").unwrap();
+    let file = f.paths.environment_config("old-game");
+    let locks = Locks::new(&f.paths);
+    let held = locks.config(&file).unwrap();
+    let waited = Rc::new(Cell::new(false));
+    let (seen, there) = (waited.clone(), file.clone());
+    on_config_wait(&locks, &file, move || {
+        assert!(!there.exists());
+        seen.set(true);
+        drop(held);
+    });
+    f.move_it(&shown).unwrap();
+    assert!(waited.get());
+}
+
 #[test]
 fn canceling_leaves_nothing_or_an_ordinary_environment() {
     let f = Fixture::with_runner();
@@ -568,7 +823,7 @@ fn canceling_leaves_nothing_or_an_ordinary_environment() {
     let token = Token::new();
     let cancel = token.clone();
     at("leftover.after_config", move || cancel.cancel());
-    let events = std::cell::RefCell::new(Vec::new());
+    let events = RefCell::new(Vec::new());
     let error = move_to_trash(&f.paths, &shown, &token, |event| {
         events.borrow_mut().push(event);
     })
@@ -735,5 +990,6 @@ fn two_moves_at_once_both_end() {
     });
     assert_eq!([!one.exists(), !two.exists()], moved);
     let count = moved.iter().filter(|moved| **moved).count();
+    assert!(count > 0);
     assert_eq!(trash::list(&f.paths).unwrap().len(), count);
 }

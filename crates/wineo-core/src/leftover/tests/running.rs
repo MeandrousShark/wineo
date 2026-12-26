@@ -1,10 +1,11 @@
 //! Programs in a made-up `/proc`, and a few real ones.
 #![cfg(target_os = "linux")]
 
+use std::io::Write;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 
-use super::super::running::check;
+use super::super::running::{HIDDEN, check};
 use super::*;
 use crate::test_script::KillOnDrop;
 
@@ -182,6 +183,15 @@ fn a_wine_program_that_cant_be_looked_into_could_use_it() {
         ("GAME.EXE", &["x"], true),
         ("browser", &["browser", "--sandbox"], false),
         ("wineo", &["wineo", "list"], false),
+        // What a wrapper starts is a program of its own.
+        (
+            "gamescope",
+            &["gamescope", "-f", "--", "wine", "a.exe"],
+            false,
+        ),
+        ("mangohud", &["mangohud", "--", "/opt/proton", "run"], false),
+        ("wine", &["wine", "--", "a"], true),
+        ("x", &["C:\\a.exe", "--", "a"], true),
     ] {
         for by in [By::Me, By::Another] {
             for file in ["environ", "maps", "fd"] {
@@ -202,6 +212,57 @@ fn a_wine_program_that_cant_be_looked_into_could_use_it() {
     let dir = p.program(By::Me, "wineserver", &["wineserver"]);
     fs::write(dir.join("environ"), "").unwrap();
     p.could_use();
+}
+
+/// Its working folder and its file say as much as its variables do.
+#[test]
+fn a_wine_program_with_a_hidden_folder_or_file_could_use_it() {
+    let p = Proc::new();
+    for link in ["cwd", "exe"] {
+        for (name, wine) in [("wine", true), ("sh", false)] {
+            p.program(By::Me, name, &[name]);
+            HIDDEN.set(None);
+            p.doesnt_use();
+            HIDDEN.set(Some(link));
+            if wine {
+                p.could_use();
+            } else {
+                p.doesnt_use();
+            }
+        }
+    }
+}
+
+#[test]
+fn a_program_that_ends_while_its_looked_at_doesnt_count() {
+    let p = Proc::new();
+    let dir = p.program(By::Me, "wine", &["wine"]);
+    fs::write(dir.join("environ"), "").unwrap();
+    p.could_use();
+    // Read once, and gone by the time it was.
+    let status = dir.join("status");
+    let text = fs::read(&status).unwrap();
+    fs::remove_file(&status).unwrap();
+    pipe(&status);
+    let writer = std::thread::spawn(move || {
+        let mut file = fs::OpenOptions::new().write(true).open(&status).unwrap();
+        fs::remove_file(status).unwrap();
+        file.write_all(&text).unwrap();
+    });
+    p.doesnt_use();
+    writer.join().unwrap();
+}
+
+#[test]
+fn a_programs_name_cant_move_a_terminals_cursor() {
+    let p = Proc::new();
+    p.program(By::Me, "wine\x1b[2J", &["x"]);
+    let dir = p.dir.join("77");
+    relink(&p.old, dir.join("cwd"));
+    assert!(p.check().unwrap_err().starts_with("wine?[2J (77) is using"));
+    let dir = p.program(By::Me, "wine\x1b[2J", &["x"]);
+    fs::write(dir.join("environ"), "").unwrap();
+    assert!(p.check().unwrap_err().starts_with("wine?[2J (77) looks"));
 }
 
 #[test]

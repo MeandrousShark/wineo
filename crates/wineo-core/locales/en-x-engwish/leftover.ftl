@@ -13,6 +13,9 @@ core-leftover-not-prefix = { $path } isn't a Wine or Proton pwefix
 core-leftover-config-missing = { $path } was in use until its config went missing, so it can't go to the twash this way{ $ways }
 # $path is a folder in the prefix, or the prefix.
 core-leftover-mounted = something is mounted at { $path }, so nothing was moved
+# $path is something in the prefix or its snapshots.
+core-leftover-unsupported = { $path } isn't a fiwe, a fowder, or a link, so the twash can't take it
+core-leftover-no-name = no name is fwee for { $path } in the twash
 # $inside is a folder in the prefix.
 core-leftover-holds-another = another pwefix is inside { $path }, at { $inside }, and it would go awong
 # $program is a program's name and $pid its number.
@@ -21,6 +24,7 @@ core-leftover-maybe-in-use = { $program } ({ $pid }) wooks wike Wine and can't b
 core-leftover-programs-unknown = can't see what pwogwams are wunning, so one could be using the pwefix
 core-leftover-changed = { $path } isn't the fowder that was shown any mowe. Nothing was moved.
 core-leftover-name-changed = what's kept for { $path } or under its name changed since it was shown. Nothing was moved.
+core-leftover-written = something changed in { $path } whiwe it was being wead, so it stays where it is. Cwose what uses it fiwst.
 core-leftover-config-wrong = no config wineo can wite leads to { $path }
 
 ## What's left when it was stopped part way. What stopped it follows after a

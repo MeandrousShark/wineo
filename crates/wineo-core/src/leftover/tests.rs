@@ -146,6 +146,11 @@ fn locked(path: &Path) -> bool {
     fs::File::open(path).is_err()
 }
 
+fn pipe(at: &Path) {
+    let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
+    rustix::fs::mknodat(rustix::fs::CWD, at, rustix::fs::FileType::Fifo, mode, 0).unwrap();
+}
+
 fn unlock(path: &Path) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }

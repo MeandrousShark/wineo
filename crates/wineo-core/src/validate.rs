@@ -654,6 +654,7 @@ fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
 
 /// Why no prefix can be called one nothing uses.
 pub(crate) fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
+    let path = leftover::shown(path);
     let why = match why {
         Why::Unreadable => "unreadable",
         Why::Unfinished => "unfinished",
@@ -755,6 +756,11 @@ fn shell_path(paths: &Paths, path: &Path) -> String {
 fn shell_word(text: &str) -> String {
     let mut word = String::with_capacity(text.len());
     for char in text.chars() {
+        // Stands for any one character, and unlike this one can be shown.
+        if char.is_control() {
+            word.push('?');
+            continue;
+        }
         if !char.is_alphanumeric() && !matches!(char, '/' | '.' | '-' | '_' | '+' | ',' | '@' | '%')
         {
             word.push('\\');

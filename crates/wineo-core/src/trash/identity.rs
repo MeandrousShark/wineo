@@ -8,9 +8,11 @@ use std::process::Command;
 use anyhow::Result;
 use rustix::fs::{RenameFlags, renameat_with};
 
+use crate::cancel::Token;
+use crate::leftover::shown;
 use crate::text::{Say, Text, fail, text};
 
-use super::{Identity, matches_identity};
+use super::{Identity, matches_identity, not_canceled};
 
 pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
     use rustix::fs::FileType;
@@ -167,7 +169,8 @@ fn same_tree_mount(root: Identity, path: &Path) -> Result<bool> {
 /// symlinks, that is a mount point: `path` itself when it is mounted apart
 /// from its parent, or a directory on another mount below it. Bind mounts of
 /// the same filesystem keep st_dev, so the mount ID is what tells them apart.
-pub(crate) fn foreign_mount(path: &Path) -> Result<Option<PathBuf>> {
+/// `token` stops the walk.
+pub(crate) fn foreign_mount(path: &Path, token: &Token) -> Result<Option<PathBuf>> {
     let mut root = identity(path)?.say(|| text!("core-trash-tree-missing", path))?;
     root.mount = mount_of(path, root);
     let parent = parent(path)?;
@@ -176,7 +179,8 @@ pub(crate) fn foreign_mount(path: &Path) -> Result<Option<PathBuf>> {
     if root.mount.is_none() || mount_of(parent, parent_identity) != root.mount {
         return Ok(Some(path.to_owned()));
     }
-    fn walk(path: &Path, root: Identity) -> Result<Option<PathBuf>> {
+    fn walk(path: &Path, root: Identity, token: &Token) -> Result<Option<PathBuf>> {
+        not_canceled(token)?;
         if !fs::symlink_metadata(path)?.is_dir() {
             return Ok(None);
         }
@@ -184,28 +188,28 @@ pub(crate) fn foreign_mount(path: &Path) -> Result<Option<PathBuf>> {
             return Ok(Some(path.to_owned()));
         }
         subvolume_property(path)?;
-        for entry in fs::read_dir(path)? {
+        for entry in fs::read_dir(path).say(|| text!("core-files-read", path = shown(path)))? {
             let entry = entry?;
             if entry.file_type()?.is_dir()
-                && let Some(found) = walk(&entry.path(), root)?
+                && let Some(found) = walk(&entry.path(), root, token)?
             {
                 return Ok(Some(found));
             }
         }
         Ok(None)
     }
-    walk(path, root)
+    walk(path, root, token)
 }
 
 pub(super) fn preflight_tree(path: &Path) -> Result<()> {
-    if let Some(mount) = foreign_mount(path)? {
+    if let Some(mount) = foreign_mount(path, &Token::new())? {
         fail!("core-trash-mount-in-entry", path = mount);
     }
     Ok(())
 }
 
-pub(super) fn check_tree_mounts(path: &Path) -> Result<()> {
-    if let Some(mount) = foreign_mount(path)? {
+pub(super) fn check_tree_mounts(path: &Path, token: &Token) -> Result<()> {
+    if let Some(mount) = foreign_mount(path, token)? {
         fail!("core-trash-mount-in-environment", path = mount);
     }
     Ok(())

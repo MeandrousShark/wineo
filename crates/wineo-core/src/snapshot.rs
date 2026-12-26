@@ -371,7 +371,7 @@ pub fn inspect_restore_with(
     environment::check_nesting(paths, name, &prefix)?;
     // The old prefix is deleted after the swap, and that would reach into
     // whatever is mounted inside it.
-    if let Some(mount) = crate::trash::foreign_mount(&prefix)? {
+    if let Some(mount) = crate::trash::foreign_mount(&prefix, &Token::new())? {
         fail!("core-snapshot-mount", name, path = mount);
     }
     let current = inspect_prefix(paths, global, &env, &prefix, cancel, &mut progress)?;
@@ -1124,7 +1124,7 @@ fn sync_dir(path: &Path) -> Result<()> {
 fn remove_tree(path: &Path) -> Result<()> {
     ensure_directory(path)?;
     // remove_dir_all would empty a mount before failing on its mount point.
-    if let Some(mount) = crate::trash::foreign_mount(path)? {
+    if let Some(mount) = crate::trash::foreign_mount(path, &Token::new())? {
         fail!("core-snapshot-tree-mount", path, mount);
     }
     fs::remove_dir_all(path).say(|| text!("core-files-remove", path))

@@ -13,6 +13,9 @@ core-leftover-not-prefix = { $path } isn't a Wine or Proton prefix
 core-leftover-config-missing = { $path } was in use until its config went missing, so it can't go to the trash this way{ $ways }
 # $path is a folder in the prefix, or the prefix.
 core-leftover-mounted = something is mounted at { $path }, so nothing was moved
+# $path is something in the prefix or its snapshots.
+core-leftover-unsupported = { $path } isn't a file, a folder, or a link, so the trash can't take it
+core-leftover-no-name = no name is free for { $path } in the trash
 # $inside is a folder in the prefix.
 core-leftover-holds-another = another prefix is inside { $path }, at { $inside }, and it would go along
 # $program is a program's name and $pid its number.
@@ -21,6 +24,7 @@ core-leftover-maybe-in-use = { $program } ({ $pid }) looks like Wine and can't b
 core-leftover-programs-unknown = can't see what programs are running, so one could be using the prefix
 core-leftover-changed = { $path } isn't the folder that was shown any more. Nothing was moved.
 core-leftover-name-changed = what's kept for { $path } or under its name changed since it was shown. Nothing was moved.
+core-leftover-written = something changed in { $path } while it was being read, so it stays where it is. Close what uses it first.
 core-leftover-config-wrong = no config wineo can write leads to { $path }
 
 ## What's left when it was stopped part way. What stopped it follows after a
