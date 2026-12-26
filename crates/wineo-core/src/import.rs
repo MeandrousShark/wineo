@@ -300,6 +300,30 @@ pub(crate) fn holds_other_prefixes(root: &Path) -> bool {
     })
 }
 
+/// Why no runner could adopt the prefix at `source`, from what the folder
+/// alone says. None when one could, which may still have to be installed, or
+/// be told the arch.
+pub(crate) fn unadoptable(source: &Path) -> Option<Message> {
+    let check = || -> Result<()> {
+        if holds_other_prefixes(source) {
+            fail!("core-import-holds-others", path = source);
+        }
+        let direct = is_prefix_shape(source);
+        let pfx = source.join("pfx");
+        if direct && is_prefix_shape(&pfx) {
+            return Ok(());
+        }
+        let proton = !direct && pfx.join("system.reg").is_file();
+        let wine_prefix = if proton { pfx.as_path() } else { source };
+        validate_prefix(wine_prefix)?;
+        if registry_arch(wine_prefix)? == Some(Arch::Win32) && proton {
+            fail!("core-import-proton-win32", path = wine_prefix);
+        }
+        Ok(())
+    };
+    check().err().map(|error| Message::of(&error))
+}
+
 pub(crate) fn root_layout_ambiguous(source: &Path) -> bool {
     is_prefix_shape(source) && is_prefix_shape(&source.join("pfx"))
 }
