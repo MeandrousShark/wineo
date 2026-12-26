@@ -1876,16 +1876,16 @@ fn an_empty_folder_around_a_missing_prefix_is_a_disk_that_isnt_there() {
     // One that holds other things is mounted, and the prefix was never built.
     fs::write(disk.join("other"), "").unwrap();
     assert_eq!(f.found(), ["old-game"]);
+    // Unless what it holds can't be listed.
+    fs::set_permissions(&disk, fs::Permissions::from_mode(0o300)).unwrap();
+    let shut = fs::read_dir(&disk).is_err();
+    let found = find(&f.paths, None);
+    unlock(&disk);
+    assert_eq!(found.is_err(), shut);
     // wineo's own prefix folder is no mount point's stand-in, however deep.
     fs::create_dir_all(f.dir("group")).unwrap();
     f.wine("game", &f.dir("group/game"));
     assert_eq!(f.found(), ["old-game"]);
-    // What can't be listed can't be told from an empty one.
-    f.wine("game", &disk.join("game"));
-    let shut = locked(&disk);
-    let found = find(&f.paths, None);
-    unlock(&disk);
-    assert_eq!(found.is_err(), shut);
 }
 
 #[test]
@@ -1960,6 +1960,8 @@ fn a_path_inside_other_text_counts_by_where_it_leads() {
     let old = f.prefix("old-game");
     let link = f.root.join("link");
     symlink(&old, &link).unwrap();
+    // A name with a colon of its own.
+    symlink(old.join("drive_c"), f.root.join("odd:link")).unwrap();
     let link = link.display();
     let windows = link.to_string().replace('/', "\\");
     for text in [
@@ -1969,12 +1971,15 @@ fn a_path_inside_other_text_counts_by_where_it_leads() {
         format!("/usr/lib:{link}:/lib"),
         format!("{link}:/lib"),
         format!("PATH=/lib:{link}"),
+        format!("PATH={link}:/lib"),
+        format!("--prefix={link}:odd"),
         format!("--exe=Z:{windows}\\x.exe"),
         format!("Z:/lib:Z:{link}"),
         format!("z:{windows}:/lib"),
         format!("a:{link}"),
         format!("Z:\\lib;Z:{windows}"),
         "$HOME/link:/lib".to_owned(),
+        "--exe=~/odd:link/x".to_owned(),
     ] {
         says(&f, &text);
         assert_eq!(f.found(), Vec::<String>::new(), "{text}");
@@ -2006,4 +2011,65 @@ fn a_drive_inside_other_text_is_the_environments_own() {
         f.config("game", &format!("{config}[env]\nX = '{text}'\n"));
         assert_eq!(f.found(), Vec::<String>::new(), "{text}");
     }
+}
+
+/// A file that's there says where its path leads, so its names aren't searched.
+#[test]
+fn a_trashed_prefixs_own_files_name_no_other_prefix() {
+    let f = Fixture::new();
+    f.prefix("steam");
+    let used = f.prefix("game");
+    fs::create_dir_all(used.join("drive_c/steam")).unwrap();
+    let exe = used.join("drive_c/steam/x.exe");
+    fs::write(&exe, "").unwrap();
+    let config = wine_config(&used.display().to_string());
+    let target = format!("[targets.game]\nexe = '{}'\n", exe.display());
+    f.config("game", &format!("{config}{target}"));
+    assert_eq!(f.found(), ["steam"]);
+    trash::remove(&f.paths, "game", true).unwrap();
+    assert_eq!(f.found(), ["steam"]);
+    // Only the trashed config's paths lead there.
+    f.native("tool", &target);
+    assert_eq!(f.found(), Vec::<String>::new());
+}
+
+#[test]
+fn saved_state_that_could_point_anywhere_keeps_its_name() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let keeps = |name: &str| scan(&f.paths, None, None).keeps(name);
+    let link = f.root.join("link");
+    Runtime::new(&f.paths, "renamed")
+        .write_operation(&OperationState {
+            operation: Operation::Install,
+            program: "setup.exe".to_owned(),
+            runner: f.runner(),
+            prefix: link.clone(),
+            pid: None,
+            group: None,
+            boot_id: None,
+            leader_start: None,
+            started_at: Timestamp::now(),
+        })
+        .unwrap();
+    assert!(!keeps("renamed"));
+    symlink(f.root.join("unplugged"), &link).unwrap();
+    assert!(keeps("renamed"));
+    assert!(!keeps("another"));
+
+    let state = f.paths.runtime_dir("renamed");
+    let state = state.parent().unwrap();
+    fs::remove_dir_all(state).unwrap();
+    assert!(!keeps("another"));
+    symlink(f.root.join("unplugged"), state).unwrap();
+    assert!(keeps("another"));
+}
+
+#[test]
+fn a_piece_can_be_relative_to_a_portable_folder() {
+    let f = Fixture::at(Some("usb"));
+    let old = f.prefix("old-game");
+    symlink(&old, f.root.join("usb/link")).unwrap();
+    f.native("game", "[targets.game]\nexe = 'x:link/drive_c'\n");
+    assert_eq!(f.found(), Vec::<String>::new());
 }

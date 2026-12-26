@@ -451,6 +451,21 @@ fn a_name_that_looks_like_an_option_is_kept_apart_from_them() {
 }
 
 #[test]
+fn a_path_outside_the_home_folder_is_escaped_whole() {
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path().canonicalize().unwrap();
+    let paths = Fixture::xdg(&root.join("home"), Some(&root.join("my usb")));
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    let dir = paths.default_prefix_root().join("old-game");
+    fs::create_dir_all(dir.join("drive_c")).unwrap();
+    fs::write(dir.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    let message = check_all(&paths).unwrap().problems[0].message.to_string();
+    let typed = dir.display().to_string().replace(' ', "\\ ");
+    let command = format!("wineo import prefix {typed} -n old-game --adopt");
+    assert!(message.contains(&command), "{message}");
+}
+
+#[test]
 fn a_home_folder_with_a_space_is_still_a_tilde_in_commands() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().canonicalize().unwrap().join("my ~home");

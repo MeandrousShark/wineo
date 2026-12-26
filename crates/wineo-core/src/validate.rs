@@ -1466,17 +1466,6 @@ fn check_trash(
 ) -> Result<BTreeSet<String>> {
     let mut pending = BTreeSet::new();
     let mut marked = BTreeSet::new();
-    if let Some(path) = trash::out_of_reach(paths) {
-        report.push(Problem::new(
-            Code::TrashInvalid,
-            None,
-            text!(
-                "core-validate-trash-storage",
-                error = text!("core-files-inspect", path)
-            ),
-            None,
-        ));
-    }
     match trash::pending_entries(paths) {
         Ok(entries) => {
             for entry in entries {
@@ -1548,6 +1537,21 @@ fn check_trash(
             text!("core-validate-trash-storage", error = Message::of(&err)),
             None,
         )),
+    }
+    // Reading either then finds nothing, or has said so already.
+    let said = |problem: &Problem| problem.code == Code::TrashInvalid;
+    if let Some(path) = trash::out_of_reach(paths)
+        && !report.problems.iter().any(said)
+    {
+        report.push(Problem::new(
+            Code::TrashInvalid,
+            None,
+            text!(
+                "core-validate-trash-storage",
+                error = text!("core-files-inspect", path)
+            ),
+            None,
+        ));
     }
     Ok(pending)
 }

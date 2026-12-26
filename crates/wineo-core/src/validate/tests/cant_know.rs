@@ -213,13 +213,46 @@ fn nothing_an_environment_left_is_cleared_when_the_trash_cant_be_read() {
             blocked(&dir, block, || {
                 let report = f.check();
                 assert_eq!(report.fixes(), [], "{block:?} {pending}");
-                assert!(codes(&report).contains(&Code::TrashInvalid));
+                let said = |problem: &&Problem| problem.code == Code::TrashInvalid;
+                let said = report.problems.iter().filter(said).count();
+                assert!(said == 1 || said > 1 && block != Block::DeadLink);
                 nothing_to_fix(&f, &[Fix::RemoveStrayLibraryEntries]);
             });
             assert_eq!(record(&f, &folder), before);
             assert!(!f.check().fixes().is_empty());
         }
     }
+}
+
+/// Its folders are apart, so what's saved under a name can still be read when
+/// the prefixes and the trash can't.
+#[test]
+fn nothing_an_environment_left_is_cleared_when_the_data_folder_cant_be_read() {
+    for block in BLOCKS {
+        let f = bare();
+        f.prefix("gone");
+        let state = f.paths.runtime_dir("gone");
+        fs::create_dir_all(&state).unwrap();
+        assert_eq!(f.check().fixes(), []);
+        let data = f.paths.trash_dir().parent().unwrap().to_owned();
+        assert!(!state.starts_with(&data));
+        blocked(&data, block, || {
+            no_fix(&f, &format!("{block:?}"));
+            let kept = crate::leftover::scan(&f.paths, None, None);
+            assert!(kept.keeps("gone") && kept.found.is_err());
+        });
+    }
+}
+
+#[test]
+fn saved_state_that_is_broken_is_not_cleared() {
+    let f = bare();
+    f.prefix("old-game");
+    left_behind(&f, "renamed");
+    assert!(!f.check().fixes().is_empty());
+    let state = f.paths.runtime_dir("renamed").join("state.toml");
+    fs::write(state, "not a state").unwrap();
+    assert_eq!(f.check().fixes(), []);
 }
 
 #[test]

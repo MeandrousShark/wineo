@@ -279,7 +279,7 @@ impl Search<'_> {
         match fs::symlink_metadata(&root) {
             Ok(meta) if meta.file_type().is_symlink() => self.skip(&root, Why::Linked),
             Ok(_) => {}
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return true,
+            Err(_) if is_gone(&root) => return true,
             Err(_) => {
                 self.unreadable(&root);
                 return false;
@@ -388,7 +388,7 @@ impl Search<'_> {
             }
         }
         for piece in pieces(text) {
-            if let Some(path) = whole_path(self.paths, "", &piece, prefix) {
+            if let Some(path) = whole_path(self.paths, key, &piece, prefix) {
                 hits.extend(self.inside_hits(&path));
             }
         }
@@ -621,7 +621,8 @@ impl Search<'_> {
     }
 
     /// The prefix a config uses, if it's for Wine. None for a config that
-    /// can't say. `now` is where that prefix is, when it was moved to the trash.
+    /// can't say. `now` is where that prefix is, for one that can be in the
+    /// trash.
     fn environment_config(
         &mut self,
         path: &Path,
@@ -690,7 +691,7 @@ impl Search<'_> {
                 };
                 self.missing_prefix(prefix, entry.moved || entry.built, why);
             }
-            let now = entry.prefixes.first().filter(|_| entry.moved);
+            let now = entry.prefixes.first();
             if let Some((path, text)) = &entry.config
                 && self
                     .environment_config(path, text, now.map(PathBuf::as_path))
