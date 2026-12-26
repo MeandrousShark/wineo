@@ -161,7 +161,9 @@ const MISSPELLED: [&str; 6] = [
 ];
 
 /// Names, typed words, and other phrases that keep their spelling, each with
-/// why. They're taken out of both texts before any spelling is looked at.
+/// why. They're taken out of both texts before any spelling is looked at. "To
+/// license" keeps its s in British too, so a message with that verb needs its
+/// phrase here.
 const EXCUSED: [(&str, &str); 3] = [
     ("Game Boy Color", "a console's name"),
     ("Neo Geo Pocket Color", "a console's name"),
@@ -215,11 +217,15 @@ pub(super) fn partial(catalogs: &[Catalog], tag: &str) -> Vec<String> {
     problems
 }
 
-/// `text` without the phrases in `EXCUSED`.
+/// `text` with a mark of its own for each phrase in `EXCUSED`, so one can't
+/// pass for another.
 fn unexcused(text: &str) -> String {
-    EXCUSED.iter().fold(text.to_owned(), |text, (phrase, _)| {
-        text.replace(phrase, "")
-    })
+    EXCUSED
+        .iter()
+        .enumerate()
+        .fold(text.to_owned(), |text, (at, (phrase, _))| {
+            text.replace(phrase, &format!("#{at}#"))
+        })
 }
 
 /// The first word `pattern` shows, in any form, that's spelled the American

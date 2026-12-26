@@ -842,13 +842,19 @@ fn an_english_uk_copy_fails_until_it_follows_its_english() {
 #[test]
 fn a_name_keeps_its_spelling_in_english_uk() {
     let english = "a = A Game Boy Color game\nb = Game Boy Color colors\n\
-                   c = Game Boy Color colors\n";
+                   c = Game Boy Color colors\nd = Game Boy Color colors\n\
+                   e = Game Boy Color colors\n";
+    let british = "b = Game Boy Color colours\nc = Game Boy Colour colours\n\
+                   e = Neo Geo Pocket Color colours\n";
+    let mut problems = british_problems(english, british);
+    problems.sort();
     assert_eq!(
-        british_problems(
-            english,
-            "b = Game Boy Color colours\nc = Game Boy Colour colours\n"
-        ),
-        ["en-GB/gui.ftl: c differs from en-US by more than spelling"]
+        problems,
+        [
+            "en-GB/gui.ftl: c differs from en-US by more than spelling",
+            "en-GB/gui.ftl: e differs from en-US by more than spelling",
+            "en-GB: d is missing, and en-US has colors",
+        ]
     );
 }
 
