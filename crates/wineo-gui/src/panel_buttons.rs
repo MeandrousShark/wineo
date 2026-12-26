@@ -716,10 +716,7 @@ impl App {
                 .is_some_and(|at| !self.working_buttons().contains(&at));
         let now = self.pad_now();
         let sure = state.sure.filter(|(asks, until)| {
-            !gone
-                && !covered
-                && now < *until
-                && state.at.and_then(|at| self.asks(at)) == Some(*asks)
+            !gone && now < *until && state.at.and_then(|at| self.asks(at)) == Some(*asks)
         });
         let Some(state) = &mut self.on_panel else {
             return Task::none();
