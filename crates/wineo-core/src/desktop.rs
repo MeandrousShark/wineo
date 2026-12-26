@@ -959,14 +959,14 @@ pub(crate) fn entry_path(paths: &Paths, environment: &str, target: &str) -> Opti
 /// feature: macOS has no such folder, so there (and on the macOS capability
 /// list) `list` finds no entries and nothing is drafted, written, or removed.
 #[cfg(target_os = "linux")]
-fn applications_dir(paths: &Paths) -> Option<PathBuf> {
+pub(crate) fn applications_dir(paths: &Paths) -> Option<PathBuf> {
     Capabilities::current()
         .has(Feature::DesktopEntries)
         .then(|| paths.applications_dir())
 }
 
 #[cfg(not(target_os = "linux"))]
-fn applications_dir(_paths: &Paths) -> Option<PathBuf> {
+pub(crate) fn applications_dir(_paths: &Paths) -> Option<PathBuf> {
     None
 }
 

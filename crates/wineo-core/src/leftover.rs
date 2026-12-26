@@ -927,7 +927,8 @@ impl Search<'_> {
         let mut read = Vec::new();
         if desktop::supported(self.paths).is_ok() {
             // Listing them leaves out what can't be read.
-            for file in self.entries(&self.paths.applications_dir()) {
+            let dir = desktop::applications_dir(self.paths);
+            for file in dir.map(|dir| self.entries(&dir)).unwrap_or_default() {
                 if desktop::is_ours(&file.file_name()) && fs::File::open(file.path()).is_err() {
                     self.unreadable(&file.path());
                 }

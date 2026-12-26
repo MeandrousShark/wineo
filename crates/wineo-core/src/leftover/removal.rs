@@ -94,7 +94,8 @@ pub struct Stopped {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Left {
-    /// Everything as it was.
+    /// No environment, and nothing to recover: everything is as it was, or a
+    /// failure right at the end came after it was all in the trash.
     Nothing,
     /// An ordinary environment with the prefix, called what the review said.
     Environment,
