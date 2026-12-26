@@ -218,6 +218,8 @@ pub(crate) struct App {
     pad_wake: wake::Wake,
     /// When a remap row waiting for a pad button gives up.
     capture_wake: wake::Wake,
+    /// When a panel button stops asking for a second press.
+    sure_wake: wake::Wake,
     /// The waiting row a press just ended, and when, so the same click's
     /// release on that row stops the wait instead of starting it again.
     capture_pressed_off: Option<(wineo_core::library::PadAction, Instant)>,
@@ -849,6 +851,12 @@ pub(crate) enum Message {
     /// Whether a text field has focus, asked before the controller moves onto
     /// the panel's buttons.
     PadPanel(bool),
+    /// The focused row or button of what's over the panel, which the
+    /// controller's confirm chooses.
+    PadChose(panel_buttons::Cover, Option<iced::widget::Id>),
+    /// A panel button may have asked for its second press long enough,
+    /// tagged with its wakeup.
+    SureOver(u64),
     /// The pointer moved or pressed, which hides the controller hints and
     /// ends the panel's highlight.
     PointerMoved,
@@ -896,6 +904,7 @@ impl App {
             pad_text_asked: 0,
             pad_wake: wake::Wake::default(),
             capture_wake: wake::Wake::default(),
+            sure_wake: wake::Wake::default(),
             capture_pressed_off: None,
             pad_checking: false,
             on_panel: None,
@@ -1646,6 +1655,7 @@ impl App {
                 .arm(self.pads.repeat_due(), Message::PadRepeat),
             self.capture_wake
                 .arm(self.capture_until(), Message::CaptureTimeout),
+            self.sure_wake.arm(self.sure_until(), Message::SureOver),
         ]);
         let rescaled = if rescaled {
             self.refresh_window_size()
@@ -2255,6 +2265,12 @@ impl App {
                 Task::none()
             }
             Message::PadPanel(focused) => self.panel_entered(focused),
+            Message::PadChose(cover, id) => self.pad_chose(cover, id),
+            Message::SureOver(generation) => {
+                // `sync_panel_buttons` does the rest.
+                self.sure_wake.fired(generation);
+                Task::none()
+            }
             Message::CaptureTimeout(generation) => self.capture_timeout(generation),
             Message::PointerMoved => {
                 self.pad_hint = None;

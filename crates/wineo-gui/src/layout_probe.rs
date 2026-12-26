@@ -335,6 +335,38 @@ impl<M> Laid<'_, M> {
         }
     }
 
+    /// Runs `operation` as the window does, over the tree and its overlays
+    /// in one pass.
+    pub(crate) fn run_everywhere(&mut self, mut operation: Box<dyn Operation>) {
+        let window = Rectangle::with_size(self.size);
+        loop {
+            self.element.as_widget_mut().operate(
+                &mut self.tree,
+                Layout::new(&self.node),
+                &self.renderer,
+                operation.as_mut(),
+            );
+            if let Some(mut overlay) = self.element.as_widget_mut().overlay(
+                &mut self.tree,
+                Layout::new(&self.node),
+                &self.renderer,
+                &window,
+                Vector::ZERO,
+            ) {
+                let node = overlay.as_overlay_mut().layout(&self.renderer, self.size);
+                overlay.as_overlay_mut().operate(
+                    Layout::new(&node),
+                    &self.renderer,
+                    operation.as_mut(),
+                );
+            }
+            match operation.finish() {
+                iced::advanced::widget::operation::Outcome::Chain(next) => operation = next,
+                _ => break,
+            }
+        }
+    }
+
     /// The bounds of each overlay the tree shows, laid out in the window.
     pub(crate) fn overlay_bounds(&mut self) -> Vec<Rectangle> {
         let viewport = Rectangle::with_size(self.size);

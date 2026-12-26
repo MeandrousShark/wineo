@@ -7,6 +7,8 @@
 //! highlighted, and a press then does nothing: it would otherwise mean Play
 //! again just as a game quits.
 
+use std::time::{Duration, Instant};
+
 use iced::Task;
 use iced::advanced::widget::operation::focusable;
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -23,6 +25,12 @@ use crate::{App, Message, panel, sidebar};
 /// Kept above and below a highlighted button, so scrolling to it leaves its
 /// ring and the badge on its corner whole.
 const REVEAL_ROOM: f32 = 12.0;
+
+/// How long Stop or Cancel waits for its second press.
+pub(crate) const SURE_FOR: Duration = Duration::from_secs(3);
+
+/// How far one push scrolls the log.
+const LOG_STEP: f32 = 60.0;
 
 /// One of the panel's buttons. What stands in Play's place is a button of
 /// its own, as is Force stop in Cancel's, so one never passes for another.
@@ -116,6 +124,33 @@ pub(crate) struct PanelButton {
     pub(crate) message: Message,
 }
 
+/// What the second press on Stop, Force stop, or Cancel would do. A first
+/// press only counts toward the same.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asks {
+    Stop,
+    Cancel,
+    Force,
+}
+
+impl Asks {
+    /// Canceling once more forces it.
+    pub(crate) fn cancel(cancelled: bool) -> Self {
+        if cancelled { Self::Force } else { Self::Cancel }
+    }
+}
+
+/// What's over the panel's buttons that a controller can use. The rest only
+/// takes Back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Cover {
+    /// Whether to end a running after hook.
+    Question,
+    Progress,
+    Actions,
+    Log,
+}
+
 /// The controller is on the panel's buttons.
 #[derive(Debug, Clone)]
 pub(crate) struct OnPanel {
@@ -131,6 +166,9 @@ pub(crate) struct OnPanel {
     /// A page, a menu, or the log is over the buttons. The highlight waits
     /// under it and comes back with them.
     covered: bool,
+    /// The highlighted button was pressed and asks for a second press, until
+    /// then.
+    sure: Option<(Asks, Instant)>,
 }
 
 /// The one of `buttons` that a push lands on after `from` went: the nearest
@@ -332,6 +370,7 @@ impl App {
             last: None,
             entering: true,
             covered: false,
+            sure: None,
         });
         // Held, the stick would go on from the button it's about to land on.
         self.pads.stop_repeat();
@@ -366,6 +405,7 @@ impl App {
             return Task::none();
         };
         state.at = spot;
+        state.sure = None;
         let Some(spot) = spot else {
             return Task::none();
         };
@@ -392,27 +432,173 @@ impl App {
         self.highlight(next)
     }
 
-    /// Presses the highlighted button as a click would, asked again as it is
-    /// now rather than as it was drawn.
+    /// The highlighted button as it is now rather than as it was drawn, if
+    /// it still works.
+    fn pressable(&self) -> Option<PanelButton> {
+        let at = self.highlighted()?;
+        self.panel_buttons(self.panel_card()?)
+            .into_iter()
+            .find(|button| button.spot == at && button.enabled)
+    }
+
+    /// What `spot` asks a second press for, or None when one does.
+    fn asks(&self, spot: Spot) -> Option<Asks> {
+        match spot {
+            Spot::Stop => self.stop_asks(self.panel_card()?),
+            Spot::Cancel => Some(Asks::Cancel),
+            Spot::ForceCancel => Some(Asks::Force),
+            Spot::CheckCancel => Some(Asks::cancel(self.checkup_change()?.token.is_canceled())),
+            _ => None,
+        }
+    }
+
+    /// `spot` says "Sure?" for now.
+    pub(crate) fn asks_sure(&self, spot: Spot) -> bool {
+        self.highlighted() == Some(spot) && self.sure_until().is_some()
+    }
+
+    pub(crate) fn sure_until(&self) -> Option<Instant> {
+        self.on_panel.as_ref()?.sure.map(|(_, until)| until)
+    }
+
+    /// The controller's confirm on the highlighted button.
+    fn confirm_highlighted(&mut self) -> Task<Message> {
+        let Some(button) = self.pressable() else {
+            return Task::none();
+        };
+        let now = self.pad_now();
+        if let Some(asks) = self.asks(button.spot)
+            && let Some(state) = &mut self.on_panel
+            && !state
+                .sure
+                .is_some_and(|(asked, until)| asked == asks && now < until)
+        {
+            state.sure = Some((asks, now + SURE_FOR));
+            return Task::none();
+        }
+        self.press(button)
+    }
+
+    /// Presses the highlighted button as a click would.
     fn press_highlighted(&mut self) -> Task<Message> {
-        let Some(at) = self.highlighted() else {
+        self.pressable()
+            .map_or_else(Task::none, |button| self.press(button))
+    }
+
+    fn press(&mut self, button: PanelButton) -> Task<Message> {
+        let once = self.asks(button.spot).is_some();
+        let task = self.update(button.message);
+        // Stop and Cancel turn into Force stop, which more of the same
+        // presses mustn't reach.
+        if once && let Some(state) = &mut self.on_panel {
+            state.at = None;
+            state.sure = None;
+        }
+        task
+    }
+
+    /// What's over the panel's buttons, if the controller can use it.
+    fn cover(&self) -> Option<Cover> {
+        let state = self.on_panel.as_ref()?;
+        if self.hook_stop_confirm.is_some() {
+            let on_top = !self.close_prompt && self.notes.is_none();
+            return on_top.then_some(Cover::Question);
+        }
+        if self.dialog_open()
+            || self.settings.is_some()
+            || self.art_page.is_some()
+            || self.feature_page_open()
+        {
+            None
+        } else if self.progress_menu_shown() {
+            Some(Cover::Progress)
+        } else if self.library_menu_shown() {
+            None
+        } else if self.action_menu.is_some() {
+            (self.action_menu.as_ref() == Some(&state.name)).then_some(Cover::Actions)
+        } else if self.panel_log_visible() && !self.version_visible() {
+            Some(Cover::Log)
+        } else {
+            None
+        }
+    }
+
+    /// A controller press while something is over the panel's buttons. None
+    /// leaves Back and the rest to do what they always do there.
+    fn pad_over_panel(&mut self, input: Input) -> Option<Task<Message>> {
+        let cover = self.cover()?;
+        let direction = match input {
+            Input::Move(direction, _) | Input::Right(direction, _) => direction,
+            Input::Button(button, detected) => {
+                let button = pad::bound(&self.input, button, detected);
+                let confirm = self.input.bindings().action(button) == Some(PadAction::Confirm);
+                return confirm.then(|| match cover {
+                    Cover::Log => Task::none(),
+                    _ => iced::advanced::widget::operate(crate::more_menu::focused_id())
+                        .map(move |id| Message::PadChose(cover, id)),
+                });
+            }
+        };
+        let vertical = match direction {
+            Direction::Up => Some(Named::ArrowUp),
+            Direction::Down => Some(Named::ArrowDown),
+            Direction::Left | Direction::Right => None,
+        };
+        Some(match (cover, vertical) {
+            (Cover::Question, None) => {
+                iced::widget::operation::focus(Id::new(if direction == Direction::Left {
+                    panel::HOOK_CANCEL_ID
+                } else {
+                    panel::HOOK_CONFIRM_ID
+                }))
+            }
+            (Cover::Progress, Some(key)) => {
+                crate::panel_progress::key(self, &Key::Named(key), Modifiers::empty())
+            }
+            (Cover::Actions, Some(key)) => self.action_menu_key(&Key::Named(key)),
+            (Cover::Log, Some(key)) => {
+                let y = if key == Named::ArrowUp {
+                    -LOG_STEP
+                } else {
+                    LOG_STEP
+                };
+                let by = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y };
+                iced::widget::operation::scroll_by(Id::new(panel::LOG_ID), by)
+            }
+            _ => Task::none(),
+        })
+    }
+
+    /// The controller's confirm on the row or button `id`, if what it's in
+    /// is still there and it still works.
+    pub(crate) fn pad_chose(&mut self, cover: Cover, id: Option<Id>) -> Task<Message> {
+        let Some(id) = id.filter(|_| self.cover() == Some(cover)) else {
             return Task::none();
         };
-        let Some(button) = self.panel_card().and_then(|card| {
-            self.panel_buttons(card)
+        let message = match cover {
+            Cover::Question if id == Id::new(panel::HOOK_CANCEL_ID) => {
+                Some(Message::CancelHookStop)
+            }
+            Cover::Question if id == Id::new(panel::HOOK_CONFIRM_ID) => {
+                Some(Message::ConfirmHookStop)
+            }
+            Cover::Progress => crate::panel_progress::choice_of(&id)
+                .map(|choice| Message::Progress(crate::panel_progress::Event::Pick(choice))),
+            Cover::Actions => self
+                .action_menu_rows()
                 .into_iter()
-                .find(|button| button.spot == at && button.enabled)
-        }) else {
-            return Task::none();
+                .find(|row| id == Id::new(row.id))
+                .map(|row| row.message),
+            Cover::Question | Cover::Log => None,
         };
-        self.update(button.message)
+        message.map_or_else(Task::none, |message| self.update(message))
     }
 
     /// A controller press while on the panel's buttons, or None to go on as
     /// it would off them.
     pub(crate) fn pad_on_panel(&mut self, input: Input) -> Option<Task<Message>> {
         if !self.on_panel_buttons() {
-            return None;
+            return self.pad_over_panel(input);
         }
         let action = match input {
             Input::Move(direction, _) | Input::Right(direction, _) => {
@@ -425,7 +611,7 @@ impl App {
             }
         };
         match action? {
-            PadAction::Confirm => Some(self.press_highlighted()),
+            PadAction::Confirm => Some(self.confirm_highlighted()),
             PadAction::Back | PadAction::Panel => {
                 self.leave_panel_buttons();
                 Some(Task::none())
@@ -528,15 +714,24 @@ impl App {
             && state
                 .at
                 .is_some_and(|at| !self.working_buttons().contains(&at));
+        let now = self.pad_now();
+        let sure = state.sure.filter(|(asks, until)| {
+            !gone
+                && !covered
+                && now < *until
+                && state.at.and_then(|at| self.asks(at)) == Some(*asks)
+        });
         let Some(state) = &mut self.on_panel else {
             return Task::none();
         };
-        let uncovered = std::mem::replace(&mut state.covered, covered) && !covered;
+        state.sure = sure;
+        let was = std::mem::replace(&mut state.covered, covered);
+        let uncovered = was && !covered;
         if gone {
             state.at = None;
         }
         let at = state.at;
-        if gone || uncovered {
+        if gone || was != covered {
             // Only a new push goes on from here.
             self.pads.stop_repeat();
         }

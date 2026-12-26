@@ -187,7 +187,7 @@ impl App {
     }
 
     /// The rows that can be chosen now, Close last.
-    fn action_menu_rows(&self) -> Vec<Row> {
+    pub(crate) fn action_menu_rows(&self) -> Vec<Row> {
         let Some(name) = &self.action_menu else {
             return Vec::new();
         };

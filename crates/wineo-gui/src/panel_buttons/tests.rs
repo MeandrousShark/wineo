@@ -20,6 +20,9 @@ use crate::library::CardKind;
 use crate::pad::{Axis, PadEvent, PadId, Raw};
 use crate::panel::PanelError;
 
+mod asking;
+mod over;
+
 const PAD: PadId = PadId::Gilrs(0);
 
 /// The window as it runs: the app and its widgets, which keep their focus
@@ -70,6 +73,7 @@ impl Window {
                     | Message::KeyWithFocus(..)
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
+                    | Message::PadChose(..)
             ) {
                 self.send(message);
             }
@@ -84,7 +88,31 @@ impl Window {
 
     /// What has iced's keyboard focus.
     pub(crate) fn focused(&mut self) -> Vec<Id> {
-        self.laid(|laid| laid.focused())
+        struct Focused(Arc<Mutex<Vec<Id>>>);
+
+        impl iced::advanced::widget::Operation for Focused {
+            fn traverse(
+                &mut self,
+                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+            ) {
+                operate(self);
+            }
+
+            fn focusable(
+                &mut self,
+                id: Option<&Id>,
+                _bounds: Rectangle,
+                state: &mut dyn focusable::Focusable,
+            ) {
+                if state.is_focused() {
+                    self.0.lock().unwrap().extend(id.cloned());
+                }
+            }
+        }
+
+        let found = Arc::new(Mutex::new(Vec::new()));
+        self.laid(|laid| laid.run_everywhere(Box::new(Focused(found.clone()))));
+        std::mem::take(&mut *found.lock().unwrap())
     }
 
     fn one_ring(&mut self) {
@@ -134,6 +162,10 @@ impl Window {
 
     /// A click on the control `id`.
     pub(crate) fn click(&mut self, id: Id) {
+        // The pointer gets there first.
+        if self.app.pointer_listened() {
+            self.send(Message::PointerMoved);
+        }
         let bounds = self.laid(|laid| bounds(laid, id)).expect("on screen");
         for message in self.laid(|laid| click(laid, bounds)) {
             self.send(message);
@@ -750,6 +782,7 @@ fn a_button_gone_since_the_last_update_isnt_pressed() {
     for card in &mut window.app.cards {
         card.busy = true;
     }
+    assert!(window.app.pressable().is_none());
     window.confirm();
     assert!(window.idle());
 }
@@ -901,6 +934,12 @@ fn any_other_key_ends_it_and_still_does_what_it_does() {
     window.push();
     window.key(Named::Escape);
     assert!(window.app.on_panel.is_none() && !window.app.panel_open);
+
+    let mut window = self::window();
+    window.go(Spot::Settings);
+    window.key_with(Key::Character("f".into()), Modifiers::empty());
+    assert!(window.app.on_panel.is_none());
+    assert!(window.app.panel_card().unwrap().favorite);
 
     // The mouse's Back button is a click, not the controller's Back.
     let mut window = self::window();
@@ -1074,6 +1113,8 @@ fn a_page_a_button_opened_gives_the_highlight_back_when_it_closes() {
             window.confirm();
             assert!(open(&window.app), "{spot:?}");
             assert_eq!(window.at(), None, "{spot:?}: under the page");
+            // Focus given back to the button would be a second ring.
+            assert_eq!(window.app.refocus(panel::PANEL_ART_ID).units(), 0);
             // A mouse is needed there, and doesn't end it.
             window.send(Message::PointerMoved);
             window.confirm();
@@ -1111,7 +1152,7 @@ fn the_highlight_brings_its_button_into_view() {
     let offset = |window: &mut Window| {
         window.laid(|laid| {
             let found = Arc::new(Mutex::new(0.0));
-            laid.run(Box::new(Offset(found.clone())));
+            laid.run(Box::new(Offset(found.clone(), panel::PANEL_SCROLL_ID)));
             *found.lock().unwrap()
         })
     };
@@ -1126,8 +1167,8 @@ fn the_highlight_brings_its_button_into_view() {
     assert_eq!(window.at(), Some(Spot::Star));
 }
 
-/// How far the panel is scrolled.
-struct Offset(Arc<Mutex<f32>>);
+/// How far the scrollable of that id is scrolled.
+struct Offset(Arc<Mutex<f32>>, &'static str);
 
 impl iced::advanced::widget::Operation for Offset {
     fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
@@ -1142,7 +1183,7 @@ impl iced::advanced::widget::Operation for Offset {
         translation: iced::Vector,
         _state: &mut dyn iced::advanced::widget::operation::Scrollable,
     ) {
-        if id == Some(&Id::new(panel::PANEL_SCROLL_ID)) {
+        if id == Some(&Id::new(self.1)) {
             *self.0.lock().unwrap() = translation.y;
         }
     }

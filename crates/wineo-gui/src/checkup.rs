@@ -219,7 +219,7 @@ impl Results {
 
 pub(crate) struct Change {
     pub(crate) scope: Scope,
-    token: Token,
+    pub(crate) token: Token,
     status: Saying,
     pub(crate) install: Option<(String, Token)>,
     problem_fixes: Vec<Fix>,
@@ -1139,18 +1139,24 @@ impl App {
             .align_y(Center)
         ]
         .spacing(8);
-        let cancel = control(
-            if change.token.is_canceled() {
-                tr!("tools-force-stop")
-            } else {
-                tr!("pages-cancel")
-            },
-            scope.id("cancel"),
-            !change.noncancellable,
-            Event::Cancel,
-            palette,
-        );
+        let label = if change.token.is_canceled() {
+            tr!("tools-force-stop")
+        } else {
+            tr!("pages-cancel")
+        };
         // The Checkup page isn't a panel, and nothing is highlighted there.
+        let cancel = if self.asks_sure(Spot::CheckCancel) {
+            let message = Message::Checkup(Event::Cancel);
+            crate::panel::sure_button(&label, scope.id("cancel"), message, palette)
+        } else {
+            control(
+                label,
+                scope.id("cancel"),
+                !change.noncancellable,
+                Event::Cancel,
+                palette,
+            )
+        };
         let mut controls = row![self.at_spot(cancel, Spot::CheckCancel)].spacing(8);
         if change.install.is_some() {
             let message = Message::Checkup(Event::OpenInstallLog(scope.clone()));

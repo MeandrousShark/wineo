@@ -22,7 +22,7 @@ use crate::focus_button;
 use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::logview::{self, LogView};
-use crate::panel_buttons::{PanelButton, Spot};
+use crate::panel_buttons::{Asks, PanelButton, Spot};
 use crate::prefix_facts::{Facts, Live};
 use crate::theme::Palette;
 use crate::ui::{self, PickListStyle, ScrollStyle, secondary_button};
@@ -54,8 +54,8 @@ pub(crate) const PANEL_VERSION_ID: &str = "panel-version";
 pub(crate) const PANEL_UPDATE_ID: &str = "panel-update";
 pub(crate) const PANEL_CANCEL_ID: &str = "panel-cancel";
 pub(crate) const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
-const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
-const HOOK_CONFIRM_ID: &str = "hook-stop-confirm";
+pub(crate) const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
+pub(crate) const HOOK_CONFIRM_ID: &str = "hook-stop-confirm";
 pub(crate) const PANEL_CLEANUP_ID: &str = "panel-cleanup";
 /// Everything under the header, while no log or checkup fills the panel.
 pub(crate) const PANEL_SCROLL_ID: &str = "panel-scroll";
@@ -633,6 +633,25 @@ impl App {
                     && operation.after_hook
             })
     }
+    /// What Stop would do now, for a controller's second press. None while
+    /// an after hook runs, since that has a question of its own.
+    pub(crate) fn stop_asks(&self, card: &Card) -> Option<Asks> {
+        if self.after_hook_active(card) {
+            return None;
+        }
+        if self.force_stop_ready(card, Instant::now()) {
+            return Some(Asks::Force);
+        }
+        let own_start = self.operation.as_ref().filter(|operation| {
+            operation.name == card.name && operation.kind == OperationKind::Start
+        });
+        Some(match own_start {
+            Some(start) if matches!(card.busy_holder, Some(CoreOperation::Hook(_))) => {
+                Asks::cancel(start.cancelled)
+            }
+            _ => Asks::Stop,
+        })
+    }
     /// Our own Stop waits on the after hook with no deadline, so it mustn't
     /// lock out the Stop that offers to kill that hook.
     fn own_stop_waiting_on_after(&self, card: &Card) -> bool {
@@ -1177,12 +1196,19 @@ impl App {
                 );
             }
         }
-        let stop = panel_action_button(
-            if self.force_stop_ready(card, Instant::now()) {
-                tr!("panel-force-stop")
+        let label = if self.force_stop_ready(card, Instant::now()) {
+            tr!("panel-force-stop")
+        } else {
+            tr!("panel-stop")
+        };
+        let width = panel_action_width(&label);
+        let stop = action_button_of(
+            if self.asks_sure(Spot::Stop) {
+                tr!("panel-sure")
             } else {
-                tr!("panel-stop")
+                label
             },
+            width,
             palette.danger,
             self.stop_button_enabled(card),
             Message::Stop,
@@ -1396,7 +1422,11 @@ impl App {
                 } else {
                     (tr!("panel-cancel"), PANEL_CANCEL_ID, Spot::Cancel)
                 };
-                let cancel = panel_secondary_button(label, palette, id, Message::CancelStart);
+                let cancel = if self.asks_sure(spot) {
+                    sure_button(&label, id, Message::CancelStart, palette)
+                } else {
+                    panel_secondary_button(label, palette, id, Message::CancelStart)
+                };
                 inner = inner.push(self.at_spot(cancel, spot));
             }
         }
@@ -1538,6 +1568,17 @@ fn panel_action_button(
 ) -> Element<'static, Message> {
     let label = label.into();
     let width = panel_action_width(&label);
+    action_button_of(label, width, color, enabled, message, id)
+}
+
+fn action_button_of(
+    label: String,
+    width: f32,
+    color: Color,
+    enabled: bool,
+    message: Message,
+    id: &'static str,
+) -> Element<'static, Message> {
     let content = ui::accent_control(label, color, enabled, message.clone())
         .width(width)
         .into();
@@ -1561,6 +1602,22 @@ fn panel_secondary_button(
     message: Message,
 ) -> Element<'static, Message> {
     let content = ui::secondary_button(label, palette)
+        .on_press(message.clone())
+        .into();
+    focus_button::control(content, true, id, message)
+}
+
+/// "Sure?" in place of the secondary button `label`, which keeps its width
+/// so nothing beside it moves.
+pub(crate) fn sure_button(
+    label: &str,
+    id: impl Into<iced::widget::Id>,
+    message: Message,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let text = crate::tile_title::wrapped_size(label, f32::INFINITY, 14.0, iced::Font::DEFAULT);
+    let content = ui::secondary_button(tr!("panel-sure"), palette)
+        .width(text.width + 2.0 * ui::SECONDARY_PADDING_X)
         .on_press(message.clone())
         .into();
     focus_button::control(content, true, id, message)

@@ -29,6 +29,9 @@ panel-install = Install
 panel-stop = Stop
 panel-force-stop = Force stop
 panel-cancel = Cancel
+# In place of Stop, Force stop, or Cancel for a few seconds after a controller
+# presses it, for a second press. At most as long as each of them.
+panel-sure = Sure?
 panel-finish-install = Finish install
 panel-finish-update = Finish update
 panel-launch-target = Launch target:

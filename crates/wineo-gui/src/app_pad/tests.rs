@@ -880,7 +880,7 @@ pub(crate) fn drive_in(
         .unwrap();
     each_ready(&runtime, &mut stream, |action| match action {
         iced_runtime::Action::Output(message) => messages.push(message),
-        iced_runtime::Action::Widget(operation) => laid.run(operation),
+        iced_runtime::Action::Widget(operation) => laid.run_everywhere(operation),
         _ => {}
     });
     messages

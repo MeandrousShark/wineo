@@ -50,6 +50,11 @@ pub(crate) fn row_id(progress: Option<Progress>) -> String {
     )
 }
 
+/// The choice of the row `id`.
+pub(crate) fn choice_of(id: &iced::widget::Id) -> Option<Option<Progress>> {
+    choices().find(|choice| iced::widget::Id::from(row_id(*choice)) == *id)
+}
+
 fn row_ids() -> Vec<String> {
     choices().map(row_id).collect()
 }
