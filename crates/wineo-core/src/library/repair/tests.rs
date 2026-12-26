@@ -1883,7 +1883,10 @@ fn repair_keeps_the_controller_type_and_swap_and_drops_wrong_typed_ones() {
         repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
         let text = fixture.read();
         assert!(text.contains("type = \"steamdeck\""), "{tail}: {text}");
-        assert!(load(&fixture.paths).input.nintendo_swap_ab, "{tail}: {text}");
+        assert!(
+            load(&fixture.paths).input.nintendo_swap_ab,
+            "{tail}: {text}"
+        );
     }
 
     let fixture = Fixture::new();
