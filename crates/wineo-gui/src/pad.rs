@@ -279,6 +279,8 @@ pub(crate) struct Pads {
     /// Adapter ports let go of. They aren't read, so they're out of
     /// `connected`, but their controllers haven't left.
     parked: BTreeSet<PadId>,
+    /// Another program has the adapter.
+    adapter_busy: bool,
     /// The pad pressed last. It's kept once that pad leaves, so it counts
     /// again if it comes back.
     last: Option<PadId>,
@@ -305,9 +307,23 @@ impl Pads {
         !info.steam_virtual() || self.connected.values().all(PadInfo::steam_virtual)
     }
 
-    /// Whether `id` is still here: connected and read, or only let go of.
+    pub(crate) fn is_connected(&self, id: PadId) -> bool {
+        self.connected.contains_key(&id)
+    }
+
+    /// Whether `id` is connected and its events count.
+    fn reads(&self, id: PadId) -> bool {
+        self.is_connected(id) && self.read(id)
+    }
+
+    /// Whether `id` is still here: read, or only let go of.
     pub(crate) fn here(&self, id: PadId) -> bool {
-        self.parked.contains(&id) || self.connected.contains_key(&id) && self.read(id)
+        self.parked.contains(&id) || self.reads(id)
+    }
+
+    /// Says whether another program has the adapter. True when that changed.
+    pub(crate) fn set_adapter_busy(&mut self, busy: bool) -> bool {
+        std::mem::replace(&mut self.adapter_busy, busy) != busy
     }
 
     /// The pad pressed last, if any.
@@ -315,15 +331,27 @@ impl Pads {
         self.last
     }
 
-    /// What the pad to show away from a press is taken for: the one pressed
-    /// last while it's here, else the first that is. None with no pad.
+    /// The pad pressed last while it's read, else the first that is.
+    fn read_id(&self) -> Option<PadId> {
+        self.last
+            .filter(|id| self.reads(*id))
+            .or_else(|| self.connected.keys().copied().find(|id| self.read(*id)))
+    }
+
+    /// What the pad `read_id` names is taken for, for the hint bar, which
+    /// never moves to a port let go of. None with no pad read.
+    pub(crate) fn read_style(&self) -> Option<Style> {
+        self.read_id().map(|id| self.style(id))
+    }
+
+    /// What the pad to show away from a press is taken for. A port let go of
+    /// still counts, but while another program has the adapter a pad being
+    /// read comes first. None with no pad.
     pub(crate) fn shown_style(&self) -> Option<Style> {
         self.last
-            .filter(|id| self.here(*id))
-            .or_else(|| {
-                let mut ids = self.connected.keys().chain(&self.parked).copied();
-                ids.find(|id| self.here(*id))
-            })
+            .filter(|id| !self.adapter_busy && self.parked.contains(id))
+            .or_else(|| self.read_id())
+            .or_else(|| self.parked.first().copied())
             .map(|id| self.style(id))
     }
 
@@ -439,7 +467,7 @@ impl Pads {
     /// so it keeps its look until it reconnects or is found gone. False when
     /// it wasn't connected.
     pub(crate) fn park(&mut self, id: PadId) -> bool {
-        if !self.connected.contains_key(&id) {
+        if !self.is_connected(id) {
             return false;
         }
         self.event(PadEvent::Disconnected(id), Instant::now());

@@ -183,7 +183,12 @@ impl App {
             event,
             pad::PadEvent::Connected(..) | pad::PadEvent::Disconnected(_)
         );
-        let disconnect = matches!(event, pad::PadEvent::Disconnected(_));
+        // One for a pad that isn't connected, like a port let go of, takes
+        // nothing a remap row could be waiting on.
+        let disconnect = matches!(
+            event,
+            pad::PadEvent::Disconnected(id) if self.pads.is_connected(id)
+        );
         let input = self.pads.event(event, self.pad_now());
         if connection {
             self.follow_pads();
@@ -229,9 +234,9 @@ impl App {
     /// gone, without waiting for a press.
     fn follow_pads(&mut self) {
         // The bar never comes up by itself: it changes, or goes with the
-        // last pad.
+        // last pad being read.
         if self.pad_hint.is_some() {
-            self.pad_hint = self.pads.shown_style();
+            self.pad_hint = self.pads.read_style();
         }
         if let Some(page) = &mut self.settings {
             page.pads = self.pads.names();
@@ -596,7 +601,9 @@ impl App {
                 }
                 // With no adapter for wineo to read, its ports are gone. Busy
                 // means another program has it for now.
-                if matches!(state, State::Absent | State::Kernel) && self.pads.drop_adapter() {
+                let gone = matches!(state, State::Absent | State::NoAccess | State::Kernel);
+                let dropped = gone && self.pads.drop_adapter();
+                if self.pads.set_adapter_busy(state == State::Busy) || dropped {
                     self.follow_pads();
                 }
                 Task::none()

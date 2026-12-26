@@ -297,11 +297,10 @@ fn a_port_let_go_for_focus_stays_until_something_says_it_left() {
     report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
     assert_eq!(app.pads.shown_style(), None);
 
-    // Busy and no access are another program or a rule in the way, not an
-    // unplug.
+    // Busy is another program in the way, not an unplug.
     for (end, stays) in [
         ("busy", true),
-        ("no access", true),
+        ("no access", false),
         ("absent", false),
         ("kernel", false),
         ("switch off", false),
@@ -347,5 +346,48 @@ fn a_port_let_go_for_focus_stays_until_something_says_it_left() {
         }
         let expected = stays.then_some(Style::GameCube);
         assert_eq!(app.pads.shown_style(), expected, "{end}");
+    }
+}
+
+#[test]
+fn a_busy_adapter_gives_way_to_a_pad_being_read() {
+    use crate::pad::adapter::{Report, State, port_info};
+    let port = PadId::Adapter(0);
+    let report = |app: &mut App, report| {
+        let _ = app.update(Message::Adapter(report));
+    };
+    let (_home, mut app) = ready();
+    app.input.gamecube_adapter = true;
+    leave(&mut app, PadId::Gilrs(0));
+    connect(&mut app, PAD, switch_pro());
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Connected(port, port_info(0))),
+    );
+    report(
+        &mut app,
+        Report::Pad(PadEvent::Pressed(port, Raw::DPadRight)),
+    );
+    let id = app.main_window.unwrap();
+    let _ = app.update(Message::Window(id, window::Event::Unfocused));
+    report(&mut app, Report::Pad(PadEvent::Disconnected(port)));
+    focus(&mut app);
+    assert_eq!(app.pads.shown_style(), Some(Style::GameCube));
+
+    report(&mut app, Report::State(State::Busy));
+    assert_eq!(app.pads.shown_style(), Some(Style::Nintendo));
+    // Held again, the port pressed last counts until a report says more.
+    report(&mut app, Report::State(State::Held));
+    assert_eq!(app.pads.shown_style(), Some(Style::GameCube));
+
+    // A bar whose pad leaves doesn't move to the port, busy or not.
+    for state in [State::Held, State::Busy] {
+        report(&mut app, Report::State(state));
+        connect(&mut app, PAD, switch_pro());
+        press(&mut app, PAD, Raw::DPadRight);
+        assert_eq!(app.pad_hint, Some(Style::Nintendo), "{state:?}");
+        leave(&mut app, PAD);
+        assert_eq!(app.pad_hint, None, "{state:?}");
+        assert_eq!(app.pads.shown_style(), Some(Style::GameCube), "{state:?}");
     }
 }

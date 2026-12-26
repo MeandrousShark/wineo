@@ -663,6 +663,25 @@ fn a_parked_port_keeps_its_look_without_being_read() {
 }
 
 #[test]
+fn a_busy_adapter_puts_a_read_pad_before_a_parked_port() {
+    let mut pads = pads(&[(0, xbox())]);
+    connect_port(&mut pads, 0);
+    pads.event(PadEvent::Pressed(PORT1, Raw::South), Instant::now());
+    assert!(pads.park(PORT1));
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    // The bar's answer never names the port.
+    assert_eq!(pads.read_style(), Some(Style::Xbox));
+    assert!(pads.set_adapter_busy(true));
+    assert!(!pads.set_adapter_busy(true));
+    assert_eq!(pads.shown_style(), Some(Style::Xbox));
+    // With nothing read, the port is what there is.
+    pads.event(PadEvent::Disconnected(PadId::Gilrs(0)), Instant::now());
+    assert_eq!(pads.shown_style(), Some(Style::GameCube));
+    assert_eq!(pads.read_style(), None);
+    assert!(pads.set_adapter_busy(false));
+}
+
+#[test]
 fn a_gamecube_pad_lacks_only_the_stick_clicks() {
     for button in PadButton::ALL {
         let lacks = matches!(button, PadButton::Ls | PadButton::Rs);
