@@ -44,8 +44,17 @@ These are for 1.15.0, in this order (maintainer, 2026-12-23 and 2026-12-25):
 6. Per-game emulator settings (plan 0085, approved): one Dolphin or RetroArch
    game with its own resolution, renderer, or aspect ratio.
 
-For 1.16.0, with English (UK): an HDR switch for one game (maintainer,
-2026-12-25). It needs a plan.
+For 1.16.0, with English (UK) (maintainer, 2026-12-25). Each needs a plan,
+except the small fixes:
+
+1. An HDR switch for one game.
+2. The game panel's other buttons from a controller, with a choice of button
+   icons and a switch that swaps A and B on Nintendo controllers.
+3. GOG login without copying the address, if a real login works in a
+   throwaway browser window.
+4. Clean up leftovers no environment owns.
+5. Small fixes: the whole reason when a remove fails, and Update from the
+   poster badge.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
@@ -89,7 +98,7 @@ the first 1.x releases from 1.0 on:
 
 | Feature | Category | Priority | Depends on | Why | Notes |
 |---|---|---:|---|---|---|
-| Embedded GOG login window | UX | **2** | 0049 | Log in to GOG without copying the success address back | From 0049 acceptance (2026-10-12). GOG's login only redirects to `embed.gog.com/on_login_success`, so today you copy that address from the browser and paste it into wineo. Heroic and Minigalaxy open the login page in their own browser window and catch the redirect there. iced can't show web pages, so this needs a WebKitGTK webview (for example `wry`) in a small helper window: a large GTK dependency for a one-time login, and more to bring to a macOS port. Watching the clipboard for the address was turned down for privacy. Needs a plan. |
+| Embedded GOG login window | UX | **2** | 0049 | Log in to GOG without copying the success address back | From 0049 acceptance (2026-10-12). GOG's login only redirects to `embed.gog.com/on_login_success`, so today you copy that address from the browser and paste it into wineo. Heroic and Minigalaxy open the login page in their own browser window and catch the redirect there. iced can't show web pages, so this needs a WebKitGTK webview (for example `wry`) in a small helper window: a large GTK dependency for a one-time login, and more to bring to a macOS port. Watching the clipboard for the address was turned down for privacy. For 1.16.0 (maintainer, 2026-12-25), another way: open the login in a throwaway profile of the installed Firefox or Chromium-family browser, and read the address from that profile's own files. Tried 2026-12-25 with a made-up code, headless: about 4 s in Firefox 162 (`sessionstore-backups/recovery.jsonlz4`, with a short save interval) and 3 s in Chrome (its cache). No GTK, and nothing drives the browser: Chrome's debugging pipe is faster but sets `navigator.webdriver`, and GOG's page has Cloudflare's Turnstile. GOG refuses a localhost return address after login, by others' reports. Not tried: a real login, and Flatpak browsers. A fresh profile has no saved passwords, so pasting stays as the other way. Needs a plan. |
 | Launch variables | Core | **4** | 0046 | Write paths in targets that work anywhere | Variables like `{install_dir}` or `{prefix}` in a target's `exe`, `args`, and `cwd`. From the Playnite comparison (2026-10-14). Parked by the maintainer (2026-12-02): drafted beside the `started` hook, which is plan 0077, and taken out after review found the design unworkable as written. Details in the [sketch](sketches/launch-variables.md). |
 | Clean up leftovers no environment owns | Core | **2** | 0028, 0030 | Find and remove prefixes and GOG folder records left behind after an environment is gone | `validate` warnings and fixes for prefixes and GOG folder records that nothing owns anymore. Details in the [sketch](sketches/leftover-cleanup.md). |
 | Crisper small icons and hairlines at fractional scales | UX | **2** | wineo-gui | Keep the filter check, the exclude x, other small marks, and 1 px dividers even on a 1.25 or 1.5 scaled display | From 0062 acceptance (2026-11-04): on a 1.25 scale the Filters popup's check and x look pixelly. Each icon goes through `library_menu::icon`, which iced 0.14 rasterizes once per physical size and draws with nearest sampling and linear-light blending, so a 12 px mark becomes a 15 px bitmap with a stroke under 2 px; a screenshot looked blockier still, not yet explained. Reproduce headless in Xvfb with `WINIT_X11_SCALE_FACTOR=1.25` before changing anything. Candidates: shapes tuned to whole pixels, drawing the marks on a `canvas`, or a fix upstream. The thinner icons (the chevron, the tab's x) may need it too; check them in the same repro (maintainer). From 0064 acceptance (2026-11-14): list dividers look unevenly bright, some twice the others. `ui::separator` is a 1 px quad, and iced's crisp snapping rounds each edge to whole physical pixels, so at 1.25 a divider becomes 1 or 2 px depending on its y; integer scales are fine. A page-local unsnapped separator was rejected for consistency; the fix is app-wide (the window scale in the separator, or upstream). |
