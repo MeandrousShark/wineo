@@ -1024,3 +1024,31 @@ fn the_removal_dialog_in_each_state_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_long_reason_leaves_the_remove_buttons_in_the_window() {
+    let (_root, mut app) = fixture(true);
+    open(&mut app);
+    let _ = app.update(Message::ConfirmRemove);
+    let reason = vec!["a cause under a cause"; 60].join("\n");
+    let _ = app.update(Message::RemoveFinished(
+        app.change_generation,
+        Err(reason.as_str().into()),
+    ));
+    for size in [
+        iced::Size::new(500.0, 300.0),
+        iced::Size::new(1200.0, 800.0),
+    ] {
+        app.window_size = size;
+        for label in ["Cancel", "Remove"] {
+            let (_, button) = crate::layout_probe::text_and_box(app.remove_view(), size, label)
+                .unwrap_or_else(|| panic!("no {label} button at {size:?}"));
+            assert!(
+                button.height == crate::ui::BUTTON_HEIGHT
+                    && button.y >= 0.0
+                    && button.y + button.height <= size.height,
+                "{label} at {size:?}: {button:?}"
+            );
+        }
+    }
+}
