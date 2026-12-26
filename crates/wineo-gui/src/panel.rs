@@ -19,6 +19,8 @@ use wineo_core::winetricks::WinetricksEvent;
 
 use crate::artwork;
 use crate::focus_button;
+use crate::gog_library::Badge;
+use crate::grid::BadgePress;
 use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::logview::{self, LogView};
@@ -285,13 +287,35 @@ impl App {
     }
 
     /// The badge a poster and a list row show for store work.
-    pub(crate) fn store_badge(&self, card: &Card) -> Option<crate::gog_library::Badge> {
+    pub(crate) fn store_badge(&self, card: &Card) -> Option<Badge> {
         if card.refused.is_some() {
             return None;
         }
         crate::gog_library::badge(card.gog.as_ref(), self.gog_updates.status(&card.name)).or_else(
             || crate::epic_library::badge(card.epic.as_ref(), self.epic_updates.status(&card.name)),
         )
+    }
+
+    /// What a press on `card`'s `badge` does. Update available does what the
+    /// panel's button does, GOG's before Epic's.
+    pub(crate) fn badge_press(&self, card: &Card, badge: Badge, hovered: bool) -> BadgePress {
+        if badge != Badge::UpdateAvailable {
+            return BadgePress::Card;
+        }
+        let update = if self.gog_update_action(&card.name) {
+            Message::GogUpdate(card.name.clone())
+        } else if self.epic_update_action(&card.name) {
+            Message::EpicUpdate(card.name.clone())
+        } else {
+            return BadgePress::Nothing;
+        };
+        // Only the hovered card's badge can look any different, and asking for
+        // every card on every frame would add up.
+        if hovered && !self.gog_update_enabled_with(&self.facts, card) {
+            BadgePress::Nothing
+        } else {
+            BadgePress::Update(Box::new(update))
+        }
     }
 
     /// Whether the menu offers Update for an Epic game: the background check
