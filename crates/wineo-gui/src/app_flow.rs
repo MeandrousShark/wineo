@@ -162,6 +162,12 @@ impl App {
         let Some(name) = name else {
             return checks;
         };
+        // An import can start from Checkup, and what it made is in the Library.
+        let shown = if self.section == sidebar::Section::Library {
+            Task::none()
+        } else {
+            self.switch_section(sidebar::Section::Library)
+        };
         self.search.clear();
         self.reorder();
         // The flow covered the grid, so its cards go straight to their slots.
@@ -183,7 +189,12 @@ impl App {
         self.panel_error = None;
         self.panel_note = None;
         self.show_held_error(&name);
-        let mut tasks = vec![checks, self.load_visible_art(), self.load_panel_art()];
+        let mut tasks = vec![
+            shown,
+            checks,
+            self.load_visible_art(),
+            self.load_panel_art(),
+        ];
         if launch {
             tasks.push(self.start_selected());
         }

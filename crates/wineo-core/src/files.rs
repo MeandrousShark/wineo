@@ -173,12 +173,47 @@ pub(crate) fn read_to_string_optional(path: &Path) -> io::Result<Option<String>>
     found(fs::read_to_string(path))
 }
 
+/// Whether nothing is at `path` for certain. A link to something missing, at
+/// `path` or on the way to it, may lead to a disk that isn't mounted, so it
+/// isn't nothing. Neither is what can't be looked at.
+pub(crate) fn is_gone(path: &Path) -> bool {
+    if path.symlink_metadata().is_ok() {
+        return false;
+    }
+    for path in path.ancestors() {
+        match path.symlink_metadata() {
+            Ok(meta) => return !meta.is_symlink() || path.exists(),
+            Err(err) if is_nowhere(&err) => {}
+            Err(_) => return false,
+        }
+    }
+    true
+}
+
+/// Whether it can't be told if anything is at `path`: a link to something
+/// missing, a loop, or what this user may not look at. Nothing is deleted by
+/// what such a path would have said.
+pub(crate) fn cant_tell(path: &Path) -> bool {
+    !path.exists() && !is_gone(path)
+}
+
+/// Whether `err` says nothing is there, or could be.
+pub(crate) fn is_nowhere(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::NotFound
+            | io::ErrorKind::NotADirectory
+            | io::ErrorKind::InvalidFilename
+            | io::ErrorKind::InvalidInput
+    )
+}
+
 /// Removes a file, returning whether there was one.
 pub(crate) fn remove_if_present(path: &Path) -> io::Result<bool> {
     Ok(found(fs::remove_file(path))?.is_some())
 }
 
-fn found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+pub(crate) fn found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),

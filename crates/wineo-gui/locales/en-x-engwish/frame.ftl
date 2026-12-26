@@ -66,6 +66,10 @@ sort-oldest = Owdest fiwst
 ## $error a message from wineo's core, which stays in English.
 
 toast-removed = Wemoved { $name } to the twash.
+# $folder is the folder of a prefix no environment used, and $name what the
+# trash calls it when that's another name.
+toast-leftover-moved = Moved the pwefix { $folder } to the twash.
+toast-leftover-moved-as = Moved the pwefix { $folder } to the twash as { $name }.
 toast-prefix-kept = Pwefix kept.
 toast-desktop-entries-removed =
     { $count ->

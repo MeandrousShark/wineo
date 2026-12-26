@@ -227,6 +227,39 @@ fn removal_aliases_complete_and_hidden_spellings_stay_out() {
 }
 
 #[test]
+fn leftover_prefixes_complete_only_after_their_flag() {
+    let root = tempfile::tempdir().unwrap();
+    write_environment(root.path(), "old-env", "kind = 'native'\n");
+    let prefixes = wineo_dirs::data_dir(root.path()).join("prefixes");
+    for name in [
+        "old-game",
+        "old-lost",
+        "old-outer",
+        "old-outer/inner",
+        "-old",
+    ] {
+        fs::create_dir_all(prefixes.join(name)).unwrap();
+        fs::write(prefixes.join(name).join("system.reg"), "").unwrap();
+    }
+    // These can only be used again, or not at once.
+    fs::create_dir_all(wineo_dirs::state_dir(root.path()).join("old-lost")).unwrap();
+    for command in ["rm", "remove"] {
+        for words in [
+            &["wineo", command, "--leftover", "old"][..],
+            &["wineo", "-v", command, "--yes", "--leftover", "old"],
+        ] {
+            assert_eq!(complete(root.path(), "fish", words), ["old-game"]);
+        }
+        let words = ["wineo", command, "--leftover", "--", "-o"];
+        assert_eq!(complete(root.path(), "fish", &words), ["-old"]);
+        let words = ["wineo", command, "old"];
+        assert_eq!(complete(root.path(), "fish", &words), ["old-env"]);
+        let words = ["wineo", command, "--include-prefix", "old"];
+        assert_eq!(complete(root.path(), "fish", &words), ["old-env"]);
+    }
+}
+
+#[test]
 fn trash_ids_complete_for_restore_and_prune() {
     let root = tempfile::tempdir().unwrap();
     write_environment(root.path(), "game", "kind = 'native'\n");

@@ -84,6 +84,9 @@ the same way `start` would. A fix edits a config in two cases: dropping an
 and change nothing else. A missing prefix or an unsupported
 `schema_version` is reported, never rewritten.
 
+A fix never removes something because wineo couldn't read what would say it's
+still needed, such as a config folder on a disk that isn't plugged in.
+
 A fix takes the same lock as the command it stands in for. If an environment
 is busy, say with a snapshot restore, its fix fails with the usual busy error
 and the others still run.
@@ -119,6 +122,46 @@ Problems with `library.toml` as a whole are listed under its own heading,
 right after `config.toml`, and so are [custom theme files](config-files.md#custom-themes)
 that don't parse. One environment's entry is listed with that
 environment.
+
+## Prefixes no environment uses
+
+`wineo rm` keeps a prefix unless you ask for it to go too, so one can be left
+behind that no environment uses. validate lists those in wineo's own
+`prefixes` folder:
+
+```
+warning: no environment here uses the prefix ~/.local/share/wineo/prefixes/old-game
+         Use it again: wineo import prefix ~/.local/share/wineo/prefixes/old-game -n old-game --adopt
+         Move it to the trash: wineo rm --leftover old-game
+```
+
+`--fix` never touches a prefix. Pick one of the two commands instead; see
+[Removing a leftover prefix](trash.md#removing-a-leftover-prefix) for the
+second.
+
+A prefix isn't listed when anything in wineo could still use it: an
+environment, a trash entry, an unfinished install, or a run. The folder's name
+anywhere in a config, a template, `config.toml`, or a file kept beside your
+configs counts too, so a hook that names it keeps it off the list. So does a
+word that only happens to match, like a tag. A hook that builds the name from
+pieces, calls a script, or gets there through a link isn't seen.
+
+A prefix whose name can't be printed safely is listed without commands.
+
+If playtime, art, or saved state is left for a prefix, `wineo rm` didn't remove
+its environment, so its config was lost some other way. validate says "its
+config is missing" and only offers to use it again, and `--fix` leaves those
+traces alone.
+
+When wineo can't tell, it lists none and says what's in the way
+(`prefix_scan_skipped`): a config or trash entry that can't be read, or a
+prefix that isn't where a game or trash entry says. An empty folder there counts
+as a disk that isn't plugged in. Plug it in, or remove that environment or empty
+that trash entry. A prefix you deleted yourself from wineo's own folder doesn't
+get in the way.
+
+A `prefix_root` you chose isn't looked at, since other programs may keep
+prefixes there. CrossOver bottles never count, so on macOS nothing is listed.
 
 ## What it checks
 
@@ -172,7 +215,10 @@ environment.
 | GOG game | The environment's folder is owned by another environment | error | |
 | GOG game | The game folder is mid-update | error | hint: `wineo update` |
 | GOG game | Game folder missing or can't be checked | warning | forget it, only when surely deleted |
-| GOG game | A folder's owner no longer exists | warning | clear the owner |
+| GOG game | A folder's owner no longer exists | warning | clear the owner, and forget the folder when it's surely deleted |
+| GOG game | Files wineo keeps for a game folder, with no record of it | warning | remove them |
+| Wine environment | A prefix in wineo's folder [no environment uses](#prefixes-no-environment-uses) | warning | hint: use it again, or `wineo rm --leftover` |
+| Wine environment | wineo couldn't look for those | warning | hint: what's in the way |
 | Epic game | wineo's record of a game can't be read | error | |
 | Epic game | `epic_id` set, but no record | error | hint: `wineo update NAME --repair` |
 | Epic game | The record and Legendary's installed games disagree (not there, another folder, or another version), or Legendary's record can't be read | error | hint: `wineo update NAME --repair`, or `wineo import epic --forget APP` when no environment owns it |
@@ -213,7 +259,8 @@ Some things are left out on purpose:
 - A missing GOG game folder may be on an unmounted drive, so its state is
   forgotten only when it has no owner and no journal, and the folder's
   nearest existing parent is on the filesystem the state recorded. Anything
-  less certain is only reported.
+  less certain is only reported. A game in the trash keeps its state until the
+  entry is gone.
 
 Locks aren't checked. Every wineo lock is released by the kernel when its
 holder exits, so a stale one can't exist.

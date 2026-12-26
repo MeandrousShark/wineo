@@ -1222,6 +1222,7 @@ fn a_title_that_breaks_the_rules_is_a_warning_for_every_kind() {
 
     f.wine("game", "title = 'Dusk: Ascent \u{1f3ae}'\n");
     assert_eq!(f.codes(), []);
+    fs::remove_dir_all(f.prefix_dir("game")).unwrap();
     f.native("game", &format!("title = '{}'\n", "\u{e9}".repeat(120)));
     assert_eq!(f.codes(), []);
 }
@@ -2043,7 +2044,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
 
 // The JSON output depends on these values, so changing one is a contract change.
 #[rustfmt::skip]
-    const RECORDED_CODES: [(Code, &str, &str, &str); 66] = [
+    const RECORDED_CODES: [(Code, &str, &str, &str); 69] = [
         (Code::GlobalConfigInvalid, "global_config_invalid", "error", "global_config"),
         (Code::DefaultIgnored, "default_ignored", "warning", "global_config"),
         (Code::TemplateInvalid, "template_invalid", "error", "template"),
@@ -2057,6 +2058,8 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::PrefixMissing, "prefix_missing", "warning", "wine"),
         (Code::PrefixRefused, "prefix_refused", "error", "wine"),
         (Code::PrefixNested, "prefix_nested", "error", "wine"),
+        (Code::PrefixUnowned, "prefix_unowned", "warning", "wine"),
+        (Code::PrefixScanSkipped, "prefix_scan_skipped", "warning", "wine"),
         (Code::BottleShared, "bottle_shared", "error", "wine"),
         (Code::RunnerRefused, "runner_refused", "error", "wine"),
         (Code::EnvManaged, "env_managed", "error", "wine"),
@@ -2097,6 +2100,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::GogFolderTaken, "gog_folder_taken", "error", "gog"),
         (Code::GogMidUpdate, "gog_mid_update", "error", "gog"),
         (Code::GogOwnerMissing, "gog_owner_missing", "warning", "gog"),
+        (Code::GogFilesStray, "gog_files_stray", "warning", "gog"),
         (Code::EpicRecordInvalid, "epic_record_invalid", "error", "epic"),
         (Code::EpicRecordMissing, "epic_record_missing", "error", "epic"),
         (Code::EpicRecordMismatch, "epic_record_mismatch", "error", "epic"),
@@ -2286,6 +2290,7 @@ mod gog {
             None,
             &names,
             &BTreeSet::new(),
+            None,
             &device_of,
             &mut report,
         );
@@ -2440,6 +2445,258 @@ mod gog {
             assert_eq!(released.journal.is_some(), journal);
             assert!(!codes(&f.check()).contains(&Code::GogOwnerMissing));
         }
+    }
+
+    /// A record whose folder was really deleted, as `f.check()` sees it.
+    fn deleted(f: &Fixture, name: &str, owner: Option<&str>) -> PathBuf {
+        let folder = f.root.join("Games").join(name);
+        fs::create_dir_all(&folder).unwrap();
+        let mut gone = state(&folder, owner, false);
+        gone.stamp_filesystem(&folder).unwrap();
+        fs::remove_dir(&folder).unwrap();
+        save(f, &gone);
+        folder
+    }
+
+    /// What `--fix` does, once.
+    fn fix_all(f: &Fixture) {
+        for fix in f.check().fixes() {
+            apply_fix(f, &fix).unwrap();
+        }
+    }
+
+    #[test]
+    fn a_record_with_no_environment_and_no_folder_goes_in_one_run() {
+        let f = Fixture::new();
+        deleted(&f, "rimworld", Some("rimworld"));
+        assert_eq!(f.codes(), [Code::GogFolderMissing, Code::GogOwnerMissing]);
+        fix_all(&f);
+        assert!(folder::list(&f.paths).unwrap().is_empty());
+        assert_eq!(f.codes(), []);
+    }
+
+    #[test]
+    fn a_deleted_folder_its_environment_still_owns_is_kept() {
+        let f = Fixture::new();
+        f.native("rimworld", &format!("gog_id = '{ID}'\n"));
+        let folder = deleted(&f, "rimworld", Some("rimworld"));
+        assert_eq!(f.check().fixes(), []);
+        assert!(apply_fix(&f, &Fix::ForgetGogFolder { folder }).is_err());
+        assert_eq!(folder::list(&f.paths).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_record_in_the_trash_waits_for_its_entry() {
+        // Released by `rm`, the same game by its id alone, and an owner a
+        // crash left.
+        for (named, owner) in [(true, None), (false, None), (false, Some("rimworld"))] {
+            let f = Fixture::new();
+            let id = if named || owner.is_some() {
+                "1"
+            } else {
+                "1094900565"
+            };
+            f.native("rimworld", &format!("gog_id = '{id}'\n"));
+            let entry = crate::trash::remove(&f.paths, "rimworld", false).unwrap();
+            let folder = deleted(&f, "rimworld", owner);
+            if named {
+                let manifest = f.paths.trash_dir().join(&entry.id).join("manifest.toml");
+                let text = fs::read_to_string(&manifest).unwrap();
+                let named = format!("gog_folders = ['{}']\n{text}", folder.display());
+                fs::write(&manifest, named).unwrap();
+            }
+            let report = f.check();
+            assert!(codes(&report).contains(&Code::GogFolderMissing));
+            assert_eq!(report.fixes(), []);
+            let forget = Fix::ForgetGogFolder {
+                folder: folder.clone(),
+            };
+            assert!(apply_fix(&f, &forget).is_err());
+            assert_eq!(folder::list(&f.paths).unwrap().len(), 1);
+
+            fs::remove_dir_all(f.paths.trash_dir().join(&entry.id)).unwrap();
+            fix_all(&f);
+            assert!(folder::list(&f.paths).unwrap().is_empty());
+        }
+    }
+
+    #[test]
+    fn an_owner_in_the_trash_is_not_released() {
+        let f = Fixture::new();
+        f.native("rimworld", "");
+        crate::trash::remove(&f.paths, "rimworld", false).unwrap();
+        let folder = f.root.join("rimworld");
+        fs::create_dir_all(&folder).unwrap();
+        save(&f, &state(&folder, Some("rimworld"), false));
+        assert_eq!(f.only(Code::GogOwnerMissing).fix, None);
+        let release = Fix::ReleaseGogFolder {
+            folder,
+            owner: "rimworld".to_owned(),
+        };
+        assert!(apply_fix(&f, &release).is_err());
+        let (_, kept) = folder::list(&f.paths).unwrap().remove(0);
+        assert_eq!(kept.unwrap().owner.as_deref(), Some("rimworld"));
+    }
+
+    /// Galaxy files for a folder with no state, as `(key, record, support)`.
+    fn side_files(f: &Fixture, folder: &Path) -> (String, PathBuf, PathBuf) {
+        let key = folder::key(folder);
+        let record = folder::sidecar_file(&f.paths, folder);
+        fs::create_dir_all(record.parent().unwrap()).unwrap();
+        fs::write(&record, "{}").unwrap();
+        let support = f.paths.gog_support_dir(&key);
+        fs::create_dir_all(support.join("1")).unwrap();
+        fs::write(support.join("1/setup.exe"), "").unwrap();
+        (key, record, support)
+    }
+
+    #[test]
+    fn nothing_is_cleared_when_the_trash_cant_be_read() {
+        let f = Fixture::new();
+        let gone = deleted(&f, "gone", None);
+        let folder = f.root.join("rimworld");
+        fs::create_dir_all(&folder).unwrap();
+        save(&f, &state(&folder, Some("rimworld"), false));
+        let (key, record, _) = side_files(&f, &f.root.join("other"));
+        assert_eq!(f.check().fixes().len(), 3);
+        let bad = f.paths.trash_dir().join("20260926T183000Z-a1b2c3d4");
+        fs::create_dir_all(&bad).unwrap();
+        fs::write(bad.join("manifest.toml"), "not a manifest").unwrap();
+
+        let report = f.check();
+        for code in [
+            Code::GogFolderMissing,
+            Code::GogOwnerMissing,
+            Code::GogFilesStray,
+        ] {
+            assert!(codes(&report).contains(&code), "{code}");
+        }
+        assert_eq!(report.fixes(), []);
+        for fix in [
+            Fix::ForgetGogFolder { folder: gone },
+            Fix::ReleaseGogFolder {
+                folder,
+                owner: "rimworld".to_owned(),
+            },
+            Fix::RemoveGogFiles {
+                key,
+                path: record.clone(),
+            },
+        ] {
+            let error = apply_fix(&f, &fix).unwrap_err().to_string();
+            assert!(
+                error.contains("whether the trash still needs this"),
+                "{error}"
+            );
+        }
+        assert_eq!(folder::list(&f.paths).unwrap().len(), 2);
+        assert!(record.exists());
+    }
+
+    #[test]
+    fn nothing_is_cleared_when_the_trash_is_a_dead_link() {
+        // Also where its unfinished work is marked.
+        for pending in [false, true] {
+            let f = Fixture::new();
+            let folder = deleted(&f, "gone", None);
+            assert_eq!(f.check().fixes().len(), 1);
+            let link = if pending {
+                crate::trash::pending_dir(&f.paths)
+            } else {
+                f.paths.trash_dir()
+            };
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            symlink(f.root.join("unplugged"), &link).unwrap();
+            let forget = Fix::ForgetGogFolder { folder };
+            assert!(!f.check().fixes().contains(&forget));
+            assert!(apply_fix(&f, &forget).is_err());
+        }
+    }
+
+    #[test]
+    fn side_files_with_no_record_are_reported_and_cleared() {
+        for only in [None, Some("record"), Some("support")] {
+            let f = Fixture::new();
+            let (_, record, support) = side_files(&f, &f.root.join("gone"));
+            match only {
+                Some("record") => fs::remove_dir_all(&support).unwrap(),
+                Some(_) => fs::remove_file(&record).unwrap(),
+                None => {}
+            }
+            let problem = f.only(Code::GogFilesStray);
+            let shown = if only == Some("support") {
+                &support
+            } else {
+                &record
+            };
+            assert_eq!(
+                problem.message.to_string(),
+                format!(
+                    "GOG files {} belong to a game folder with no record",
+                    f.paths.contract(shown).unwrap()
+                )
+            );
+            fix_all(&f);
+            assert!(!record.exists() && !support.exists());
+            assert_eq!(f.codes(), []);
+        }
+    }
+
+    #[test]
+    fn side_files_stay_with_a_record_even_one_that_cant_be_read() {
+        for text in [None, Some("not a state")] {
+            let f = Fixture::new();
+            let folder = f.root.join("rimworld");
+            fs::create_dir_all(&folder).unwrap();
+            let (key, record, support) = side_files(&f, &folder);
+            let path = record.clone();
+            let fix = Fix::RemoveGogFiles { key, path };
+            match text {
+                Some(text) => fs::write(folder::state_path(&f.paths, &folder), text).unwrap(),
+                None => save(&f, &state(&folder, None, false)),
+            }
+            assert!(!f.codes().contains(&Code::GogFilesStray));
+            // One written since the report counts too.
+            assert!(apply_fix(&f, &fix).is_err());
+            assert!(record.exists() && support.join("1/setup.exe").exists());
+        }
+    }
+
+    #[test]
+    fn side_files_a_trash_entry_names_wait_for_it() {
+        let f = Fixture::new();
+        let folder = f.root.join("rimworld");
+        fs::create_dir_all(&folder).unwrap();
+        f.native("rimworld", &format!("gog_id = '{ID}'\n"));
+        save(&f, &state(&folder, Some("rimworld"), false));
+        crate::trash::remove(&f.paths, "rimworld", false).unwrap();
+        fs::remove_file(folder::state_path(&f.paths, &folder)).unwrap();
+        let (key, record, _) = side_files(&f, &folder);
+        assert_eq!(f.only(Code::GogFilesStray).fix, None);
+        let path = record.clone();
+        assert!(apply_fix(&f, &Fix::RemoveGogFiles { key, path }).is_err());
+        assert!(record.exists());
+    }
+
+    #[test]
+    fn side_files_wait_for_whoever_holds_the_folder() {
+        let f = Fixture::new();
+        let folder = f.root.join("rimworld");
+        let (key, record, _) = side_files(&f, &folder);
+        let _held = FolderLock::exclusive(&f.paths, &folder, NEVER).unwrap();
+        assert!(folder::remove_side_files(&f.paths, &key, &|| true).is_err());
+        assert!(record.exists());
+    }
+
+    #[test]
+    fn a_name_that_is_no_folders_key_is_left_alone() {
+        let f = Fixture::new();
+        let odd = f.paths.gog_support_dir("notes");
+        fs::create_dir_all(&odd).unwrap();
+        assert_eq!(f.codes(), []);
+        assert!(!folder::remove_side_files(&f.paths, "notes", NEVER).unwrap());
+        assert!(!folder::remove_side_files(&f.paths, "../support/notes", NEVER).unwrap());
+        assert!(odd.exists());
     }
 
     #[test]
@@ -3725,5 +3982,7 @@ fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
     assert_eq!(library_problems(&f.check()), [noted]);
 }
 
+mod cant_know;
 mod english_text;
+mod leftovers;
 mod text_tests;

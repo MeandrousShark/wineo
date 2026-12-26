@@ -145,7 +145,8 @@ fn a_mint_racing_validates_stray_removal_leaves_no_entry() {
             let paths = paths.clone();
             move || {
                 fs::remove_file(paths.environment_config("game")).unwrap();
-                let removed = library::remove_strays(&paths, || Ok(BTreeSet::new())).unwrap();
+                let removed =
+                    library::remove_strays(&paths, || Ok(BTreeSet::new()), |_| false).unwrap();
                 assert_eq!(removed, ["game"]);
             }
         });

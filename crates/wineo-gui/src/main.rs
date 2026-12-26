@@ -771,6 +771,10 @@ pub(crate) enum Message {
     Remove(String),
     RemovePrefix(bool),
     RemoveSize(u64, Result<u64, Saying>),
+    LeftoverReviewed(
+        u64,
+        Result<Arc<wineo_core::leftover::Review>, remove_work::RemoveError>,
+    ),
     ConfirmRemove,
     CancelRemove,
     RemoveProgress(u64, wineo_core::trash::RemoveEvent),
@@ -1877,6 +1881,7 @@ impl App {
             message @ (Message::Remove(_)
             | Message::RemovePrefix(_)
             | Message::RemoveSize(..)
+            | Message::LeftoverReviewed(..)
             | Message::ConfirmRemove
             | Message::CancelRemove
             | Message::RemoveProgress(..)

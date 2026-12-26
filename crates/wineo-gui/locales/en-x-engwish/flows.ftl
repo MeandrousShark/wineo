@@ -67,6 +67,31 @@ remove-unfinished =
     Wemoving { $name } didn't finish. Wecover it fwom Twash.
     { $error }
 
+## The question before a prefix no environment uses goes to the trash, from
+## the Checkup page. $name is a folder's name in leftover-title and what the
+## trash will call it in leftover-name, $when is like "3 days ago", $labels
+## are snapshots' names, and $path is a folder. leftover-move is a button.
+
+leftover-title = Move { $name } to the twash?
+leftover-measuring = Measuwing it...
+leftover-size = Size: { $size }
+leftover-changed = Wast changed by Windows: { $when }
+leftover-items = In it that isn't Windows' own:
+leftover-items-none = In it that isn't Windows' own: didn't find anything
+leftover-items-more = And { $count } mowe
+leftover-name = Name in the twash: { $name }
+leftover-snapshots = Snapshots that go awong: { $labels } in { $path }
+leftover-snapshots-stay = Snapshots that stay: { $path }
+leftover-unchecked = wineo can't check whether other pwogwams, other wineo fowders, or your hooks and scwipts use it.
+leftover-move = Move to twash
+leftover-checking = Peeking at it again...
+leftover-reading = Weading it befowe it moves. A wawge pwefix takes a whiwe.
+leftover-moving = Moving it to the twash...
+# $error is what core says stopped it.
+leftover-stopped =
+    { $error }
+    It's in the Wibwawy now. Wemove it there, with its pwefix, to move it to the twash.
+
 ## The panel's words around what core says when a launch or stop can't
 ## go ahead. $holder is core's own words for what holds the environment,
 ## and $name is an environment's name.

@@ -828,6 +828,7 @@ fn display_path(keys: &[&str]) -> String {
 pub(crate) fn remove_strays(
     paths: &Paths,
     known: impl FnOnce() -> anyhow::Result<BTreeSet<String>>,
+    keep: impl Fn(&str) -> bool,
 ) -> anyhow::Result<Vec<String>> {
     let mut failure = None;
     let mut removed = Vec::new();
@@ -847,7 +848,7 @@ pub(crate) fn remove_strays(
         };
         let strays: Vec<String> = table
             .iter()
-            .filter(|(name, entry)| !known.contains(*name) && !has_notes(entry))
+            .filter(|(name, entry)| !known.contains(*name) && !has_notes(entry) && !keep(name))
             .map(|(name, _)| name.to_owned())
             .collect();
         for name in &strays {

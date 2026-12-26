@@ -254,6 +254,18 @@ impl Page {
         (Self::Clone(Box::new(page)), task.map(Event::from))
     }
 
+    /// The prefix import, on the prefix at `source` where it is. `name` is
+    /// empty when its folder's won't do.
+    pub(crate) fn use_prefix(
+        paths: Paths,
+        capabilities: Capabilities,
+        source: &std::path::Path,
+        name: &str,
+    ) -> (Self, Task<Event>) {
+        let (page, task) = prefix::Page::in_place(paths, capabilities, source, name);
+        (Self::Prefix(Box::new(page)), task.map(Event::from))
+    }
+
     /// The Steam review limited to `ids`, which the library's banner offered.
     pub(crate) fn steam_games(paths: Paths, ids: Vec<String>) -> (Self, Task<Event>) {
         let (page, task) = steam::Page::only(paths, ids);

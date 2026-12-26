@@ -141,6 +141,7 @@ fn recovery_report(app: &mut App, environments: &[&str]) {
         .map(|environment| Problem {
             environment: Some((*environment).into()),
             template: None,
+            unowned: Vec::new(),
             stray: None,
             area: Code::SnapshotRestoreInterrupted.area(),
             level: Code::SnapshotRestoreInterrupted.level(),

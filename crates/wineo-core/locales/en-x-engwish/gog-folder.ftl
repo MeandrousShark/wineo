@@ -82,3 +82,5 @@ core-gog-folder-changed = { $name }'s GOG fowders changed whiwe wocking; twy aga
 # Mistakes in wineo itself.
 core-gog-folder-wrong-lock = state for { $folder } witten under the wong wock
 core-gog-folder-shared-lock = GOG fowder state changed under a shawed wock
+# $path is a trash entry, or a file that says one is unfinished.
+core-gog-folder-trash-unknown = { $path } can't be wead or isn't finished, so wineo can't tell whether the twash still needs this. Wun wineo validate.

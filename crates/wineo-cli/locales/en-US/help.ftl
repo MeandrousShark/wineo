@@ -335,9 +335,11 @@ help-art-rm--kind = Kind of art
 
 ## wineo rm
 help-rm = Remove an environment
-help-rm--name = Environment to remove
+help-rm--name = Environment to remove, or with --leftover a prefix's folder name
 help-rm--include-prefix = Also move the Wine prefix and snapshots to trash
 help-rm--force = Remove it even when its GOG game is mid-update
+help-rm--leftover = Move a prefix no environment uses to trash
+help-rm--yes = Move it without asking for confirmation
 
 ## wineo restore
 help-restore = Return a trash entry's data to its original name and paths
