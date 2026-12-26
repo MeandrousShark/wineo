@@ -321,6 +321,14 @@ fn fix_keeps_saved_state_under_another_name_that_points_to_a_lost_prefix() {
     run.finish(RunStatus::Exited);
     runtime.write_state(&run).unwrap();
     assert_eq!(f.only(Code::StateDirStray).fix, None);
+    // Also while something mentions it.
+    let hook = format!(
+        "[hooks]\nafter = 'ls {}'\n",
+        f.prefix_dir("old-game").display()
+    );
+    f.native("other", &hook);
+    assert_eq!(f.only(Code::StateDirStray).fix, None);
+    fs::remove_file(f.paths.environment_config("other")).unwrap();
     fix_all(&f);
     let message = f.only(Code::PrefixUnowned).message.to_string();
     assert!(message.contains("its config is missing"), "{message}");

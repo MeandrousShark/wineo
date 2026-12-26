@@ -427,7 +427,7 @@ impl Search<'_> {
             return;
         }
         let gone = is_gone(dir);
-        if started || !dir.parent().is_none_or(Path::is_dir) || !gone && !dir.exists() {
+        if started || !dir.parent().is_none_or(Path::is_dir) {
             self.skip(dir, if gone { Why::Missing } else { Why::Unreadable });
         }
     }

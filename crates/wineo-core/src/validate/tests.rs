@@ -2595,13 +2595,22 @@ mod gog {
 
     #[test]
     fn nothing_is_cleared_when_the_trash_is_a_dead_link() {
-        let f = Fixture::new();
-        deleted(&f, "gone", None);
-        assert_eq!(f.check().fixes().len(), 1);
-        let trash = f.paths.trash_dir();
-        fs::create_dir_all(trash.parent().unwrap()).unwrap();
-        symlink(f.root.join("unplugged"), &trash).unwrap();
-        assert_eq!(f.check().fixes(), []);
+        // Also where its unfinished work is marked.
+        for pending in [false, true] {
+            let f = Fixture::new();
+            let folder = deleted(&f, "gone", None);
+            assert_eq!(f.check().fixes().len(), 1);
+            let link = if pending {
+                crate::trash::pending_dir(&f.paths)
+            } else {
+                f.paths.trash_dir()
+            };
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            symlink(f.root.join("unplugged"), &link).unwrap();
+            let forget = Fix::ForgetGogFolder { folder };
+            assert!(!f.check().fixes().contains(&forget));
+            assert!(apply_fix(&f, &forget).is_err());
+        }
     }
 
     #[test]
