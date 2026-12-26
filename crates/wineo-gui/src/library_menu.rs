@@ -130,7 +130,7 @@ pub(crate) fn anchor_under(button: Rectangle) -> Point {
 
 /// Finds the bounds of the focus control with `id`, if it is on screen.
 pub(crate) fn bounds_of(
-    id: &'static str,
+    id: impl Into<iced::widget::Id>,
 ) -> impl iced::advanced::widget::Operation<Option<Rectangle>> {
     struct Bounds {
         id: iced::widget::Id,
@@ -162,7 +162,7 @@ pub(crate) fn bounds_of(
     }
 
     Bounds {
-        id: iced::widget::Id::new(id),
+        id: id.into(),
         found: None,
     }
 }
@@ -202,6 +202,7 @@ pub(crate) fn reveal_focused_with(
         id: iced::widget::Id::new(scroll),
         room,
         row: None,
+        control: None,
         view: None,
         entering: false,
         depth: 0,
@@ -220,6 +221,27 @@ pub(crate) fn reveal_row(
         id: iced::widget::Id::new(scroll),
         room: 0.0,
         row: Some(row),
+        control: None,
+        view: None,
+        entering: false,
+        depth: 0,
+        focused: None,
+        first: None,
+    }
+}
+
+/// `reveal_focused_with` for the control `id` instead of the focused one,
+/// for the panel's highlight, which isn't focus either.
+pub(crate) fn reveal_control(
+    scroll: &'static str,
+    id: iced::widget::Id,
+    room: f32,
+) -> impl iced::advanced::widget::Operation {
+    Reveal {
+        id: iced::widget::Id::new(scroll),
+        room,
+        row: None,
+        control: Some(id),
         view: None,
         entering: false,
         depth: 0,
@@ -234,6 +256,8 @@ struct Reveal {
     room: f32,
     /// The container to show, or None for the focused control.
     row: Option<iced::widget::Id>,
+    /// The control to show instead of the focused one.
+    control: Option<iced::widget::Id>,
     /// The viewport, the content, and the current offset.
     view: Option<(Rectangle, Rectangle, f32)>,
     /// The next traversal is into the target scrollable.
@@ -291,7 +315,7 @@ impl iced::advanced::widget::Operation for Reveal {
 
     fn focusable(
         &mut self,
-        _id: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         bounds: Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
@@ -301,7 +325,11 @@ impl iced::advanced::widget::Operation for Reveal {
         if self.first.is_none_or(|first| bounds.y < first) {
             self.first = Some(bounds.y);
         }
-        if state.is_focused() {
+        let wanted = match &self.control {
+            Some(control) => id == Some(control),
+            None => state.is_focused(),
+        };
+        if wanted {
             self.focused = Some(bounds);
         }
     }

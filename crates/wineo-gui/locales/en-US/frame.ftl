@@ -100,7 +100,9 @@ notice-sort-not-saved = Couldn't save the sort: { $error }
 
 hint-open = Open
 hint-play = Play
+hint-press = Press
 hint-back = Back
+hint-library = Library
 hint-favorite = Favorite
 hint-mark = Mark
 hint-random = Random

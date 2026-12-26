@@ -26,6 +26,7 @@ sort-tags
 sort-a-to-z
 sort-z-to-a
 toast-undo
+hint-library
 hint-page
 hint-layout
 hint-full-screen

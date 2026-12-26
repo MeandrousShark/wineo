@@ -119,7 +119,7 @@ impl App {
     pub(crate) fn close_action_menu(&mut self) -> Task<Message> {
         self.action_menu = None;
         if std::mem::take(&mut self.action_menu_from_panel) {
-            iced::widget::operation::focus(iced::widget::Id::new(crate::panel::PANEL_ACTIONS_ID))
+            self.refocus(crate::panel::PANEL_ACTIONS_ID)
         } else {
             Task::none()
         }

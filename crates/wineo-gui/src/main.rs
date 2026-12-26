@@ -83,6 +83,7 @@ mod open;
 mod order;
 mod pad;
 mod panel;
+mod panel_buttons;
 mod panel_motion;
 mod panel_progress;
 mod picker;
@@ -222,6 +223,10 @@ pub(crate) struct App {
     /// A press's text field check is in flight, so a repeat waits for it
     /// rather than queueing another.
     pad_checking: bool,
+    /// The controller is on the game panel's buttons.
+    on_panel: Option<panel_buttons::OnPanel>,
+    /// A pad press is running as the key it stands for.
+    pad_acting: bool,
     /// The GameCube adapter's reader: whether it's wanted, and where it
     /// stands.
     adapter: pad::adapter::Control,
@@ -835,7 +840,11 @@ pub(crate) enum Message {
     PadKey(keyboard::Key, keyboard::Modifiers, bool),
     /// Whether a text field has focus, for the hints, tagged with its check.
     PadTextFocus(u64, bool),
-    /// The pointer moved, which hides the controller hints.
+    /// Whether a text field has focus, asked before the controller moves onto
+    /// the panel's buttons.
+    PadPanel(bool),
+    /// The pointer moved or pressed, which hides the controller hints and
+    /// ends the panel's highlight.
     PointerMoved,
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
@@ -883,6 +892,8 @@ impl App {
             capture_wake: wake::Wake::default(),
             capture_pressed_off: None,
             pad_checking: false,
+            on_panel: None,
+            pad_acting: false,
             adapter: pad::adapter::Control::default(),
             tray: tray::Tray::default(),
             dock: dock::Dock::default(),
@@ -1511,15 +1522,9 @@ impl App {
             } else {
                 Subscription::none()
             },
-            // Only the hints have a pointer move to hear.
-            if self.pad_hint.is_some() && self.input.hint_bar {
-                iced::event::listen_with(|event, _, _| {
-                    matches!(
-                        event,
-                        iced::Event::Mouse(iced::mouse::Event::CursorMoved { .. })
-                    )
-                    .then_some(Message::PointerMoved)
-                })
+            // Only the hints and the panel's highlight end with the pointer.
+            if self.pointer_listened() {
+                iced::event::listen_with(|event, _, _| pointer_used(&event))
             } else {
                 Subscription::none()
             },
@@ -1617,6 +1622,7 @@ impl App {
         {
             self.close_by = Some(Instant::now() + app_window::SORT_SAVE_WAIT);
         }
+        let panel_buttons = self.sync_panel_buttons();
         let focus = if poll_focus {
             self.poll_toast_focus()
         } else {
@@ -1640,7 +1646,15 @@ impl App {
             Task::none()
         };
         Task::batch([
-            task, prompt, strip, focus, wakes, rescaled, fullscreen, motion,
+            task,
+            prompt,
+            strip,
+            panel_buttons,
+            focus,
+            wakes,
+            rescaled,
+            fullscreen,
+            motion,
         ])
     }
 
@@ -1662,6 +1676,9 @@ impl App {
         } else {
             message
         };
+        if let Some(task) = self.panel_key(&message, mouse_back) {
+            return task;
+        }
         let Some(message) = self.unrepeated(message) else {
             return Task::none();
         };
@@ -2230,9 +2247,11 @@ impl App {
                 self.text_focus_answered(asked, focused);
                 Task::none()
             }
+            Message::PadPanel(focused) => self.panel_entered(focused),
             Message::CaptureTimeout(generation) => self.capture_timeout(generation),
             Message::PointerMoved => {
                 self.pad_hint = None;
+                self.pointer_leaves_panel();
                 Task::none()
             }
             // `update_message` turns these into a `Key` or drops them.
@@ -2880,6 +2899,17 @@ fn focus_input(event: iced::Event) -> Option<Message> {
             | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     )
     .then_some(Message::FocusRecheck)
+}
+
+/// The mouse moved or was clicked, or a finger came down.
+fn pointer_used(event: &iced::Event) -> Option<Message> {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::CursorMoved { .. } | iced::mouse::Event::ButtonPressed(_)
+        ) | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+    )
+    .then_some(Message::PointerMoved)
 }
 
 pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> Option<Message> {

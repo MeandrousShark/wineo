@@ -25,7 +25,7 @@ pub(crate) fn xbox() -> PadInfo {
     }
 }
 
-fn switch_pro() -> PadInfo {
+pub(crate) fn switch_pro() -> PadInfo {
     PadInfo {
         name: "Nintendo Switch Pro Controller".into(),
         vendor: Some(0x057e),
@@ -62,14 +62,20 @@ fn closed_app() -> (tempfile::TempDir, App) {
 
 /// `closed_app` after the window's first real focus, with the cursor on
 /// the first game and its panel shut.
-fn ready() -> (tempfile::TempDir, App) {
+pub(crate) fn ready() -> (tempfile::TempDir, App) {
     let (home, mut app) = closed_app();
     focus(&mut app);
     move_to(&mut app, "alpha");
     (home, app)
 }
 
-fn focus(app: &mut App) {
+/// The window losing focus, which shuts the gate.
+pub(crate) fn focus_shut(app: &mut App) {
+    let id = app.main_window.expect("the main window");
+    let _ = app.update(Message::Window(id, window::Event::Unfocused));
+}
+
+pub(crate) fn focus(app: &mut App) {
     let id = app.main_window.expect("the main window");
     let _ = app.update(Message::Window(id, window::Event::Focused));
 }
@@ -860,7 +866,7 @@ fn text_focus_after(app: &App, id: &'static str) -> Option<bool> {
 
 /// `outputs` in a tree that's already laid out, so focus set by one task
 /// is there for the next.
-fn drive_in(
+pub(crate) fn drive_in(
     laid: &mut crate::layout_probe::Laid<'_, Message>,
     task: Task<Message>,
 ) -> Vec<Message> {

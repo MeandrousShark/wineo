@@ -100,7 +100,9 @@ notice-sort-not-saved = Couldn't keep the sowt safe: { $error }
 
 hint-open = Open
 hint-play = Pway
+hint-press = Pwess
 hint-back = Back
+hint-library = Wibwawy
 hint-favorite = Fav
 hint-mark = Mawk
 hint-random = Wandom

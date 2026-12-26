@@ -1,0 +1,551 @@
+//! The game panel's buttons from a controller: which ones there are, the
+//! highlight that moves over them, and what a press on one does.
+//!
+//! The app keeps the highlight itself rather than asking iced what has
+//! focus, so a button someone clicked or reached with Tab never changes what
+//! the controller does. A highlighted button that goes away leaves nothing
+//! highlighted, and a press then does nothing: it would otherwise mean Play
+//! again just as a game quits.
+
+use iced::Task;
+use iced::advanced::widget::operation::focusable;
+use iced::keyboard::{Key, Modifiers, key::Named};
+use iced::widget::Id;
+use wineo_core::library::PadAction;
+
+use crate::app_pad::TextFocus;
+use crate::checkup::{self, Scope};
+use crate::keys::Direction;
+use crate::library::Card;
+use crate::pad::{self, Input};
+use crate::{App, Message, panel, sidebar};
+
+/// Kept above and below a highlighted button, so scrolling to it leaves its
+/// ring and the badge on its corner whole.
+const REVEAL_ROOM: f32 = 12.0;
+
+/// One of the panel's buttons. What stands in Play's place is a button of
+/// its own, as is Force stop in Cancel's, so one never passes for another.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Spot {
+    Star,
+    EpicUpdate,
+    Version,
+    GogUpdate,
+    Progress,
+    Notes,
+    Play,
+    Install,
+    EpicFinish,
+    GogFinish,
+    Stop,
+    Log,
+    Settings,
+    Art,
+    Actions,
+    CheckCancel,
+    CheckLog,
+    Cancel,
+    ForceCancel,
+    CleanUp,
+    SwitchRunner,
+}
+
+impl Spot {
+    /// Its row and its place in that row, as the panel draws them. They're
+    /// the same whatever else is there, so a row appearing above moves
+    /// nothing.
+    fn place(self) -> (u8, u8) {
+        match self {
+            Self::Star => (0, 0),
+            Self::EpicUpdate => (1, 0),
+            Self::Version => (2, 0),
+            Self::GogUpdate => (3, 0),
+            Self::Progress => (4, 0),
+            Self::Notes => (5, 0),
+            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (6, 0),
+            Self::Stop => (6, 1),
+            Self::Log => (7, 0),
+            Self::Settings => (7, 1),
+            Self::Art => (7, 2),
+            Self::Actions => (7, 3),
+            Self::CheckCancel => (8, 0),
+            Self::CheckLog => (8, 1),
+            Self::Cancel | Self::ForceCancel => (9, 0),
+            Self::CleanUp => (10, 0),
+            Self::SwitchRunner => (11, 0),
+        }
+    }
+
+    /// It stands in Play's place.
+    pub(crate) fn is_main(self) -> bool {
+        self.place() == Self::Play.place()
+    }
+
+    /// Its focus id on `name`'s panel.
+    pub(crate) fn id(self, name: &str) -> Id {
+        let checkup = |suffix| Id::from(Scope::Environment(name.to_owned()).id(suffix));
+        Id::new(match self {
+            Self::Star => crate::library_actions::PANEL_FAVORITE_ID,
+            Self::EpicUpdate | Self::GogUpdate => panel::PANEL_UPDATE_ID,
+            Self::Version => panel::PANEL_VERSION_ID,
+            Self::Progress => crate::panel_progress::BUTTON_ID,
+            Self::Notes => crate::notes_dialog::PANEL_BUTTON_ID,
+            Self::Play | Self::EpicFinish | Self::GogFinish => panel::PANEL_PLAY_ID,
+            Self::Install => panel::PANEL_INSTALL_ID,
+            Self::Stop => panel::PANEL_STOP_ID,
+            Self::Log => panel::PANEL_LOG_ID,
+            Self::Settings => panel::PANEL_SETTINGS_ID,
+            Self::Art => panel::PANEL_ART_ID,
+            Self::Actions => panel::PANEL_ACTIONS_ID,
+            Self::CheckCancel => return checkup("cancel"),
+            Self::CheckLog => return checkup("log"),
+            Self::Cancel => panel::PANEL_CANCEL_ID,
+            Self::ForceCancel => panel::PANEL_FORCE_STOP_ID,
+            Self::CleanUp => panel::PANEL_CLEANUP_ID,
+            Self::SwitchRunner => panel::PANEL_SWITCH_ID,
+        })
+    }
+}
+
+/// A button as the panel has it now, with what a click on it sends.
+#[derive(Debug, Clone)]
+pub(crate) struct PanelButton {
+    pub(crate) spot: Spot,
+    pub(crate) enabled: bool,
+    pub(crate) message: Message,
+}
+
+/// The controller is on the panel's buttons.
+#[derive(Debug, Clone)]
+pub(crate) struct OnPanel {
+    /// The game whose panel it is.
+    name: String,
+    /// The highlighted button, which a press presses.
+    at: Option<Spot>,
+    /// Where the highlight was last, for the push after its button went.
+    last: Option<Spot>,
+    /// Whether a text field has focus is being asked, before anything is
+    /// highlighted.
+    entering: bool,
+    /// A page, a menu, or the log is over the buttons. The highlight waits
+    /// under it and comes back with them.
+    covered: bool,
+}
+
+/// The one of `buttons` that a push lands on after `from` went: the nearest
+/// row's, then the nearest in it.
+fn nearest(buttons: &[Spot], from: Spot) -> Option<Spot> {
+    let (row, column) = from.place();
+    buttons.iter().copied().min_by_key(|spot| {
+        let (at, along) = spot.place();
+        (at.abs_diff(row), along.abs_diff(column))
+    })
+}
+
+/// Where `direction` goes from `at`, stopping at the ends.
+fn step(buttons: &[Spot], at: Spot, direction: Direction) -> Spot {
+    let (row, column) = at.place();
+    let rows = buttons.iter().map(|spot| spot.place().0);
+    let next = match direction {
+        Direction::Up => rows.filter(|other| *other < row).max(),
+        Direction::Down => rows.filter(|other| *other > row).min(),
+        Direction::Left | Direction::Right => {
+            let along = buttons.iter().copied().filter(|spot| spot.place().0 == row);
+            return match direction {
+                Direction::Left => along
+                    .filter(|spot| spot.place().1 < column)
+                    .max_by_key(|spot| spot.place().1),
+                _ => along
+                    .filter(|spot| spot.place().1 > column)
+                    .min_by_key(|spot| spot.place().1),
+            }
+            .unwrap_or(at);
+        }
+    };
+    next.and_then(|next| {
+        buttons
+            .iter()
+            .copied()
+            .filter(|spot| spot.place().0 == next)
+            .min_by_key(|spot| spot.place().1.abs_diff(column))
+    })
+    .unwrap_or(at)
+}
+
+fn unfocus() -> Task<Message> {
+    iced::advanced::widget::operate(focusable::unfocus())
+}
+
+/// Shift comes down before Tab, so a modifier alone says nothing yet.
+fn modifier(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Named(
+            Named::Shift
+                | Named::Control
+                | Named::Alt
+                | Named::AltGraph
+                | Named::Super
+                | Named::Meta
+                | Named::CapsLock
+        )
+    )
+}
+
+fn presses(key: &Key) -> bool {
+    matches!(
+        key.as_ref(),
+        Key::Named(Named::Enter | Named::Space) | Key::Character(" ")
+    )
+}
+
+impl App {
+    /// The buttons on `card`'s panel in the order it draws them, disabled
+    /// ones too. The close button and the target picker aren't here: Back
+    /// closes the panel, and a controller can't choose from the picker.
+    pub(crate) fn panel_buttons(&self, card: &Card) -> Vec<PanelButton> {
+        let mut buttons = Vec::new();
+        let mut add = |spot, enabled, message| {
+            buttons.push(PanelButton {
+                spot,
+                enabled,
+                message,
+            });
+        };
+        let name = || card.name.clone();
+        add(
+            Spot::Star,
+            true,
+            crate::library_actions::favorite_message(card),
+        );
+        if card.error.is_none() {
+            let updates = self.gog_update_enabled_with(&self.facts, card);
+            if self.epic_row_offers(card) {
+                add(Spot::EpicUpdate, updates, Message::EpicUpdate(name()));
+            }
+            if crate::version_picker::has_version(card) {
+                let open = crate::version_picker::Event::Open(name());
+                add(Spot::Version, true, Message::Version(open));
+            }
+            if self.gog_row_offers(card) {
+                add(Spot::GogUpdate, updates, Message::GogUpdate(name()));
+            }
+            if self.progress_row_drawn(card) {
+                let toggle = crate::panel_progress::Event::ToggleMenu;
+                add(Spot::Progress, true, Message::Progress(toggle));
+            }
+            let open = crate::notes_dialog::Event::Open(name());
+            add(Spot::Notes, true, Message::Notes(open));
+        }
+        if let Some(main) = self.main_button(card) {
+            add(main.spot, main.enabled, main.message);
+        }
+        add(Spot::Stop, self.stop_button_enabled(card), Message::Stop);
+        if self.log_source(card).is_some() {
+            add(Spot::Log, true, Message::OpenLog);
+        }
+        add(Spot::Settings, true, Message::OpenSettings);
+        add(Spot::Art, true, Message::OpenArt);
+        add(Spot::Actions, true, Message::PanelContext(name()));
+        let scope = Scope::Environment(name());
+        if let Some(change) = self.checkup_change().filter(|change| change.scope == scope) {
+            add(
+                Spot::CheckCancel,
+                !change.noncancellable,
+                Message::Checkup(checkup::Event::Cancel),
+            );
+            if change.install.is_some() {
+                let open = checkup::Event::OpenInstallLog(scope);
+                add(Spot::CheckLog, true, Message::Checkup(open));
+            }
+        }
+        if let Some(cancelled) = self.start_cancel(card) {
+            let spot = if cancelled {
+                Spot::ForceCancel
+            } else {
+                Spot::Cancel
+            };
+            add(spot, true, Message::CancelStart);
+        }
+        if self.clean_up_shown(card) {
+            add(Spot::CleanUp, true, Message::CleanUp);
+        }
+        if self.switch_button_shown(card) {
+            add(Spot::SwitchRunner, true, Message::SwitchRunner);
+        }
+        buttons
+    }
+
+    fn working_buttons(&self) -> Vec<Spot> {
+        self.panel_card()
+            .map(|card| self.panel_buttons(card))
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|button| button.enabled)
+            .map(|button| button.spot)
+            .collect()
+    }
+
+    /// The highlighted button, while nothing is over it.
+    pub(crate) fn highlighted(&self) -> Option<Spot> {
+        self.on_panel
+            .as_ref()
+            .filter(|state| !state.covered)
+            .and_then(|state| state.at)
+    }
+
+    /// The controller is on the panel's buttons, with nothing over them.
+    pub(crate) fn on_panel_buttons(&self) -> bool {
+        self.on_panel.is_some() && !self.library_overlay_open()
+    }
+
+    pub(crate) fn leave_panel_buttons(&mut self) {
+        self.on_panel = None;
+    }
+
+    /// Gives a button its keyboard focus back after what it opened, unless
+    /// the controller's highlight returns there instead, since two buttons
+    /// would then have a ring.
+    pub(crate) fn refocus(&self, id: &'static str) -> Task<Message> {
+        if self.on_panel.is_some() {
+            Task::none()
+        } else {
+            iced::widget::operation::focus(Id::new(id))
+        }
+    }
+
+    /// The right stick or the Panel action, off the panel's buttons. Until
+    /// it's known that no text field has focus nothing is highlighted, and
+    /// a press meanwhile does nothing rather than play.
+    pub(crate) fn enter_panel_buttons(&mut self) -> Task<Message> {
+        if self.on_panel.is_some() || !self.pad_drives_library() || !self.panel_motion.interactive()
+        {
+            return Task::none();
+        }
+        let Some(card) = self.panel_card() else {
+            return Task::none();
+        };
+        self.on_panel = Some(OnPanel {
+            name: card.name.clone(),
+            at: None,
+            last: None,
+            entering: true,
+            covered: false,
+        });
+        // Held, the stick would go on from the button it's about to land on.
+        self.pads.stop_repeat();
+        iced::advanced::widget::operate(TextFocus::default()).map(Message::PadPanel)
+    }
+
+    /// Whether a text field has focus, for `enter_panel_buttons`.
+    pub(crate) fn panel_entered(&mut self, text_focused: bool) -> Task<Message> {
+        if !self.on_panel.as_ref().is_some_and(|state| state.entering) {
+            return Task::none();
+        }
+        if text_focused {
+            self.leave_panel_buttons();
+            return Task::none();
+        }
+        if let Some(state) = &mut self.on_panel {
+            state.entering = false;
+        }
+        unfocus().chain(self.highlight(self.first_button()))
+    }
+
+    fn first_button(&self) -> Option<Spot> {
+        let buttons = self.working_buttons();
+        let find = |wanted: fn(Spot) -> bool| buttons.iter().copied().find(|spot| wanted(*spot));
+        find(|spot| spot == Spot::Stop)
+            .or_else(|| find(Spot::is_main))
+            .or_else(|| buttons.first().copied())
+    }
+
+    fn highlight(&mut self, spot: Option<Spot>) -> Task<Message> {
+        let Some(state) = &mut self.on_panel else {
+            return Task::none();
+        };
+        state.at = spot;
+        let Some(spot) = spot else {
+            return Task::none();
+        };
+        state.last = Some(spot);
+        let id = spot.id(&state.name);
+        iced::advanced::widget::operate(crate::library_menu::reveal_control(
+            panel::PANEL_SCROLL_ID,
+            id,
+            REVEAL_ROOM,
+        ))
+        .discard()
+    }
+
+    fn move_highlight(&mut self, direction: Direction) -> Task<Message> {
+        let Some(state) = self.on_panel.as_ref().filter(|state| !state.entering) else {
+            return Task::none();
+        };
+        let buttons = self.working_buttons();
+        let next = match (state.at, state.last) {
+            (Some(at), _) => Some(step(&buttons, at, direction)),
+            (None, Some(last)) => nearest(&buttons, last),
+            (None, None) => self.first_button(),
+        };
+        self.highlight(next)
+    }
+
+    /// Presses the highlighted button as a click would, asked again as it is
+    /// now rather than as it was drawn.
+    fn press_highlighted(&mut self) -> Task<Message> {
+        let Some(at) = self.highlighted() else {
+            return Task::none();
+        };
+        let Some(button) = self.panel_card().and_then(|card| {
+            self.panel_buttons(card)
+                .into_iter()
+                .find(|button| button.spot == at && button.enabled)
+        }) else {
+            return Task::none();
+        };
+        self.update(button.message)
+    }
+
+    /// A controller press while on the panel's buttons, or None to go on as
+    /// it would off them.
+    pub(crate) fn pad_on_panel(&mut self, input: Input) -> Option<Task<Message>> {
+        if !self.on_panel_buttons() {
+            return None;
+        }
+        let action = match input {
+            Input::Move(direction, _) | Input::Right(direction, _) => {
+                return Some(self.move_highlight(direction));
+            }
+            Input::Button(button, detected) => {
+                self.input
+                    .bindings()
+                    .action(pad::bound(&self.input, button, detected))
+            }
+        };
+        match action? {
+            PadAction::Confirm => Some(self.press_highlighted()),
+            PadAction::Back | PadAction::Panel => {
+                self.leave_panel_buttons();
+                Some(Task::none())
+            }
+            _ => None,
+        }
+    }
+
+    /// Runs what a controller press stands for as the key it is, without
+    /// `panel_key` taking it for one from the keyboard.
+    pub(crate) fn update_from_pad(&mut self, message: Message) -> Task<Message> {
+        let outer = std::mem::replace(&mut self.pad_acting, true);
+        let task = self.update(message);
+        self.pad_acting = outer;
+        task
+    }
+
+    /// A key while on the panel's buttons. Enter and Space press the
+    /// highlighted one, Tab goes on from it, and any other leaves them and
+    /// does what it does. None lets the key through.
+    pub(crate) fn panel_key(
+        &mut self,
+        message: &Message,
+        mouse_back: bool,
+    ) -> Option<Task<Message>> {
+        if self.pad_acting || !self.on_panel_buttons() {
+            return None;
+        }
+        let (key, modifiers) = match message {
+            // A held one pressed something already.
+            Message::KeyRepeat(key, ..) => return presses(key).then(Task::none),
+            Message::Key(key, modifiers, status)
+                if !mouse_back && *status == iced::event::Status::Ignored =>
+            {
+                (key, *modifiers)
+            }
+            Message::Key(..) => {
+                self.leave_panel_buttons();
+                return None;
+            }
+            _ => return None,
+        };
+        if modifier(key) {
+            return None;
+        }
+        if presses(key) {
+            // Its repeats would go on to whatever this opens.
+            self.flow_held_key = Some(key.clone());
+            return Some(self.press_highlighted());
+        }
+        if *key == Key::Named(Named::Tab) && !crate::modifiers::primary(modifiers) {
+            return Some(self.tab_from_highlighted(modifiers));
+        }
+        self.leave_panel_buttons();
+        None
+    }
+
+    fn tab_from_highlighted(&mut self, modifiers: Modifiers) -> Task<Message> {
+        let Some(at) = self.highlighted() else {
+            return Task::none();
+        };
+        let Some(state) = self.on_panel.take() else {
+            return Task::none();
+        };
+        let walk = if modifiers.shift() {
+            iced::widget::operation::focus_previous()
+        } else {
+            iced::widget::operation::focus_next()
+        };
+        iced::widget::operation::focus(at.id(&state.name)).chain(walk)
+    }
+
+    /// The pointer moved or pressed. Over a page or menu the buttons aren't
+    /// in use, and the highlight waits for it to close.
+    pub(crate) fn pointer_leaves_panel(&mut self) {
+        if self.on_panel_buttons() {
+            self.leave_panel_buttons();
+        }
+    }
+
+    /// Keeps the highlight true to the panel after every update: over with
+    /// its game or its panel, and on no button once its own is gone or
+    /// disabled.
+    pub(crate) fn sync_panel_buttons(&mut self) -> Task<Message> {
+        let Some(state) = &self.on_panel else {
+            return Task::none();
+        };
+        let here = self.pad_gate_open()
+            && self.input.controller
+            && self.section == sidebar::Section::Library
+            && self
+                .panel_card()
+                .is_some_and(|card| card.name == state.name);
+        let covered = self.library_overlay_open();
+        if !here || (covered && state.entering) {
+            self.leave_panel_buttons();
+            return Task::none();
+        }
+        let gone = !covered
+            && state
+                .at
+                .is_some_and(|at| !self.working_buttons().contains(&at));
+        let Some(state) = &mut self.on_panel else {
+            return Task::none();
+        };
+        let uncovered = std::mem::replace(&mut state.covered, covered) && !covered;
+        if gone {
+            state.at = None;
+        }
+        let at = state.at;
+        if gone || uncovered {
+            // Only a new push goes on from here.
+            self.pads.stop_repeat();
+        }
+        if uncovered {
+            return unfocus().chain(self.highlight(at));
+        }
+        Task::none()
+    }
+}
+
+#[cfg(test)]
+mod tests;

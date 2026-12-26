@@ -609,6 +609,11 @@ pub(crate) fn star_ring(t: f32, primary: Color, alpha: f32) -> Element<'static, 
     .into()
 }
 
+/// What the panel header's star sends.
+pub(crate) fn favorite_message(card: &Card) -> Message {
+    Message::Mark(Event::Toggle(card.name.clone(), Flag::Favorite))
+}
+
 impl App {
     /// The panel header's star, filled in the accent for a favorite.
     pub(crate) fn favorite_star<'a>(&self, card: &Card) -> Element<'a, Message> {
@@ -618,7 +623,7 @@ impl App {
         } else {
             icon(STAR_OUTLINE, palette.foreground, 16.0)
         };
-        let toggle = Message::Mark(Event::Toggle(card.name.clone(), Flag::Favorite));
+        let toggle = favorite_message(card);
         let star = button(container(star).center(Fill))
             .width(ui::BUTTON_HEIGHT)
             .height(ui::BUTTON_HEIGHT)

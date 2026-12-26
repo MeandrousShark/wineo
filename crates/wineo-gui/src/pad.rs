@@ -477,6 +477,12 @@ impl Pads {
         !ports.is_empty()
     }
 
+    /// Stops a held direction from going on. It counts again from its next
+    /// push.
+    pub(crate) fn stop_repeat(&mut self) {
+        self.held = None;
+    }
+
     /// Stops any repeat, for when the pad gate closes or the switch goes
     /// off.
     pub(crate) fn release_all(&mut self) {
