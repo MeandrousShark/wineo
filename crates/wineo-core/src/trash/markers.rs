@@ -62,8 +62,14 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
         if !entry.file_type()?.is_file() || entry.file_type()?.is_symlink() {
             fail!("core-trash-marker-invalid", path);
         }
-        let marker: PendingMarker = toml::from_str(&fs::read_to_string(&path)?)
-            .say(|| text!("core-trash-marker-invalid", path))?;
+        let text = match fs::read_to_string(&path) {
+            Ok(text) => text,
+            // Its work finished since it was listed.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => continue,
+            Err(err) => return Err(err.into()),
+        };
+        let marker: PendingMarker =
+            toml::from_str(&text).say(|| text!("core-trash-marker-invalid", path))?;
         if marker.version != VERSION
             || marker.manifest.version != VERSION
             || !id_valid(&marker.manifest.id)
