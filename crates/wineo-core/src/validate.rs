@@ -2947,15 +2947,26 @@ fn clean_up_installer(paths: &Paths, name: &str) -> Result<()> {
     }
 }
 
+/// Refuses to clear what's left under `name` unless its environment is gone for
+/// certain, and not halfway into a trash that can't be read. Called under the
+/// lock `rm` takes.
+fn check_removed(paths: &Paths, name: &str) -> Result<()> {
+    if let Some(path) = trash::out_of_reach(paths) {
+        return Err(Error::Unsettled(text!("core-files-inspect", path).into()));
+    }
+    if !environment::is_absent(paths, name)? {
+        return Err(Error::EnvironmentExists(name.to_owned()));
+    }
+    Ok(())
+}
+
 /// Holds the lock `rm` would, so the name can't be reused halfway through.
 fn remove_state_dir(paths: &Paths, name: &str) -> Result<()> {
     if !name::is_valid(name) {
         return Err(Error::InvalidName(name.to_owned()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, name, &[])?;
-    if !environment::is_absent(paths, name)? {
-        return Err(Error::EnvironmentExists(name.to_owned()));
-    }
+    check_removed(paths, name)?;
     let runtime = Runtime::new(paths, name);
     let dir = runtime.dir();
     if let Some(path) = unread_state(dir) {
@@ -2975,9 +2986,7 @@ fn remove_stats_log(paths: &Paths, name: &str) -> Result<()> {
         return Err(Error::InvalidName(name.to_owned()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, name, &[])?;
-    if !environment::is_absent(paths, name)? {
-        return Err(Error::EnvironmentExists(name.to_owned()));
-    }
+    check_removed(paths, name)?;
     let path = paths.stats_log(name);
     files::remove_if_present(&path)
         .map(drop)
@@ -2989,9 +2998,7 @@ fn remove_desktop_entry(paths: &Paths, entry: &Entry) -> Result<()> {
         return Err(Error::InvalidName(entry.environment.clone()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, &entry.environment, &[])?;
-    if !environment::is_absent(paths, &entry.environment)? {
-        return Err(Error::EnvironmentExists(entry.environment.clone()));
-    }
+    check_removed(paths, &entry.environment)?;
     desktop::remove_entry(paths, entry)
 }
 

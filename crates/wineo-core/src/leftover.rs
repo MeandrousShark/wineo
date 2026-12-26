@@ -831,7 +831,8 @@ impl Search<'_> {
                 operation.as_ref().map(|operation| &operation.prefix),
                 run.as_ref().and_then(|run| run.prefix.as_ref()),
             ];
-            if prefixes.into_iter().flatten().any(|dir| cant_tell(dir)) {
+            for dir in prefixes.into_iter().flatten().filter(|dir| cant_tell(dir)) {
+                self.unreadable(dir);
                 self.unknown.insert(name.clone());
             }
             if let Some(operation) = operation {
