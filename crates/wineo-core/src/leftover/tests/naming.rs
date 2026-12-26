@@ -61,6 +61,40 @@ fn the_folders_name_is_kept_when_it_can_be() {
     assert!(name.len() <= 200 && name::is_valid(&name), "{name}");
 }
 
+/// The number it gets has to fit too.
+#[test]
+fn a_long_name_thats_taken_still_gets_another() {
+    for length in [190, 198, 199, 200] {
+        let f = Fixture::new();
+        let long = "x".repeat(length);
+        f.prefix(&long);
+        f.is_named(&long, &long, None, &[]);
+        for number in 2..12 {
+            let taken = f.named(&long).0;
+            f.native(&taken, "");
+            let (name, ..) = f.named(&long);
+            assert!(name.len() <= 200 && name::is_valid(&name), "{name}");
+            assert!(name.ends_with(&format!("x-{number}")), "{name}");
+        }
+    }
+}
+
+#[test]
+fn running_out_of_names_is_said() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    f.native("old-game", "");
+    for number in 2..1000 {
+        f.native(&format!("old-game-{number}"), "");
+    }
+    f.is_named("old-game", "old-game-1000", None, &[]);
+    f.native("old-game-1000", "");
+    let said = choose(&f.paths, &f.dir("old-game"))
+        .unwrap_err()
+        .to_string();
+    assert!(said.starts_with("no name is free for"), "{said}");
+}
+
 fn file(path: PathBuf) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     fs::write(path, "").unwrap();

@@ -21,10 +21,14 @@ use crate::snapshot;
 use crate::text::{Say, text};
 use crate::trash;
 
-use super::Place;
+use super::{Place, shown};
 
 /// Longer ones leave too little of a file name for what's put around them.
 const LONGEST: usize = 200;
+
+/// The highest number that's put after a name. So many taken ones say that
+/// something else is wrong.
+const MOST: u32 = 1000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Naming {
@@ -75,10 +79,15 @@ pub(super) fn choose(paths: &Paths, path: &Path) -> Result<Naming> {
             name
         }
     };
+    let numbered = |number| {
+        let end = format!("-{number}");
+        let start = base.floor_char_boundary(LONGEST - end.len());
+        format!("{}{end}", &base[..start])
+    };
     let name = std::iter::once(base.clone())
-        .chain((2_u32..).map(|number| format!("{base}-{number}")))
+        .chain((2..=MOST).map(numbered))
         .find(|name| taken.is_free(name) && has_no_snapshots(&paths.snapshot_root(path, name)))
-        .expect("there's always another number");
+        .say(|| text!("core-leftover-no-name", path = shown(path)))?;
     Ok(Naming {
         name,
         snapshots: None,
@@ -147,7 +156,7 @@ fn snapshot_folders(path: &Path) -> Result<Vec<(String, PathBuf)>> {
     }
     let entries = fs::read_dir(&dir)
         .and_then(Iterator::collect::<io::Result<Vec<_>>>)
-        .say(|| text!("core-files-read", path = dir))?;
+        .say(|| text!("core-files-read", path = shown(&dir)))?;
     let mut folders: Vec<_> = entries
         .into_iter()
         .filter_map(|entry| Some((entry.file_name().into_string().ok()?, entry.path())))
