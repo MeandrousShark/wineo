@@ -472,7 +472,7 @@ fi
 # rm is left out, since only the cleanup uses it, and so is macOS's rename,
 # which the races above cover.
 mkdir "$tmp/stubs" "$tmp/calls" "$tmp/broken"
-tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat base64 awk wc)
+tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat touch base64 awk wc)
 if [[ $system != Darwin ]]; then tools+=(mv); fi
 for tool in "${tools[@]}"; do
     {
