@@ -187,6 +187,13 @@ fn a_choice_that_comes_too_late_does_nothing() {
     window.send(Message::PadChose(Cover::Actions, None));
     assert!(window.app.action_menu.is_some());
 
+    // The window lost its focus with the choice on its way.
+    focus_shut(&mut window.app);
+    let hide = Some(Id::new("action-menu-hide"));
+    window.send(Message::PadChose(Cover::Actions, hide));
+    assert!(window.app.action_menu.is_some());
+    assert!(!window.app.panel_card().unwrap().hidden);
+
     let confirm = Some(Id::new(panel::HOOK_CONFIRM_ID));
     window.send(Message::PadChose(Cover::Question, confirm));
     assert!(window.app.panel_note.is_none());
