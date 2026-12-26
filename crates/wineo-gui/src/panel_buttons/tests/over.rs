@@ -199,7 +199,7 @@ fn a_choice_that_comes_too_late_does_nothing() {
     assert!(window.app.panel_note.is_none());
 }
 
-fn after_hook(app: &mut App) {
+pub(super) fn after_hook(app: &mut App) {
     edit(app, |card| {
         card.busy = true;
         card.busy_holder = Some(CoreOperation::Hook(Phase::After));
@@ -268,4 +268,136 @@ fn what_the_controller_didnt_open_ignores_it() {
         assert!(!window.app.library_overlay_open());
         assert!(window.app.on_panel.is_none() && window.app.panel_open);
     }
+}
+
+/// The runtime has every scrollable say where it is at each redraw.
+fn redraw(window: &mut Window) {
+    let event = iced::Event::Window(iced::window::Event::RedrawRequested(Instant::now()));
+    for message in window.laid(|laid| laid.event(&event)) {
+        if matches!(message, Message::LogScrolled(_)) {
+            window.send(message);
+        }
+    }
+}
+
+#[test]
+fn a_log_scrolled_up_stays_there_and_follows_again_at_the_bottom() {
+    let fixing: super::Change = |app| {
+        let scope = Scope::Environment("alpha".into());
+        app.change = Some(checkup::Change::for_test(scope, true));
+    };
+    for (change, spot) in [
+        (running as super::Change, Spot::Log),
+        (fixing, Spot::CheckLog),
+    ] {
+        let mut window = window();
+        change(&mut window.app);
+        window.go(spot);
+        window.confirm();
+        let generation = window.app.log_generation;
+        let line = |window: &mut Window, lines: usize| {
+            window.send(Message::LogChunk(generation, "A line\n".repeat(lines)));
+        };
+        line(&mut window, 400);
+        redraw(&mut window);
+        let bottom = log_offset(&mut window);
+        assert!(bottom > 0.0, "{spot:?}: it follows");
+        // The next line comes before the window is drawn again.
+        window.right_stick(Axis::Y, 1.0);
+        window.right_stick(Axis::Y, 1.0);
+        line(&mut window, 1);
+        let up = log_offset(&mut window);
+        assert_eq!(up, bottom - 2.0 * LOG_STEP, "{spot:?}");
+        redraw(&mut window);
+        line(&mut window, 5);
+        assert_eq!(log_offset(&mut window), up, "{spot:?}");
+        // Down again, past the end.
+        for _ in 0..4 {
+            window.push();
+        }
+        let end = log_offset(&mut window);
+        assert!(end >= bottom, "{spot:?}");
+        line(&mut window, 5);
+        redraw(&mut window);
+        assert!(log_offset(&mut window) > end, "{spot:?}: it follows again");
+    }
+}
+
+/// The question waits under the prompt to close the window, which only takes
+/// a keyboard or a mouse.
+#[test]
+fn a_question_under_another_ignores_the_controller() {
+    let mut window = window();
+    after_hook(&mut window.app);
+    window.go(Spot::Stop);
+    window.confirm();
+    assert_eq!(window.app.cover(), Some(Cover::Question));
+    window.app.close_prompt = true;
+    let before = window.focused();
+    window.tap(Raw::DPadRight);
+    assert_eq!(window.focused(), before);
+    let confirm = Some(Id::new(panel::HOOK_CONFIRM_ID));
+    window.send(Message::PadChose(Cover::Question, confirm.clone()));
+    assert!(window.app.hook_stop_confirm.is_some() && window.app.panel_note.is_none());
+    window.app.close_prompt = false;
+    window.send(Message::PadChose(Cover::Question, confirm));
+    assert!(window.app.hook_stop_confirm.is_none());
+}
+
+/// A menu for another game, opened with the mouse, isn't this panel's.
+#[test]
+fn another_games_menu_ignores_the_controller() {
+    let mut window = window();
+    window.go(Spot::Actions);
+    window.send(Message::Context("beta".into()));
+    assert_eq!(window.app.action_menu.as_deref(), Some("beta"));
+    assert!(window.app.on_panel.is_some());
+    window.push();
+    assert_eq!(window.focused(), []);
+    let hide = Some(Id::new("action-menu-hide"));
+    window.send(Message::PadChose(Cover::Actions, hide));
+    assert!(window.app.cards.iter().all(|card| !card.hidden));
+    assert!(window.app.action_menu.is_some());
+}
+
+/// The page came from elsewhere, so the highlight has no button to go back
+/// to.
+#[test]
+fn a_page_opening_before_the_highlight_lands_ends_it() {
+    let mut window = window();
+    let pushed = PadEvent::RightStick(PAD, Axis::Y, -1.0);
+    let entering = window.app.update(Message::Pad(pushed));
+    window.send(Message::OpenSettings);
+    assert!(window.app.on_panel.is_none());
+    window.run(entering);
+    window.tap(Raw::East);
+    assert!(window.app.settings.is_none() && window.app.panel_open);
+    assert!(window.app.on_panel.is_none());
+}
+
+/// Left and entered again before the first answer came, which said that no
+/// text field had focus. By now one has.
+#[test]
+fn an_answer_for_an_earlier_push_lands_nothing() {
+    let mut window = window();
+    let push = || Message::Pad(PadEvent::RightStick(PAD, Axis::Y, -1.0));
+    let _ = window.app.update(push());
+    let first = window.app.panel_turns;
+    window.tap(Raw::East);
+    window.pad(PadEvent::RightStick(PAD, Axis::Y, 0.0));
+    let _ = window.app.update(push());
+    window.send(Message::PadPanel(first, false));
+    assert!(window.app.on_panel.as_ref().unwrap().entering);
+    assert_eq!(window.at(), None);
+    window.send(Message::PadPanel(window.app.panel_turns, true));
+    assert!(window.app.on_panel.is_none());
+
+    // Nor does a press that was for another button.
+    window.push();
+    window.go(Spot::Art);
+    let turn = window.app.on_panel.as_ref().unwrap().turn;
+    window.go(Spot::Settings);
+    let press = Message::PanelPress(turn, crate::panel_buttons::Presser::Pad, true);
+    window.send(press);
+    assert!(!window.app.library_overlay_open());
 }

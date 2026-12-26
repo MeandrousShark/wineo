@@ -22,6 +22,9 @@ use crate::panel::PanelError;
 
 mod asking;
 mod over;
+mod returns;
+mod seen;
+mod walk;
 
 const PAD: PadId = PadId::Gilrs(0);
 
@@ -31,6 +34,9 @@ pub(crate) struct Window {
     _home: tempfile::TempDir,
     pub(crate) app: App,
     tree: Option<Tree>,
+    /// Answers to what the app asked the widgets, held back for a test that
+    /// says when they come.
+    waiting: Option<std::collections::VecDeque<Message>>,
 }
 
 /// Alpha's panel open and still, with the pad on the library.
@@ -38,10 +44,13 @@ pub(crate) fn window() -> Window {
     let (home, mut app) = ready();
     let _ = app.update(Message::OpenCard("alpha".into()));
     app.panel_motion.snap(true);
+    // Laying out takes long enough for a press to time out.
+    app.pad_clock = Some(Instant::now());
     Window {
         _home: home,
         app,
         tree: None,
+        waiting: None,
     }
 }
 
@@ -61,64 +70,48 @@ impl Window {
     /// app asked them. What other threads send is dropped.
     pub(crate) fn run(&mut self, task: Task<Message>) {
         // Laying the window out is slow, and most updates ask it nothing.
-        if task.units() == 0 {
+        if task.units() == 0 && self.app.highlighted().is_none() {
             return;
         }
-        for message in self.laid(|laid| drive_in(laid, task)) {
+        let ringed = self.app.highlighted();
+        let answers = self.laid(|laid| {
+            let answers = drive_in(laid, task);
+            if let Some(spot) = ringed {
+                assert_eq!(all_focused(laid), [], "beside {spot:?}");
+            }
+            answers
+        });
+        for message in answers {
             if matches!(
                 message,
                 Message::PadKey(..)
                     | Message::PadTextFocus(..)
-                    | Message::PadPanel(_)
+                    | Message::PadPanel(..)
+                    | Message::PanelPlace(..)
+                    | Message::PanelPress(..)
+                    | Message::LogStepped(_)
                     | Message::KeyWithFocus(..)
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
                     | Message::PadChose(..)
             ) {
-                self.send(message);
+                match &mut self.waiting {
+                    Some(waiting) => waiting.push_back(message),
+                    None => self.send(message),
+                }
             }
         }
     }
 
+    /// Only the highlight has a ring while there is one, which `run` checks.
     pub(crate) fn send(&mut self, message: Message) {
         let task = self.app.update(message);
         self.run(task);
-        self.one_ring();
     }
 
     /// What has iced's keyboard focus.
     pub(crate) fn focused(&mut self) -> Vec<Id> {
-        struct Focused(Arc<Mutex<Vec<Id>>>);
-
-        impl iced::advanced::widget::Operation for Focused {
-            fn traverse(
-                &mut self,
-                operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
-            ) {
-                operate(self);
-            }
-
-            fn focusable(
-                &mut self,
-                id: Option<&Id>,
-                _bounds: Rectangle,
-                state: &mut dyn focusable::Focusable,
-            ) {
-                if state.is_focused() {
-                    self.0.lock().unwrap().extend(id.cloned());
-                }
-            }
-        }
-
-        let found = Arc::new(Mutex::new(Vec::new()));
-        self.laid(|laid| laid.run_everywhere(Box::new(Focused(found.clone()))));
-        std::mem::take(&mut *found.lock().unwrap())
-    }
-
-    fn one_ring(&mut self) {
-        if let Some(spot) = self.app.highlighted() {
-            assert_eq!(self.focused(), [], "beside {spot:?}");
-        }
+        self.laid(all_focused)
     }
 
     fn pad(&mut self, event: PadEvent) {
@@ -144,16 +137,41 @@ impl Window {
         self.tap(Raw::South);
     }
 
-    /// A key as the window hears it: the widgets first, then the app with
-    /// whether one took it.
+    /// A key as the window hears it: the widgets first, the menus over them
+    /// before the rest, then the app with whether one took it.
     pub(crate) fn key_with(&mut self, key: Key, modifiers: Modifiers) {
-        let (messages, status) =
-            self.laid(|laid| crate::focus_button::press_key(laid, key.clone(), modifiers));
-        for message in messages {
+        for message in self.key_messages(&key, modifiers) {
             self.send(message);
         }
-        self.send(Message::Pressed);
-        self.send(Message::Key(key, modifiers, status));
+    }
+
+    fn key_messages(&mut self, key: &Key, modifiers: Modifiers) -> Vec<Message> {
+        use iced::event::Status;
+        use iced::keyboard::key::{NativeCode, Physical};
+        let event = iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: key.clone(),
+            modified_key: key.clone(),
+            physical_key: Physical::Unidentified(NativeCode::Unidentified),
+            location: iced::keyboard::Location::Standard,
+            modifiers,
+            text: None,
+            repeat: false,
+        });
+        let nowhere = mouse::Cursor::Unavailable;
+        let (mut messages, status) = self.laid(|laid| {
+            let (mut messages, status) = laid.overlay_event_with_status(&event, nowhere);
+            if status == Status::Captured {
+                return (messages, status);
+            }
+            let (rest, status) = laid.event_with_status(&event, nowhere);
+            messages.extend(rest);
+            (messages, status)
+        });
+        messages.extend([
+            Message::Pressed,
+            Message::Key(key.clone(), modifiers, status),
+        ]);
+        messages
     }
 
     pub(crate) fn key(&mut self, key: Named) {
@@ -162,14 +180,43 @@ impl Window {
 
     /// A click on the control `id`.
     pub(crate) fn click(&mut self, id: Id) {
-        // The pointer gets there first.
+        let found = self.laid(|laid| found(laid, id)).expect("on screen");
+        self.click_at(found.bounds.center());
+    }
+
+    /// A click as the window hears it: the pointer gets there, then the
+    /// button goes down and up.
+    fn click_at(&mut self, at: Point) {
+        for event in [
+            mouse::Event::CursorMoved { position: at },
+            mouse::Event::ButtonPressed(mouse::Button::Left),
+            mouse::Event::ButtonReleased(mouse::Button::Left),
+        ] {
+            for message in self.pointer_messages(&iced::Event::Mouse(event), at) {
+                self.send(message);
+            }
+        }
+    }
+
+    /// What the pointer's `event` at `at` sends: the widgets first, the
+    /// menus over them before the rest, then the app's own listeners.
+    fn pointer_messages(&mut self, event: &iced::Event, at: Point) -> Vec<Message> {
+        let cursor = mouse::Cursor::Available(at);
+        let mut messages = self.laid(|laid| {
+            let (mut messages, status) = laid.overlay_event_with_status(event, cursor);
+            if status == iced::event::Status::Ignored {
+                messages.extend(laid.event_at(event, cursor));
+            }
+            messages
+        });
+        messages.retain(|message| !matches!(message, Message::MenuAnchor(_)));
         if self.app.pointer_listened() {
-            self.send(Message::PointerMoved);
+            messages.extend(crate::pointer_used(event));
         }
-        let bounds = self.laid(|laid| bounds(laid, id)).expect("on screen");
-        for message in self.laid(|laid| click(laid, bounds)) {
-            self.send(message);
+        if self.app.on_panel.is_some() {
+            messages.extend(crate::pointer_clicked(event));
         }
+        messages
     }
 
     pub(crate) fn at(&self) -> Option<Spot> {
@@ -181,8 +228,10 @@ impl Window {
         if self.app.on_panel.is_none() {
             self.push();
         }
-        let _ = self.app.highlight(Some(spot));
-        let _ = self.app.sync_panel_buttons();
+        let task = self.app.highlight(Some(spot));
+        self.run(task);
+        let task = self.app.sync_panel_buttons();
+        self.run(task);
         assert_eq!(self.at(), Some(spot), "{spot:?} isn't there");
     }
 
@@ -208,6 +257,35 @@ impl Window {
     }
 }
 
+/// What has iced's keyboard focus, in the menus too.
+fn all_focused(laid: &mut Laid<'_, Message>) -> Vec<Id> {
+    struct Focused(Arc<Mutex<Vec<Id>>>);
+
+    impl iced::advanced::widget::Operation for Focused {
+        fn traverse(
+            &mut self,
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation),
+        ) {
+            operate(self);
+        }
+
+        fn focusable(
+            &mut self,
+            id: Option<&Id>,
+            _bounds: Rectangle,
+            state: &mut dyn focusable::Focusable,
+        ) {
+            if state.is_focused() {
+                self.0.lock().unwrap().extend(id.cloned());
+            }
+        }
+    }
+
+    let found = Arc::new(Mutex::new(Vec::new()));
+    laid.run_everywhere(Box::new(Focused(found.clone())));
+    std::mem::take(&mut *found.lock().unwrap())
+}
+
 fn click(laid: &mut Laid<'_, Message>, bounds: Rectangle) -> Vec<Message> {
     let cursor = mouse::Cursor::Available(Point::new(bounds.center_x(), bounds.center_y()));
     let left = mouse::Button::Left;
@@ -231,6 +309,17 @@ pub(crate) fn bounds(laid: &mut Laid<'_, Message>, id: Id) -> Option<Rectangle> 
     laid.run(Box::new(iced::advanced::widget::operation::map(
         crate::library_menu::bounds_of(id),
         move |bounds| *sink.lock().unwrap() = bounds,
+    )));
+    *found.lock().unwrap()
+}
+
+/// The control `id`, where scrolling has it.
+fn found(laid: &mut Laid<'_, Message>, id: Id) -> Option<crate::library_menu::Found> {
+    let found = Arc::new(Mutex::new(None));
+    let sink = found.clone();
+    laid.run(Box::new(iced::advanced::widget::operation::map(
+        crate::library_menu::seek(id, Some),
+        move |place| *sink.lock().unwrap() = place,
     )));
     *found.lock().unwrap()
 }
@@ -1208,24 +1297,35 @@ fn the_bar_says_press_and_library_and_the_untrue_badges_hide() {
     assert!(window.words().contains(&"Back".to_owned()));
 }
 
-/// With the swap on, the badge on the highlighted button names the one that
-/// presses it, and pressing that one does.
+/// With the swap on, the badge drawn on the highlighted button is of the one
+/// that presses it, and pressing that one does.
 #[test]
 fn the_badge_names_the_button_that_presses_with_the_swap_on() {
-    for (swap, printed, raw) in [
-        (false, PadButton::A, Raw::East),
-        (true, PadButton::B, Raw::South),
-    ] {
+    let on_settings = |swap| {
         let mut window = window();
         window.app.input.nintendo_swap_ab = swap;
         let pro = crate::app_pad::tests::switch_pro();
         window.pad(PadEvent::Connected(PAD, pro));
         window.go(Spot::Settings);
-        assert_eq!(
-            window.app.pad_button(PadAction::Confirm),
-            Some((crate::pad::Style::Nintendo, printed)),
-            "swap {swap}"
-        );
+        window
+    };
+    let drawn = |window: &Window| {
+        let panel = window.app.panel(window.app.panel_card().unwrap());
+        lay_out(panel, Size::new(420.0, 1200.0)).draw_at(mouse::Cursor::Unavailable)
+    };
+    // The same panel with that button bound to Confirm and nothing swapped.
+    let badge_of = |button| {
+        let mut window = on_settings(false);
+        window.app.input.buttons.insert(PadAction::Confirm, button);
+        drawn(&window)
+    };
+    assert!(badge_of(PadButton::A) != badge_of(PadButton::B));
+    for (swap, printed, raw) in [
+        (false, PadButton::A, Raw::East),
+        (true, PadButton::B, Raw::South),
+    ] {
+        let mut window = on_settings(swap);
+        assert!(drawn(&window) == badge_of(printed), "swap {swap}");
         window.tap(raw);
         assert!(window.app.settings.is_some(), "swap {swap}");
     }

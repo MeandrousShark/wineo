@@ -163,12 +163,39 @@ pub(crate) struct OnPanel {
     /// Whether a text field has focus is being asked, before anything is
     /// highlighted.
     entering: bool,
+    /// Counts what's highlighted, so a late answer about one highlight never
+    /// acts on the next.
+    turn: u64,
+    /// Where the highlighted button was in what the panel scrolls, by the
+    /// last look.
+    place: Option<(f32, f32)>,
     /// A page, a menu, or the log is over the buttons. The highlight waits
     /// under it and comes back with them.
     covered: bool,
+    /// The pointer is what closes what's over the buttons, if it closes now.
+    clicking: Option<Click>,
     /// The highlighted button was pressed and asks for a second press, until
     /// then.
     sure: Option<(Asks, Instant)>,
+}
+
+/// A click on what's over the panel's buttons, for as long as it can still
+/// be what closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Click {
+    /// The button is down. A click acts as it comes up, and the app hears of
+    /// that after what it did.
+    Down,
+    /// What it clicked saves first and closes after.
+    Saving,
+}
+
+/// What pressed a highlighted button.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Presser {
+    /// A controller, which Stop and Cancel ask twice.
+    Pad,
+    Key,
 }
 
 /// The one of `buttons` that a push lands on after `from` went: the nearest
@@ -338,15 +365,23 @@ impl App {
         self.on_panel.is_some() && !self.library_overlay_open()
     }
 
+    /// A direction held through the end would go on to move the library, so
+    /// it takes a new push there.
     pub(crate) fn leave_panel_buttons(&mut self) {
-        self.on_panel = None;
+        if self.on_panel.take().is_some() {
+            self.pads.stop_repeat();
+        }
     }
 
     /// Gives a button its keyboard focus back after what it opened, unless
     /// the controller's highlight returns there instead, since two buttons
     /// would then have a ring.
     pub(crate) fn refocus(&self, id: &'static str) -> Task<Message> {
-        if self.on_panel.is_some() {
+        if self
+            .on_panel
+            .as_ref()
+            .is_some_and(|state| state.clicking.is_none())
+        {
             Task::none()
         } else {
             iced::widget::operation::focus(Id::new(id))
@@ -364,22 +399,38 @@ impl App {
         let Some(card) = self.panel_card() else {
             return Task::none();
         };
+        let name = card.name.clone();
+        let turn = self.next_turn();
         self.on_panel = Some(OnPanel {
-            name: card.name.clone(),
+            name,
             at: None,
             last: None,
             entering: true,
+            turn,
+            place: None,
             covered: false,
+            clicking: None,
             sure: None,
         });
         // Held, the stick would go on from the button it's about to land on.
         self.pads.stop_repeat();
-        iced::advanced::widget::operate(TextFocus::default()).map(Message::PadPanel)
+        iced::advanced::widget::operate(TextFocus::default())
+            .map(move |focused| Message::PadPanel(turn, focused))
     }
 
-    /// Whether a text field has focus, for `enter_panel_buttons`.
-    pub(crate) fn panel_entered(&mut self, text_focused: bool) -> Task<Message> {
-        if !self.on_panel.as_ref().is_some_and(|state| state.entering) {
+    fn next_turn(&mut self) -> u64 {
+        self.panel_turns = self.panel_turns.wrapping_add(1);
+        self.panel_turns
+    }
+
+    /// Whether a text field has focus, for the `enter_panel_buttons` of that
+    /// turn.
+    pub(crate) fn panel_entered(&mut self, turn: u64, text_focused: bool) -> Task<Message> {
+        if !self
+            .on_panel
+            .as_ref()
+            .is_some_and(|state| state.entering && state.turn == turn)
+        {
             return Task::none();
         }
         if text_focused {
@@ -401,22 +452,59 @@ impl App {
     }
 
     fn highlight(&mut self, spot: Option<Spot>) -> Task<Message> {
+        let turn = self.next_turn();
         let Some(state) = &mut self.on_panel else {
             return Task::none();
         };
         state.at = spot;
+        state.turn = turn;
+        state.place = None;
         state.sure = None;
-        let Some(spot) = spot else {
+        if spot.is_some() {
+            state.last = spot;
+        }
+        self.reveal_highlighted()
+    }
+
+    fn reveal_highlighted(&self) -> Task<Message> {
+        self.highlighted_id().map_or_else(Task::none, |id| {
+            iced::advanced::widget::operate(crate::library_menu::reveal_control(
+                panel::PANEL_SCROLL_ID,
+                id,
+                REVEAL_ROOM,
+            ))
+            .discard()
+        })
+    }
+
+    fn highlighted_id(&self) -> Option<Id> {
+        let at = self.highlighted()?;
+        Some(at.id(&self.on_panel.as_ref()?.name))
+    }
+
+    /// Asks where the highlighted button is, and hears back only when that's
+    /// not where it was: a row above it came or went, or the window changed.
+    fn watch_highlighted(&self) -> Task<Message> {
+        let (Some(id), Some(state)) = (self.highlighted_id(), &self.on_panel) else {
             return Task::none();
         };
-        state.last = Some(spot);
-        let id = spot.id(&state.name);
-        iced::advanced::widget::operate(crate::library_menu::reveal_control(
-            panel::PANEL_SCROLL_ID,
-            id,
-            REVEAL_ROOM,
-        ))
-        .discard()
+        let (turn, was) = (state.turn, state.place);
+        iced::advanced::widget::operate(crate::library_menu::seek(id, move |found| {
+            let place = found?.place();
+            let same = was
+                .is_some_and(|was| (was.0 - place.0).abs() < 0.5 && (was.1 - place.1).abs() < 0.5);
+            (!same).then_some(place)
+        }))
+        .map(move |place| Message::PanelPlace(turn, place))
+    }
+
+    /// The answer to `watch_highlighted`.
+    pub(crate) fn highlight_placed(&mut self, turn: u64, place: (f32, f32)) -> Task<Message> {
+        let Some(state) = self.on_panel.as_mut().filter(|state| state.turn == turn) else {
+            return Task::none();
+        };
+        state.place = Some(place);
+        self.reveal_highlighted()
     }
 
     fn move_highlight(&mut self, direction: Direction) -> Task<Message> {
@@ -459,6 +547,35 @@ impl App {
 
     pub(crate) fn sure_until(&self) -> Option<Instant> {
         self.on_panel.as_ref()?.sure.map(|(_, until)| until)
+    }
+
+    /// A press on the highlighted button, once it's known to be in view.
+    fn press_seen(&self, by: Presser) -> Task<Message> {
+        let (Some(id), Some(state)) = (self.highlighted_id(), &self.on_panel) else {
+            return Task::none();
+        };
+        let turn = state.turn;
+        iced::advanced::widget::operate(crate::library_menu::seek(id, |found| {
+            Some(found.is_some_and(|found| found.in_view()))
+        }))
+        .map(move |in_view| Message::PanelPress(turn, by, in_view))
+    }
+
+    /// The answer to `press_seen`. The wheel can scroll the button away, and
+    /// a press on what nobody sees only brings it back.
+    pub(crate) fn panel_pressed(&mut self, turn: u64, by: Presser, in_view: bool) -> Task<Message> {
+        if !self
+            .on_panel
+            .as_ref()
+            .is_some_and(|state| state.turn == turn)
+        {
+            return Task::none();
+        }
+        match by {
+            _ if !in_view => self.reveal_highlighted(),
+            Presser::Pad => self.confirm_highlighted(),
+            Presser::Key => self.press_highlighted(),
+        }
     }
 
     /// The controller's confirm on the highlighted button.
@@ -611,7 +728,7 @@ impl App {
             }
         };
         match action? {
-            PadAction::Confirm => Some(self.confirm_highlighted()),
+            PadAction::Confirm => Some(self.press_seen(Presser::Pad)),
             PadAction::Back | PadAction::Panel => {
                 self.leave_panel_buttons();
                 Some(Task::none())
@@ -632,6 +749,10 @@ impl App {
     /// A key while on the panel's buttons. Enter and Space press the
     /// highlighted one, Tab goes on from it, and any other leaves them and
     /// does what it does. None lets the key through.
+    ///
+    /// A widget's own press comes before its key does, so the Enter that
+    /// closed a page arrives here once the highlight is back. It pressed
+    /// what it was for.
     pub(crate) fn panel_key(
         &mut self,
         message: &Message,
@@ -648,6 +769,7 @@ impl App {
             {
                 (key, *modifiers)
             }
+            Message::Key(key, ..) if !mouse_back && presses(key) => return None,
             Message::Key(..) => {
                 self.leave_panel_buttons();
                 return None;
@@ -660,7 +782,7 @@ impl App {
         if presses(key) {
             // Its repeats would go on to whatever this opens.
             self.flow_held_key = Some(key.clone());
-            return Some(self.press_highlighted());
+            return Some(self.press_seen(Presser::Key));
         }
         if *key == Key::Named(Named::Tab) && !crate::modifiers::primary(modifiers) {
             return Some(self.tab_from_highlighted(modifiers));
@@ -670,18 +792,16 @@ impl App {
     }
 
     fn tab_from_highlighted(&mut self, modifiers: Modifiers) -> Task<Message> {
-        let Some(at) = self.highlighted() else {
+        let Some(id) = self.highlighted_id() else {
             return Task::none();
         };
-        let Some(state) = self.on_panel.take() else {
-            return Task::none();
-        };
+        self.leave_panel_buttons();
         let walk = if modifiers.shift() {
             iced::widget::operation::focus_previous()
         } else {
             iced::widget::operation::focus_next()
         };
-        iced::widget::operation::focus(at.id(&state.name)).chain(walk)
+        iced::widget::operation::focus(id).chain(walk)
     }
 
     /// The pointer moved or pressed. Over a page or menu the buttons aren't
@@ -690,6 +810,26 @@ impl App {
         if self.on_panel_buttons() {
             self.leave_panel_buttons();
         }
+    }
+
+    /// The pointer's button went down or came up.
+    pub(crate) fn pointer_clicks(&mut self, down: bool) {
+        let saving = self.cover_working();
+        if let Some(state) = &mut self.on_panel {
+            state.clicking = match state.clicking {
+                _ if down => Some(Click::Down),
+                Some(Click::Down) if saving => Some(Click::Saving),
+                _ => None,
+            };
+        }
+    }
+
+    /// What's over the panel's buttons is busy with something it closes
+    /// after.
+    fn cover_working(&self) -> bool {
+        self.notes_saving()
+            || self.settings.as_ref().is_some_and(|page| page.saving)
+            || self.flow.as_ref().is_some_and(crate::flow::Page::busy)
     }
 
     /// Keeps the highlight true to the panel after every update: over with
@@ -706,7 +846,8 @@ impl App {
                 .panel_card()
                 .is_some_and(|card| card.name == state.name);
         let covered = self.library_overlay_open();
-        if !here || (covered && state.entering) {
+        let clicked_shut = state.clicking.is_some() && state.covered && !covered;
+        if !here || clicked_shut || (covered && state.entering) {
             self.leave_panel_buttons();
             return Task::none();
         }
@@ -718,10 +859,14 @@ impl App {
         let sure = state.sure.filter(|(asks, until)| {
             !gone && now < *until && state.at.and_then(|at| self.asks(at)) == Some(*asks)
         });
+        let working = self.cover_working();
         let Some(state) = &mut self.on_panel else {
             return Task::none();
         };
         state.sure = sure;
+        if !covered || (state.clicking == Some(Click::Saving) && !working) {
+            state.clicking = None;
+        }
         let was = std::mem::replace(&mut state.covered, covered);
         let uncovered = was && !covered;
         if gone {
@@ -735,7 +880,7 @@ impl App {
         if uncovered {
             return unfocus().chain(self.highlight(at));
         }
-        Task::none()
+        self.watch_highlighted()
     }
 }
 

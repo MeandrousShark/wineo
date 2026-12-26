@@ -7,7 +7,7 @@ pub(crate) mod epic_update;
 mod frame;
 mod gog;
 mod gog_install;
-mod gog_update;
+pub(crate) mod gog_update;
 mod heroic;
 mod import_grid;
 pub(crate) mod new;
