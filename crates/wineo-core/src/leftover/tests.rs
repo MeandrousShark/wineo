@@ -211,7 +211,6 @@ fn a_whole_path_counts_by_where_it_leads() {
     // The same names somewhere else.
     let other = f.root.join("other/prefixes/old-game");
     fs::create_dir_all(&other).unwrap();
-    fs::create_dir_all(f.root.join("$HOMES/old-game")).unwrap();
     let other = other.display().to_string();
     for text in [
         full.clone(),
@@ -245,6 +244,28 @@ fn a_whole_path_counts_by_where_it_leads() {
         says(&f, &text);
         assert_eq!(f.found(), ["old-game"], "{text}");
     }
+}
+
+/// A folder that only looks like where the text leads must not stop the
+/// search for a name.
+#[test]
+fn a_path_from_somewhere_unknown_counts_by_its_name() {
+    let f = Fixture::at(Some("usb"));
+    let old = f.prefix("old-game");
+    fs::create_dir_all(f.root.join("S/old-game")).unwrap();
+    says(&f, "$HOMES/old-game");
+    assert_eq!(f.found(), Vec::<String>::new());
+    // Only some values are relative to a portable folder.
+    fs::create_dir_all(f.root.join("usb/x/old-game")).unwrap();
+    says(&f, "x/old-game");
+    assert_eq!(f.found(), Vec::<String>::new());
+    f.native("game", "[targets.game]\nexe = 'x/old-game'\n");
+    assert_eq!(f.found(), ["old-game"]);
+    // The global config's folders are.
+    symlink(&old, f.root.join("usb/link")).unwrap();
+    let text = "[defaults]\ngames_root = 'link/drive_c'\n";
+    fs::write(f.paths.global_config(), text).unwrap();
+    assert_eq!(f.found(), Vec::<String>::new());
 }
 
 #[test]
@@ -287,6 +308,7 @@ fn a_name_anywhere_in_other_text_counts() {
         "WINEPREFIX=~/x/old-game wine x.exe",
         "file:///home/x/old%2Dgame/y",
         "https://x.example/?a=%6Fld-game",
+        "https://x.example/?a=%4Fld-game",
         "ls old\\-game",
         "ls \"old\"-'game'",
         "ls 'x'\"/old-game\"",
@@ -353,10 +375,18 @@ fn a_name_with_more_than_letters_is_found_as_a_shell_writes_it() {
                 "ls \"bob's game\"",
                 "ls 'bob'\"'\"'s game'",
                 "echo it's; ls bob\\'s\\ game",
+                "x\\bob's game",
             ],
         ),
         ("(old) game", &["ls '(old) game'", "ls \\(old\\)\\ game"]),
-        ("game (1)", &["ls 'game (1)'x", "ls game\\ \\(1\\)/x"]),
+        (
+            "game (1)",
+            &[
+                "ls 'game (1)'x",
+                "ls game\\ \\(1\\)/x",
+                "ls game\\ \\(1\\)x",
+            ],
+        ),
         ("v1. game", &["ls 'v1. game'"]),
         ("end.", &["ls end.", "ls end./x"]),
         ("\u{e9}t\u{e9}", &["ls \u{c9}T\u{c9}", "ls %C3%A9t%c3%a9"]),
@@ -375,6 +405,9 @@ fn a_name_with_more_than_letters_is_found_as_a_shell_writes_it() {
             "ls bob",
             "ls gamer (1)",
             "ls (old) games",
+            "ls old) game",
+            "ls '(old) game.bak'",
+            "ls 'old game.bak'",
         ] {
             says(&f, text);
             assert_eq!(f.found().len(), 2, "{name}: {text}");
@@ -593,6 +626,12 @@ fn a_file_beside_the_configs_blocks_only_what_it_names() {
         assert_eq!(f.found(), ["other"], "{name}");
         fs::remove_file(dir.join(name)).unwrap();
     }
+    // Another of its paths, by where that leads.
+    let inside = link.join("drive_c").display().to_string();
+    let text = format!("kind = 'native'\n[env]\nX = '{inside}'\n");
+    fs::write(dir.join("game.toml.bak"), text).unwrap();
+    assert_eq!(f.found(), ["other"]);
+    fs::remove_file(dir.join("game.toml.bak")).unwrap();
     // One that names nothing is no matter, however broken.
     fs::write(dir.join("not valid.toml"), "kind = [\n").unwrap();
     assert_eq!(f.found(), ["old-game", "other"]);
@@ -652,6 +691,27 @@ fn a_gog_folder_a_trash_entry_would_claim_again_counts() {
     let text = format!("gog_folders = ['{}']\n{text}", folder.display());
     fs::write(manifest, text).unwrap();
     assert_eq!(f.found(), Vec::<String>::new());
+
+    let f = Fixture::at(Some("usb"));
+    f.prefix("old-game");
+    f.native("game", "");
+    let entry = trash::remove(&f.paths, "game", false).unwrap();
+    let manifest = f.paths.trash_dir().join(entry.id).join("manifest.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    let text = format!("gog_folders = ['prefixes/old-game/drive_c/x']\n{text}");
+    fs::write(manifest, text).unwrap();
+    assert_eq!(f.found(), Vec::<String>::new());
+}
+
+#[test]
+fn a_trash_entrys_own_name_is_no_use_of_a_prefix() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let used = f.root.join("elsewhere");
+    make_prefix(&used);
+    f.wine("old-game", &used);
+    trash::remove(&f.paths, "old-game", false).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
 }
 
 #[test]
@@ -1261,11 +1321,14 @@ fn a_trashed_prefix_on_a_disk_that_isnt_there_leaves_nothing_to_list() {
     // Moved into the trash on its own disk.
     fs::rename(&away, &disk).unwrap();
     f.wine("game", &disk.join("game"));
-    trash::remove(&f.paths, "game", true).unwrap();
+    let id = trash::remove(&f.paths, "game", true).unwrap().id;
     assert_eq!(f.found(), ["old-game"]);
     fs::rename(disk.join(".wineo-trash"), disk.join("gone")).unwrap();
     let kept = disk.join(".wineo-trash");
-    assert!(f.skipped().path.starts_with(&kept));
+    let skipped = f.skipped();
+    assert!(skipped.path.starts_with(&kept));
+    let environment = "game".to_owned();
+    assert_eq!(skipped.why, Why::UnpluggedTrash { environment, id });
     // Also with another prefix where it was.
     make_prefix(&disk.join("game"));
     assert!(f.skipped().path.starts_with(&kept));
@@ -1398,6 +1461,28 @@ fn a_dead_link_that_leads_into_a_prefix_counts() {
 }
 
 #[test]
+fn only_files_that_can_be_read_are_searched_beside_the_configs() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let dir = f.paths.environments_dir();
+    fs::create_dir_all(&dir).unwrap();
+    // Reading this would wait for someone to write to it.
+    let status = std::process::Command::new("mkfifo")
+        .arg(dir.join("pipe"))
+        .status()
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(f.found(), ["old-game"]);
+    let shut = dir.join("game.toml.bak");
+    fs::write(&shut, "").unwrap();
+    if locked(&shut) {
+        f.unreadable(&shut);
+    }
+    unlock(&shut);
+    assert_eq!(f.found(), ["old-game"]);
+}
+
+#[test]
 fn a_linked_folder_beside_the_configs_is_read_like_a_real_one() {
     let f = Fixture::new();
     let old = f.prefix("old-game");
@@ -1409,6 +1494,8 @@ fn a_linked_folder_beside_the_configs_is_read_like_a_real_one() {
     symlink(f.paths.environments_dir(), aside.join("configs")).unwrap();
     let link = f.paths.environments_dir().join("aside");
     symlink(&aside, &link).unwrap();
+    // The configs aren't read again as text, where a comment would count.
+    f.native("tool", "# not old-game\n");
     assert_eq!(f.found(), ["old-game", "other"]);
     let text = wine_config(&old.display().to_string());
     fs::write(aside.join("deeper/game.toml"), text).unwrap();
