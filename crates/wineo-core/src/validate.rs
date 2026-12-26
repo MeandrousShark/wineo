@@ -951,7 +951,8 @@ fn check_library(
                 Code::LibraryEntryStray,
                 &name,
                 text!("core-validate-library-stray", name),
-                (!leftovers.keeps(&name)).then_some(Fix::RemoveStrayLibraryEntries),
+                (clearable(paths, &name) && !leftovers.keeps(&name))
+                    .then_some(Fix::RemoveStrayLibraryEntries),
             ));
         }
     }
@@ -976,6 +977,9 @@ fn check_themes(paths: &Paths, report: &mut Report) {
 
 /// Every environment, and every name a trash operation is partway through.
 fn library_names(paths: &Paths) -> anyhow::Result<BTreeSet<String>> {
+    if let Some(path) = trash::out_of_reach(paths) {
+        fail!("core-files-inspect", path);
+    }
     let mut known: BTreeSet<String> = environment::names(paths)?.into_iter().collect();
     known.extend(
         trash::pending_entries(paths)?
@@ -1043,10 +1047,10 @@ fn check_gog(
     let trash = GogClaims::read(paths);
     let clearable = |state: &FolderState| {
         trash.as_ref().is_ok_and(|trash| !trash.claims(state))
-            && !state
-                .owner
-                .as_deref()
-                .is_some_and(|owner| leftovers.is_some_and(|leftovers| leftovers.keeps(owner)))
+            && state.owner.as_deref().is_none_or(|owner| {
+                clearable(paths, owner)
+                    && !leftovers.is_some_and(|leftovers| leftovers.keeps(owner))
+            })
     };
     for state in &states {
         if selected.is_some() && state.owner.as_deref() != selected {
@@ -1462,6 +1466,17 @@ fn check_trash(
 ) -> Result<BTreeSet<String>> {
     let mut pending = BTreeSet::new();
     let mut marked = BTreeSet::new();
+    if let Some(path) = trash::out_of_reach(paths) {
+        report.push(Problem::new(
+            Code::TrashInvalid,
+            None,
+            text!(
+                "core-validate-trash-storage",
+                error = text!("core-files-inspect", path)
+            ),
+            None,
+        ));
+    }
     match trash::pending_entries(paths) {
         Ok(entries) => {
             for entry in entries {
@@ -1704,6 +1719,12 @@ struct WineState {
     prefix: Option<PathBuf>,
     /// A prefix is there to check `C:\` paths against.
     usable: bool,
+}
+
+/// Whether what's left under `name` can be cleared: no environment has it for
+/// certain. `environment::names` leaves out one that can't be looked at.
+fn clearable(paths: &Paths, name: &str) -> bool {
+    environment::is_absent(paths, name).unwrap_or(false)
 }
 
 /// The desktop entries wineo wrote, read once for every check that needs them.
@@ -2528,7 +2549,7 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
                     ),
                     None => text!("core-validate-art-missing", file = file(&path)),
                 },
-                Some(Fix::DropArtRecord {
+                (!files::cant_tell(&path)).then(|| Fix::DropArtRecord {
                     environment: name.to_owned(),
                     target,
                     kind,
@@ -2590,13 +2611,15 @@ fn check_strays(
     // Import logs lived here before they moved to a dot directory, so it
     // holds logs rather than a removed environment's state.
     let legacy_imports = paths.runtime_dir("imports");
-    let clearable = |name: &str| name::is_valid(name) && !leftovers.keeps(name);
+    let clearable =
+        |name: &str| name::is_valid(name) && clearable(paths, name) && !leftovers.keeps(name);
 
     for (dir, stray) in subdirs(&parent(&paths.runtime_dir("x")))? {
         if known.contains(stray.as_str()) || dir == legacy_imports {
             continue;
         }
-        let fix = clearable(&stray).then(|| Fix::RemoveStateDir {
+        let readable = unread_state(&dir).is_none();
+        let fix = (clearable(&stray) && readable).then(|| Fix::RemoveStateDir {
             environment: stray.clone(),
         });
         report.push(Problem::stray(
@@ -2654,6 +2677,14 @@ fn check_strays(
         ));
     }
     Ok(())
+}
+
+/// The file in a state dir that says what still runs, when that can't be told.
+fn unread_state(dir: &Path) -> Option<PathBuf> {
+    ["state.toml", "operation.toml"]
+        .map(|file| dir.join(file))
+        .into_iter()
+        .find(|file| files::cant_tell(file))
 }
 
 fn parent(path: &Path) -> PathBuf {
@@ -2818,9 +2849,7 @@ pub fn apply(
         }
         Fix::ForgetGogFolder { folder } => {
             let cancel = || token.is_canceled();
-            // An owner that doesn't exist keeps the record otherwise.
-            folder::release_missing_owner(paths, folder, &cancel)?;
-            if !folder::remove_if_deleted(paths, folder, &folder::device_of, &cancel)? {
+            if !folder::forget_deleted(paths, folder, &folder::device_of, &cancel)? {
                 fail!("core-validate-folder-changed", folder);
             }
         }
@@ -2847,7 +2876,11 @@ pub fn apply(
         }
         Fix::RemoveStrayLibraryEntries => {
             let leftovers = leftover::scan(paths, None, None);
-            library::remove_strays(paths, || library_names(paths), |name| leftovers.keeps(name))?;
+            library::remove_strays(
+                paths,
+                || library_names(paths),
+                |name| leftovers.keeps(name) || !clearable(paths, name),
+            )?;
         }
     }
     Ok(Vec::new())
@@ -2916,13 +2949,16 @@ fn remove_state_dir(paths: &Paths, name: &str) -> Result<()> {
         return Err(Error::InvalidName(name.to_owned()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, name, &[])?;
-    if paths.environment_config(name).exists() {
+    if !environment::is_absent(paths, name)? {
         return Err(Error::EnvironmentExists(name.to_owned()));
     }
     let runtime = Runtime::new(paths, name);
+    let dir = runtime.dir();
+    if let Some(path) = unread_state(dir) {
+        return Err(Error::Unsettled(text!("core-files-inspect", path).into()));
+    }
     // What a run or installer left running is only tracked in here.
     runtime.check_quiet(name)?;
-    let dir = runtime.dir();
     match fs::remove_dir_all(dir) {
         Ok(()) => Ok(()),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -2935,7 +2971,7 @@ fn remove_stats_log(paths: &Paths, name: &str) -> Result<()> {
         return Err(Error::InvalidName(name.to_owned()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, name, &[])?;
-    if paths.environment_config(name).exists() {
+    if !environment::is_absent(paths, name)? {
         return Err(Error::EnvironmentExists(name.to_owned()));
     }
     let path = paths.stats_log(name);
@@ -2949,7 +2985,7 @@ fn remove_desktop_entry(paths: &Paths, entry: &Entry) -> Result<()> {
         return Err(Error::InvalidName(entry.environment.clone()));
     }
     let _guard = Locks::new(paths).acquire(Operation::Remove, &entry.environment, &[])?;
-    if paths.environment_config(&entry.environment).exists() {
+    if !environment::is_absent(paths, &entry.environment)? {
         return Err(Error::EnvironmentExists(entry.environment.clone()));
     }
     desktop::remove_entry(paths, entry)

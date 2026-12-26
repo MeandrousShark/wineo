@@ -26,6 +26,7 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::environment;
 use crate::files;
 use crate::name;
 use crate::paths::Paths;
@@ -1348,7 +1349,7 @@ fn configless_install(paths: &Paths, state: &FolderState) -> bool {
         && state
             .owner
             .as_deref()
-            .is_some_and(|owner| !paths.environment_config(owner).exists())
+            .is_some_and(|owner| !owner_exists(paths, owner).unwrap_or(true))
 }
 
 /// Which filesystem a path is on: its device, and its statfs ID when the
@@ -1374,12 +1375,12 @@ pub fn device_of(path: &Path) -> io::Result<Option<Filesystem>> {
 /// Whether a missing folder was really deleted: its nearest existing parent
 /// is on the filesystem the state recorded. An unmounted drive leaves the
 /// parent on another one, so its state stays, as does anything that can't
-/// be looked at.
+/// be looked at, or that a link to something missing leads to.
 pub fn surely_deleted(state: &FolderState, device_of: DeviceOf<'_>) -> bool {
     let Some(recorded) = state.device else {
         return false;
     };
-    if !matches!(device_of(&state.folder), Ok(None)) {
+    if !matches!(device_of(&state.folder), Ok(None)) || !files::is_gone(&state.folder) {
         return false;
     }
     let mut current = state.folder.parent();
@@ -1434,11 +1435,39 @@ pub fn remove_if_deleted(
     device_of: DeviceOf<'_>,
     cancel: &dyn Fn() -> bool,
 ) -> Result<bool> {
+    remove_deleted(paths, folder, device_of, cancel, |state| {
+        Ok(state.owner.is_none())
+    })
+}
+
+/// `remove_if_deleted`, also for a state whose owner is an environment that
+/// doesn't exist. Host root only.
+pub fn forget_deleted(
+    paths: &Paths,
+    folder: &Path,
+    device_of: DeviceOf<'_>,
+    cancel: &dyn Fn() -> bool,
+) -> Result<bool> {
+    if paths.portable_root().is_some() {
+        fail!("core-gog-host-only");
+    }
+    remove_deleted(paths, folder, device_of, cancel, |state| {
+        forgettable(paths, state, device_of)
+    })
+}
+
+fn remove_deleted(
+    paths: &Paths,
+    folder: &Path,
+    device_of: DeviceOf<'_>,
+    cancel: &dyn Fn() -> bool,
+    unowned: impl FnOnce(&FolderState) -> Result<bool>,
+) -> Result<bool> {
     let lock = FolderLock::exclusive(paths, folder, cancel)?;
     let Some(state) = lock.read()? else {
         return Ok(false);
     };
-    if state.journal.is_some() || state.owner.is_some() || !surely_deleted(&state, device_of) {
+    if state.journal.is_some() || !surely_deleted(&state, device_of) || !unowned(&state)? {
         return Ok(false);
     }
     if in_trash(paths, |trash| trash.claims(&state))? {
@@ -1499,9 +1528,11 @@ fn is_key(text: &str) -> bool {
 
 fn state_exists(paths: &Paths, key: &str) -> Result<bool> {
     let path = paths.gog_folders_dir().join(format!("{key}.toml"));
+    if files::is_gone(&path) {
+        return Ok(false);
+    }
     match fs::symlink_metadata(&path) {
         Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
         Err(error) => Err(error).say(|| text!("core-files-inspect", path)),
     }
 }
@@ -1553,13 +1584,9 @@ pub fn release_missing_owner(
     }
 }
 
+/// Fails when it can't be told.
 fn owner_exists(paths: &Paths, owner: &str) -> Result<bool> {
-    let config = paths.environment_config(owner);
-    match fs::symlink_metadata(&config) {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error).say(|| text!("core-files-inspect", path = config)),
-    }
+    Ok(!environment::is_absent(paths, owner)?)
 }
 
 /// Locks every folder `name` owns, exclusively and in key order, and
