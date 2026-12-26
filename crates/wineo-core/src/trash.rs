@@ -53,7 +53,7 @@ use markers::{
 use payload::{retained_identity, verified_retained, verify_parents};
 #[cfg(any(test, feature = "test-support"))]
 pub use rebind::rebind_identities;
-pub(crate) use references::{GogClaims, Unknown, references};
+pub(crate) use references::{GogClaims, Unknown, out_of_reach, references};
 pub use remove::{RemoveEvent, remove, remove_with, remove_with_force};
 use restore::{complete_entry, restore_locked};
 pub use restore::{epic_owner, restore};

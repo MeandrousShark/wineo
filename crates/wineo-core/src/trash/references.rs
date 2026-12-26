@@ -28,8 +28,8 @@ pub(crate) struct Reference {
     pub(crate) config: Option<(PathBuf, String)>,
     /// Its prefix is in the trash too, so it has to be there.
     pub(crate) moved: bool,
-    /// It has play history.
-    pub(crate) started: bool,
+    /// Its prefix was there when it was removed, or it has play history.
+    pub(crate) built: bool,
     gog_folders: Vec<PathBuf>,
 }
 
@@ -41,15 +41,20 @@ pub(crate) enum Unknown {
     Unfinished(PathBuf),
 }
 
+/// Where the trash or its unfinished work would be, when that can't be told.
+/// Reading it would find no entries.
+pub(crate) fn out_of_reach(paths: &Paths) -> Option<PathBuf> {
+    [marker_dir(paths), paths.trash_dir()]
+        .into_iter()
+        .find(|dir| files::cant_tell(dir))
+}
+
 /// What every entry names, or the first one that can't say.
 pub(crate) fn references(paths: &Paths) -> Result<Vec<Reference>, Unknown> {
     let mut found = Vec::new();
     let unreadable = |path: &Path| Unknown::Unreadable(path.to_owned());
-    // Reading a link to something missing would find no entries.
-    for dir in [marker_dir(paths), paths.trash_dir()] {
-        if !dir.exists() && !files::is_gone(&dir) {
-            return Err(unreadable(&dir));
-        }
+    if let Some(dir) = out_of_reach(paths) {
+        return Err(unreadable(&dir));
     }
     for (path, marker) in markers(paths).map_err(|_| unreadable(&marker_dir(paths)))? {
         if marker_matches(paths, &marker).map_err(|_| unreadable(&path))? {
@@ -103,7 +108,7 @@ fn reference(
         prefixes,
         config,
         moved: has(Kind::Prefix),
-        started: has(Kind::Stats),
+        built: has(Kind::Stats) || manifest.prefix_present == Some(true),
         gog_folders: manifest.gog_folders.clone(),
     })
 }

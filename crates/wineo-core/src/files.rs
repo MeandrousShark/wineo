@@ -190,6 +190,13 @@ pub(crate) fn is_gone(path: &Path) -> bool {
     true
 }
 
+/// Whether it can't be told if anything is at `path`: a link to something
+/// missing, a loop, or what this user may not look at. Nothing is deleted by
+/// what such a path would have said.
+pub(crate) fn cant_tell(path: &Path) -> bool {
+    !path.exists() && !is_gone(path)
+}
+
 /// Whether `err` says nothing is there, or could be.
 pub(crate) fn is_nowhere(err: &io::Error) -> bool {
     matches!(

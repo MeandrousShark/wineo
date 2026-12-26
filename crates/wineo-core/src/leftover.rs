@@ -16,7 +16,7 @@ use crate::config::{EnvironmentConfig, GlobalConfig};
 use crate::crossover::bottle;
 use crate::desktop::{self, Entry};
 use crate::epic;
-use crate::files::{is_gone, is_nowhere};
+use crate::files::{cant_tell, is_gone, is_nowhere};
 use crate::gog::folder;
 use crate::library;
 use crate::name;
@@ -28,7 +28,7 @@ use crate::trash::{self, Identity, Unknown};
 
 mod mention;
 
-use mention::{Names, whole_path};
+use mention::{Names, pieces, whole_path};
 
 /// A prefix nothing names.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -92,7 +92,8 @@ pub(crate) struct Scan {
 
 enum Kept {
     Names(BTreeSet<String>),
-    /// The prefix folder can't be listed, so any name could have a prefix.
+    /// The prefix folder or the saved state can't be listed, so any name could
+    /// have a prefix.
     All,
 }
 
@@ -135,16 +136,16 @@ struct Place {
 impl Place {
     fn of(path: &Path) -> Self {
         let real = follow(path);
-        let ids = real
-            .ancestors()
-            .filter_map(|path| path.metadata().ok())
+        let mut found = real.ancestors().map(fs::metadata);
+        // One look says both, since it can be made or removed in between.
+        let own = found.next().and_then(Result::ok);
+        let exists = own.is_some();
+        let ids = own
+            .into_iter()
+            .chain(found.flatten())
             .map(|meta| (meta.dev(), meta.ino()))
             .collect();
-        Self {
-            exists: real.exists(),
-            real,
-            ids,
-        }
+        Self { exists, real, ids }
     }
 
     /// Whether this is `other` or somewhere inside it.
@@ -193,8 +194,15 @@ struct Search<'a> {
     candidates: Vec<Candidate>,
     /// The first thing that couldn't be read.
     skipped: Option<Skipped>,
+    /// Where the prefix of the config being read was, and is now, when it's in
+    /// the trash too.
+    moved: Option<(PathBuf, PathBuf)>,
     /// Names besides a prefix's own whose saved state points to it.
     pointing: Vec<(usize, String)>,
+    /// Names whose saved state can't be read, so it could point to any, and
+    /// whether there can be more of them.
+    unknown: BTreeSet<String>,
+    all_unknown: bool,
 }
 
 /// `entries` are the desktop entries, for a caller that has read them.
@@ -207,7 +215,10 @@ pub(crate) fn scan(paths: &Paths, only: Option<&str>, entries: Option<&[Entry]>)
         root: Place::of(&paths.default_prefix_root()),
         candidates: Vec::new(),
         skipped: None,
+        moved: None,
         pointing: Vec::new(),
+        unknown: BTreeSet::new(),
+        all_unknown: false,
     };
     if !search.list(only) {
         let skipped = search
@@ -336,13 +347,17 @@ impl Search<'_> {
 
     /// Everything in `dir`, and nothing when it isn't there.
     fn entries(&mut self, dir: &Path) -> Vec<fs::DirEntry> {
+        self.read_entries(dir).unwrap_or_default()
+    }
+
+    /// `entries`, or None when it can't be read.
+    fn read_entries(&mut self, dir: &Path) -> Option<Vec<fs::DirEntry>> {
         match fs::read_dir(dir).and_then(Iterator::collect::<io::Result<Vec<_>>>) {
-            Ok(entries) => entries,
-            Err(err) => {
-                if !is_nowhere(&err) || !is_gone(dir) {
-                    self.unreadable(dir);
-                }
-                Vec::new()
+            Ok(entries) => Some(entries),
+            Err(err) if is_nowhere(&err) && is_gone(dir) => Some(Vec::new()),
+            Err(_) => {
+                self.unreadable(dir);
+                None
             }
         }
     }
@@ -350,11 +365,10 @@ impl Search<'_> {
     /// Whether anything is at `path`. A link to something missing, or what
     /// can't be looked at, can't be told.
     fn is_there(&mut self, path: &Path) -> bool {
-        let there = path.exists();
-        if !there && !is_gone(path) {
+        if cant_tell(path) {
             self.unreadable(path);
         }
-        there
+        path.exists()
     }
 
     /// The candidates `text` names, as the value of `key`. `prefix` is what
@@ -362,15 +376,30 @@ impl Search<'_> {
     fn text_hits(&mut self, key: &str, text: &str, prefix: Option<&Path>) -> Vec<usize> {
         let mut hits = Vec::new();
         if let Some(path) = whole_path(self.paths, key, text, prefix) {
-            let place = self.place(&path);
-            hits = self.hits(|candidate| place.is_in(&candidate.place));
+            hits = self.inside_hits(&path);
+            let moved = self.moved.as_ref();
+            let now = moved.and_then(|(was, now)| Some(now.join(path.strip_prefix(was).ok()?)));
+            if let Some(now) = &now {
+                hits.extend(self.inside_hits(now));
+            }
             // One that isn't there may as well be a whole command.
-            if path.exists() {
+            if now.unwrap_or(path).exists() {
                 return hits;
+            }
+        }
+        for piece in pieces(text) {
+            if let Some(path) = whole_path(self.paths, "", &piece, prefix) {
+                hits.extend(self.inside_hits(&path));
             }
         }
         hits.extend(self.names.find(text));
         hits
+    }
+
+    /// The candidates `path` is, or is inside of.
+    fn inside_hits(&mut self, path: &Path) -> Vec<usize> {
+        let place = self.place(path);
+        self.hits(|candidate| place.is_in(&candidate.place))
     }
 
     /// The candidates `path` is, is inside of, or is around.
@@ -406,19 +435,23 @@ impl Search<'_> {
     }
 
     /// A used prefix that isn't there can be on a disk that isn't mounted,
-    /// with links into another. When its folder's own folder is there and
-    /// nothing says it was ever `started`, it was just never built.
-    fn missing_prefix(&mut self, dir: &Path, started: bool, why: Why) {
+    /// with links into another. When the folder it goes in holds other things
+    /// and nothing says it was ever `built`, it just wasn't. An empty one can be
+    /// where a disk goes, as for `prefix::build_plan`.
+    fn missing_prefix(&mut self, dir: &Path, built: bool, why: Why) {
         if is_built(dir) {
             return;
         }
         let parent = dir.parent().unwrap_or(dir);
         // The prefix folder is there and was just listed, so what isn't in it
         // was deleted. A mount point would still be.
-        if is_gone(dir) && Place::of(parent).is(&self.root) {
+        let around = Place::of(parent);
+        if is_gone(dir) && around.is(&self.root) {
             return;
         }
-        if started || !parent.is_dir() {
+        let unplugged = fs::read_dir(parent).is_err()
+            || prefix::is_empty_dir(parent) && !around.is_in(&self.root);
+        if built || unplugged {
             self.skip(dir, why);
         }
     }
@@ -431,8 +464,7 @@ impl Search<'_> {
                 continue;
             };
             if kind.is_symlink() {
-                let place = Place::of(&path);
-                let hits = self.hits(|candidate| place.is_in(&candidate.place));
+                let hits = self.inside_hits(&path);
                 self.mark(By::Name, hits);
             } else if kind.is_dir() && depth > 0 {
                 self.links(&path, depth - 1);
@@ -462,7 +494,7 @@ impl Search<'_> {
             self.skip(&dir, Why::Missing);
         }
         self.config_dir(&dir, |search, path, text| {
-            let Some(prefix) = search.environment_config(path, text) else {
+            let Some(prefix) = search.environment_config(path, text, None) else {
                 return false;
             };
             if let Some(dir) = prefix {
@@ -583,14 +615,19 @@ impl Search<'_> {
             .file_stem()
             .and_then(OsStr::to_str)
             .unwrap_or_default();
-        let started = self.paths.runtime_dir(name).exists() || self.paths.stats_log(name).exists();
+        let built = self.paths.runtime_dir(name).exists() || self.paths.stats_log(name).exists();
         let environment = name.to_owned();
-        self.missing_prefix(dir, started, Why::Unplugged { environment });
+        self.missing_prefix(dir, built, Why::Unplugged { environment });
     }
 
     /// The prefix a config uses, if it's for Wine. None for a config that
-    /// can't say.
-    fn environment_config(&mut self, path: &Path, text: &str) -> Option<Option<PathBuf>> {
+    /// can't say. `now` is where that prefix is, when it was moved to the trash.
+    fn environment_config(
+        &mut self,
+        path: &Path,
+        text: &str,
+        now: Option<&Path>,
+    ) -> Option<Option<PathBuf>> {
         let Ok(config) = EnvironmentConfig::parse(path, text) else {
             self.config_text(text, None);
             return None;
@@ -607,8 +644,11 @@ impl Search<'_> {
             return None;
         };
         self.used_prefix(&dir);
-        let inner = prefix::wine_prefix_in(&dir).unwrap_or(dir.clone());
+        let there = now.unwrap_or(&dir);
+        let inner = prefix::wine_prefix_in(there).unwrap_or(there.to_owned());
+        self.moved = now.map(|now| (dir.clone(), now.to_owned()));
         self.config_text(text, Some(&inner));
+        self.moved = None;
         Some(Some(dir))
     }
 
@@ -627,8 +667,7 @@ impl Search<'_> {
                     None => PathBuf::from(text),
                 };
                 if path.is_absolute() {
-                    let place = self.place(&path);
-                    let hits = self.hits(|candidate| place.is_in(&candidate.place));
+                    let hits = self.inside_hits(&path);
                     self.mark(By::Name, hits);
                 }
             }
@@ -649,10 +688,13 @@ impl Search<'_> {
                     // It isn't in this root's trash.
                     None => Why::Unfinished,
                 };
-                self.missing_prefix(prefix, entry.moved || entry.started, why);
+                self.missing_prefix(prefix, entry.moved || entry.built, why);
             }
+            let now = entry.prefixes.first().filter(|_| entry.moved);
             if let Some((path, text)) = &entry.config
-                && self.environment_config(path, text).is_none()
+                && self
+                    .environment_config(path, text, now.map(PathBuf::as_path))
+                    .is_none()
             {
                 self.unreadable(path);
             }
@@ -759,21 +801,38 @@ impl Search<'_> {
     fn saved_state(&mut self) {
         let dir = self.paths.runtime_dir("x");
         let dir = dir.parent().expect("a state dir has a parent").to_owned();
-        for entry in self.entries(&dir) {
+        let entries = self.read_entries(&dir);
+        self.all_unknown = entries.is_none();
+        for entry in entries.unwrap_or_default() {
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') || !self.is_there(&entry.path()) || !entry.path().is_dir() {
+            if name.starts_with('.') {
                 continue;
             }
-            for file in ["state.toml", "operation.toml"] {
-                self.is_there(&entry.path().join(file));
+            let files = ["", "state.toml", "operation.toml"].map(|file| entry.path().join(file));
+            for file in files {
+                if cant_tell(&file) {
+                    self.unreadable(&file);
+                    self.unknown.insert(name.clone());
+                }
+            }
+            if !entry.path().is_dir() {
+                continue;
             }
             let lost = !self.has_config(&name);
             let own = self.hits(|candidate| lost && candidate.name == name);
             let runtime = Runtime::at(entry.path());
             let (Ok(run), Ok(operation)) = (runtime.read_state(), runtime.read_operation()) else {
                 self.unreadable(&entry.path());
+                self.unknown.insert(name);
                 continue;
             };
+            let prefixes = [
+                operation.as_ref().map(|operation| &operation.prefix),
+                run.as_ref().and_then(|run| run.prefix.as_ref()),
+            ];
+            if prefixes.into_iter().flatten().any(|dir| cant_tell(dir)) {
+                self.unknown.insert(name.clone());
+            }
             if let Some(operation) = operation {
                 let hits = self.place_hits(&operation.prefix);
                 self.point(lost, &hits, &name);
@@ -850,7 +909,7 @@ impl Search<'_> {
     }
 
     fn finish(mut self) -> Scan {
-        let mut kept = BTreeSet::new();
+        let mut kept = std::mem::take(&mut self.unknown);
         for candidate in self.candidates.iter().filter(|candidate| !candidate.owned) {
             kept.insert(candidate.name.clone());
         }
@@ -887,7 +946,11 @@ impl Search<'_> {
         };
         Scan {
             found,
-            kept: Kept::Names(kept),
+            kept: if self.all_unknown {
+                Kept::All
+            } else {
+                Kept::Names(kept)
+            },
         }
     }
 }

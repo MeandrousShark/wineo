@@ -1,8 +1,9 @@
 //! Whether text a person wrote names a prefix.
 //!
 //! A value that is one whole path is compared by where it leads. In anything
-//! else the prefix's folder name counts wherever it stands as a whole word,
-//! whatever the text means by it. That finds more than is there, and what it
+//! else, so is what follows an `=` and each part of a list of paths, and the
+//! prefix's folder name counts wherever it stands as a whole word, whatever the
+//! text means by it. That finds more than is there, and what it
 //! finds is only left off the list.
 //!
 //! What isn't seen: a hook that puts the name together from pieces or calls a
@@ -192,6 +193,25 @@ fn percent_decoded(text: &str) -> String {
         }
     }
     String::from_utf8_lossy(&bytes).to_lowercase()
+}
+
+/// What in `text` can be a path by itself: what follows its first `=`, as in
+/// `--prefix=/x`, and each part of a list such as `PATH` or `WINEPATH`.
+pub(super) fn pieces(text: &str) -> Vec<String> {
+    let value = text.split_once('=').map(|(_, value)| value);
+    let mut found: Vec<String> = value.into_iter().map(str::to_owned).collect();
+    for list in [Some(text), value].into_iter().flatten() {
+        let mut before = "";
+        for part in list.split([':', ';']) {
+            // The colon after a drive's letter is no separator, or could be.
+            if before.len() == 1 && before.is_ascii() {
+                found.push(format!("{before}:{part}"));
+            }
+            found.push(part.to_owned());
+            before = part;
+        }
+    }
+    found
 }
 
 /// Where `text` leads if all of it is one path. `key` is what it's the value

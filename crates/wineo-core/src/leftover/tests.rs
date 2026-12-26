@@ -1823,3 +1823,187 @@ fn the_acceptance_library_has_only_the_one_made_for_new() {
     fs::remove_dir_all(paths.default_prefix_root().join("adopt-me")).unwrap();
     assert_eq!(find(&paths, None), Ok(Vec::new()));
 }
+
+#[test]
+fn a_trashed_prefixs_drives_are_followed_where_it_is_now() {
+    for inner in ["", "pfx"] {
+        for exe in [
+            r"C:\Games\Mod\data\run.exe",
+            "drive_c/Games/Mod/data/run.exe",
+        ] {
+            let f = Fixture::new();
+            let old = f.prefix("old-game");
+            fs::create_dir_all(old.join("drive_c/data")).unwrap();
+            fs::write(old.join("drive_c/data/run.exe"), "").unwrap();
+            f.prefix("other");
+            let used = f.dir("game");
+            make_prefix(&used.join(inner));
+            let deep = used.join(inner).join("drive_c/Games/Mod");
+            fs::create_dir_all(&deep).unwrap();
+            symlink(old.join("drive_c/data"), deep.join("data")).unwrap();
+            let exe = if exe.starts_with('C') {
+                exe.to_owned()
+            } else {
+                used.join(inner).join(exe).display().to_string()
+            };
+            let config = wine_config(&used.display().to_string());
+            f.config("game", &format!("{config}[targets.game]\nexe = '{exe}'\n"));
+            assert_eq!(f.found(), ["other"], "{exe}");
+            trash::remove(&f.paths, "game", true).unwrap();
+            assert!(!used.exists());
+            assert_eq!(f.found(), ["other"], "{exe}");
+        }
+    }
+}
+
+/// An empty folder can be where a disk goes, as it is for `prefix::build_plan`.
+#[test]
+fn an_empty_folder_around_a_missing_prefix_is_a_disk_that_isnt_there() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let disk = f.root.join("disk");
+    fs::create_dir(&disk).unwrap();
+    f.wine("game", &disk.join("game"));
+    assert_eq!(
+        f.skipped(),
+        Skipped {
+            path: disk.join("game"),
+            why: Why::Unplugged {
+                environment: "game".to_owned()
+            }
+        }
+    );
+    // One that holds other things is mounted, and the prefix was never built.
+    fs::write(disk.join("other"), "").unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    // wineo's own prefix folder is no mount point's stand-in, however deep.
+    fs::create_dir_all(f.dir("group")).unwrap();
+    f.wine("game", &f.dir("group/game"));
+    assert_eq!(f.found(), ["old-game"]);
+    // What can't be listed can't be told from an empty one.
+    f.wine("game", &disk.join("game"));
+    let shut = locked(&disk);
+    let found = find(&f.paths, None);
+    unlock(&disk);
+    assert_eq!(found.is_err(), shut);
+}
+
+#[test]
+fn a_trashed_prefix_that_was_there_has_to_be_found() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let disk = f.root.join("disk");
+    let used = disk.join("game");
+    make_prefix(&used);
+    f.wine("game", &used);
+    trash::remove(&f.paths, "game", false).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    fs::remove_dir_all(&used).unwrap();
+    assert_eq!(f.skipped().path, used);
+    // Whatever else is where it was.
+    fs::write(disk.join("other"), "").unwrap();
+    assert_eq!(f.skipped().path, used);
+}
+
+#[test]
+fn a_link_in_a_used_prefix_that_cant_be_followed_leaves_nothing_to_list() {
+    let f = Fixture::new();
+    let old = f.prefix("old-game");
+    let used = f.prefix("game");
+    f.wine("game", &used);
+    let users = used.join("drive_c/users/me");
+    fs::create_dir_all(&users).unwrap();
+    let saves = users.join("Saves");
+    symlink(&saves, &saves).unwrap();
+    f.unreadable(&saves);
+    fs::remove_file(&saves).unwrap();
+
+    let shut = f.root.join("shut");
+    fs::create_dir(&shut).unwrap();
+    symlink(&old, shut.join("link")).unwrap();
+    symlink(shut.join("link"), &saves).unwrap();
+    assert_eq!(f.found(), Vec::<String>::new());
+    let denied = locked(&shut);
+    let found = find(&f.paths, None);
+    unlock(&shut);
+    if denied {
+        assert_eq!(found.unwrap_err().path, saves);
+    }
+}
+
+#[test]
+fn a_folder_made_while_its_looked_at_is_not_taken_for_its_parent() {
+    let f = Fixture::new();
+    let dir = f.root.join("flickers");
+    let parent = f.root.metadata().unwrap();
+    let parent = (parent.dev(), parent.ino());
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            while !done.load(std::sync::atomic::Ordering::Relaxed) {
+                fs::create_dir(&dir).unwrap();
+                fs::remove_dir(&dir).unwrap();
+            }
+        });
+        let wrong = (0..30_000)
+            .map(|_| Place::of(&dir))
+            .filter(|place| place.exists && place.ids[0] == parent)
+            .count();
+        done.store(true, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(wrong, 0);
+    });
+}
+
+#[test]
+fn a_path_inside_other_text_counts_by_where_it_leads() {
+    let f = Fixture::new();
+    let old = f.prefix("old-game");
+    let link = f.root.join("link");
+    symlink(&old, &link).unwrap();
+    let link = link.display();
+    let windows = link.to_string().replace('/', "\\");
+    for text in [
+        format!("--prefix={link}"),
+        format!("--prefix={link}/drive_c/gone"),
+        format!("X=~/link/a=b"),
+        format!("/usr/lib:{link}:/lib"),
+        format!("{link}:/lib"),
+        format!("PATH=/lib:{link}"),
+        format!("--exe=Z:{windows}\\x.exe"),
+        format!("Z:/lib:Z:{link}"),
+        format!("z:{windows}:/lib"),
+        format!("a:{link}"),
+        format!("Z:\\lib;Z:{windows}"),
+        "$HOME/link:/lib".to_owned(),
+    ] {
+        says(&f, &text);
+        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
+    }
+    for text in [
+        "--prefix=~/other",
+        "/lib:~/other:",
+        "=",
+        ":",
+        "x=:=",
+        "Z:",
+        "Z:/lib;:",
+    ] {
+        says(&f, text);
+        assert_eq!(f.found(), ["old-game"], "{text}");
+    }
+}
+
+#[test]
+fn a_drive_inside_other_text_is_the_environments_own() {
+    let f = Fixture::new();
+    let old = f.prefix("old-game");
+    let used = f.prefix("game");
+    let deep = used.join("drive_c/a/b");
+    fs::create_dir_all(&deep).unwrap();
+    symlink(&old, deep.join("link")).unwrap();
+    let config = wine_config(&used.display().to_string());
+    for text in [r"C:\x;C:\a\b\link", r"-d=C:\a\b\link\x"] {
+        f.config("game", &format!("{config}[env]\nX = '{text}'\n"));
+        assert_eq!(f.found(), Vec::<String>::new(), "{text}");
+    }
+}
