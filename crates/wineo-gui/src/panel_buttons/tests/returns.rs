@@ -307,7 +307,7 @@ fn check(names: &[&str]) {
                 }
                 Close::CtrlEnter => {
                     let mut window = opened.open();
-                    window.key_with(Key::Named(Named::Enter), Modifiers::CTRL);
+                    window.key_with(Key::Named(Named::Enter), Modifiers::COMMAND);
                     opened.returns(window, &how);
                 }
                 Close::Control(id) => {
@@ -406,7 +406,7 @@ fn a_save_closes_like_what_asked_for_it() {
     };
     let mut window = notes.open();
     change(&mut window);
-    window.key_with(Key::Named(Named::Enter), Modifiers::CTRL);
+    window.key_with(Key::Named(Named::Enter), Modifiers::COMMAND);
     saved(&mut window);
     notes.returns(window, "Ctrl+Enter and a save");
 
