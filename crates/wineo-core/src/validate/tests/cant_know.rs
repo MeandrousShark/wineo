@@ -204,7 +204,8 @@ fn nothing_an_environment_left_is_cleared_when_the_trash_cant_be_read() {
             let f = bare();
             let folder = game(&f, "rimworld", Some("rimworld"));
             let before = record(&f, &folder);
-            assert!(!left_behind(&f, "rimworld").is_empty());
+            let fixes = left_behind(&f, "rimworld");
+            assert_eq!(fixes.len(), if cfg!(target_os = "linux") { 4 } else { 3 });
             let dir = if pending {
                 crate::trash::pending_dir(&f.paths)
             } else {
@@ -216,7 +217,7 @@ fn nothing_an_environment_left_is_cleared_when_the_trash_cant_be_read() {
                 let said = |problem: &&Problem| problem.code == Code::TrashInvalid;
                 let said = report.problems.iter().filter(said).count();
                 assert!(said == 1 || said > 1 && block != Block::DeadLink);
-                nothing_to_fix(&f, &[Fix::RemoveStrayLibraryEntries]);
+                nothing_to_fix(&f, &fixes);
             });
             assert_eq!(record(&f, &folder), before);
             assert!(!f.check().fixes().is_empty());
@@ -230,6 +231,7 @@ fn nothing_an_environment_left_is_cleared_when_the_trash_cant_be_read() {
 fn nothing_an_environment_left_is_cleared_when_the_data_folder_cant_be_read() {
     for block in BLOCKS {
         let f = bare();
+        let fixes = left_behind(&f, "gone");
         f.prefix("gone");
         let state = f.paths.runtime_dir("gone");
         fs::create_dir_all(&state).unwrap();
@@ -240,6 +242,9 @@ fn nothing_an_environment_left_is_cleared_when_the_data_folder_cant_be_read() {
             no_fix(&f, &format!("{block:?}"));
             let kept = crate::leftover::scan(&f.paths, None, None);
             assert!(kept.keeps("gone") && kept.found.is_err());
+            for fix in &fixes {
+                assert!(apply(&f.paths, fix, no_download).is_err(), "{fix:?}");
+            }
             if block == Block::DeadLink {
                 f.only(Code::TrashInvalid);
             }
@@ -353,6 +358,8 @@ fn whats_under_a_name_whose_saved_state_cant_be_read_stays() {
             }
             blocked(&path, block, || {
                 no_fix(&f, &format!("{block:?} {place}"));
+                let found = crate::leftover::find(&f.paths, None);
+                assert!(found.is_err(), "{block:?} {place}");
             });
             assert_eq!(record(&f, &folder), before);
         }

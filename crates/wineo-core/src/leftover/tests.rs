@@ -2088,6 +2088,7 @@ fn saved_state_that_could_point_anywhere_keeps_its_name() {
     assert!(!keeps("renamed"));
     symlink(f.root.join("unplugged"), &link).unwrap();
     assert!(keeps("renamed"));
+    f.unreadable(&link);
     assert!(!keeps("another"));
 
     let state = f.paths.runtime_dir("renamed");
