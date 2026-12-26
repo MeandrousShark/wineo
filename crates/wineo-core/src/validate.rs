@@ -1002,9 +1002,10 @@ fn check_gog(
     let trash = GogClaims::read(paths);
     let clearable = |state: &FolderState| {
         trash.as_ref().is_ok_and(|trash| !trash.claims(state))
-            && !state.owner.as_deref().is_some_and(|owner| {
-                known(owner) || leftovers.is_some_and(|leftovers| leftovers.keeps(owner))
-            })
+            && !state
+                .owner
+                .as_deref()
+                .is_some_and(|owner| leftovers.is_some_and(|leftovers| leftovers.keeps(owner)))
     };
     for state in &states {
         if selected.is_some() && state.owner.as_deref() != selected {

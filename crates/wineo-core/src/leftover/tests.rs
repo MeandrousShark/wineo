@@ -100,7 +100,7 @@ impl Fixture {
         let bin = self.paths.default_runner_root().join("fake/bin");
         fs::create_dir_all(&bin).unwrap();
         for program in ["wine", "wineserver"] {
-            write_script(&bin.join(program), "#!/bin/sh\nexit 0\n");
+            write_script(bin.join(program), "#!/bin/sh\nexit 0\n");
         }
         Runners::at(self.paths.default_runner_root())
             .resolve("fake")
@@ -218,6 +218,14 @@ fn a_config_names_it_however_it_is_written() {
         format!("${{HOME}}{rest}"),
         "prefixes/old-game".to_owned(),
         "./prefixes/old-game/drive_c".to_owned(),
+        "ls prefixes//old-game".to_owned(),
+        "~/link/x".to_owned(),
+        "ls $HOME/link".to_owned(),
+        "ls ${HOME}/link".to_owned(),
+        // Where these lead can't be known.
+        "/mnt/$DISK/prefixes/old-game".to_owned(),
+        "$HOMES/prefixes/old-game".to_owned(),
+        "D:\\wineo\\prefixes\\old-game".to_owned(),
         format!("Z:{}", windows(&full)),
         format!("z:{full}"),
         format!("Z:{}", windows(&full).to_uppercase()),
@@ -230,7 +238,7 @@ fn a_config_names_it_however_it_is_written() {
             f.root.join(".local/share/wineo").display()
         ),
         format!("cp {full}. Then"),
-        format!("$XDG_DATA_HOME/wineo/prefixes/old-game"),
+        "$XDG_DATA_HOME/wineo/prefixes/old-game".to_owned(),
         link.display().to_string(),
         format!("--dir={}/drive_c", link.display()),
         format!("{}/../old-game", full),
@@ -249,6 +257,9 @@ fn a_config_names_it_however_it_is_written() {
         format!("{full}_x/y"),
         "/mnt/prefixes/old-game".to_owned(),
         "myprefixes/old-game".to_owned(),
+        "~/other/prefixes/old-game".to_owned(),
+        "$HOME/other/prefixes/old-game".to_owned(),
+        "${HOME}/other/prefixes/old-game".to_owned(),
         "old-game".to_owned(),
         full.to_uppercase(),
         "Z:\\mnt\\prefixes\\old-game".to_owned(),
@@ -473,7 +484,14 @@ fn a_file_beside_the_configs_blocks_only_what_it_names() {
         assert_eq!(f.found(), ["other"], "{name}");
         fs::remove_file(dir.join(name)).unwrap();
     }
+    // One that names nothing is no matter, however broken.
+    fs::write(dir.join("not valid.toml"), "kind = [\n").unwrap();
     assert_eq!(f.found(), ["old-game", "other"]);
+    // A prefix around them both is a use of both.
+    let around = f.paths.default_prefix_root();
+    let text = wine_config(&around.parent().unwrap().display().to_string());
+    fs::write(dir.join("game.toml.bak"), text).unwrap();
+    assert_eq!(f.found(), Vec::<String>::new());
 }
 
 #[test]
@@ -506,6 +524,20 @@ fn a_trashed_native_game_counts_only_for_what_it_points_into() {
         &format!("[targets.tool]\nexe = '{}'\n", exe.display()),
     );
     trash::remove(&f.paths, "tool", false).unwrap();
+    assert_eq!(f.found(), Vec::<String>::new());
+}
+
+#[test]
+fn a_gog_folder_a_trash_entry_would_claim_again_counts() {
+    let f = Fixture::new();
+    let old = f.prefix("old-game");
+    f.native("game", "");
+    let entry = trash::remove(&f.paths, "game", false).unwrap();
+    let manifest = f.paths.trash_dir().join(entry.id).join("manifest.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    let folder = old.join("drive_c/x");
+    let text = format!("gog_folders = ['{}']\n{text}", folder.display());
+    fs::write(manifest, text).unwrap();
     assert_eq!(f.found(), Vec::<String>::new());
 }
 
@@ -860,7 +892,8 @@ fn a_finished_run_with_no_config_says_the_config_was_lost() {
 
 #[test]
 fn everything_rm_clears_is_a_sign_when_its_still_there() {
-    let signs: [(&str, fn(&Fixture)); 4] = [
+    type Leave = fn(&Fixture);
+    let signs: [(&str, Leave); 4] = [
         ("state", |f| {
             fs::create_dir_all(f.paths.runtime_dir("old-game")).unwrap();
         }),

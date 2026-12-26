@@ -324,16 +324,13 @@ impl Search<'_> {
                 continue;
             };
             if kind.is_symlink() {
-                let mut places = vec![paths::resolve(&path)];
-                // `resolve` doesn't follow a link to something missing.
-                if let Ok(target) = fs::read_link(&path) {
-                    places.push(paths::resolve(&dir.join(target)));
-                }
-                let hits = self.hits(|candidate| {
-                    places
-                        .iter()
-                        .any(|place| place.starts_with(&candidate.real))
-                });
+                let Ok(target) = fs::read_link(&path) else {
+                    self.unreadable(&path);
+                    continue;
+                };
+                // Also where a link to something missing would lead.
+                let place = paths::resolve(&dir.join(target));
+                let hits = self.hits(|candidate| place.starts_with(&candidate.real));
                 self.mark(By::Name, hits);
             } else if kind.is_dir() && depth > 0 {
                 self.links(&path, depth - 1);
