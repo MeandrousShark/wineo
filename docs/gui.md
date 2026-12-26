@@ -1829,8 +1829,9 @@ Closing a page or menu with B or a key goes back to the button that opened it,
 and closing it with a click goes back to the library.
 
 Moving the mouse, clicking, pressing a key, choosing another game, or leaving
-the window ends it, and so does a shortcut like Ctrl+1 or Ctrl+Z. Enter, Space, and Tab work from the highlighted button
-instead.
+the window ends it, and so does a shortcut like Ctrl+1 or Ctrl+Z. Enter, Space,
+and Tab work from the highlighted button instead. With nothing highlighted,
+Enter and Space do nothing, like A.
 
 After you start something from the controller, wineo stops reading it until its
 window has focus again, so you can't reach Cancel with it right away.
