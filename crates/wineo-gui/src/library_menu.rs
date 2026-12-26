@@ -118,6 +118,7 @@ impl App {
         self.more_opening.cancel();
         self.tag_opening.cancel();
         self.bulk_progress_opening.cancel();
+        self.action_opening.cancel();
         self.action_menu = None;
     }
 }

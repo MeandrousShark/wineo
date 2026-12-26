@@ -186,14 +186,8 @@ impl App {
         if self.section != crate::sidebar::Section::Library {
             return Task::none();
         }
-        // The menu is modal: Esc closes it, and no key reaches the grid, the
-        // panel, or a focused button behind it.
         if self.action_menu.is_some() {
-            return if key == Key::Named(Named::Escape) {
-                self.close_action_menu()
-            } else {
-                Task::none()
-            };
+            return self.action_menu_key(&key);
         }
         // Leaving the drop-down's field closes it, keeping the text, so the
         // toolbar's menus can open again and nothing hangs over the grid.

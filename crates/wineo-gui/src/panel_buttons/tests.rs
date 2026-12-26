@@ -24,14 +24,14 @@ const PAD: PadId = PadId::Gilrs(0);
 
 /// The window as it runs: the app and its widgets, which keep their focus
 /// and scrolling between updates.
-struct Window {
+pub(crate) struct Window {
     _home: tempfile::TempDir,
-    app: App,
+    pub(crate) app: App,
     tree: Option<Tree>,
 }
 
 /// Alpha's panel open and still, with the pad on the library.
-fn window() -> Window {
+pub(crate) fn window() -> Window {
     let (home, mut app) = ready();
     let _ = app.update(Message::OpenCard("alpha".into()));
     app.panel_motion.snap(true);
@@ -43,7 +43,7 @@ fn window() -> Window {
 }
 
 impl Window {
-    fn laid<R>(&mut self, look: impl FnOnce(&mut Laid<'_, Message>) -> R) -> R {
+    pub(crate) fn laid<R>(&mut self, look: impl FnOnce(&mut Laid<'_, Message>) -> R) -> R {
         let size = self.app.window_size;
         let mut laid = match self.tree.take() {
             Some(tree) => relay_out(self.app.view(), tree, size),
@@ -56,7 +56,7 @@ impl Window {
 
     /// Runs what a task asks of the widgets, and the answers to what the
     /// app asked them. What other threads send is dropped.
-    fn run(&mut self, task: Task<Message>) {
+    pub(crate) fn run(&mut self, task: Task<Message>) {
         // Laying the window out is slow, and most updates ask it nothing.
         if task.units() == 0 {
             return;
@@ -69,20 +69,21 @@ impl Window {
                     | Message::PadPanel(_)
                     | Message::KeyWithFocus(..)
                     | Message::SpaceFocus(_)
+                    | Message::ActionsUnder(..)
             ) {
                 self.send(message);
             }
         }
     }
 
-    fn send(&mut self, message: Message) {
+    pub(crate) fn send(&mut self, message: Message) {
         let task = self.app.update(message);
         self.run(task);
         self.one_ring();
     }
 
     /// What has iced's keyboard focus.
-    fn focused(&mut self) -> Vec<Id> {
+    pub(crate) fn focused(&mut self) -> Vec<Id> {
         self.laid(|laid| laid.focused())
     }
 
@@ -96,7 +97,7 @@ impl Window {
         self.send(Message::Pad(event));
     }
 
-    fn tap(&mut self, raw: Raw) {
+    pub(crate) fn tap(&mut self, raw: Raw) {
         self.pad(PadEvent::Pressed(PAD, raw));
         self.pad(PadEvent::Released(PAD, raw));
     }
@@ -107,17 +108,17 @@ impl Window {
     }
 
     /// Onto the panel, or down on it.
-    fn push(&mut self) {
+    pub(crate) fn push(&mut self) {
         self.right_stick(Axis::Y, -1.0);
     }
 
-    fn confirm(&mut self) {
+    pub(crate) fn confirm(&mut self) {
         self.tap(Raw::South);
     }
 
     /// A key as the window hears it: the widgets first, then the app with
     /// whether one took it.
-    fn key_with(&mut self, key: Key, modifiers: Modifiers) {
+    pub(crate) fn key_with(&mut self, key: Key, modifiers: Modifiers) {
         let (messages, status) =
             self.laid(|laid| crate::focus_button::press_key(laid, key.clone(), modifiers));
         for message in messages {
@@ -127,24 +128,24 @@ impl Window {
         self.send(Message::Key(key, modifiers, status));
     }
 
-    fn key(&mut self, key: Named) {
+    pub(crate) fn key(&mut self, key: Named) {
         self.key_with(Key::Named(key), Modifiers::empty());
     }
 
     /// A click on the control `id`.
-    fn click(&mut self, id: Id) {
+    pub(crate) fn click(&mut self, id: Id) {
         let bounds = self.laid(|laid| bounds(laid, id)).expect("on screen");
         for message in self.laid(|laid| click(laid, bounds)) {
             self.send(message);
         }
     }
 
-    fn at(&self) -> Option<Spot> {
+    pub(crate) fn at(&self) -> Option<Spot> {
         self.app.highlighted()
     }
 
     /// Moves the highlight to `spot`.
-    fn go(&mut self, spot: Spot) {
+    pub(crate) fn go(&mut self, spot: Spot) {
         if self.app.on_panel.is_none() {
             self.push();
         }
@@ -153,7 +154,7 @@ impl Window {
         assert_eq!(self.at(), Some(spot), "{spot:?} isn't there");
     }
 
-    fn edit(&mut self, change: impl Fn(&mut Card)) {
+    pub(crate) fn edit(&mut self, change: impl Fn(&mut Card)) {
         edit(&mut self.app, change);
         let task = self.app.sync_panel_buttons();
         self.run(task);
@@ -192,7 +193,7 @@ fn click(laid: &mut Laid<'_, Message>, bounds: Rectangle) -> Vec<Message> {
         .collect()
 }
 
-fn bounds(laid: &mut Laid<'_, Message>, id: Id) -> Option<Rectangle> {
+pub(crate) fn bounds(laid: &mut Laid<'_, Message>, id: Id) -> Option<Rectangle> {
     let found = Arc::new(Mutex::new(None));
     let sink = found.clone();
     laid.run(Box::new(iced::advanced::widget::operation::map(
@@ -230,7 +231,7 @@ fn operation(app: &mut App, kind: OperationKind, cancelled: bool) {
     });
 }
 
-fn gog(unfinished: bool) -> Option<GogCard> {
+pub(crate) fn gog(unfinished: bool) -> Option<GogCard> {
     Some(GogCard {
         gog_id: Some("1".into()),
         unfinished,

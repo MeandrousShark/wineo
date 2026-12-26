@@ -8,13 +8,11 @@ use iced::{Center, Color, ContentFit, Element, Fill, FillPortion, Font, Size, bo
 use crate::grid_motion::{CardText, GridLayout};
 use crate::language::tr;
 use crate::library::Card;
-use crate::library_actions::{Event, Flag};
 use crate::slot::SlotId;
 use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle, secondary_button};
 use crate::wheel;
 use crate::{App, Message, SCROLL_ID, SEARCH_ID, WHEEL_STEP_SCALE};
-use wineo_core::capabilities::Feature;
 
 /// The close prompt once a quit has waited out its deadline on a notes save.
 pub(crate) fn notes_still_saving() -> String {
@@ -1017,179 +1015,33 @@ impl App {
             let [backdrop, menu] = self.bulk_progress_menu_view();
             return page.push(backdrop).push(menu).into();
         }
-        if let Some(name) = &self.action_menu {
+        if let Some(name) = self
+            .action_menu
+            .as_ref()
+            .filter(|_| self.action_menu_drawn())
+        {
+            use crate::action_menu::{Item, Row};
             let palette = self.palette;
-            // A Linux-only game runs nothing here, not even a tool.
-            let wine_actions = self.wine_actions_with(&self.facts, name) && !self.linux_only(name);
-            let snapshots = wine_actions && self.can(Feature::Snapshots);
-            let winetricks = wine_actions && self.can(Feature::Winetricks);
-            let transfer_actions = self.transfer_actions(name);
-            let uninstall_action = self.uninstall_action(name);
-            let update_action = self.gog_update_action(name);
-            let epic_update_action = self.epic_update_action(name);
-            let version_action = self
-                .cards
-                .iter()
-                .any(|card| card.name == *name && crate::version_picker::has_version(card));
             let removal_reason = self.remove_reason_with(&self.facts, name);
-            let card = self.cards.iter().find(|card| card.name == *name);
-            let favorite = card.is_some_and(|card| card.favorite);
-            let hidden = card.is_some_and(|card| card.hidden);
-            let menu_buttons = 6
-                + usize::from(wine_actions)
-                + usize::from(snapshots)
-                + usize::from(winetricks)
-                + usize::from(transfer_actions) * 2
-                + usize::from(uninstall_action)
-                + usize::from(update_action || epic_update_action)
-                + usize::from(version_action);
-            let menu_dividers = 2 + usize::from(wine_actions);
-            let body_content_height =
-                action_menu_body_height(menu_buttons, menu_dividers, removal_reason.as_deref());
+            let items = self.action_menu_items(name, removal_reason.as_deref());
+            let menu_dividers = items
+                .iter()
+                .filter(|item| matches!(item, Item::Divider))
+                .count();
+            let body_content_height = action_menu_body_height(
+                items.len() - menu_dividers,
+                menu_dividers,
+                removal_reason.as_deref(),
+            );
             let menu_height = action_menu_height(self.window_size.height, body_content_height);
             let position = menu_position(self.action_menu_position, self.window_size, menu_height);
-            let mut scroll_items = column![
-                context_menu_button(
-                    Flag::Favorite.action_label(favorite),
-                    palette,
-                    false,
-                    Some(Message::Mark(Event::Toggle(name.clone(), Flag::Favorite))),
-                ),
-                context_menu_button(
-                    Flag::Hidden.action_label(hidden),
-                    palette,
-                    false,
-                    Some(Message::Mark(Event::Toggle(name.clone(), Flag::Hidden))),
-                ),
-                ui::separator(palette),
-                context_menu_button(
-                    tr!("menu-settings"),
-                    palette,
-                    false,
-                    Some(Message::ContextSettings(name.clone())),
-                ),
-                context_menu_button(
-                    tr!("menu-art"),
-                    palette,
-                    false,
-                    Some(Message::ContextArt(name.clone())),
-                ),
-            ]
-            .spacing(ACTION_MENU_SPACING);
-            if update_action {
-                let enabled = self
-                    .cards
-                    .iter()
-                    .find(|card| &card.name == name)
-                    .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-update"),
-                    palette,
-                    false,
-                    enabled.then(|| Message::GogUpdate(name.clone())),
-                ));
+            let mut scroll_items = column![].spacing(ACTION_MENU_SPACING);
+            for item in items {
+                scroll_items = scroll_items.push(match item {
+                    Item::Row(row) => context_menu_row(*row, palette),
+                    Item::Divider => ui::separator(palette).into(),
+                });
             }
-            if epic_update_action && !update_action {
-                let enabled = self
-                    .cards
-                    .iter()
-                    .find(|card| &card.name == name)
-                    .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-update"),
-                    palette,
-                    false,
-                    enabled.then(|| Message::EpicUpdate(name.clone())),
-                ));
-            }
-            if version_action {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-version"),
-                    palette,
-                    false,
-                    Some(Message::Version(crate::version_picker::Event::Open(
-                        name.clone(),
-                    ))),
-                ));
-            }
-            if uninstall_action {
-                // Steam's own dialog asks before anything is removed.
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-uninstall"),
-                    palette,
-                    false,
-                    self.steam_request
-                        .is_none()
-                        .then(|| Message::Uninstall(name.clone())),
-                ));
-            }
-            if snapshots {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-snapshots"),
-                    palette,
-                    false,
-                    Some(Message::SnapshotsEnvironment(name.clone())),
-                ));
-            }
-            if transfer_actions {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-copy-portable"),
-                    palette,
-                    false,
-                    Some(Message::CopyPortable(name.clone())),
-                ));
-            }
-            if wine_actions {
-                scroll_items = scroll_items
-                    .push(ui::separator(palette))
-                    .push(context_menu_button(
-                        tr!("menu-run-program"),
-                        palette,
-                        false,
-                        Some(Message::OpenTool(
-                            name.clone(),
-                            crate::tools_page::Kind::Exec,
-                        )),
-                    ));
-            }
-            if winetricks {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-winetricks"),
-                    palette,
-                    false,
-                    Some(Message::OpenTool(
-                        name.clone(),
-                        crate::tools_page::Kind::Winetricks,
-                    )),
-                ));
-            }
-            scroll_items = scroll_items
-                .push(context_menu_button(
-                    tr!("menu-check"),
-                    palette,
-                    false,
-                    Some(Message::Checkup(crate::checkup::Event::Open(
-                        crate::checkup::Scope::Environment(name.clone()),
-                    ))),
-                ))
-                .push(ui::separator(palette));
-            if transfer_actions {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-clone"),
-                    palette,
-                    false,
-                    (!self.management_busy() && removal_reason.is_none())
-                        .then(|| Message::CloneEnvironment(name.clone())),
-                ));
-            }
-            scroll_items = scroll_items.push(context_menu_button(
-                tr!("menu-remove"),
-                palette,
-                true,
-                removal_reason
-                    .is_none()
-                    .then(|| Message::Remove(name.clone())),
-            ));
             if let Some(reason) = removal_reason {
                 scroll_items = scroll_items.push(
                     text(reason)
@@ -1208,9 +1060,10 @@ impl App {
                     .align_y(Center)
                     .wrapping(iced::widget::text::Wrapping::None),
                 scrollable(scroll_items)
+                    .id(iced::widget::Id::new(crate::action_menu::SCROLL_ID))
                     .wineo_style(palette)
                     .height(action_menu_scroll_height(menu_height)),
-                context_menu_button(tr!("menu-close"), palette, false, Some(Message::CloseMenu),),
+                context_menu_row(Row::close(), palette),
             ]
             .spacing(ACTION_MENU_SPACING)
             .height(Fill);
@@ -1905,18 +1758,21 @@ fn text_height(content: &str, width: f32) -> f32 {
     .height
 }
 
-fn context_menu_button(
-    label: String,
-    palette: Palette,
-    danger: bool,
-    message: Option<Message>,
-) -> iced::widget::Button<'static, Message> {
-    button(text(label).size(14).height(Fill).align_y(Center))
+fn context_menu_row(row: crate::action_menu::Row, palette: Palette) -> Element<'static, Message> {
+    let crate::action_menu::Row {
+        id,
+        label,
+        danger,
+        enabled,
+        message,
+    } = row;
+    let content = button(text(label).size(14).height(Fill).align_y(Center))
         .width(Fill)
         .height(ui::BUTTON_HEIGHT)
         .padding([0, 10])
-        .on_press_maybe(message)
-        .style(move |_, status| context_menu_style(palette, danger, status))
+        .on_press_maybe(enabled.then(|| message.clone()))
+        .style(move |_, status| context_menu_style(palette, danger, status));
+    crate::focus_button::control(content.into(), enabled, id, message)
 }
 
 /// A quiet menu row, with danger for Remove.

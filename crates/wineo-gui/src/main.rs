@@ -1,4 +1,5 @@
 mod action_bar;
+mod action_menu;
 mod app_art;
 mod app_dock;
 mod app_flow;
@@ -488,6 +489,8 @@ pub(crate) struct App {
     /// Set on every open: whether the menu came from the panel's Actions
     /// button, so closing it hands focus back there.
     action_menu_from_panel: bool,
+    /// The panel's Actions button is being found, to open the menu under it.
+    action_opening: library_menu::Opening,
     /// The cursor at the last input that could open the action menu.
     menu_anchor: iced::Point,
     action_menu_position: iced::Point,
@@ -737,6 +740,9 @@ pub(crate) enum Message {
     Context(String),
     /// `Context` from the panel's Actions button, so closing returns focus there.
     PanelContext(String),
+    /// The panel's Actions button, found for the open request with this
+    /// number.
+    ActionsUnder(u64, Option<iced::Rectangle>),
     /// Where the cursor was when an input that can open the action menu arrived.
     MenuAnchor(iced::Point),
     ForceStopDue,
@@ -1057,6 +1063,7 @@ impl App {
             flow_generation: 0,
             action_menu: None,
             action_menu_from_panel: false,
+            action_opening: library_menu::Opening::default(),
             menu_anchor: iced::Point::ORIGIN,
             action_menu_position: iced::Point::ORIGIN,
             window_size: iced::Size::new(1200.0, 800.0),
@@ -2335,11 +2342,8 @@ impl App {
                 Task::none()
             }
             Message::OverlayInput => Task::none(),
-            Message::PanelContext(name) => {
-                let task = self.update(Message::Context(name));
-                self.action_menu_from_panel = self.action_menu.is_some();
-                task
-            }
+            Message::PanelContext(name) => self.open_panel_actions(name),
+            Message::ActionsUnder(request, bounds) => self.actions_under(request, bounds),
             Message::CloseMenu => self.close_action_menu(),
             Message::ContextSettings(name) => {
                 self.action_menu = None;
