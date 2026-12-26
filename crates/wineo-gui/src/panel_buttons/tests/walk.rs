@@ -528,13 +528,21 @@ impl Walk {
         if !app.pad_gate_open() && self.dice.roll(2) == 0 {
             focus(app);
         }
+        let mut cleared = false;
         if app.operation.is_some() && self.dice.roll(4) == 0 {
             app.operation = None;
+            cleared = true;
         }
         // Its plan never comes back here, and Back waits for that.
         if app.flow.is_some() && self.dice.roll(2) == 0 {
             app.flow = None;
+            cleared = true;
         }
+        // The app only changes in an update, so a press comes after one.
+        if cleared {
+            self.hear(Message::ForceStopDue);
+        }
+        let app = &self.window.app;
         let away = app.on_panel.is_none() && !app.library_covered();
         let here = app.panel_card().is_some_and(|card| card.name == "alpha");
         let what = if away && self.dice.roll(3) > 0 {
