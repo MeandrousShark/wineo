@@ -663,3 +663,69 @@ fn gamecube_glyphs_are_its_own_words() {
         );
     }
 }
+
+#[test]
+fn a_row_shows_the_button_pressed_under_every_type_and_swap() {
+    use wineo_core::library::{Input as Settings, PadType};
+    let styles = [
+        Style::Xbox,
+        Style::PlayStation,
+        Style::Nintendo,
+        Style::GameCube,
+    ];
+    for pad_type in std::iter::once(None).chain(PadType::ALL.map(Some)) {
+        for nintendo_swap_ab in [false, true] {
+            let settings = Settings {
+                pad_type,
+                nintendo_swap_ab,
+                ..Settings::default()
+            };
+            for detected in styles {
+                for button in PadButton::ALL {
+                    let stored = bound(&settings, button, detected);
+                    let shown = drawn(&settings, stored, detected);
+                    let expected = (
+                        kind(&settings, detected),
+                        printed(&settings, button, detected),
+                    );
+                    assert_eq!(
+                        shown, expected,
+                        "{pad_type:?} {nintendo_swap_ab} {detected:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_chosen_type_reads_the_face_buttons_as_that_make_prints_them() {
+    use wineo_core::library::{Input as Settings, PadType};
+    let typed = |pad_type| Settings {
+        pad_type: Some(pad_type),
+        ..Settings::default()
+    };
+    let nintendo = typed(PadType::Nintendo);
+    // An 8BitDo pad that says it's an Xbox one.
+    for (read, printed_there) in [
+        (PadButton::A, PadButton::B),
+        (PadButton::B, PadButton::A),
+        (PadButton::X, PadButton::Y),
+        (PadButton::Y, PadButton::X),
+        (PadButton::Lb, PadButton::Lb),
+    ] {
+        assert_eq!(printed(&nintendo, read, Style::Xbox), printed_there);
+        assert_eq!(printed(&nintendo, read, Style::Nintendo), read);
+        // And back for a Nintendo pad taken for an Xbox one.
+        let xbox = typed(PadType::Xbox);
+        assert_eq!(printed(&xbox, read, Style::Nintendo), printed_there);
+        assert_eq!(printed(&xbox, read, Style::PlayStation), read);
+        assert_eq!(printed(&nintendo, read, Style::GameCube), read);
+    }
+    assert_eq!(kind(&nintendo, Style::GameCube), Style::GameCube);
+    assert_eq!(kind(&nintendo, Style::PlayStation), Style::Nintendo);
+    assert_eq!(
+        kind(&Settings::default(), Style::PlayStation),
+        Style::PlayStation
+    );
+}

@@ -205,7 +205,7 @@ pub(crate) struct App {
     /// What `pad_now` reads instead of the clock, so tests set the time.
     #[cfg(test)]
     pad_clock: Option<Instant>,
-    /// The hint bar shows, in the labels of the last pad pressed.
+    /// The hint bar shows, for what the last pad pressed was taken for.
     pad_hint: Option<pad::Style>,
     /// Whether a text field has focus, by the last answer since the hints
     /// came up. None until the first.

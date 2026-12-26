@@ -363,6 +363,8 @@ settings-emulator-times
 settings-emulator-vulkan
 settings-emulator-opengl
 settings-emulator-automatic
+settings-pad-type-automatic
+settings-last-button-none
 settings-emulator-on
 settings-emulator-off
 settings-emulator-option-name-dolphin

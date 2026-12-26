@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
-use wineo_core::library::PadButton;
+use wineo_core::library::{self, PadButton, PadType};
 
 use crate::keys::Direction;
 use crate::language::Saying;
@@ -171,10 +171,75 @@ pub(crate) const STICK_RELEASE: f32 = 0.35;
 pub(crate) const REPEAT_AFTER: Duration = Duration::from_millis(250);
 pub(crate) const REPEAT_EVERY: Duration = Duration::from_millis(100);
 
+// What's stored from a press is only what wineo makes of the pad by itself.
+// The chosen type and the swap are applied by these, when something is drawn
+// or a press is looked up, so a change to either shows at once. The app goes
+// by the saved settings and the Controller tab by its draft.
+
+/// Whose labels a pad taken for `detected` carries, once the chosen type
+/// counts. An adapter port is always known.
+pub(crate) fn kind(input: &library::Input, detected: Style) -> Style {
+    match input.pad_type {
+        _ if detected == Style::GameCube => detected,
+        Some(PadType::Xbox) => Style::Xbox,
+        Some(PadType::PlayStation) => Style::PlayStation,
+        Some(PadType::Nintendo) => Style::Nintendo,
+        None => detected,
+    }
+}
+
+/// What's printed on the button that was read as `button` on a pad taken for
+/// `detected`. Nintendo prints A and B, and X and Y, the other way round
+/// from the rest.
+pub(crate) fn printed(input: &library::Input, button: PadButton, detected: Style) -> PadButton {
+    if (detected == Style::Nintendo) == (kind(input, detected) == Style::Nintendo) {
+        return button;
+    }
+    match button {
+        PadButton::A => PadButton::B,
+        PadButton::B => PadButton::A,
+        PadButton::X => PadButton::Y,
+        PadButton::Y => PadButton::X,
+        other => other,
+    }
+}
+
+/// Trades A and B where the swap applies. It undoes itself, so it turns the
+/// button pressed into the one the bindings hold, and that one back into the
+/// one to press.
+fn trade(input: &library::Input, kind: Style, button: PadButton) -> PadButton {
+    match button {
+        PadButton::A if input.nintendo_swap_ab && kind == Style::Nintendo => PadButton::B,
+        PadButton::B if input.nintendo_swap_ab && kind == Style::Nintendo => PadButton::A,
+        other => other,
+    }
+}
+
+/// The button the bindings know a press by.
+pub(crate) fn bound(input: &library::Input, button: PadButton, detected: Style) -> PadButton {
+    trade(
+        input,
+        kind(input, detected),
+        printed(input, button, detected),
+    )
+}
+
+/// What to draw for the button the bindings call `button`: whose look, and
+/// which button to press.
+pub(crate) fn drawn(
+    input: &library::Input,
+    button: PadButton,
+    detected: Style,
+) -> (Style, PadButton) {
+    let kind = kind(input, detected);
+    (kind, trade(input, kind, button))
+}
+
 /// What a pad event comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Input {
-    /// A button by its printed label, and the labels of the pad it's on.
+    /// A button and what wineo takes the pad it's on for, the label being
+    /// the one that pad would have. `bound` says what the press means.
     Button(PadButton, Style),
     /// The D-pad or stick, once on the press and again on each repeat.
     Move(Direction, Style),
@@ -211,7 +276,7 @@ pub(crate) struct Pads {
     /// The one direction that repeats. A new press of any direction takes
     /// over, so the D-pad and stick share one clock.
     held: Option<Held>,
-    /// The labels of the pad pressed last.
+    /// What the pad pressed last was taken for.
     last_style: Option<Style>,
 }
 
