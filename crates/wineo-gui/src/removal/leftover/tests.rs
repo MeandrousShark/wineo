@@ -155,6 +155,16 @@ fn finish(app: &mut App, result: Result<Entry, RemoveError>) {
     }
 }
 
+/// Does everything `task` started, and whatever that starts.
+pub(crate) fn drive(app: &mut App, task: Task<Message>) {
+    let mut left = said(task);
+    while !left.is_empty() {
+        let message = left.remove(0);
+        let task = app.update(message);
+        left.extend(said(task));
+    }
+}
+
 /// Every message `task` ends in.
 fn said(task: Task<Message>) -> Vec<Message> {
     use iced::futures::StreamExt;
@@ -743,4 +753,126 @@ fn one_interrupted_while_moving_is_recovered_from_the_trash() {
     assert!(said.starts_with(start), "{said}");
     assert!(!said.contains("It's in the Library now"), "{said}");
     assert!(away.exists());
+}
+
+/// The interrupted entry has the name the question gave, not the folder's.
+#[test]
+fn an_interrupted_one_is_called_what_the_trash_calls_it() {
+    let (_root, mut app) = fixture();
+    let old = make(&app.paths, "old-game");
+    snapshot(&app.paths, "witcher", "before", &old);
+    asked(&mut app, "old-game");
+    let _ = app.update(Message::ConfirmRemove);
+    let result = moved(&mut app, |event, _| {
+        if event == RemoveEvent::Moving {
+            fs::rename(&old, old.with_file_name(".away")).unwrap();
+        }
+    });
+    finish(&mut app, result);
+    let pending = trash::pending_entries(&app.paths).unwrap();
+    assert_eq!(pending[0].name, "witcher");
+    let shown = shown(&app).join("\n");
+    assert!(shown.contains("Removing witcher didn't finish."), "{shown}");
+}
+
+/// Somebody else's entry or environment isn't what this move left.
+#[test]
+fn what_was_there_before_the_move_isnt_taken_for_its_own() {
+    let (_root, mut app) = fixture();
+    let old = make(&app.paths, "old-game");
+    asked(&mut app, "old-game");
+    let review = question(&app).review.clone().unwrap();
+    let config = format!(
+        "prefix = '{}'\nrunner = 'fake'\narch = 'win64'\n",
+        old.display()
+    );
+    let file = app.paths.environment_config("old-game");
+    fs::write(&file, config).unwrap();
+    let refused = move_it(&app.paths, &review, &Token::new(), |_| {});
+    assert!(
+        matches!(refused, Err(RemoveError::Failed(_))),
+        "{refused:?}"
+    );
+    fs::remove_file(file).unwrap();
+
+    let away = old.with_file_name(".away");
+    let interrupted = move_it(&app.paths, &review, &Token::new(), |event| {
+        if event == RemoveEvent::Moving {
+            fs::rename(&old, &away).unwrap();
+        }
+    });
+    assert!(
+        matches!(interrupted, Err(RemoveError::Unfinished(_))),
+        "{interrupted:?}"
+    );
+    fs::rename(&away, &old).unwrap();
+    let refused = move_it(&app.paths, &review, &Token::new(), |_| {});
+    assert!(
+        matches!(refused, Err(RemoveError::Failed(_))),
+        "{refused:?}"
+    );
+}
+
+/// The tasks themselves, from the press to the bar and back.
+#[test]
+fn the_buttons_look_at_and_move_the_one_they_are_for() {
+    let (_root, mut app) = fixture();
+    let (other, old) = (make(&app.paths, "a"), make(&app.paths, "old-game"));
+    page(&mut app);
+    let task = ask(&mut app, "old-game");
+    drive(&mut app, task);
+    assert_eq!(question(&app).review.as_ref().unwrap().path, old);
+    let task = app.update(Message::ConfirmRemove);
+    drive(&mut app, task);
+    assert!(app.change.is_none() && app.removal.is_none());
+    assert!(!old.exists() && other.exists());
+    assert!(app.toast.is_some());
+    assert!(!app.checkups[&Scope::Global].checking);
+
+    let task = app.update(Message::Undo);
+    drive(&mut app, task);
+    assert!(old.exists() && app.change.is_none());
+    assert!(app.paths.environment_config("old-game").exists());
+}
+
+/// What's wrong with it is on the page again too.
+#[test]
+fn undoing_any_removal_checks_the_page_again() {
+    let (_root, mut app) = fixture();
+    let config = "kind = 'native'\n[targets.game]\nexe = '/nowhere/game'\n";
+    fs::write(app.paths.environment_config("broken"), config).unwrap();
+    let entry = trash::remove(&app.paths, "broken", false).unwrap();
+    app.toast = Some(Toast::new(entry));
+    page(&mut app);
+    let names_it = |app: &App| {
+        texts(app.checkup_page(), Size::new(900.0, 900.0))
+            .iter()
+            .any(|text| text.contains("/nowhere/game"))
+    };
+    assert!(!names_it(&app));
+    let task = app.update(Message::Undo);
+    drive(&mut app, task);
+    assert!(!app.checkups[&Scope::Global].checking && names_it(&app));
+}
+
+#[test]
+fn canceling_reaches_the_tasks() {
+    let (_root, mut app) = fixture();
+    let old = make(&app.paths, "old-game");
+    page(&mut app);
+    let task = ask(&mut app, "old-game");
+    app.removal.as_ref().unwrap().measure.cancel();
+    drive(&mut app, task);
+    assert!(question(&app).review.is_none());
+    let error = &app.removal.as_ref().unwrap().error;
+    assert_eq!(error, &Some(RemoveError::Canceled));
+    let _ = app.update(Message::CancelRemove);
+
+    asked(&mut app, "old-game");
+    let task = app.update(Message::ConfirmRemove);
+    let _ = app.update(Message::CancelRemove);
+    drive(&mut app, task);
+    assert!(app.change.is_none() && app.removal.is_none() && app.toast.is_none());
+    assert!(old.exists());
+    assert!(!app.paths.environment_config("old-game").exists());
 }

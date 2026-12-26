@@ -186,6 +186,8 @@ pub(crate) struct Results {
     showing: bool,
     report: Option<Report>,
     checked: Vec<Fix>,
+    /// What the user unticked, which only a check they ask for forgets.
+    unticked: Vec<Fix>,
     error: Option<Saying>,
     outcome: Option<Outcome>,
     clear_outcome_on_accept: bool,
@@ -198,10 +200,12 @@ impl Results {
         self.checking = false;
         if self.clear_outcome_on_accept {
             self.outcome = None;
+            self.unticked.clear();
         }
         match report {
             Ok(report) => {
                 self.checked = report.fixes();
+                self.checked.retain(|fix| !self.unticked.contains(fix));
                 self.report = Some(report);
                 self.error = None;
             }
@@ -351,8 +355,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     .is_some_and(|report| report.fixes().contains(&fix))
             {
                 results.checked.retain(|chosen| chosen != &fix);
+                results.unticked.retain(|left| left != &fix);
                 if checked {
                     results.checked.push(fix);
+                } else {
+                    results.unticked.push(fix);
                 }
             }
             Task::none()

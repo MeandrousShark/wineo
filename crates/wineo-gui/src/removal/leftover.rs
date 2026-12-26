@@ -10,12 +10,11 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Column, Space, column, container, row, text};
 use iced::{Center, Element, Fill, Task};
 use wineo_core::cancel::Token;
-use wineo_core::environment::Environment;
 use wineo_core::error::Error;
-use wineo_core::leftover::{self, Review};
-use wineo_core::paths::{self, Paths};
+use wineo_core::leftover::{self, Left, Review};
+use wineo_core::paths::Paths;
 use wineo_core::text::Message as CoreMessage;
-use wineo_core::trash::{self, Entry, RemoveEvent};
+use wineo_core::trash::{Entry, RemoveEvent};
 use wineo_core::validate::Unowned;
 
 use super::{CANCEL_ID, Change, Dialog, REMOVE_ID, Toast};
@@ -75,28 +74,14 @@ pub(crate) fn move_it(
     token: &Token,
     events: impl FnMut(RemoveEvent),
 ) -> Result<Entry, RemoveError> {
-    let name = review.name();
-    leftover::move_to_trash(paths, review, token, events).map_err(|error| {
-        match failed(paths, &error) {
-            RemoveError::Failed(error)
-                if trash::pending_entries(paths)
-                    .is_ok_and(|entries| entries.iter().any(|entry| entry.name == name)) =>
-            {
-                RemoveError::Unfinished(error)
-            }
-            RemoveError::Failed(error) if has_environment(paths, review) => {
-                RemoveError::Registered(error)
-            }
-            error => error,
+    leftover::move_or_stop(paths, review, token, events).map_err(|stopped| {
+        let error = failed(paths, &stopped.error);
+        match (stopped.left, error) {
+            (Left::Unfinished, RemoveError::Failed(error)) => RemoveError::Unfinished(error),
+            (Left::Environment, RemoveError::Failed(error)) => RemoveError::Registered(error),
+            (_, error) => error,
         }
     })
-}
-
-/// Whether the move got as far as making the prefix an environment's.
-fn has_environment(paths: &Paths, review: &Review) -> bool {
-    Environment::load(paths, review.name())
-        .and_then(|environment| environment.prefix(paths))
-        .is_ok_and(|prefix| paths::resolve(&prefix) == paths::resolve(&review.path))
 }
 
 /// All of what core says, since the outermost part only says what's left.
@@ -234,8 +219,12 @@ impl App {
         ]
         .spacing(12);
         if let Some(error) = &dialog.error {
-            body =
-                body.push(line(error.shown(&leftover::shown(&dialog.name))).color(palette.danger));
+            // What's left of it has the name it was to have in the trash.
+            let name = match &question.review {
+                Some(review) => review.name().to_owned(),
+                None => leftover::shown(&dialog.name),
+            };
+            body = body.push(line(error.shown(&name)).color(palette.danger));
         } else {
             if let Some(review) = &question.review {
                 body = body.push(self.leftover_facts(review, palette));

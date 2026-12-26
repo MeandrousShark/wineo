@@ -35,7 +35,7 @@ mod running;
 
 pub use contents::Item;
 use mention::{Names, pieces, whole_path};
-pub use removal::{Review, move_to_trash, review};
+pub use removal::{Left, Review, Stopped, move_or_stop, move_to_trash, review};
 
 /// A prefix nothing names.
 #[derive(Debug, Clone, PartialEq, Eq)]

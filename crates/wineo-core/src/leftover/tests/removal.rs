@@ -1111,3 +1111,49 @@ fn its_said_to_be_moving_only_once_it_cant_be_canceled() {
     assert!(is_canceled(&error));
     assert_eq!(events, [RemoveEvent::Reading]);
 }
+
+/// What a frontend offers next goes by this.
+#[test]
+fn a_stop_says_what_it_left() {
+    let steps = STEPS
+        .iter()
+        .map(|(step, written)| {
+            let left = if *written {
+                Left::Environment
+            } else {
+                Left::Nothing
+            };
+            (*step, left)
+        })
+        .chain([
+            ("gog.after_release", Left::Environment),
+            ("marker.before_publish", Left::Environment),
+            ("marker.after_publish", Left::Unfinished),
+            ("out.after_rename", Left::Unfinished),
+        ]);
+    for (step, left) in steps {
+        let f = Fixture::with_runner();
+        f.prefix("old-game");
+        let shown = f.review("old-game").unwrap();
+        set_trash_failpoint(Some(step));
+        let stopped = move_or_stop(&f.paths, &shown, &Token::new(), |_| {});
+        set_trash_failpoint(None);
+        assert_eq!(stopped.unwrap_err().left, left, "{step}");
+    }
+}
+
+/// An entry that can't be read turns up before anything moves.
+#[test]
+fn an_unreadable_entry_isnt_taken_for_its_own() {
+    let f = Fixture::with_runner();
+    f.prefix("old-game");
+    let shown = f.review("old-game").unwrap();
+    let entry = f.paths.trash_dir().join("20260926T183000Z-a1b2c3d4");
+    at("leftover.before_last", move || {
+        fs::create_dir_all(&entry).unwrap();
+        fs::write(entry.join("manifest.toml"), "[").unwrap();
+    });
+    let stopped = move_or_stop(&f.paths, &shown, &Token::new(), |_| {}).unwrap_err();
+    assert!(trash::check_pending(&f.paths, "old-game", &[]).is_err());
+    assert_eq!(stopped.left, Left::Environment, "{:#}", stopped.error);
+}

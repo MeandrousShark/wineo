@@ -8,6 +8,7 @@
 //! A prefix that's being made has no config yet, but `new` and `import` hold
 //! its path's lock from before the first file until the config is written.
 
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -25,7 +26,7 @@ use crate::prefix;
 use crate::runner::Runner;
 use crate::runner_alias::ALIASES;
 use crate::runners::{CandidateKind, Runners};
-use crate::text::{Say, fail, lines, text};
+use crate::text::{Say, Text, fail, lines, text};
 use crate::trash::{self, Before, Held, Identity, RemoveEvent, failpoint};
 use crate::validate::{argument, scan_skipped, ways};
 
@@ -84,6 +85,23 @@ pub fn review(paths: &Paths, name: &str, token: &Token) -> Result<Review> {
     })
 }
 
+/// Why a prefix didn't get to the trash, and what that left.
+#[derive(Debug)]
+pub struct Stopped {
+    pub error: anyhow::Error,
+    pub left: Left,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Left {
+    /// Everything as it was.
+    Nothing,
+    /// An ordinary environment with the prefix, called what the review said.
+    Environment,
+    /// A trash entry that was begun, to recover.
+    Unfinished,
+}
+
 /// Moves the prefix that was shown to the trash, with its snapshots. It's
 /// refused when anything isn't as it was in `review` any more. Stopped part
 /// way, it leaves an ordinary environment, and the error says how to go on.
@@ -93,6 +111,35 @@ pub fn move_to_trash(
     token: &Token,
     events: impl FnMut(RemoveEvent),
 ) -> Result<trash::Entry> {
+    move_or_stop(paths, review, token, events).map_err(|stopped| stopped.error)
+}
+
+/// `move_to_trash`, for a caller that goes by what's left.
+pub fn move_or_stop(
+    paths: &Paths,
+    review: &Review,
+    token: &Token,
+    mut events: impl FnMut(RemoveEvent),
+) -> Result<trash::Entry, Stopped> {
+    let nothing = |error| Stopped {
+        error,
+        left: Left::Nothing,
+    };
+    let (guard, config) = prepare(paths, review, token).map_err(nothing)?;
+    let name = review.name();
+    let mut moving = false;
+    register(paths, name, &config)
+        .and_then(|()| {
+            remove(paths, review, guard, token, |event| {
+                moving |= event == RemoveEvent::Moving;
+                events(event);
+            })
+        })
+        .map_err(|error| stopped(paths, name, &config, moving, error))
+}
+
+/// Everything up to writing the config, with the locks it's written under.
+fn prepare(paths: &Paths, review: &Review, token: &Token) -> Result<(Guard, String)> {
     let (path, name) = (&review.path, review.name());
     let guard = Locks::new(paths).acquire(Operation::Create, name, &[path])?;
     step("leftover.after_locks")?;
@@ -105,9 +152,7 @@ pub fn move_to_trash(
     let config = config(paths, path)?;
     step("leftover.before_config")?;
     trash::not_canceled(token)?;
-    register(paths, name, &config)
-        .and_then(|()| remove(paths, review, guard, token, events))
-        .or_else(|error| stopped(paths, name, &config, error))
+    Ok((guard, config))
 }
 
 fn same_as_shown(review: &Review, leftover: &Leftover) -> Result<()> {
@@ -316,16 +361,35 @@ fn register(paths: &Paths, name: &str, text: &str) -> Result<()> {
 
 /// Says what's left when `error` stopped the move after its config was
 /// written. A config that isn't the one meant for it is somebody else's.
-fn stopped(paths: &Paths, name: &str, config: &str, error: anyhow::Error) -> Result<trash::Entry> {
+fn stopped(paths: &Paths, name: &str, config: &str, moving: bool, error: anyhow::Error) -> Stopped {
     let command = argument(name);
-    if trash::check_pending(paths, name, &[]).is_err() {
-        return Err(error).say(|| text!("core-leftover-stopped-moving", name, command));
+    // No entry had the name before, so one that's pending now is this one's.
+    if moving && trash::check_pending(paths, name, &[]).is_err() {
+        let text = text!("core-leftover-stopped-moving", name, command);
+        return Stopped {
+            error: around(error, text),
+            left: Left::Unfinished,
+        };
     }
     let written = std::fs::read_to_string(paths.environment_config(name));
     if written.is_ok_and(|written| written == config) {
-        return Err(error).say(|| text!("core-leftover-stopped", name, command));
+        let text = text!("core-leftover-stopped", name, command);
+        return Stopped {
+            error: around(error, text),
+            left: Left::Environment,
+        };
     }
-    Err(error)
+    Stopped {
+        error,
+        left: Left::Nothing,
+    }
+}
+
+fn around(error: anyhow::Error, text: Text) -> anyhow::Error {
+    match Err::<Infallible, _>(error).say(|| text) {
+        Err(error) => error,
+        Ok(never) => match never {},
+    }
 }
 
 /// Where a test can stop the move, or do something in the middle of it.

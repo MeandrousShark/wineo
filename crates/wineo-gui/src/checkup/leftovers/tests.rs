@@ -10,7 +10,7 @@ use wineo_core::validate::{Code, Level};
 use super::*;
 use crate::focus_button::{focusables, run_task};
 use crate::layout_probe::{lay_out, probe, texts};
-use crate::removal::leftover::tests::{at, checked, fixture, listed, make, page};
+use crate::removal::leftover::tests::{at, checked, drive, fixture, make, page};
 use crate::sidebar::Section;
 
 const WIDE: Size = Size::new(900.0, 1200.0);
@@ -73,17 +73,65 @@ fn each_one_has_its_own_two_buttons_and_no_commands() {
 #[test]
 fn it_counts_as_a_warning_and_fixing_the_rest_leaves_it() {
     let (_root, mut app) = fixture();
-    make(&app.paths, "old-game");
+    let old = make(&app.paths, "old-game");
+    let stray = app.paths.runtime_dir("gone");
+    fs::create_dir_all(&stray).unwrap();
     page(&mut app);
     let results = &app.checkups[&Scope::Global];
     let report = results.report.as_ref().unwrap();
-    assert_eq!((report.errors(), report.warnings()), (0, 1));
-    assert_eq!(report.problems[0].level, Level::Warning);
-    assert!(results.selected().is_empty() && !app.checkup_can_fix(results));
+    assert_eq!((report.errors(), report.warnings()), (0, 2));
+    assert!(
+        report
+            .problems
+            .iter()
+            .all(|problem| problem.level == Level::Warning)
+    );
+    assert_eq!(results.selected().len(), 1);
+    assert!(shown(&app).contains(&"2 warnings".to_owned()));
+    let task = send(&mut app, Event::Fix(Scope::Global));
+    drive(&mut app, task);
+    assert!(app.change.is_none() && !stray.exists());
+    assert!(old.join("system.reg").exists());
+    let results = &app.checkups[&Scope::Global];
+    assert!(!results.checking && !app.checkup_can_fix(results));
     assert!(shown(&app).contains(&"1 warning".to_owned()));
-    let _ = send(&mut app, Event::Fix(Scope::Global));
-    assert!(app.change.is_none());
-    assert_eq!(listed(&app), ["old-game"]);
+    assert_eq!(controls(&app), ["again-0-0", "move-0-0"]);
+}
+
+/// Unticking one says to leave it, until the user asks for a new check.
+#[test]
+fn a_check_nobody_asked_for_keeps_what_was_unticked() {
+    let (_root, mut app) = fixture();
+    make(&app.paths, "old-game");
+    for name in ["gone", "lost"] {
+        fs::create_dir_all(app.paths.runtime_dir(name)).unwrap();
+    }
+    page(&mut app);
+    let selected = |app: &App| app.checkups[&Scope::Global].selected();
+    let [first, second] = selected(&app).try_into().unwrap();
+    let _ = send(&mut app, Event::Toggle(Scope::Global, first.clone(), false));
+
+    let task = app.recheck_page();
+    drive(&mut app, task);
+    assert_eq!(selected(&app), std::slice::from_ref(&second));
+    // Not lost when a check in between fails either.
+    let _ = app.recheck_page();
+    let generation = app.checkup_generation(&Scope::Global);
+    let failed = Err(crate::language::Saying::Own("no".into()));
+    let _ = send(&mut app, Event::Checked(Scope::Global, generation, failed));
+    let task = app.recheck_page();
+    drive(&mut app, task);
+    assert_eq!(selected(&app), std::slice::from_ref(&second));
+    // Ticked again, it stays that way.
+    let _ = send(&mut app, Event::Toggle(Scope::Global, first.clone(), true));
+    let task = app.recheck_page();
+    drive(&mut app, task);
+    assert_eq!(selected(&app), [first.clone(), second.clone()]);
+
+    let _ = send(&mut app, Event::Toggle(Scope::Global, first.clone(), false));
+    let task = send(&mut app, Event::Check(Scope::Global));
+    drive(&mut app, task);
+    assert_eq!(selected(&app), [first, second]);
 }
 
 #[test]

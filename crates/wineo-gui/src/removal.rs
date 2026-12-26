@@ -813,7 +813,8 @@ impl App {
                 }
             }
         }
-        self.reload_after_uses_change()
+        // What came back can be on the page, or no longer belong there.
+        Task::batch([self.recheck_page(), self.reload_after_uses_change()])
     }
 
     fn remove_controls(&self) -> Vec<&'static str> {
