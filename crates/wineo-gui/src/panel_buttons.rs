@@ -742,6 +742,11 @@ impl App {
             return self.pad_over_panel(input);
         }
         let action = match input {
+            // Its game went and took the panel along.
+            Input::Move(..) | Input::Right(..) if self.panel_card().is_none() => {
+                self.leave_panel_buttons();
+                return None;
+            }
             Input::Move(direction, _) | Input::Right(direction, _) => {
                 return Some(self.move_highlight(direction));
             }
@@ -859,31 +864,56 @@ impl App {
             || self.flow.as_ref().is_some_and(crate::flow::Page::busy)
     }
 
-    /// Whether the panel the controller was on isn't there to come back to.
-    /// With what someone does to leave it (`leave_panel_buttons`), that's all
-    /// that makes a press the library's again. Anything else over the panel
-    /// or in its place only waits, so a page or section this doesn't know of
-    /// can't turn a press into Play.
-    fn panel_gone(&self, name: &str) -> bool {
-        !self.pad_gate_open()
-            || !self.input.controller
-            || !self.panel_open
-            || self.selected.as_deref() != Some(name)
+    /// The player chose the game `name`, which ends the highlight on
+    /// another's panel.
+    pub(crate) fn player_chose(&mut self, name: Option<&str>) {
+        if self
+            .on_panel
+            .as_ref()
+            .is_some_and(|state| Some(state.name.as_str()) != name)
+        {
+            self.leave_panel_buttons();
+        }
     }
 
-    /// Keeps the highlight true to the panel after every update: over with
-    /// its game or its panel, and on no button once its own is gone or
-    /// disabled.
+    /// Keeps the highlight true to the panel after every update, and on no
+    /// button once its own is gone or disabled.
+    ///
+    /// A press is the library's again only once the player leaves the panel,
+    /// closes it, or chooses another game, which end the highlight where
+    /// they happen, or once the controller doesn't count here. Anything else
+    /// only waits or takes the button away, so what this doesn't know of
+    /// can't turn a press into Play. That goes for a game that disappears:
+    /// the panel may close or show the one selected in its place, and
+    /// nobody chose that.
     pub(crate) fn sync_panel_buttons(&mut self) -> Task<Message> {
         let Some(state) = &self.on_panel else {
             return Task::none();
         };
         let covered = self.library_covered();
         let clicked_shut = state.clicking.is_some() && state.covered && !covered;
-        if self.panel_gone(&state.name) || clicked_shut {
+        if !self.pad_gate_open() || !self.input.controller || clicked_shut {
             self.leave_panel_buttons();
             return Task::none();
         }
+        let shown = self.selected.clone().filter(|_| self.panel_open);
+        let entering = state.entering;
+        let moved = shown.as_ref() != Some(&state.name);
+        if moved {
+            if let Some(state) = &mut self.on_panel {
+                state.at = None;
+                state.last = None;
+                state.sure = None;
+                state.entering = false;
+                if let Some(name) = shown {
+                    state.name = name;
+                }
+            }
+            self.pads.stop_repeat();
+        }
+        let Some(state) = &self.on_panel else {
+            return Task::none();
+        };
         let gone = !covered
             && state
                 .at
@@ -912,6 +942,9 @@ impl App {
         }
         if uncovered {
             return unfocus().chain(self.highlight(at));
+        }
+        if moved && entering && !covered {
+            return unfocus();
         }
         self.watch_highlighted()
     }

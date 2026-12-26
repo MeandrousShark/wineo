@@ -190,3 +190,102 @@ fn a_card_taking_the_panels_place_leaves_nothing_highlighted() {
         "the library has it again"
     );
 }
+
+/// The library read again from disk, with `keep` of its games.
+fn reload(window: &mut Window, keep: impl Fn(&str) -> bool) {
+    let mut cards = window.app.cards.clone();
+    cards.retain(|card| keep(&card.name));
+    window.send(Message::Loaded(Ok(cards)));
+}
+
+/// Nothing is highlighted, and a press starts and opens nothing.
+fn does_nothing(window: &mut Window, name: &str) {
+    let selected = window.app.selected.clone();
+    let open = window.app.panel_open;
+    for _ in 0..3 {
+        assert!(window.app.on_panel.is_some(), "{name}");
+        assert_eq!(window.at(), None, "{name}");
+        window.confirm();
+        window.key(Named::Enter);
+        assert!(window.idle() && !window.app.library_covered(), "{name}");
+        assert_eq!(window.app.selected, selected, "{name}");
+        assert_eq!(window.app.panel_open, open, "{name}");
+    }
+}
+
+/// Removed outside wineo, the game takes its panel along. The next push is
+/// the library's.
+#[test]
+fn a_game_removed_outside_wineo_leaves_a_press_doing_nothing() {
+    for coverflow in [false, true] {
+        for under_a_page in [false, true] {
+            let name = format!("coverflow {coverflow}, page {under_a_page}");
+            let (mut window, game) = if coverflow {
+                (beside_a_card(), "a-1")
+            } else {
+                (window(), "alpha")
+            };
+            window.go(Spot::Settings);
+            if under_a_page {
+                window.confirm();
+                assert!(window.app.settings.is_some(), "{name}");
+            }
+            reload(&mut window, |card| card != game);
+            if under_a_page {
+                window.tap(Raw::East);
+            }
+            assert_ne!(window.app.selected.as_deref(), Some(game), "{name}");
+            does_nothing(&mut window, &name);
+            window.tap(Raw::DPadRight);
+            assert!(window.app.on_panel.is_none(), "{name}");
+            assert!(window.app.selected.is_some(), "{name}");
+        }
+    }
+}
+
+/// Filtered out in coverflow, the panel goes on to the game selected in its
+/// place, and the next push lands on that one's buttons.
+#[test]
+fn a_game_filtered_out_leaves_a_press_doing_nothing() {
+    let mut window = beside_a_card();
+    window.send(Message::SearchChanged("a-0".into()));
+    assert_eq!(window.app.selected.as_deref(), Some("a-0"));
+    assert!(window.app.panel_open);
+    does_nothing(&mut window, "filtered");
+    window.push();
+    assert_eq!(window.at(), Some(Spot::Play));
+    assert_eq!(window.app.on_panel.as_ref().unwrap().name, "a-0");
+}
+
+/// Hiding a game from its Actions menu selects the next one.
+#[test]
+fn a_game_hidden_from_actions_leaves_a_press_doing_nothing() {
+    let mut window = window();
+    window.go(Spot::Actions);
+    window.confirm();
+    window.run(iced::widget::operation::focus(Id::new("action-menu-hide")));
+    window.confirm();
+    assert_eq!(window.app.selected.as_deref(), Some("beta"));
+    does_nothing(&mut window, "hidden");
+    window.push();
+    assert_eq!(window.app.on_panel.as_ref().unwrap().name, "beta");
+    assert!(window.at().is_some());
+}
+
+/// The filter took it while the text field was still being asked about.
+#[test]
+fn a_game_gone_before_the_highlight_lands_waits_for_a_push() {
+    let mut window = beside_a_card();
+    window.tap(Raw::East);
+    let pushed = Message::Pad(PadEvent::RightStick(PAD, Axis::Y, -1.0));
+    let entering = window.app.update(pushed);
+    window.run(iced::widget::operation::focus(Id::new(crate::SEARCH_ID)));
+    assert_eq!(window.focused(), [Id::new(crate::SEARCH_ID)]);
+    window.send(Message::SearchChanged("a-0".into()));
+    assert_eq!(window.focused(), []);
+    window.run(entering);
+    window.pad(PadEvent::RightStick(PAD, Axis::Y, 0.0));
+    does_nothing(&mut window, "entering");
+    window.push();
+    assert_eq!(window.at(), Some(Spot::Play));
+}

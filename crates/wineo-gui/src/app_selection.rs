@@ -103,6 +103,7 @@ impl App {
     /// flow), off any header, so a collapsed section's card never holds a
     /// selection it doesn't stand for.
     pub(crate) fn select_game(&mut self, name: String) {
+        self.player_chose(Some(&name));
         self.leave_header();
         self.selected = Some(name);
     }
@@ -122,6 +123,7 @@ impl App {
             && !self.panel_hidden_by_card()
         {
             self.card_click_target = Some((name, self.target.clone()));
+            self.leave_panel_buttons();
             self.close_panel();
             Task::none()
         } else {

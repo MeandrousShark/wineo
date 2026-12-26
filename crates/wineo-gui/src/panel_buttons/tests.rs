@@ -890,15 +890,8 @@ fn leaving_ends_on_another_game_a_closed_panel_and_a_lost_window() {
         ("the panel closed", |window| {
             window.send(Message::ClosePanel);
         }),
-        ("the game gone", |window| {
-            let cards = window.app.cards.clone();
-            window.app.merge(
-                cards
-                    .into_iter()
-                    .filter(|card| card.name != "alpha")
-                    .collect(),
-            );
-            window.send(Message::ForceStopDue);
+        ("its own card closing the panel", |window| {
+            window.send(Message::OpenCard("alpha".into()));
         }),
         ("another section", |window| {
             window.send(Message::Section(sidebar::Section::Downloads));

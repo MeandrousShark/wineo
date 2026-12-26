@@ -459,6 +459,7 @@ impl App {
         };
         if let Some(next) = pick(&places, current) {
             self.set_cursor(places.ids[next].clone());
+            self.player_chose(Some(places.ids[next].name()));
         }
         if self.selected != old {
             self.selection_changed();

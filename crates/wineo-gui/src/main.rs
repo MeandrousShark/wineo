@@ -1902,6 +1902,7 @@ impl App {
             // A card hiding the panel leaves it open for the next game.
             Message::ClosePanel if self.panel_hidden_by_card() => Task::none(),
             Message::ClosePanel => {
+                self.leave_panel_buttons();
                 self.close_panel();
                 Task::none()
             }
@@ -2315,17 +2316,12 @@ impl App {
             }
             // `update_message` turns these into a `Key` or drops them.
             Message::KeyRepeat(..) | Message::MouseBack => Task::none(),
-            Message::KeyWithFocus(key, modifiers, status, focused) => {
-                let on_panel = self.on_panel_buttons();
-                let captured = status == iced::event::Status::Captured;
-                let task = self.handle_key(key, modifiers, focused, captured);
-                // A coverflow card can stand for the same game, so choosing
-                // one can leave the selection as it was.
-                if on_panel && self.panel_hidden_by_card() {
-                    self.leave_panel_buttons();
-                }
-                task
-            }
+            Message::KeyWithFocus(key, modifiers, status, focused) => self.handle_key(
+                key,
+                modifiers,
+                focused,
+                status == iced::event::Status::Captured,
+            ),
             Message::SearchFocusChanged(focused) => {
                 self.search_focused = focused;
                 Task::none()
