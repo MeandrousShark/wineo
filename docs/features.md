@@ -44,16 +44,18 @@ These are for 1.15.0, in this order (maintainer, 2026-12-23 and 2026-12-25):
 6. Per-game emulator settings (plan 0085, approved): one Dolphin or RetroArch
    game with its own resolution, renderer, or aspect ratio.
 
-For 1.16.0, with English (UK) (maintainer, 2026-12-25). Each needs a plan,
-except the small fixes:
+For 1.16.0 (maintainer, 2026-12-25). Plans 0086 to 0091 are drafts, and the
+small fixes need none:
 
-1. An HDR switch for one game.
-2. The game panel's other buttons from a controller, with a choice of button
-   icons and a switch that swaps A and B on Nintendo controllers.
-3. GOG login without copying the address, if a real login works in a
-   throwaway browser window.
-4. Clean up leftovers no environment owns.
-5. Small fixes: the whole reason when a remove fails, and Update from the
+1. An HDR switch for one game (plan 0086).
+2. The game panel's other buttons from a controller (plan 0087).
+3. A choice of button icons, and a switch that swaps A and B on Nintendo
+   controllers (plan 0088).
+4. GOG login without copying the address, if a real login works in a
+   throwaway browser window (plan 0089).
+5. Clean up leftovers no environment owns (plan 0090).
+6. English (UK) (plan 0091).
+7. Small fixes: the whole reason when a remove fails, and Update from the
    poster badge.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
