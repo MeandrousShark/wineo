@@ -180,6 +180,19 @@ fn the_type_and_swap_lock_with_the_controller_switch_and_reset_leaves_them() {
 }
 
 #[test]
+fn a_saving_page_ignores_the_type_and_swap_events() {
+    let (_root, paths) = setup();
+    let mut page = controller_tab(&paths);
+    page.saving = true;
+    page.notes = vec!["Installed DXVK 2.4".to_owned().into()];
+    let _ = page.update(&paths, Event::GlobalPadType(Some(PadType::Xbox)));
+    assert_eq!(draft(&page).pad_type, None);
+    let _ = page.update(&paths, Event::GlobalNintendoSwap(true));
+    assert!(!draft(&page).nintendo_swap_ab);
+    assert_eq!(page.notes, ["Installed DXVK 2.4"]);
+}
+
+#[test]
 fn a_chosen_type_labels_the_rows_at_once() {
     let (_root, paths) = setup();
     let mut page = controller_tab(&paths);
@@ -190,12 +203,8 @@ fn a_chosen_type_labels_the_rows_at_once() {
     assert!(labels(&page).iter().any(|text| text == "L1"));
     assert!(!labels(&page).iter().any(|text| text == "LB"));
 
-    // A port keeps its own, until no controller is connected.
+    // A port keeps its own.
     page.pad_style = Style::GameCube;
-    assert!(labels(&page).iter().any(|text| text == "C left"));
-    page.pads.clear();
-    assert!(labels(&page).iter().any(|text| text == "L1"));
-    let _ = page.update(&paths, Event::GlobalPadType(None));
     assert!(labels(&page).iter().any(|text| text == "C left"));
 }
 
@@ -329,6 +338,16 @@ fn last(app: &App, paths: &Paths) -> Vec<u8> {
     )
 }
 
+/// Whether `pixels` shows `color`.
+fn has(pixels: &[u8], color: [u8; 3]) -> bool {
+    pixels.chunks(4).any(|pixel| {
+        pixel[..3]
+            .iter()
+            .zip(color)
+            .all(|(found, wanted)| found.abs_diff(wanted) <= 3)
+    })
+}
+
 /// The rows of a page where Favorite holds `button`, with no swap, so a
 /// test can say what another row draws without naming pixels.
 fn row_of(button: PadButton) -> Vec<u8> {
@@ -399,11 +418,7 @@ fn an_unsaved_type_counts_for_choosing_and_revert_puts_it_back() {
 #[test]
 fn the_last_button_is_named_as_printed_and_follows_the_type() {
     let (_root, paths) = setup();
-    // Back is out of the way, so a press here leaves the page open.
-    write_library(
-        &paths,
-        "schema_version = 1\n\n[input.buttons]\nback = \"rs\"\n",
-    );
+    // Back doesn't leave the general page, so any press can be checked.
     let mut app = app_in(&paths);
     let texts = page_texts(page(&app), &paths);
     assert!(texts.iter().any(|text| *text == view::last_button_none()));
@@ -435,14 +450,133 @@ fn the_last_button_is_named_as_printed_and_follows_the_type() {
     press(&mut app, Raw::South);
     set(&mut app, Event::GlobalPadType(Some(PadType::Xbox)));
     let as_xbox = last(&app, &paths);
-    assert_ne!(as_xbox, bottom);
+    // Xbox's A is green and its B red.
+    assert!(has(&as_xbox, [0x6c, 0xc0, 0x4a]));
+    assert!(!has(&as_xbox, [0xe5, 0x34, 0x3b]));
     set(&mut app, Event::GlobalPadType(None));
     assert_eq!(last(&app, &paths), bottom);
+}
+
+fn connect(app: &mut App, pad: PadId, info: PadInfo) {
+    let _ = app.update(Message::Pad(PadEvent::Connected(pad, info)));
+}
+
+fn leave(app: &mut App, pad: PadId) {
+    let _ = app.update(Message::Pad(PadEvent::Disconnected(pad)));
+}
+
+fn xbox() -> PadInfo {
+    PadInfo {
+        name: "Xbox Wireless Controller".into(),
+        vendor: Some(0x045e),
+        product: Some(0x0b13),
+    }
+}
+
+/// Whether the tab shows `label`, and whether its last button says none.
+fn tab_shows(app: &App, paths: &Paths, label: &str) -> (bool, bool) {
+    let texts = page_texts(page(app), paths);
+    (
+        texts.iter().any(|text| text == label),
+        texts.iter().any(|text| *text == view::last_button_none()),
+    )
+}
+
+#[test]
+fn the_tab_follows_on_when_the_pad_pressed_last_leaves() {
+    let (_root, paths) = setup();
+    let mut app = app_in(&paths);
+    let other = PadId::Gilrs(1);
+    connect(&mut app, other, xbox());
+    set(&mut app, Event::GlobalNintendoSwap(true));
+    press(&mut app, Raw::LeftBumper);
+    assert_eq!(tab_shows(&app, &paths, "L"), (true, false));
+    let swapped = row_of(PadButton::Y);
+    assert_eq!(row(&app, &paths), swapped);
+
+    leave(&mut app, PadId::Gilrs(0));
+    assert_eq!(page(&app).pad_style, Style::Xbox);
+    assert_eq!(tab_shows(&app, &paths, "LB"), (true, true));
+    assert_ne!(row(&app, &paths), swapped);
+}
+
+#[test]
+fn the_tab_with_no_pad_left_shows_the_chosen_type_or_xbox() {
+    let port = PadId::Adapter(0);
+    for gamecube in [false, true] {
+        let (_root, paths) = setup();
+        write_library(
+            &paths,
+            "schema_version = 1\n\n[input]\ngamecube_adapter = true\n",
+        );
+        let mut app = app_in(&paths);
+        let mut last = PadId::Gilrs(0);
+        if gamecube {
+            connect(&mut app, port, crate::pad::adapter::port_info(0));
+            leave(&mut app, last);
+            last = port;
+        }
+        let _ = app.update(Message::Pad(PadEvent::Pressed(last, Raw::LeftBumper)));
+        let bumper = if gamecube { "L" } else { "ZL" };
+        assert!(!tab_shows(&app, &paths, bumper).1, "{gamecube}");
+
+        leave(&mut app, last);
+        assert_eq!(tab_shows(&app, &paths, "LB"), (true, true), "{gamecube}");
+        assert!(!tab_shows(&app, &paths, "C left").0, "{gamecube}");
+        set(&mut app, Event::GlobalPadType(Some(PadType::PlayStation)));
+        assert_eq!(tab_shows(&app, &paths, "L1"), (true, true), "{gamecube}");
+    }
+}
+
+#[test]
+fn turning_the_adapter_off_takes_its_pad_off_the_tab_and_the_bar() {
+    let (_root, paths) = setup();
+    write_library(
+        &paths,
+        "schema_version = 1\n\n[input]\ngamecube_adapter = true\n",
+    );
+    let mut app = app_in(&paths);
+    let port = PadId::Adapter(0);
+    connect(&mut app, port, crate::pad::adapter::port_info(0));
+    let _ = app.update(Message::Pad(PadEvent::Pressed(port, Raw::LeftBumper)));
+    assert_eq!(page(&app).pad_style, Style::GameCube);
+    assert_eq!(app.pad_hint, Some(Style::GameCube));
+    assert!(page(&app).last_press.is_some());
+
+    set(&mut app, Event::GlobalGamecubeAdapter(false));
+    set(&mut app, Event::Save);
+    let report = save(&paths, page(&app));
+    let generation = page(&app).generation;
+    set(&mut app, Event::Saved(generation, Ok(report)));
+    set(
+        &mut app,
+        Event::Loaded(generation, load::snapshot_global(&paths)),
+    );
+    assert_eq!(app.pad_hint, Some(Style::Nintendo));
+    assert_eq!(page(&app).pad_style, Style::Nintendo);
+    assert_eq!(tab_shows(&app, &paths, "L"), (true, true));
+    assert_eq!(page(&app).pads.len(), 1);
+}
+
+#[test]
+fn the_last_button_holds_while_the_tabs_switch_is_off() {
+    let (_root, paths) = setup();
+    let mut app = app_in(&paths);
+    press(&mut app, Raw::LeftBumper);
+    let held = page(&app).last_press;
+    assert!(held.is_some());
+    set(&mut app, Event::GlobalController(false));
+    press(&mut app, Raw::RightBumper);
+    assert_eq!(page(&app).last_press, held);
+    set(&mut app, Event::GlobalController(true));
+    press(&mut app, Raw::RightBumper);
+    assert_ne!(page(&app).last_press, held);
 }
 
 #[test]
 fn the_rest_of_the_app_follows_once_saved_without_another_press() {
     let (_root, paths) = setup();
+    write_library(&paths, "schema_version = 1\n\n[input]\ntype = \"xbox\"\n");
     let mut app = app_in(&paths);
     // A press showed the bar before Settings opened over it.
     app.pad_hint = Some(Style::Nintendo);

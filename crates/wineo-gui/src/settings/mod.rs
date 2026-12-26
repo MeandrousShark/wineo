@@ -538,11 +538,16 @@ pub(crate) struct Page {
     pub(crate) reveal: Option<Reveal>,
     /// The controllers connected, by name, which the app keeps current.
     pub(crate) pads: Vec<Saying>,
-    /// What the last pad pressed was taken for, else the first connected.
-    /// The draft's type applies on top.
+    /// What the last pad pressed was taken for, else the first connected,
+    /// else Xbox. The draft's type applies on top.
     pub(crate) pad_style: crate::pad::Style,
-    /// The last button pressed with the page open, as the reader gave it.
-    pub(crate) last_press: Option<(wineo_core::library::PadButton, crate::pad::Style)>,
+    /// The last button pressed with the page open and its switch on, as the
+    /// reader gave it, while that pad stays.
+    pub(crate) last_press: Option<(
+        crate::pad::PadId,
+        wineo_core::library::PadButton,
+        crate::pad::Style,
+    )>,
     /// Where the GameCube adapter stands, which the app keeps current.
     pub(crate) adapter: crate::pad::adapter::State,
     /// The remap row waiting for a pad button.

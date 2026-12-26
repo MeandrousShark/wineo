@@ -216,3 +216,65 @@ fn the_bar_takes_a_new_type_without_another_press() {
         assert!(!texts.iter().any(|text| text == "LB"), "{texts:?}");
     }
 }
+
+fn leave(app: &mut App, pad: PadId) {
+    let _ = app.update(Message::Pad(PadEvent::Disconnected(pad)));
+}
+
+#[test]
+fn the_hints_follow_on_when_the_pad_pressed_last_leaves() {
+    let xbox_pad = PadId::Gilrs(0);
+    for (last, other, kind, confirm) in [
+        (PAD, xbox_pad, Style::Xbox, PadButton::A),
+        (xbox_pad, PAD, Style::Nintendo, PadButton::B),
+        (PadId::Adapter(0), PAD, Style::Nintendo, PadButton::B),
+        (PadId::Adapter(0), xbox_pad, Style::Xbox, PadButton::A),
+    ] {
+        let case = format!("{last:?} leaves {other:?}");
+        let (_home, mut app) = ready();
+        app.input.nintendo_swap_ab = true;
+        app.input.gamecube_adapter = true;
+        connect(&mut app, PAD, switch_pro());
+        connect(
+            &mut app,
+            PadId::Adapter(0),
+            crate::pad::adapter::port_info(0),
+        );
+        // Of the three, only the two in the case stay.
+        for pad in [xbox_pad, PAD, PadId::Adapter(0)] {
+            if pad != last && pad != other {
+                leave(&mut app, pad);
+            }
+        }
+        press(&mut app, last, Raw::DPadRight);
+
+        leave(&mut app, last);
+        assert_eq!(app.pad_hint, Some(kind), "{case}");
+        assert_eq!(named(&app, "Open"), confirm, "{case}");
+        assert_eq!(
+            app.pad_button(PadAction::Confirm),
+            Some((kind, confirm)),
+            "{case}"
+        );
+        // The last one takes the bar with it.
+        leave(&mut app, other);
+        assert_eq!(app.pad_hint, None, "{case}");
+        assert!(app.pad_hint_view().is_none(), "{case}");
+    }
+}
+
+#[test]
+fn a_real_pad_silencing_steams_takes_over_the_hints() {
+    let (_home, mut app) = ready();
+    leave(&mut app, PadId::Gilrs(0));
+    let steam = PadInfo {
+        name: "Steam Virtual Gamepad".into(),
+        vendor: Some(0x28de),
+        product: Some(0x11ff),
+    };
+    connect(&mut app, PadId::Gilrs(0), steam);
+    press(&mut app, PadId::Gilrs(0), Raw::DPadRight);
+    assert_eq!(app.pad_hint, Some(Style::Xbox));
+    connect(&mut app, PAD, switch_pro());
+    assert_eq!(app.pad_hint, Some(Style::Nintendo));
+}

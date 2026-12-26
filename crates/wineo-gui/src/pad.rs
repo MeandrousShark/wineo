@@ -276,8 +276,9 @@ pub(crate) struct Pads {
     /// The one direction that repeats. A new press of any direction takes
     /// over, so the D-pad and stick share one clock.
     held: Option<Held>,
-    /// What the pad pressed last was taken for.
-    last_style: Option<Style>,
+    /// The pad pressed last. It's kept once that pad leaves, so it counts
+    /// again if it comes back.
+    last: Option<PadId>,
 }
 
 impl Pads {
@@ -301,16 +302,28 @@ impl Pads {
         !info.steam_virtual() || self.connected.values().all(PadInfo::steam_virtual)
     }
 
-    /// Whose labels to show away from a press: the pad pressed last, else
-    /// the first one read.
+    /// Whether `id` is connected and its events count.
+    pub(crate) fn reads(&self, id: PadId) -> bool {
+        self.connected.contains_key(&id) && self.read(id)
+    }
+
+    /// The pad pressed last, if any.
+    pub(crate) fn last(&self) -> Option<PadId> {
+        self.last
+    }
+
+    /// What the pad to show away from a press is taken for: the one pressed
+    /// last while it's read, else the first that is. None with no pad.
+    pub(crate) fn shown_style(&self) -> Option<Style> {
+        self.last
+            .filter(|id| self.reads(*id))
+            .or_else(|| self.connected.keys().copied().find(|id| self.read(*id)))
+            .map(|id| self.style(id))
+    }
+
+    /// `shown_style`, or Xbox's labels with no pad.
     pub(crate) fn recent_style(&self) -> Style {
-        self.last_style.unwrap_or_else(|| {
-            self.connected
-                .iter()
-                .find(|(id, _)| self.read(**id))
-                .map(|(id, info)| style_of(*id, info))
-                .unwrap_or_default()
-        })
+        self.shown_style().unwrap_or_default()
     }
 
     fn style(&self, id: PadId) -> Style {
@@ -342,7 +355,7 @@ impl Pads {
             _ if !self.read(event.pad()) => None,
             PadEvent::Pressed(id, raw) => {
                 let style = self.style(id);
-                self.last_style = Some(style);
+                self.last = Some(id);
                 match raw.direction() {
                     Some(direction) => Some(self.hold(direction, Source::DPad(id), style, now)),
                     None => label(style, raw).map(|button| Input::Button(button, style)),
@@ -371,7 +384,7 @@ impl Pads {
                 // A move names the pad like a press, so someone who only
                 // used the stick still sees its labels.
                 if now_pressed.is_some() {
-                    self.last_style = Some(style);
+                    self.last = Some(id);
                 }
                 now_pressed.map(|direction| self.hold(direction, Source::Stick(id), style, now))
             }

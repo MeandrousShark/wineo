@@ -185,10 +185,10 @@ impl App {
         );
         let disconnect = matches!(event, pad::PadEvent::Disconnected(_));
         let input = self.pads.event(event, self.pad_now());
+        if connection {
+            self.follow_pads();
+        }
         if let Some(page) = &mut self.settings {
-            if connection {
-                page.pads = self.pads.names();
-            }
             if disconnect {
                 page.capture = None;
             }
@@ -202,7 +202,12 @@ impl App {
             && self.pad_gate_open()
             && let Some(page) = self.settings.as_mut()
         {
-            page.last_press = Some((button, detected));
+            // Off, the tab's rows are locked, and the last button with them.
+            if page.draft_controller() == Some(true)
+                && let Some(pad) = self.pads.last()
+            {
+                page.last_press = Some((pad, button, detected));
+            }
             let bound = page
                 .draft_input()
                 .map_or(button, |draft| pad::bound(draft, button, detected));
@@ -217,6 +222,26 @@ impl App {
         match input {
             Some(input) => self.pad_input(input),
             None => Task::none(),
+        }
+    }
+
+    /// Brings what was worked out from a pad along once pads have come or
+    /// gone, without waiting for a press.
+    fn follow_pads(&mut self) {
+        // The bar never comes up by itself: it changes, or goes with the
+        // last pad.
+        if self.pad_hint.is_some() {
+            self.pad_hint = self.pads.shown_style();
+        }
+        if let Some(page) = &mut self.settings {
+            page.pads = self.pads.names();
+            page.pad_style = self.pads.recent_style();
+            if page
+                .last_press
+                .is_some_and(|(pad, ..)| !self.pads.reads(pad))
+            {
+                page.last_press = None;
+            }
         }
     }
 
@@ -536,10 +561,11 @@ impl App {
         if let Some(page) = &mut self.settings {
             page.adapter = pad::adapter::State::Absent;
             if dropped {
-                page.pads = self.pads.names();
                 page.capture = None;
-                page.pad_style = self.pads.recent_style();
             }
+        }
+        if dropped {
+            self.follow_pads();
         }
     }
 

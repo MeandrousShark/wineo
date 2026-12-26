@@ -1213,12 +1213,6 @@ fn controller_rows<'a>(
     let bindings = input.bindings();
     // The rows wait for a pad, so they need the switch on.
     let rows_locked = locked || !input.controller;
-    // With no controller connected, a chosen type is all there is to go by.
-    let detected = if page.pads.is_empty() && input.pad_type.is_some() {
-        crate::pad::Style::default()
-    } else {
-        page.pad_style
-    };
     // Dimmed while locked, so a full-color button doesn't look live.
     let glyph = move |style, button| {
         let opacity = if rows_locked {
@@ -1249,9 +1243,9 @@ fn controller_rows<'a>(
         .spacing(12),
     );
     let last: Element<'a, Message> = match page.last_press {
-        Some((button, pad)) => glyph(
-            crate::pad::kind(input, pad),
-            crate::pad::printed(input, button, pad),
+        Some((_, button, detected)) => glyph(
+            crate::pad::kind(input, detected),
+            crate::pad::printed(input, button, detected),
         ),
         None => text(last_button_none())
             .size(13)
@@ -1275,7 +1269,7 @@ fn controller_rows<'a>(
         } else {
             match bindings.button(action) {
                 Some(button) => {
-                    let (style, button) = crate::pad::drawn(input, button, detected);
+                    let (style, button) = crate::pad::drawn(input, button, page.pad_style);
                     glyph(style, button)
                 }
                 None => text(unbound()).size(13).color(palette.warning).into(),
