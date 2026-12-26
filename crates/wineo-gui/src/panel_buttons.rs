@@ -285,16 +285,17 @@ impl App {
             crate::library_actions::favorite_message(card),
         );
         if card.error.is_none() {
-            let updates = self.gog_update_enabled_with(&self.facts, card);
+            // Every update asks this, and few games have one to wait for.
+            let updates = || self.gog_update_enabled_with(&self.facts, card);
             if self.epic_row_offers(card) {
-                add(Spot::EpicUpdate, updates, Message::EpicUpdate(name()));
+                add(Spot::EpicUpdate, updates(), Message::EpicUpdate(name()));
             }
             if crate::version_picker::has_version(card) {
                 let open = crate::version_picker::Event::Open(name());
                 add(Spot::Version, true, Message::Version(open));
             }
             if self.gog_row_offers(card) {
-                add(Spot::GogUpdate, updates, Message::GogUpdate(name()));
+                add(Spot::GogUpdate, updates(), Message::GogUpdate(name()));
             }
             if self.progress_row_drawn(card) {
                 let toggle = crate::panel_progress::Event::ToggleMenu;
