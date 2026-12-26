@@ -489,6 +489,8 @@ on_stop = "restore"       # restore (default) or show
 controller = false        # read game controllers (default true)
 gamecube_adapter = true   # read Nintendo's GameCube adapter (default false)
 hint_bar = false          # show the bar of button hints (default true)
+type = "nintendo"         # what's printed on the buttons (no key means automatic)
+nintendo_swap_ab = true   # confirm with a Nintendo pad's bottom button (default false)
 
 [input.buttons]
 favorite = "rb"           # only the actions moved off their default
@@ -672,7 +674,13 @@ and turning it back off writes `false`. It does nothing while `controller`
 is off. A value of the wrong type reads as off. `hint_bar` (1.10.0, plan
 0072) defaults to `true`: turning the Library's bar of button hints off in
 Settings writes `false`, and a value of the wrong type reads as on. It
-does nothing while `controller` is off. `[input.buttons]` moves pad actions to other buttons, one key per
+does nothing while `controller` is off. `type` (1.16.0, plan 0088) is
+`xbox`, `playstation`, or `nintendo`, and says what's printed on every
+controller but those on a GameCube adapter. No key means wineo tells by who
+made it. An unknown value reads as no key, stays in the file, and
+`validate` reports it. `nintendo_swap_ab` (1.16.0, plan 0088) defaults to
+`false`, and makes A and B trade places on Nintendo controllers; a value of the
+wrong type reads as off. `[input.buttons]` moves pad actions to other buttons, one key per
 action that isn't on its default, so it's absent until you remap
 something. The actions and their default buttons are `confirm` (`a`),
 `back` (`b`), `favorite` (`y`), `mark` (`x`), `page_left` (`lb`),
@@ -680,13 +688,14 @@ something. The actions and their default buttons are `confirm` (`a`),
 `fullscreen` (`start`), and `random` (`ls`). The buttons are `a`, `b`,
 `x`, `y`, `lb`, `rb`, `lt`, `rt`, `view`, `start`, `ls`, and `rs`, named
 by their Xbox labels, so `a` is the button printed A on any pad, which a
-Nintendo pad has on the right. The D-pad and left stick always move. An
+Nintendo pad has on the right. They're stored as if `nintendo_swap_ab` were
+off, so with it on, `a` is the button printed B there. The D-pad and left stick always move. An
 unknown action or button counts as unset for that key only. When two
 actions name one button, the earlier one in the list above keeps it, and
 the later one goes back to its default button if that's free or has no
 button otherwise; `validate` reports all three. Repair keeps any boolean
-`controller`, `gamecube_adapter`, or `hint_bar` and any string under `[input.buttons]` and drops other
-types. An older wineo warns about this table in `validate`, and its repair
+`controller`, `gamecube_adapter`, `hint_bar`, or `nintendo_swap_ab`, and any
+string `type` or under `[input.buttons]`, and drops other types. An older wineo warns about this table in `validate`, and its repair
 drops it.
 
 `[steam]` is how the desktop app remembers what it has

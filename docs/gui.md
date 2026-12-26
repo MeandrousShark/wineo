@@ -1419,13 +1419,18 @@ shows. Then **Use a GameCube adapter**, off by default, reads Nintendo's
 GameCube adapter; the list then shows its controllers as "GameCube
 controller (port 1)", or a line about the adapter when wineo isn't reading
 it or it has no controller plugged in (see
-[GameCube adapter](#gamecube-adapter)). Both switches are locked while
-the first one is off. Below them, each controller action has a row showing its button. Click a
+[GameCube adapter](#gamecube-adapter)). **Controller type** says what's
+printed on your buttons when wineo guesses wrong, **Last button pressed**
+shows how wineo reads the one you just pressed, and **Confirm with the bottom
+button on Nintendo controllers** swaps A and B there (see
+[Nintendo and other layouts](#nintendo-and-other-layouts)). All of these are
+locked while the first switch is off. Below them, each controller action has a row showing its button. Click a
 row, or press Enter or Space on it, and it says "Press a button..." for 5
 seconds; the next controller button takes the action. A button another
 action had swaps with it, so every button stays used once. Any key, click,
 second click on the row, or switch to another tab stops waiting. **Reset to
-defaults** puts every button back. The rows save with the Save bar to
+defaults** puts every button back, and leaves the type and the swap alone.
+The rows save with the Save bar to
 `[input.buttons]` in `library.toml` (see [config files](config-files.md)).
 See [Controller](#controller).
 
@@ -1753,9 +1758,8 @@ by the layout of the controller you used last.
 | Start (Menu) | Full screen (F11) |
 | Left stick click | Pick at random (R) |
 
-On a Nintendo controller, the button printed A confirms and the one printed
-B goes back, wherever they sit. Every button above can be changed in
-[Global settings](#global-settings); movement can't.
+Every button above can be changed in [Global settings](#global-settings);
+movement can't.
 
 After you press a button or move the stick, a bar at the bottom of the
 Library shows what the buttons do: open or play, back, favorite, mark,
@@ -1784,6 +1788,33 @@ running a tool, or hiding the window stops it until the window has focus
 again or you press a key or click. With Steam running, Steam's desktop
 layout can turn controller presses into keys, which moves twice for each
 press; turn that off in Steam's controller settings.
+
+### Nintendo and other layouts
+
+On a Nintendo controller, the button printed A confirms and the one printed
+B goes back, wherever they sit. To confirm with the bottom button instead, as
+on an Xbox controller, turn on **Confirm with the bottom button on Nintendo
+controllers** in [Global settings](#global-settings). A and B then trade
+places, along with anything you put on them, and every hint shows the button
+you really press. X and Y stay.
+
+wineo tells the kind by who made the controller, and treats one it doesn't
+know as an Xbox one. If the buttons it shows aren't the ones on yours, as can
+happen with an 8BitDo controller, choose its **Controller type**. That changes
+the icons and which button counts as A. To check, press a button and compare it
+with **Last button pressed**.
+
+- The type counts for every controller but those on a GameCube adapter. With
+  Nintendo chosen, an Xbox or PlayStation controller beside it has its buttons
+  read the wrong way round.
+- If choosing Nintendo turns the buttons around on a controller that was right
+  before, choose Xbox for the right letters.
+- Nintendo's GameCube controller for Switch Online, connected without the
+  adapter, may have wrong names. Choosing Xbox should at least make its big A
+  confirm. This hasn't been tried.
+
+When the controller you used last is unplugged, the hints follow another one
+that's still connected.
 
 ### GameCube adapter
 
