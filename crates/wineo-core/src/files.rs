@@ -213,7 +213,7 @@ pub(crate) fn remove_if_present(path: &Path) -> io::Result<bool> {
     Ok(found(fs::remove_file(path))?.is_some())
 }
 
-fn found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+pub(crate) fn found<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
