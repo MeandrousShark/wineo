@@ -284,6 +284,12 @@ impl Form {
         if self.draft.input.gamecube_adapter == self.loaded.input.gamecube_adapter {
             self.draft.input.gamecube_adapter = values.input.gamecube_adapter;
         }
+        if self.draft.input.pad_type == self.loaded.input.pad_type {
+            self.draft.input.pad_type = values.input.pad_type;
+        }
+        if self.draft.input.nintendo_swap_ab == self.loaded.input.nintendo_swap_ab {
+            self.draft.input.nintendo_swap_ab = values.input.nintendo_swap_ab;
+        }
         if self.draft.input.buttons == self.loaded.input.buttons {
             self.draft.input.buttons = values.input.buttons.clone();
         }
@@ -587,6 +593,8 @@ fn same_input(a: &wineo_core::library::Input, b: &wineo_core::library::Input) ->
     a.controller == b.controller
         && a.hint_bar == b.hint_bar
         && a.gamecube_adapter == b.gamecube_adapter
+        && a.pad_type == b.pad_type
+        && a.nintendo_swap_ab == b.nintendo_swap_ab
         && changed(a) == changed(b)
 }
 

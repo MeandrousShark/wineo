@@ -283,8 +283,8 @@ wineo manpages ~/.local/share/man/man1
   your own files or SteamGridDB.
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
-- **Languages.** The app and the terminal speak English, English (Pirate),
-  English (Shakespearean), and English (Engwish), picked in Settings, with
+- **Languages.** The app and the terminal speak English, English (UK),
+  English (Pirate), English (Shakespearean), and English (Engwish), picked in Settings, with
   `wineo set --global language=`, or from the system's locale. See
   [Languages](docs/languages.md).
 - **Scripting friendly.** `--json` output for `status` and `list`, and live

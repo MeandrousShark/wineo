@@ -4000,6 +4000,7 @@ mod input;
 mod fullscreen_switch;
 
 mod controller;
+mod controller_type;
 
 mod remap;
 

@@ -362,6 +362,7 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
     fixture(root.path());
     let shipped = [
         "language=en-US",
+        "language=en-GB",
         "language=en-x-pirate",
         "language=en-x-bard",
         "language=en-x-engwish",
@@ -379,7 +380,7 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
         "fish",
         &["wineo", "set", "--global", "language=en-x"],
     );
-    assert_eq!(names, shipped[1..]);
+    assert_eq!(names, shipped[2..]);
     for words in [
         vec!["wineo", "set", "--global", "lang"],
         vec!["wineo", "set", "hades", "language="],

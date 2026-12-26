@@ -1,4 +1,5 @@
-//! The `[input]` table: the controller switch and which button does what.
+//! The `[input]` table: the controller switches, what kind of controller it
+//! is, and which button does what.
 //! A bad value counts as unset for that key only, like the rest of
 //! `library.toml`.
 
@@ -142,6 +143,32 @@ impl PadButton {
     }
 }
 
+/// The kind of controller the user says they have, which wins over what the
+/// controller's maker suggests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PadType {
+    Xbox,
+    PlayStation,
+    Nintendo,
+}
+
+impl PadType {
+    pub const ALL: [Self; 3] = [Self::Xbox, Self::PlayStation, Self::Nintendo];
+
+    /// The value `[input] type` holds.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Xbox => "xbox",
+            Self::PlayStation => "playstation",
+            Self::Nintendo => "nintendo",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == value)
+    }
+}
+
 /// How the desktop app reads a game controller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Input {
@@ -155,6 +182,12 @@ pub struct Input {
     /// use. On by default, so a file with no key behaves as it did before
     /// the setting existed.
     pub hint_bar: bool,
+    /// The `type` key. None is Automatic, which is also what an unknown
+    /// value reads as.
+    pub pad_type: Option<PadType>,
+    /// Whether the bottom button confirms on a Nintendo controller. The
+    /// buttons below are stored as if it were off.
+    pub nintendo_swap_ab: bool,
     /// The remaps the file holds, as written: an unknown action or button
     /// isn't here, and a remap onto the action's own default is.
     /// `bindings` is what they come to.
@@ -167,6 +200,8 @@ impl Default for Input {
             controller: true,
             gamecube_adapter: false,
             hint_bar: true,
+            pad_type: None,
+            nintendo_swap_ab: false,
             buttons: BTreeMap::new(),
         }
     }
@@ -266,6 +301,14 @@ pub(super) fn read_input(document: &DocumentMut) -> Input {
             .get("hint_bar")
             .and_then(Item::as_bool)
             .unwrap_or(default.hint_bar),
+        pad_type: table
+            .get("type")
+            .and_then(Item::as_str)
+            .and_then(PadType::parse),
+        nintendo_swap_ab: table
+            .get("nintendo_swap_ab")
+            .and_then(Item::as_bool)
+            .unwrap_or(default.nintendo_swap_ab),
         buttons: read_buttons(table.get("buttons")),
     }
 }
@@ -314,6 +357,27 @@ pub fn set_input(paths: &Paths, input: &Input) -> Result<bool> {
                 input_table_mut(document),
                 "hint_bar",
                 Value::from(input.hint_bar),
+            );
+            changed = true;
+        }
+        if read_input(document).pad_type != input.pad_type {
+            match input.pad_type {
+                Some(kind) => store_value(
+                    input_table_mut(document),
+                    "type",
+                    Value::from(kind.as_str()),
+                ),
+                None => {
+                    input_table_mut(document).remove("type");
+                }
+            }
+            changed = true;
+        }
+        if read_input(document).nintendo_swap_ab != input.nintendo_swap_ab {
+            store_value(
+                input_table_mut(document),
+                "nintendo_swap_ab",
+                Value::from(input.nintendo_swap_ab),
             );
             changed = true;
         }

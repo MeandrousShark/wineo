@@ -15,6 +15,7 @@ use crate::tests::card;
 mod hints;
 mod panel_badges;
 mod panel_hints;
+mod types;
 
 pub(crate) fn xbox() -> PadInfo {
     PadInfo {

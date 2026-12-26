@@ -221,7 +221,7 @@ fn a_saved_gamecube_switch_is_not_an_outside_change() {
 }
 
 /// What a press and release at the toggler of the row labelled `label` sends.
-fn click_switch(page: &Page, paths: &Paths, label: &str) -> Vec<crate::Message> {
+pub(super) fn click_switch(page: &Page, paths: &Paths, label: &str) -> Vec<crate::Message> {
     use crate::layout_probe::lay_out;
     use iced::advanced::widget::{Id, Operation};
     use std::sync::{Arc, Mutex};

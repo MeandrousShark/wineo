@@ -431,6 +431,7 @@ pub(crate) async fn run<T: Transport>(
         state,
         out,
         current: None,
+        unconfirmed: BTreeSet::new(),
     };
     let mut want = *wanted.borrow_and_update();
     let mut try_now = want;
@@ -539,6 +540,9 @@ struct Reader {
     state: watch::Sender<State>,
     out: mpsc::UnboundedSender<Report>,
     current: Option<State>,
+    /// Ports disconnected by ending a hold, until the next one's first report
+    /// says which still have a controller.
+    unconfirmed: BTreeSet<PadId>,
 }
 
 impl Reader {
@@ -563,7 +567,7 @@ impl Reader {
         self.set(State::Held);
         let mut decoder = Decoder::default();
         let ended = {
-            let session = session(&mut device, &mut decoder, &self.out);
+            let session = session(&mut device, &mut decoder, &mut self.unconfirmed, &self.out);
             tokio::pin!(session);
             loop {
                 tokio::select! {
@@ -586,6 +590,9 @@ impl Reader {
         };
         drop(device);
         for event in decoder.release() {
+            if let PadEvent::Disconnected(id) = event {
+                self.unconfirmed.insert(id);
+            }
             let _ = self.out.send(Report::Pad(event));
         }
         ended
@@ -596,6 +603,7 @@ impl Reader {
 async fn session<D: Device>(
     device: &mut D,
     decoder: &mut Decoder,
+    unconfirmed: &mut BTreeSet<PadId>,
     out: &mpsc::UnboundedSender<Report>,
 ) -> Ended {
     // Nyko's and some other adapters need it; Mayflash's refuse it, which
@@ -607,7 +615,14 @@ async fn session<D: Device>(
     loop {
         match device.read().await {
             Ok(bytes) => {
-                for event in decoder.report(&bytes) {
+                let mut events = decoder.report(&bytes);
+                if let Some(ports) = parse(&bytes) {
+                    let gone = std::mem::take(unconfirmed).into_iter().filter(|id| {
+                        matches!(id, PadId::Adapter(port) if ports[usize::from(*port)].is_none())
+                    });
+                    events.extend(gone.map(PadEvent::Disconnected));
+                }
+                for event in events {
                     if out.send(Report::Pad(event)).is_err() {
                         return Ended::Closed;
                     }

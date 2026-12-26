@@ -35,7 +35,8 @@ struct Message {
 /// counting the shared catalogs; every message has a value and formats
 /// without a Fluent error; and every shipped language has every `en-US`
 /// message in `catalogs` and no others, with the same argument names and the
-/// same cases to pick from, but for plurals.
+/// same cases to pick from, but for plurals. A language built on `en-US` may
+/// leave out what reads the same in it, and no more.
 ///
 /// Formatting runs once with every argument set to each of 0, 1, 2, and 5,
 /// which reaches each plural branch English and its relatives have, and once
@@ -169,6 +170,8 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
         let translated = messages_of(catalogs, tag);
         for (id, args) in &reference {
             match translated.get(id) {
+                // `wording::partial`, below, says which it may leave out.
+                None if language.partial => {}
                 None => problems.push(format!("{tag}: {id} is missing")),
                 Some(found) if found != args => problems.push(format!(
                     "{tag}: {id} takes {found:?}, but en-US's takes {args:?}"
@@ -178,6 +181,9 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
         }
         for id in translated.keys().filter(|id| !reference.contains_key(*id)) {
             problems.push(format!("{tag}: {id} isn't in en-US"));
+        }
+        if language.partial {
+            problems.extend(wording::partial(catalogs, tag));
         }
     }
     problems.extend(wording::choices(catalogs));

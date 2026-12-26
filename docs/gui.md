@@ -610,8 +610,9 @@ isn't installed, like its card.
 A [GOG game](gog.md) shows an **Update** row in its panel: **Up to date**,
 **Update available**, **Update on GOG**, or **Can't compare**. Games with
 an update, on either track, get an **Update available** badge on their
-poster and **Update** in the Actions and right-click menus, and the
-panel's **Update available** is a button that does the same. **Update**
+poster or list row and **Update** in the Actions and right-click menus.
+Clicking the badge, or the panel's **Update available** button, does the
+same as **Update**; Coverflow covers have no badge. **Update**
 opens a page with the same review as `wineo update NAME`, then progress,
 then what changed and the lists of your files it moved aside, kept, or
 overwrote. On the installer track the review shows versions, the download
@@ -746,7 +747,8 @@ until **Clean up**.
 
 If wine is still running in the prefix, the dialog waits for it to exit,
 and **Cancel** stops the removal without changing anything. Once data starts
-moving, it can't be canceled.
+moving, it can't be canceled. If the removal fails, the dialog gives the
+whole reason.
 
 Afterward, a bar at the bottom says what was removed and what was left in
 place, with **Undo** for 10 seconds. The timer pauses while the pointer is
@@ -1419,13 +1421,18 @@ shows. Then **Use a GameCube adapter**, off by default, reads Nintendo's
 GameCube adapter; the list then shows its controllers as "GameCube
 controller (port 1)", or a line about the adapter when wineo isn't reading
 it or it has no controller plugged in (see
-[GameCube adapter](#gamecube-adapter)). Both switches are locked while
-the first one is off. Below them, each controller action has a row showing its button. Click a
+[GameCube adapter](#gamecube-adapter)). **Controller type** says what's
+printed on your buttons when wineo guesses wrong, **Last button pressed**
+shows how wineo reads the one you just pressed, and **Confirm with the bottom
+button on Nintendo controllers** swaps A and B there (see
+[Nintendo and other layouts](#nintendo-and-other-layouts)). All of these are
+locked while the first switch is off. Below them, each controller action has a row showing its button. Click a
 row, or press Enter or Space on it, and it says "Press a button..." for 5
 seconds; the next controller button takes the action. A button another
 action had swaps with it, so every button stays used once. Any key, click,
 second click on the row, or switch to another tab stops waiting. **Reset to
-defaults** puts every button back. The rows save with the Save bar to
+defaults** puts every button back, and leaves the type and the swap alone.
+The rows save with the Save bar to
 `[input.buttons]` in `library.toml` (see [config files](config-files.md)).
 See [Controller](#controller).
 
@@ -1555,9 +1562,9 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
-  - **Language**: **Follow the system** (the default), English,
+  - **Language**: **Follow the system** (the default), English, English (UK),
     English (Pirate), English (Shakespearean), or English (Engwish) (plans
-    0075 and 0084). Picking one switches the whole app at once, and **Save**
+    0075, 0084, and 0091). Picking one switches the whole app at once, and **Save**
     keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this
@@ -1753,9 +1760,8 @@ by the layout of the controller you used last.
 | Start (Menu) | Full screen (F11) |
 | Left stick click | Pick at random (R) |
 
-On a Nintendo controller, the button printed A confirms and the one printed
-B goes back, wherever they sit. Every button above can be changed in
-[Global settings](#global-settings); movement can't.
+Every button above can be changed in [Global settings](#global-settings);
+movement can't.
 
 After you press a button or move the stick, a bar at the bottom of the
 Library shows what the buttons do: open or play, back, favorite, mark,
@@ -1784,6 +1790,33 @@ running a tool, or hiding the window stops it until the window has focus
 again or you press a key or click. With Steam running, Steam's desktop
 layout can turn controller presses into keys, which moves twice for each
 press; turn that off in Steam's controller settings.
+
+### Nintendo and other layouts
+
+On a Nintendo controller, the button printed A confirms and the one printed
+B goes back, wherever they sit. To confirm with the bottom button instead, as
+on an Xbox controller, turn on **Confirm with the bottom button on Nintendo
+controllers** in [Global settings](#global-settings). A and B then trade
+places, along with anything you put on them, and every hint shows the button
+you really press. X and Y stay.
+
+wineo tells the kind by who made the controller, and treats one it doesn't
+know as an Xbox one. If the buttons it shows aren't the ones on yours, as can
+happen with an 8BitDo controller, choose its **Controller type**. That changes
+the icons and which button counts as A. To check, press a button and compare it
+with **Last button pressed**.
+
+- The type counts for every controller but those on a GameCube adapter. With
+  Nintendo chosen, an Xbox or PlayStation controller beside it has its buttons
+  read the wrong way round.
+- If choosing Nintendo turns the buttons around on a controller that was right
+  before, choose Xbox for the right letters.
+- Nintendo's GameCube controller for Switch Online, connected without the
+  adapter, may have wrong names. Choosing Xbox should at least make its big A
+  confirm. This hasn't been tried.
+
+When the controller you used last is unplugged, the hints follow another one
+that's still connected.
 
 ### GameCube adapter
 

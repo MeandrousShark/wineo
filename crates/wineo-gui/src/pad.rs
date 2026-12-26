@@ -2,10 +2,10 @@
 //! that turn it into presses and moves. Nothing here knows gilrs, so tests
 //! drive it with made-up events and never touch `/dev/input`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
-use wineo_core::library::PadButton;
+use wineo_core::library::{self, PadButton, PadType};
 
 use crate::keys::Direction;
 use crate::language::Saying;
@@ -171,10 +171,75 @@ pub(crate) const STICK_RELEASE: f32 = 0.35;
 pub(crate) const REPEAT_AFTER: Duration = Duration::from_millis(250);
 pub(crate) const REPEAT_EVERY: Duration = Duration::from_millis(100);
 
+// What's stored from a press is only what wineo makes of the pad by itself.
+// The chosen type and the swap are applied by these, when something is drawn
+// or a press is looked up, so a change to either shows at once. The app goes
+// by the saved settings and the Controller tab by its draft.
+
+/// Whose labels a pad taken for `detected` carries, once the chosen type
+/// counts. An adapter port is always known.
+pub(crate) fn kind(input: &library::Input, detected: Style) -> Style {
+    match input.pad_type {
+        _ if detected == Style::GameCube => detected,
+        Some(PadType::Xbox) => Style::Xbox,
+        Some(PadType::PlayStation) => Style::PlayStation,
+        Some(PadType::Nintendo) => Style::Nintendo,
+        None => detected,
+    }
+}
+
+/// What's printed on the button that was read as `button` on a pad taken for
+/// `detected`. Nintendo prints A and B, and X and Y, the other way round
+/// from the rest.
+pub(crate) fn printed(input: &library::Input, button: PadButton, detected: Style) -> PadButton {
+    if (detected == Style::Nintendo) == (kind(input, detected) == Style::Nintendo) {
+        return button;
+    }
+    match button {
+        PadButton::A => PadButton::B,
+        PadButton::B => PadButton::A,
+        PadButton::X => PadButton::Y,
+        PadButton::Y => PadButton::X,
+        other => other,
+    }
+}
+
+/// Trades A and B where the swap applies. It undoes itself, so it turns the
+/// button pressed into the one the bindings hold, and that one back into the
+/// one to press.
+fn trade(input: &library::Input, kind: Style, button: PadButton) -> PadButton {
+    match button {
+        PadButton::A if input.nintendo_swap_ab && kind == Style::Nintendo => PadButton::B,
+        PadButton::B if input.nintendo_swap_ab && kind == Style::Nintendo => PadButton::A,
+        other => other,
+    }
+}
+
+/// The button the bindings know a press by.
+pub(crate) fn bound(input: &library::Input, button: PadButton, detected: Style) -> PadButton {
+    trade(
+        input,
+        kind(input, detected),
+        printed(input, button, detected),
+    )
+}
+
+/// What to draw for the button the bindings call `button`: whose look, and
+/// which button to press.
+pub(crate) fn drawn(
+    input: &library::Input,
+    button: PadButton,
+    detected: Style,
+) -> (Style, PadButton) {
+    let kind = kind(input, detected);
+    (kind, trade(input, kind, button))
+}
+
 /// What a pad event comes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Input {
-    /// A button by its printed label, and the labels of the pad it's on.
+    /// A button and what wineo takes the pad it's on for, the label being
+    /// the one that pad would have. `bound` says what the press means.
     Button(PadButton, Style),
     /// The D-pad or stick, once on the press and again on each repeat.
     Move(Direction, Style),
@@ -211,8 +276,14 @@ pub(crate) struct Pads {
     /// The one direction that repeats. A new press of any direction takes
     /// over, so the D-pad and stick share one clock.
     held: Option<Held>,
-    /// The labels of the pad pressed last.
-    last_style: Option<Style>,
+    /// Adapter ports let go of. They aren't read, so they're out of
+    /// `connected`, but their controllers haven't left.
+    parked: BTreeSet<PadId>,
+    /// Another program has the adapter.
+    adapter_busy: bool,
+    /// The pad pressed last. It's kept once that pad leaves, so it counts
+    /// again if it comes back.
+    last: Option<PadId>,
 }
 
 impl Pads {
@@ -236,29 +307,72 @@ impl Pads {
         !info.steam_virtual() || self.connected.values().all(PadInfo::steam_virtual)
     }
 
-    /// Whose labels to show away from a press: the pad pressed last, else
-    /// the first one read.
+    pub(crate) fn is_connected(&self, id: PadId) -> bool {
+        self.connected.contains_key(&id)
+    }
+
+    /// Whether `id` is connected and its events count.
+    fn reads(&self, id: PadId) -> bool {
+        self.is_connected(id) && self.read(id)
+    }
+
+    /// Whether `id` is still here: read, or only let go of.
+    pub(crate) fn here(&self, id: PadId) -> bool {
+        self.parked.contains(&id) || self.reads(id)
+    }
+
+    /// Says whether another program has the adapter. True when that changed.
+    pub(crate) fn set_adapter_busy(&mut self, busy: bool) -> bool {
+        std::mem::replace(&mut self.adapter_busy, busy) != busy
+    }
+
+    /// The pad pressed last, if any.
+    pub(crate) fn last(&self) -> Option<PadId> {
+        self.last
+    }
+
+    /// The pad pressed last while it's read, else the first that is.
+    fn read_id(&self) -> Option<PadId> {
+        self.last
+            .filter(|id| self.reads(*id))
+            .or_else(|| self.connected.keys().copied().find(|id| self.read(*id)))
+    }
+
+    /// What the pad `read_id` names is taken for, for the hint bar, which
+    /// never moves to a port let go of. None with no pad read.
+    pub(crate) fn read_style(&self) -> Option<Style> {
+        self.read_id().map(|id| self.style(id))
+    }
+
+    /// What the pad to show away from a press is taken for. A port let go of
+    /// still counts, but while another program has the adapter a pad being
+    /// read comes first. None with no pad.
+    pub(crate) fn shown_style(&self) -> Option<Style> {
+        self.last
+            .filter(|id| !self.adapter_busy && self.parked.contains(id))
+            .or_else(|| self.read_id())
+            .or_else(|| self.parked.first().copied())
+            .map(|id| self.style(id))
+    }
+
+    /// `shown_style`, or Xbox's labels with no pad.
     pub(crate) fn recent_style(&self) -> Style {
-        self.last_style.unwrap_or_else(|| {
-            self.connected
-                .iter()
-                .find(|(id, _)| self.read(**id))
-                .map(|(id, info)| style_of(*id, info))
-                .unwrap_or_default()
-        })
+        self.shown_style().unwrap_or_default()
     }
 
     fn style(&self, id: PadId) -> Style {
-        self.connected
-            .get(&id)
-            .map(|info| style_of(id, info))
-            .unwrap_or_default()
+        match self.connected.get(&id) {
+            Some(info) => style_of(id, info),
+            None if self.parked.contains(&id) => Style::GameCube,
+            None => Style::default(),
+        }
     }
 
     /// Takes one event and says what it comes to.
     pub(crate) fn event(&mut self, event: PadEvent, now: Instant) -> Option<Input> {
         match event {
             PadEvent::Connected(id, info) => {
+                self.parked.remove(&id);
                 self.connected.insert(id, info);
                 // A real pad arriving silences a virtual one mid-hold.
                 if self.held.is_some_and(|held| !self.read(held.source.pad())) {
@@ -267,6 +381,7 @@ impl Pads {
                 None
             }
             PadEvent::Disconnected(id) => {
+                self.parked.remove(&id);
                 self.connected.remove(&id);
                 self.sticks.remove(&id);
                 if self.held.is_some_and(|held| held.source.pad() == id) {
@@ -277,7 +392,7 @@ impl Pads {
             _ if !self.read(event.pad()) => None,
             PadEvent::Pressed(id, raw) => {
                 let style = self.style(id);
-                self.last_style = Some(style);
+                self.last = Some(id);
                 match raw.direction() {
                     Some(direction) => Some(self.hold(direction, Source::DPad(id), style, now)),
                     None => label(style, raw).map(|button| Input::Button(button, style)),
@@ -306,7 +421,7 @@ impl Pads {
                 // A move names the pad like a press, so someone who only
                 // used the stick still sees its labels.
                 if now_pressed.is_some() {
-                    self.last_style = Some(style);
+                    self.last = Some(id);
                 }
                 now_pressed.map(|direction| self.hold(direction, Source::Stick(id), style, now))
             }
@@ -348,12 +463,25 @@ impl Pads {
         Some(Input::Move(held.direction, held.style))
     }
 
-    /// Disconnects every adapter pad, for when the adapter's reader goes
-    /// away without a word, like its switch turning off.
+    /// Takes the adapter port `id` out of use without its controller leaving,
+    /// so it keeps its look until it reconnects or is found gone. False when
+    /// it wasn't connected.
+    pub(crate) fn park(&mut self, id: PadId) -> bool {
+        if !self.is_connected(id) {
+            return false;
+        }
+        self.event(PadEvent::Disconnected(id), Instant::now());
+        self.parked.insert(id);
+        true
+    }
+
+    /// Disconnects every adapter pad, for when the adapter is gone, or its
+    /// reader goes away without a word, like its switch turning off.
     pub(crate) fn drop_adapter(&mut self) -> bool {
         let ports: Vec<PadId> = self
             .connected
             .keys()
+            .chain(&self.parked)
             .copied()
             .filter(|id| matches!(id, PadId::Adapter(_)))
             .collect();

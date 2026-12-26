@@ -1304,6 +1304,50 @@ async fn a_want_back_before_the_reader_saw_it_go_keeps_the_hold() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn the_next_hold_says_which_controllers_left_in_between() {
+    let third = PadId::Adapter(2);
+    let mut reader = harness(Seen::Found, true, |_| {});
+    reader.settle().await;
+    reader
+        .shared
+        .push(Ok(report([Some(REST), None, Some(REST), None])));
+    reader.settle().await;
+    reader.want(false);
+    reader.settle().await;
+    reader.want(true);
+    reader.settle().await;
+    reader.sent();
+
+    // A report that says nothing decides nothing.
+    reader.shared.push(Ok(vec![0; 3]));
+    reader.settle().await;
+    assert!(reader.sent().is_empty());
+    for _ in 0..2 {
+        reader
+            .shared
+            .push(Ok(report([None, None, Some(REST), None])));
+    }
+    reader.settle().await;
+    assert_eq!(
+        pad_events(reader.sent()),
+        [
+            PadEvent::Connected(third, port_info(2)),
+            PadEvent::Disconnected(PORT1)
+        ]
+    );
+
+    // Held again and let go before any report, it's still to be said.
+    for wanted in [false, true, false, true] {
+        reader.want(wanted);
+        reader.settle().await;
+    }
+    reader.sent();
+    reader.shared.push(Ok(report([None; 4])));
+    reader.settle().await;
+    assert_eq!(pad_events(reader.sent()), [PadEvent::Disconnected(third)]);
+}
+
+#[tokio::test(start_paused = true)]
 async fn the_control_request_failing_changes_nothing() {
     let mut reader = harness(Seen::Found, true, |bus| bus.control_fails = true);
     reader.settle().await;

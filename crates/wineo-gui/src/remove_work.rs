@@ -104,7 +104,7 @@ async fn remove_worker(
                         return Err(RemoveError::Canceled);
                     }
 
-                    let message = CoreMessage::top(&error);
+                    let message = CoreMessage::of(&error).contracted(&paths);
                     let pending_created = trash::pending_entries(&paths).is_ok_and(|entries| {
                         has_new_pending_entry(&name, previous_ids.as_ref(), &entries)
                     });

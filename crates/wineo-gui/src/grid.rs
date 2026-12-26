@@ -45,6 +45,7 @@ const CORNER_PADDING: f32 = 8.0;
 /// its margin, a mark, and the gap the chip and pill keep.
 const MARKS_ROOM: f32 = CORNER_PADDING + crate::library_actions::MARK_SIZE + 4.0;
 const GOG_PILL_PADDING: f32 = 2.0;
+pub(crate) const GOG_PILL_RADIUS: f32 = 8.0;
 pub(crate) const GOG_PILL_SIDE: f32 = 8.0;
 const GOG_BADGE_ICON: f32 = 14.0;
 /// The poster-only title's margin from the art's edges.
@@ -507,10 +508,17 @@ impl App {
         let gog = self.store_badge(card).map(|badge| {
             let color = badge.color(palette);
             let ink = ui::accent_ink(color);
+            let press = self.badge_press(card, badge, hovered);
             if !pill_fits(&badge.label(), room) {
-                return Gog::Badge(gog_badge(color, ink, alpha));
+                return Gog::Badge(badge_face(
+                    gog_badge(ink, alpha),
+                    color,
+                    crate::library_actions::MARK_SIZE / 2.0,
+                    press,
+                ));
             }
-            Gog::Pill(gog_pill(badge, palette, alpha, true).clip(true).into())
+            let pill = gog_pill(badge, palette, alpha, true).clip(true);
+            Gog::Pill(badge_face(pill, color, GOG_PILL_RADIUS, press))
         });
         // Below about 63% three 24 px circles and their margins outgrow the
         // art, so a badge may give up its gap to the marks, never more. A
@@ -1662,7 +1670,54 @@ enum Gog<'a> {
     Badge(Element<'a, Message>),
 }
 
-/// The GOG pill: `badge`'s label on its semantic color. A poster's wraps
+/// What a press on a store badge does.
+pub(crate) enum BadgePress {
+    /// The card's own, as on its art.
+    Card,
+    Update(Box<Message>),
+    /// Nothing, while the update can't start.
+    Nothing,
+}
+
+/// `face` filled with its badge's `color`. One that offers Update takes the
+/// left press from its card, as the star does, so it never starts the game.
+pub(crate) fn badge_face<'a>(
+    face: container::Container<'a, Message>,
+    color: Color,
+    radius: f32,
+    press: BadgePress,
+) -> Element<'a, Message> {
+    let filled = move |_: &iced::Theme| {
+        container::Style::default()
+            .background(color)
+            .border(border::rounded(radius))
+    };
+    match press {
+        BadgePress::Card => face.style(filled).into(),
+        BadgePress::Update(update) => button(face)
+            .padding(0)
+            .on_press(*update)
+            .style(move |theme: &iced::Theme, status| {
+                // A button reads as disabled until it sees an event, which
+                // a card drawn on its way out never does.
+                let status = match status {
+                    button::Status::Disabled => button::Status::Active,
+                    status => status,
+                };
+                button::Style {
+                    border: border::rounded(radius),
+                    ..ui::accent_style(color, theme.palette().text, status)
+                }
+            })
+            .into(),
+        BadgePress::Nothing => mouse_area(face.style(filled))
+            .on_press(Message::OverlayInput)
+            .interaction(mouse::Interaction::Idle)
+            .into(),
+    }
+}
+
+/// The GOG pill: `badge`'s label, for `badge_face` to fill. A poster's wraps
 /// between words when squeezed; a list row's never wraps.
 pub(crate) fn gog_pill(
     badge: crate::gog_library::Badge,
@@ -1670,20 +1725,13 @@ pub(crate) fn gog_pill(
     alpha: f32,
     wrap: bool,
 ) -> container::Container<'static, Message> {
-    let color = badge.color(palette);
     let mut label = text(badge.label())
         .size(GOG_PILL_SIZE)
-        .color(ui::accent_ink(color).scale_alpha(alpha));
+        .color(ui::accent_ink(badge.color(palette)).scale_alpha(alpha));
     if !wrap {
         label = label.wrapping(iced::widget::text::Wrapping::None);
     }
-    container(label)
-        .padding([GOG_PILL_PADDING, GOG_PILL_SIDE])
-        .style(move |_| {
-            container::Style::default()
-                .background(color)
-                .border(border::rounded(8))
-        })
+    container(label).padding([GOG_PILL_PADDING, GOG_PILL_SIDE])
 }
 
 /// Whether the pill's longest word fits on one line in `room`, the width
@@ -1698,9 +1746,9 @@ fn pill_fits(label: &str, room: f32) -> bool {
     longest <= room - 2.0 * GOG_PILL_SIDE
 }
 
-/// The GOG pill as a round badge like the marks: its color, with a down
-/// arrow in its ink. `color` carries the card's fade already.
-fn gog_badge(color: Color, ink: Color, alpha: f32) -> Element<'static, Message> {
+/// The GOG pill as a round badge like the marks, with a down arrow in its
+/// ink, for `badge_face` to fill.
+fn gog_badge(ink: Color, alpha: f32) -> container::Container<'static, Message> {
     let size = crate::library_actions::MARK_SIZE;
     // The renderer's tint ignores its alpha, so the arrow fades by opacity.
     container(
@@ -1710,12 +1758,6 @@ fn gog_badge(color: Color, ink: Color, alpha: f32) -> Element<'static, Message> 
     .width(size)
     .height(size)
     .center(size)
-    .style(move |_| {
-        container::Style::default()
-            .background(color)
-            .border(border::rounded(size / 2.0))
-    })
-    .into()
 }
 
 /// A card's content as one pointer target.
@@ -1976,6 +2018,9 @@ mod poster_tests;
 
 #[cfg(test)]
 mod star_tests;
+
+#[cfg(test)]
+mod badge_tests;
 
 #[cfg(test)]
 mod fade_tests;

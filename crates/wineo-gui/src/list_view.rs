@@ -518,8 +518,13 @@ impl App {
         }
         let mut marks = row![].spacing(MARKS_GAP).align_y(Center);
         if let Some(badge) = facts.gog {
-            marks = marks
-                .push(crate::grid::gog_pill(badge, palette, alpha, false).width(pill_width(badge)));
+            let pill = crate::grid::gog_pill(badge, palette, alpha, false).width(pill_width(badge));
+            marks = marks.push(crate::grid::badge_face(
+                pill,
+                badge.color(palette),
+                crate::grid::GOG_PILL_RADIUS,
+                self.badge_press(card, badge, facts.hovered),
+            ));
         }
         if facts.steam {
             marks = marks.push(
