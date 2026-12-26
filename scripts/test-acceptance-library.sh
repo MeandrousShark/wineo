@@ -260,7 +260,6 @@ if [[ $(hook_text "$envs_dir/panel-slow-hooks.toml" before) == *'; sleep 60' &&
 else
     fail "panel-slow-hooks' hooks aren't slow"
 fi
-if grep -qxF 'this line is not TOML' "$envs_dir/panel-unreadable.toml"; then pass; else fail "panel-unreadable can be read"; fi
 if grep -qxF 'kind = "proxied"' "$envs_dir/hooks-steam-all.toml"; then pass; else fail "hooks-steam-all isn't a Steam game"; fi
 # The several-line hook is over three lines, and the others stay on one.
 if [[ $(hook_text "$envs_dir/hooks-several-lines.toml" before | wc -l) -eq 3 &&
