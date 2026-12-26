@@ -7,7 +7,7 @@ use std::fs;
 use toml_edit::{DocumentMut, Item, Key};
 
 use super::columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, read_width};
-use super::input::{PadAction, PadButton, read_input};
+use super::input::{PadAction, PadButton, PadType, read_input};
 use super::preset::{PRESET_NAME_MAX_CHARS, preset_name_rule, progress_filter, readable_name};
 use super::record::{Recorded, valid_app_id};
 use super::{
@@ -504,6 +504,19 @@ fn inspect_input(item: &Item, inspection: &mut Inspection) {
             "hint_bar" => inspection
                 .findings
                 .push(invalid(None, &path, &bool_expected(), value)),
+            "type" if value.as_str().and_then(PadType::parse).is_some() => {}
+            "type" => {
+                let expected = expected_one_of(PadType::ALL.map(PadType::as_str));
+                inspection
+                    .findings
+                    .push(invalid(None, &path, &expected, value));
+            }
+            "nintendo_swap_ab" if value.as_bool().is_some() => {}
+            "nintendo_swap_ab" => {
+                inspection
+                    .findings
+                    .push(invalid(None, &path, &bool_expected(), value))
+            }
             "buttons" => inspect_buttons(value, inspection),
             _ => inspection.findings.push(unknown(None, &path)),
         }

@@ -1869,6 +1869,36 @@ fn repair_keeps_a_hint_bar_switch_and_drops_a_wrong_typed_one() {
 }
 
 #[test]
+fn repair_keeps_the_controller_type_and_swap_and_drops_wrong_typed_ones() {
+    let broken = "[environments.hades]\nfavorite = true\n[environments.hades]\nhidden = true\n";
+    for tail in [false, true] {
+        let fixture = Fixture::new();
+        // A type this wineo doesn't know is a newer one's, so it stays.
+        let input = "[input]\ntype = \"steamdeck\"\nnintendo_swap_ab = true\n";
+        fixture.write(&if tail {
+            format!("schema_version = 1\n{broken}{input}")
+        } else {
+            format!("schema_version = 1\n{input}{broken}")
+        });
+        repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        let text = fixture.read();
+        assert!(text.contains("type = \"steamdeck\""), "{tail}: {text}");
+        assert!(load(&fixture.paths).input.nintendo_swap_ab, "{tail}: {text}");
+    }
+
+    let fixture = Fixture::new();
+    fixture.write(&format!(
+        "schema_version = 1\n[input]\ncontroller = false\ntype = 3\nnintendo_swap_ab = \"true\"\n{broken}"
+    ));
+    let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert!(!report.complete(), "{report}");
+    let text = fixture.read();
+    assert!(!text.contains("type ="), "{text}");
+    assert!(!text.contains("nintendo_swap_ab"), "{text}");
+    assert!(text.contains("controller = false"), "{text}");
+}
+
+#[test]
 fn repair_salvages_input_from_the_broken_tail() {
     let fixture = Fixture::new();
     fixture.write(
