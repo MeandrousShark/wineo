@@ -489,6 +489,19 @@ checkup-delete-title = Destroy unreadable trash entry
 checkup-delete-ask = Destroy trash entry { $id } forever?
 checkup-delete-note = This destroyeth everything it kept. What's done cannot be undone.
 
+## Prefixes no environment uses, each with its own buttons. checkup-unowned
+## stands above them, among problems worded by wineo's core, and $count is how
+## many follow. leftover-move is the other button.
+
+checkup-unowned =
+    { $count ->
+        [one] no environment here useth this prefix:
+       *[other] no environment here useth these { $count } prefixes:
+    }
+checkup-unowned-lost = Its config is lost, so it may not go hence to the trash.
+checkup-unowned-unusable = It cannot be used anew: { $error }
+checkup-use-again = Use anew
+
 ## What the Checkup page reports while it fixes and when it is done.
 
 checkup-fixing = Setting right...

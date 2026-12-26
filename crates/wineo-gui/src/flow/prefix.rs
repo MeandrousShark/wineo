@@ -1,6 +1,6 @@
 use crate::ui::NotedPlaceholder;
 use crate::ui::{pick_list, text_input};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use wineo_core::text::Message as CoreMessage;
 
 use iced::widget::{column, container, row, text};
@@ -146,6 +146,9 @@ enum Step {
 pub(crate) struct Page {
     paths: Paths,
     capabilities: Capabilities,
+    /// Opened on one prefix rather than from Add, so leaving doesn't end up
+    /// there.
+    chosen: bool,
     source: String,
     name: String,
     /// Game or software, asked right after the name; Game to start.
@@ -210,6 +213,7 @@ impl Page {
         let page = Self {
             paths: paths.clone(),
             capabilities,
+            chosen: false,
             source: String::new(),
             name: String::new(),
             game: true,
@@ -250,6 +254,39 @@ impl Page {
             |result| Event::RunnersLoaded(result.map(Box::new)),
         );
         (page, load)
+    }
+
+    /// The page for using the prefix at `source` where it is.
+    pub(crate) fn in_place(
+        paths: Paths,
+        capabilities: Capabilities,
+        source: &Path,
+        name: &str,
+    ) -> (Self, Task<Event>) {
+        let (mut page, load) = Self::new_on(paths, capabilities);
+        page.chosen = true;
+        page.source = source.display().to_string();
+        page.name = name.to_owned();
+        page.adopt = true;
+        (page, load)
+    }
+
+    /// The prefix asked about, the name, and whether it's used in place.
+    #[cfg(all(test, target_os = "linux"))]
+    pub(crate) fn asked(&self) -> (&str, &str, bool) {
+        (&self.source, &self.name, self.adopt)
+    }
+
+    /// Leaves without an import.
+    fn leave(&self) -> super::Action {
+        if self.chosen {
+            super::Action::Library {
+                name: None,
+                launch: false,
+            }
+        } else {
+            super::Action::Choose
+        }
     }
 
     pub(crate) fn update_with_key_availability(
@@ -563,7 +600,7 @@ impl Page {
             }
             Event::Discard => {
                 self.discard_prompt = false;
-                self.action = Some(super::Action::Choose);
+                self.action = Some(self.leave());
                 Task::none()
             }
             Event::OpenSettings => {
@@ -801,7 +838,7 @@ impl Page {
                 if self.dirty {
                     self.discard_prompt = true;
                 } else {
-                    self.action = Some(super::Action::Choose);
+                    self.action = Some(self.leave());
                 }
                 Task::none()
             }
@@ -1456,6 +1493,25 @@ mod tests {
             let path = root.join(program);
             write_script(&path, "#!/bin/sh\nexit 0\n");
         }
+    }
+
+    #[test]
+    fn one_opened_on_a_prefix_doesnt_leave_to_add() {
+        let root = tempfile::tempdir().unwrap();
+        let source = prefix(root.path(), Some(Arch::Win64));
+        let mut page =
+            Page::in_place(paths(root.path()), Capabilities::current(), &source, "old").0;
+        let _ = page.update_with_key_availability(Event::Name("other".into()), false);
+        let _ = page.update_with_key_availability(Event::Back, false);
+        assert!(page.discard_prompt && page.action.is_none());
+        let _ = page.update_with_key_availability(Event::Discard, false);
+        assert!(matches!(
+            page.action,
+            Some(super::super::Action::Library {
+                name: None,
+                launch: false
+            })
+        ));
     }
 
     fn prefix(root: &Path, arch: Option<Arch>) -> PathBuf {

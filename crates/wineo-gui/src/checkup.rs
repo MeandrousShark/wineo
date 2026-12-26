@@ -14,6 +14,8 @@ use crate::theme::Palette;
 use crate::ui::{ScrollStyle, secondary_button, section, section_heading};
 use crate::{App, Message, checkup_work, focus_button, spinner};
 
+mod leftovers;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum Scope {
     Global,
@@ -243,6 +245,10 @@ pub(crate) enum Event {
     ReviewRecovery(Scope, Fix),
     ConfirmRecovery(Scope),
     DismissRecovery(Scope),
+    /// Imports the prefix no environment uses in the folder of this name.
+    UseAgain(String),
+    /// Asks about moving that one to the trash.
+    MoveLeftover(String),
     Back(Scope),
     Cancel,
     Progress(u64, Saying),
@@ -436,6 +442,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             Task::none()
         }
+        Event::UseAgain(name) => app.use_leftover_again(&name),
+        Event::MoveLeftover(name) => match app.page_leftover(&name).cloned() {
+            Some(leftover) => app.open_leftover(&leftover),
+            None => Task::none(),
+        },
         Event::ConfirmRecovery(scope) => {
             if app.management_busy() || app.close_prompt {
                 return Task::none();
@@ -642,6 +653,20 @@ impl App {
         checkup_work::check(scope, results.generation, self.paths.clone())
     }
 
+    /// Checks the page again after something it lists changed. One nobody
+    /// looks at is checked when it's opened, unless it still has an answer.
+    pub(crate) fn recheck_page(&mut self) -> Task<Message> {
+        let stale = self
+            .checkups
+            .get(&Scope::Global)
+            .is_some_and(|results| results.report.is_some() || results.checking);
+        if stale || self.section == crate::sidebar::Section::Checkup {
+            self.check(Scope::Global, false)
+        } else {
+            Task::none()
+        }
+    }
+
     pub(crate) fn refresh_feature_checkups(&mut self) -> Task<Message> {
         let mut scopes: Vec<_> = self
             .checkups
@@ -844,6 +869,7 @@ impl App {
                     if !running && problem.fix.is_some() {
                         ids.push(scope.id(&format!("fix-{index}")));
                     }
+                    ids.extend(self.leftover_controls_of(scope, index, problem));
                 }
             }
         }
@@ -941,6 +967,10 @@ impl App {
                     };
                 }
                 for (index, problem) in problems {
+                    if !problem.unowned.is_empty() {
+                        issue_rows = issue_rows.push(self.leftovers_view(&scope, index, problem));
+                        continue;
+                    }
                     let (marker, color) = match problem.level {
                         Level::Error => ("x", palette.danger),
                         Level::Warning => ("!", palette.warning),

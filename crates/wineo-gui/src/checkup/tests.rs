@@ -43,6 +43,7 @@ fn problem(code: Code, fix: Option<Fix>) -> Problem {
     Problem {
         environment: Some("game".into()),
         template: None,
+        unowned: Vec::new(),
         stray: None,
         area: code.area(),
         level: code.level(),
