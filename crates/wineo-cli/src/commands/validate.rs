@@ -447,6 +447,7 @@ mod tests {
             fix,
             stray: None,
             template: None,
+            unowned: Vec::new(),
         }
     }
 

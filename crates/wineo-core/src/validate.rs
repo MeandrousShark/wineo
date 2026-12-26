@@ -469,6 +469,38 @@ pub struct Problem {
     /// The template a template problem is in, for grouping it in a report.
     #[serde(skip)]
     pub template: Option<String>,
+    /// The prefixes `prefix_unowned` lists, for the app's buttons.
+    #[serde(skip)]
+    pub unowned: Vec<Unowned>,
+}
+
+/// A prefix no environment uses, and what can be done with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unowned {
+    /// The folder's name.
+    pub name: String,
+    pub path: PathBuf,
+    pub config_missing: bool,
+    /// Whether moving it to the trash is offered.
+    pub can_move: bool,
+    /// Why it can't be used again. None when it can.
+    pub unusable: Option<Message>,
+    /// Whether an environment can have the folder's name.
+    pub name_free: bool,
+}
+
+impl Unowned {
+    fn of(paths: &Paths, leftover: &Leftover) -> Self {
+        let name = leftover.name();
+        Self {
+            name: name.to_owned(),
+            path: leftover.path.clone(),
+            config_missing: leftover.config_missing,
+            can_move: leftover.can_move(),
+            unusable: crate::import::unadoptable(&leftover.path),
+            name_free: name::is_valid(name) && !paths.environment_config(name).exists(),
+        }
+    }
 }
 
 impl Problem {
@@ -487,6 +519,7 @@ impl Problem {
             fix,
             stray: None,
             template: None,
+            unowned: Vec::new(),
         }
     }
 
@@ -644,12 +677,20 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
 /// Prefixes nothing uses. There is no fix: which one to use again and which
 /// to give up is the user's call, one at a time.
 fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
-    let (code, message) = match &leftovers.found {
+    let found = match &leftovers.found {
         Ok(found) if found.is_empty() => return,
-        Ok(found) => (Code::PrefixUnowned, unowned(paths, found)),
-        Err(skipped) => (Code::PrefixScanSkipped, scan_skipped(skipped)),
+        Ok(found) => found,
+        Err(skipped) => {
+            let message = scan_skipped(skipped);
+            report.push(Problem::new(Code::PrefixScanSkipped, None, message, None));
+            return;
+        }
     };
-    report.push(Problem::new(code, None, message, None));
+    let found: Vec<Unowned> = found.iter().map(|each| Unowned::of(paths, each)).collect();
+    report.push(Problem {
+        unowned: found.clone(),
+        ..Problem::new(Code::PrefixUnowned, None, unowned(paths, &found), None)
+    });
 }
 
 /// Why no prefix can be called one nothing uses.
@@ -680,9 +721,9 @@ pub(crate) fn scan_skipped(Skipped { path, why }: &Skipped) -> Text {
     text!("core-validate-prefix-scan-skipped", path, why)
 }
 
-fn unowned(paths: &Paths, found: &[Leftover]) -> Text {
+fn unowned(paths: &Paths, found: &[Unowned]) -> Text {
     if let [leftover] = found {
-        let (path, ways) = (&leftover.path, ways(paths, leftover));
+        let (path, ways) = (&leftover.path, leftover.ways(paths));
         return if leftover.config_missing {
             text!("core-validate-unowned-lost", path, ways = lines(&ways))
         } else {
@@ -692,7 +733,7 @@ fn unowned(paths: &Paths, found: &[Leftover]) -> Text {
     let prefixes: Vec<Text> = found
         .iter()
         .map(|leftover| {
-            let (path, ways) = (&leftover.path, ways(paths, leftover));
+            let (path, ways) = (&leftover.path, leftover.ways(paths));
             if leftover.config_missing {
                 text!("core-validate-unowned-item-lost", path, ways = lines(&ways))
             } else {
@@ -709,28 +750,33 @@ fn unowned(paths: &Paths, found: &[Leftover]) -> Text {
 
 /// What can be done with a leftover, or why not, one line each.
 pub(crate) fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
-    let name = leftover.name();
-    let mut ways = Vec::new();
-    match crate::import::unadoptable(&leftover.path) {
-        Some(error) => ways.push(text!("core-validate-unowned-unusable", error)),
-        None => {
-            let path = shell_path(paths, &leftover.path);
-            // The guided import asks for a name when the folder's won't do.
-            let free = name::is_valid(name) && !paths.environment_config(name).exists();
-            ways.push(if free {
-                // An option's value needs the `=` to start like an option.
-                let joint = if name.starts_with('-') { "=" } else { " " };
-                let name = format!("-n{joint}{name}");
-                text!("core-validate-unowned-again", path, name)
-            } else {
-                text!("core-validate-unowned-again-unnamed", path)
-            });
+    Unowned::of(paths, leftover).ways(paths)
+}
+
+impl Unowned {
+    fn ways(&self, paths: &Paths) -> Vec<Text> {
+        let name = self.name.as_str();
+        let mut ways = Vec::new();
+        match &self.unusable {
+            Some(error) => ways.push(text!("core-validate-unowned-unusable", error)),
+            None => {
+                let path = shell_path(paths, &self.path);
+                // The guided import asks for a name when the folder's won't do.
+                ways.push(if self.name_free {
+                    // An option's value needs the `=` to start like an option.
+                    let joint = if name.starts_with('-') { "=" } else { " " };
+                    let name = format!("-n{joint}{name}");
+                    text!("core-validate-unowned-again", path, name)
+                } else {
+                    text!("core-validate-unowned-again-unnamed", path)
+                });
+            }
         }
+        if self.can_move {
+            ways.push(text!("core-validate-unowned-trash", name = argument(name)));
+        }
+        ways
     }
-    if leftover.can_move() {
-        ways.push(text!("core-validate-unowned-trash", name = argument(name)));
-    }
-    ways
 }
 
 /// `text` as a command's last argument, also when it looks like an option.
@@ -774,6 +820,9 @@ fn shell_word(text: &str) -> String {
 fn contract(paths: &Paths, report: &mut Report) {
     for problem in &mut report.problems {
         problem.message = problem.message.clone().contracted(paths);
+        for unowned in &mut problem.unowned {
+            unowned.unusable = unowned.unusable.take().map(|why| why.contracted(paths));
+        }
     }
 }
 

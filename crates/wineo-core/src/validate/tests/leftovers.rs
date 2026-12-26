@@ -489,3 +489,48 @@ fn a_home_folder_with_a_space_is_still_a_tilde_in_commands() {
         format!("Use it again: wineo import prefix {typed} --adopt")
     );
 }
+
+/// What the app's buttons go by. `--json` has only the message.
+#[test]
+fn the_app_gets_each_leftover_as_data() {
+    let f = bare();
+    let a = f.prefix("a");
+    let b = f.prefix("b");
+    fs::remove_dir_all(b.join("drive_c")).unwrap();
+    fs::create_dir_all(f.art_dir("b")).unwrap();
+    let c = f.prefix("c");
+    f.native("c", "");
+    let problem = f.only(Code::PrefixUnowned);
+    let unowned = |name: &str, path: &Path| Unowned {
+        name: name.into(),
+        path: path.to_owned(),
+        config_missing: false,
+        can_move: true,
+        unusable: None,
+        name_free: true,
+    };
+    let why = problem.unowned[1].unusable.clone();
+    // Under `~`, as the message has it.
+    assert_eq!(
+        why.as_ref().unwrap().to_string(),
+        format!("prefix {} is missing drive_c", shown(&f, "b"))
+    );
+    assert_eq!(
+        problem.unowned,
+        [
+            unowned("a", &a),
+            Unowned {
+                config_missing: true,
+                can_move: false,
+                unusable: why,
+                ..unowned("b", &b)
+            },
+            Unowned {
+                name_free: false,
+                ..unowned("c", &c)
+            },
+        ]
+    );
+    let json = serde_json::to_value(&problem).unwrap();
+    assert!(json.get("message").is_some() && json.get("unowned").is_none());
+}
