@@ -20,8 +20,8 @@ use crate::language::Saying;
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Read {
     Event(PadEvent),
-    /// An event nothing here reads, like a trigger's travel. The device works, so it counts like an event, but nothing is
-    /// sent.
+    /// An event nothing here reads, like a trigger's travel. The device
+    /// works, so it counts like an event, but nothing is sent.
     Ignored,
     /// No event. Often normal: gilrs says so once a batch of events is
     /// drained, after a hotplug that isn't a pad, and for events its
