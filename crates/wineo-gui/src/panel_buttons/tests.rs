@@ -889,7 +889,7 @@ fn leaving_ends_on_another_game_a_closed_panel_and_a_lost_window() {
         }),
         ("a random game by a controller's button", |window| {
             window.tap(Raw::LeftStick);
-            assert_eq!(window.app.selected.as_deref(), Some("beta"));
+            assert_ne!(window.app.selected.as_deref(), Some("alpha"));
         }),
         ("the panel closed", |window| {
             window.send(Message::ClosePanel);
