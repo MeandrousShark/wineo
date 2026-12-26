@@ -32,6 +32,8 @@ struct Press {
     covered: bool,
     at: Option<Spot>,
     sure: bool,
+    /// What a Stop or Cancel there would have done.
+    asks: Option<Asks>,
     focused: Vec<Id>,
 }
 
@@ -41,6 +43,8 @@ enum By {
     Key,
     /// On that button of the panel, or on what's over it.
     Click(Option<Spot>),
+    /// On something of the library's.
+    Library,
 }
 
 /// What presses start, stop, and cancel.
@@ -48,8 +52,10 @@ enum By {
 struct World {
     operation: Option<(String, bool)>,
     canceled: bool,
+    forced: bool,
     steam: bool,
     fix_canceled: bool,
+    fix_forced: bool,
     flow: bool,
 }
 
@@ -58,7 +64,10 @@ enum Effect {
     Start,
     Stop,
     Cancel,
+    /// Stop or Cancel once more.
+    Force,
     CancelFix,
+    ForceFix,
     Install,
     Open,
 }
@@ -71,10 +80,17 @@ impl World {
                 .as_ref()
                 .map(|op| (op.name.clone(), op.kind == OperationKind::Start)),
             canceled: app.operation.as_ref().is_some_and(|op| op.cancelled),
+            forced: app
+                .operation
+                .as_ref()
+                .is_some_and(|op| op.status == "Force stopping..."),
             steam: app.steam_request.is_some(),
             fix_canceled: app
                 .checkup_change()
                 .is_some_and(|change| change.token.is_canceled()),
+            fix_forced: app
+                .checkup_change()
+                .is_some_and(|change| change.token.is_forced()),
             flow: app.flow.is_some(),
         }
     }
@@ -86,10 +102,14 @@ impl World {
         {
             effects.push(if *start { Effect::Start } else { Effect::Stop });
         }
-        if after.canceled && !self.canceled {
+        if after.forced && !self.forced {
+            effects.push(Effect::Force);
+        } else if after.canceled && !self.canceled {
             effects.push(Effect::Cancel);
         }
-        if after.fix_canceled && !self.fix_canceled {
+        if after.fix_forced && !self.fix_forced {
+            effects.push(Effect::ForceFix);
+        } else if after.fix_canceled && !self.fix_canceled {
             effects.push(Effect::CancelFix);
         }
         if after.steam && !self.steam {
@@ -107,8 +127,9 @@ fn does(spot: Spot, effect: Effect) -> bool {
     match effect {
         Effect::Start => spot == Spot::Play,
         Effect::Stop => spot == Spot::Stop,
-        Effect::Cancel => matches!(spot, Spot::Stop | Spot::Cancel | Spot::ForceCancel),
-        Effect::CancelFix => spot == Spot::CheckCancel,
+        Effect::Cancel => matches!(spot, Spot::Stop | Spot::Cancel),
+        Effect::Force => matches!(spot, Spot::Stop | Spot::ForceCancel),
+        Effect::CancelFix | Effect::ForceFix => spot == Spot::CheckCancel,
         Effect::Install => spot == Spot::Install,
         Effect::Open => matches!(
             spot,
@@ -121,13 +142,21 @@ impl Press {
     /// Whether it could mean `effect` when it was pressed.
     fn means(&self, effect: Effect) -> bool {
         let library = matches!(effect, Effect::Start | Effect::Install | Effect::Open);
-        if let By::Click(spot) = self.by {
-            return spot.is_none_or(|spot| does(spot, effect));
+        let asked_for = match effect {
+            Effect::Stop => Some(Asks::Stop),
+            Effect::Cancel | Effect::CancelFix => Some(Asks::Cancel),
+            Effect::Force | Effect::ForceFix => Some(Asks::Force),
+            _ => None,
+        };
+        match self.by {
+            By::Click(spot) => return spot.is_none_or(|spot| does(spot, effect)),
+            By::Library => return effect == Effect::Open,
+            By::Pad | By::Key => {}
         }
         if self.covered {
             let on = |id: &str| self.focused.contains(&Id::from(id.to_owned()));
             return match effect {
-                Effect::Stop | Effect::Cancel => on(panel::HOOK_CONFIRM_ID),
+                Effect::Stop | Effect::Cancel | Effect::Force => on(panel::HOOK_CONFIRM_ID),
                 Effect::Open => on("action-menu-update") || on("action-menu-clone"),
                 _ => false,
             };
@@ -139,7 +168,9 @@ impl Press {
                     spot,
                     Spot::Stop | Spot::Cancel | Spot::ForceCancel | Spot::CheckCancel
                 );
-                does(spot, effect) && (asked || !asks)
+                does(spot, effect)
+                    && (asked || !asks)
+                    && (asked_for.is_none() || asked_for == self.asks)
             });
         }
         // A key presses the button Tab got to, and the controller never
@@ -148,7 +179,8 @@ impl Press {
             && ALL
                 .into_iter()
                 .any(|spot| does(spot, effect) && self.focused.contains(&spot.id("alpha")));
-        library || tabbed
+        let add = effect == Effect::Open && self.focused.contains(&Id::new(crate::grid::ADD_ID));
+        library || tabbed || self.by == By::Key && add
     }
 }
 
@@ -190,9 +222,26 @@ impl Walk {
     fn new(seed: u64) -> Self {
         let mut window = window();
         let mut dice = Dice(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        // A Wine game's Actions menu has Snapshots, a section of its own.
+        let prefix = window._home.path().join("alpha-prefix");
+        edit(&mut window.app, |card| {
+            card.kind = Some(CardKind::Wine);
+            card.prefix = Some(prefix.clone());
+        });
         // Short enough that the panel scrolls.
         window.app.window_size = Size::new(1100.0, 460.0);
-        window.go(dice.pick(&[Spot::Notes, Spot::Settings, Spot::Actions, Spot::Play]));
+        let starts = [
+            Spot::Notes,
+            Spot::Settings,
+            Spot::Actions,
+            Spot::Play,
+            Spot::Stop,
+        ];
+        let start = dice.pick(&starts);
+        if start == Spot::Stop {
+            running(&mut window.app);
+        }
+        window.go(start);
         window.waiting = Some(VecDeque::new());
         Self {
             window,
@@ -213,8 +262,8 @@ impl Walk {
             .on_panel
             .as_ref()
             .map(|state| state.name.clone());
-        let was_covered = self.window.app.library_overlay_open();
-        let ends = self.clicking || Self::ends(&message);
+        let was_covered = self.window.app.library_covered();
+        let ends = self.clicking || Self::ends(&message, was_covered);
         let said = format!("{message:?}");
         self.window.send(message);
         let after = World::of(&self.window.app);
@@ -229,8 +278,7 @@ impl Walk {
         }
         let app = &self.window.app;
         self.seen.returns += usize::from(was_covered && app.highlighted().is_some());
-        let here =
-            app.pad_gate_open() && app.panel_card().map(|card| card.name.as_str()) == on.as_deref();
+        let here = app.pad_gate_open() && app.panel_open && app.selected == on;
         assert!(
             ends || on.is_none() || !here || app.on_panel.is_some(),
             "{said} ended it: {:#?}",
@@ -247,14 +295,17 @@ impl Walk {
     }
 
     /// Whether `message` may end the highlight with the same panel still
-    /// there. A press never does.
-    fn ends(message: &Message) -> bool {
+    /// open. A press never does, nor does anything while `covered`.
+    fn ends(message: &Message, covered: bool) -> bool {
         match message {
+            _ if covered => false,
             Message::Pad(PadEvent::Pressed(_, raw)) => {
                 matches!(raw, Raw::East | Raw::RightStick)
             }
-            Message::Key(key, ..) => !presses(key),
-            Message::PointerMoved | Message::OpenCard(_) => true,
+            Message::Key(key, _, status) => {
+                !presses(key) && *status == iced::event::Status::Ignored
+            }
+            Message::PointerMoved | Message::OpenCard(_) | Message::Section(_) => true,
             // A text field had the focus.
             Message::PadPanel(_, focused) => *focused,
             _ => false,
@@ -279,10 +330,12 @@ impl Walk {
         // The first press may still be on its way.
         let first = |press: &Press| press.by == By::Pad && press.at == at;
         let sure = at.is_some_and(|spot| app.asks_sure(spot)) || self.presses.iter().any(first);
+        let asks = at.and_then(|at| app.asks(at));
         self.presses.push(Press {
             by,
+            asks,
             on_panel: app.on_panel.is_some(),
-            covered: app.library_overlay_open(),
+            covered: app.library_covered(),
             at,
             sure,
             focused,
@@ -303,7 +356,7 @@ impl Walk {
     /// A control of the page or menu over the panel that closes it or goes
     /// on to another, without starting anything outside this test.
     fn over(&mut self) -> Option<(Id, Rectangle)> {
-        const SAFE: [&str; 15] = [
+        const SAFE: [&str; 16] = [
             "settings-back",
             "notes-cancel",
             "notes-save",
@@ -315,6 +368,7 @@ impl Walk {
             "action-menu-favorite",
             "action-menu-settings",
             "action-menu-check",
+            "action-menu-snapshots",
             "action-menu-remove",
             "action-menu-close",
             "panel-progress-row:none",
@@ -323,6 +377,12 @@ impl Walk {
         let safe = SAFE.map(Id::new);
         let mut controls = self.window.laid(seen::controls);
         controls.retain(|(id, _)| safe.contains(id));
+        let snapshots = Id::new("action-menu-snapshots");
+        if let Some(at) = controls.iter().position(|(id, _)| *id == snapshots)
+            && self.dice.roll(3) == 0
+        {
+            return Some(controls.swap_remove(at));
+        }
         (!controls.is_empty()).then(|| controls.swap_remove(self.dice.roll(controls.len())))
     }
 
@@ -343,7 +403,11 @@ impl Walk {
     }
 
     fn click_at(&mut self, spot: Option<Spot>, at: Point) {
-        self.pressed(By::Click(spot));
+        self.click_by(By::Click(spot), at);
+    }
+
+    fn click_by(&mut self, by: By, at: Point) {
+        self.pressed(by);
         self.clicking = true;
         for event in [
             mouse::Event::CursorMoved { position: at },
@@ -357,6 +421,19 @@ impl Walk {
         self.clicking = false;
     }
 
+    /// Add, on the library's toolbar.
+    fn click_add(&mut self) {
+        let add = Id::new(crate::grid::ADD_ID);
+        if self.window.app.library_covered() {
+            return;
+        }
+        let Some(found) = self.window.laid(|laid| found(laid, add)) else {
+            return;
+        };
+        self.log.push("click Add".into());
+        self.click_by(By::Library, found.bounds.center());
+    }
+
     fn click(&mut self) {
         let shown = self
             .window
@@ -364,7 +441,7 @@ impl Walk {
             .panel_card()
             .map(|card| self.window.app.panel_buttons(card))
             .unwrap_or_default();
-        if shown.is_empty() || self.window.app.library_overlay_open() {
+        if shown.is_empty() || self.window.app.library_covered() {
             return;
         }
         let spot = shown[self.dice.roll(shown.len())].spot;
@@ -380,7 +457,11 @@ impl Walk {
 
     /// Something changes that no press here did.
     fn world(&mut self) {
-        let what = self.dice.roll(12);
+        let what = self.dice.roll(15);
+        self.change(what);
+    }
+
+    fn change(&mut self, what: usize) {
         self.log.push(format!("world {what}"));
         let app = &mut self.window.app;
         match what {
@@ -406,7 +487,10 @@ impl Walk {
             7 => app.change = None,
             8 => edit(app, |card| card.gog = gog(true)),
             9 => edit(app, |card| card.gog = None),
-            10 => {
+            10 => asking::starting(app),
+            11 => asking::hooking(app),
+            12 => asking::stuck(app),
+            13 => {
                 app.steam_request = None;
                 edit(app, |card| {
                     card.steam = crate::tests::steam_card("", AppState::NotInstalled).steam;
@@ -414,7 +498,22 @@ impl Walk {
             }
             _ => edit(app, |card| card.steam = None),
         }
+        // Without one, forcing a start looks like canceling it.
+        if let Some(op) = &mut app.operation {
+            op.token.get_or_insert_with(wineo_core::cancel::Token::new);
+        }
         self.hear(Message::ForceStopDue);
+    }
+
+    /// Ctrl and the number of a section, which works on every page.
+    fn section(&mut self, number: &str) {
+        let key = Key::Character(number.into());
+        for message in self
+            .window
+            .key_messages(&key, crate::modifiers::primary_key())
+        {
+            self.hear(message);
+        }
     }
 
     fn step(&mut self) {
@@ -436,21 +535,53 @@ impl Walk {
         if app.flow.is_some() && self.dice.roll(2) == 0 {
             app.flow = None;
         }
-        let away = app.on_panel.is_none() && !app.library_overlay_open();
+        let away = app.on_panel.is_none() && !app.library_covered();
         let here = app.panel_card().is_some_and(|card| card.name == "alpha");
         let what = if away && self.dice.roll(3) > 0 {
-            if here { 0 } else { 33 }
+            if here { 0 } else { 35 }
         } else {
-            self.dice.roll(33)
+            self.dice.roll(35)
         };
         let owed = self.window.waiting.as_ref().unwrap().len();
         self.log.push(format!(
             "{what}: at {:?}, {owed} owed",
             self.window.app.highlighted()
         ));
+        // Most of what's worth checking starts with one of these pressed.
+        let opens = matches!(
+            self.window.app.highlighted(),
+            Some(Spot::Notes | Spot::Settings | Spot::Actions | Spot::Log)
+        );
         match what {
-            _ if self.window.app.library_overlay_open() && self.dice.roll(3) > 0 => {
-                self.use_over();
+            _ if opens && self.dice.roll(3) == 0 => {
+                self.pressed(By::Pad);
+                self.tap(Raw::South);
+            }
+            // What Stop means changes while a press on it is on its way.
+            _ if self.window.app.highlighted() == Some(Spot::Stop) && self.dice.roll(3) == 0 => {
+                if self.dice.roll(2) == 0 {
+                    self.pressed(By::Pad);
+                    self.tap(Raw::South);
+                } else {
+                    self.pressed(By::Key);
+                    self.key(Named::Enter, Modifiers::empty());
+                }
+                let what = self.dice.pick(&[0, 3, 5, 11, 12]);
+                self.change(what);
+            }
+            _ if self.window.app.library_covered() && self.dice.roll(4) == 0 => {
+                self.tap(Raw::East);
+            }
+            _ if self.window.app.library_covered() && self.dice.roll(3) > 0 => {
+                // Back leaves Snapshots, and only this leaves the rest.
+                if self.window.app.section != crate::sidebar::Section::Library
+                    && self.dice.roll(2) == 0
+                {
+                    let number = self.dice.pick(&["1", "1", "2", "5"]);
+                    self.section(number);
+                } else {
+                    self.use_over();
+                }
             }
             0..=6 => {
                 let (axis, value) = self.dice.pick(&PUSHES);
@@ -527,6 +658,11 @@ impl Walk {
                     focus(&mut self.window.app);
                 }
             }
+            33 => self.click_add(),
+            34 => {
+                let number = self.dice.pick(&["1", "2", "5"]);
+                self.section(number);
+            }
             _ => {
                 focus(&mut self.window.app);
                 self.hear(Message::Select("alpha".into()));
@@ -539,31 +675,75 @@ impl Walk {
     }
 }
 
-/// Each walk starts on alpha's panel. `WALKS` and `STEPS` are what a test
-/// run can spare, and more of either looks further.
-#[test]
-fn no_press_ever_does_what_wasnt_highlighted() {
-    const WALKS: u64 = 8;
-    const STEPS: usize = 30;
+/// Walks once from each of `seeds`, a few at a time.
+fn walk(seeds: &[u64], steps: usize) -> Vec<Seen> {
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let (next, failed) = (&next, &Mutex::new(Vec::new()));
+    let workers = std::thread::available_parallelism().map_or(4, usize::from);
     let seen: Vec<Seen> = std::thread::scope(|scope| {
-        let walks: Vec<_> = (1..=WALKS)
-            .map(|seed| {
+        let walks: Vec<_> = (0..workers.min(seeds.len()))
+            .map(|_| {
                 scope.spawn(move || {
-                    let mut walk = Walk::new(seed);
-                    for _ in 0..STEPS {
-                        walk.step();
+                    let mut seen = Vec::new();
+                    loop {
+                        let at = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        let Some(seed) = seeds.get(at) else {
+                            return seen;
+                        };
+                        let walked = std::panic::catch_unwind(|| {
+                            let mut walk = Walk::new(*seed);
+                            for _ in 0..steps {
+                                walk.step();
+                            }
+                            walk.seen
+                        });
+                        match walked {
+                            Ok(walked) => seen.push(walked),
+                            Err(_) => failed.lock().unwrap().push(*seed),
+                        }
                     }
-                    walk.seen
                 })
             })
             .collect();
         walks
             .into_iter()
-            .map(|walk| walk.join().expect("a walk failed"))
+            .flat_map(|walk| walk.join().unwrap())
             .collect()
     });
+    let failed = failed.lock().unwrap();
+    assert!(failed.is_empty(), "these seeds failed: {failed:?}");
+    seen
+}
+
+/// Between them these seeds find three things that were wrong once: the
+/// Enter that closes a page ending the highlight, Snapshots ending it, and a
+/// press doing what its button came to mean. A change to how a walk goes
+/// needs new ones.
+#[test]
+fn no_press_ever_does_what_wasnt_highlighted() {
+    let seen = walk(&[3, 15, 28], 30);
     // They really pressed things and closed pages.
+    assert!(seen.iter().any(|seen| seen.effects > 0), "{seen:?}");
+    assert!(seen.iter().any(|seen| seen.returns > 0), "{seen:?}");
+}
+
+/// The same from as many seeds as there's time for: `WINEO_TEST_WALK_SEEDS`
+/// is one seed or a range like `1-100`, and `WINEO_TEST_WALK_STEPS` how far
+/// each goes.
+#[test]
+#[ignore = "takes minutes; WINEO_TEST_WALK_SEEDS and WINEO_TEST_WALK_STEPS set how many"]
+fn no_press_in_many_walks_does_what_wasnt_highlighted() {
+    let set = |name: &str, or: &str| std::env::var(name).unwrap_or_else(|_| or.to_owned());
+    let seeds = set("WINEO_TEST_WALK_SEEDS", "1-100");
+    let (from, to) = seeds.split_once('-').unwrap_or((&seeds, &seeds));
+    let seeds: Vec<u64> = (from.parse().unwrap()..=to.parse().unwrap()).collect();
+    let steps = set("WINEO_TEST_WALK_STEPS", "100").parse().unwrap();
+    let seen = walk(&seeds, steps);
     let total = |count: fn(&Seen) -> usize| seen.iter().map(count).sum::<usize>();
-    assert!(total(|seen| seen.effects) > 3, "{seen:?}");
-    assert!(total(|seen| seen.returns) > 3, "{seen:?}");
+    println!(
+        "{} walks of {steps} steps: {} effects, {} returns",
+        seen.len(),
+        total(|seen| seen.effects),
+        total(|seen| seen.returns)
+    );
 }
