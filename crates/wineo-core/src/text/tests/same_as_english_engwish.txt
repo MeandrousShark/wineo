@@ -299,3 +299,7 @@ core-validate-not-on-macos[feature=winetricks]
 core-validate-runner-download
 core-validate-rom-missing
 core-validate-steam-not-found
+core-validate-unowned-again
+core-validate-unowned-again-unnamed
+core-validate-unowned-item-lost
+core-validate-unowned-unusable

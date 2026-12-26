@@ -1,0 +1,355 @@
+//! Prefixes no environment uses, as validate reports them, and what `--fix`
+//! leaves alone for them.
+
+use super::*;
+
+/// What `--fix` does, once.
+fn fix_all(f: &Fixture) {
+    for fix in f.check().fixes() {
+        apply(&f.paths, &fix, no_download).unwrap();
+    }
+}
+
+fn shown(f: &Fixture, name: &str) -> String {
+    f.paths.contract(&f.prefix_dir(name)).unwrap()
+}
+
+/// A setup with a config folder and nothing in it.
+fn bare() -> Fixture {
+    let f = Fixture::new();
+    fs::create_dir_all(f.paths.environments_dir()).unwrap();
+    f
+}
+
+#[test]
+fn one_leftover_has_both_commands() {
+    let f = bare();
+    f.prefix("old-game");
+    let path = shown(&f, "old-game");
+    let problem = f.only(Code::PrefixUnowned);
+    assert_eq!(
+        problem.message.to_string(),
+        format!(
+            "no environment here uses the prefix {path}\n\
+             Use it again: wineo import prefix {path} -n old-game --adopt\n\
+             Move it to the trash: wineo rm --leftover old-game"
+        )
+    );
+    assert_eq!(problem.fix, None);
+    assert_eq!(problem.environment, None);
+    fix_all(&f);
+    assert!(f.prefix_dir("old-game").join("system.reg").exists());
+}
+
+#[test]
+fn several_leftovers_are_one_warning() {
+    let f = bare();
+    f.prefix("a");
+    f.prefix("b");
+    fs::create_dir_all(f.art_dir("b")).unwrap();
+    let (a, b) = (shown(&f, "a"), shown(&f, "b"));
+    assert_eq!(
+        f.only(Code::PrefixUnowned).message.to_string(),
+        format!(
+            "no environment here uses these 2 prefixes:\n\
+             {a}\n\
+             Use it again: wineo import prefix {a} -n a --adopt\n\
+             Move it to the trash: wineo rm --leftover a\n\
+             {b}, whose config is missing\n\
+             Use it again: wineo import prefix {b} -n b --adopt"
+        )
+    );
+}
+
+#[test]
+fn a_lost_config_offers_only_using_it_again() {
+    let f = bare();
+    f.prefix("old-game");
+    fs::create_dir_all(f.paths.runtime_dir("old-game")).unwrap();
+    let path = shown(&f, "old-game");
+    assert_eq!(
+        f.only(Code::PrefixUnowned).message.to_string(),
+        format!(
+            "no environment here uses the prefix {path}, and its config is missing\n\
+             Use it again: wineo import prefix {path} -n old-game --adopt"
+        )
+    );
+}
+
+#[test]
+fn a_name_that_wont_do_is_left_for_the_import_to_ask() {
+    let f = bare();
+    f.prefix("old game");
+    f.prefix("taken");
+    f.native("taken", "");
+    let message = f.only(Code::PrefixUnowned).message.to_string();
+    let odd = shown(&f, "old game").replace(' ', "\\ ");
+    let taken = shown(&f, "taken");
+    for line in [
+        format!("Use it again: wineo import prefix {odd} --adopt"),
+        "Move it to the trash: wineo rm --leftover old\\ game".to_owned(),
+        format!("Use it again: wineo import prefix {taken} --adopt"),
+    ] {
+        assert!(message.lines().any(|found| found == line), "{message}");
+    }
+}
+
+#[test]
+fn a_prefix_that_cant_be_used_again_says_why() {
+    let f = bare();
+    let old = f.prefix("old-game");
+    let path = shown(&f, "old-game");
+    let lines = || {
+        let message = f.only(Code::PrefixUnowned).message.to_string();
+        message
+            .lines()
+            .skip(1)
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    let trash = "Move it to the trash: wineo rm --leftover old-game";
+    fs::rename(old.join("drive_c"), old.join("c")).unwrap();
+    assert_eq!(
+        lines(),
+        [
+            &format!("It can't be used again: prefix {path} is missing drive_c"),
+            trash
+        ]
+    );
+    fs::rename(old.join("c"), old.join("drive_c")).unwrap();
+    fs::write(old.join("system.reg"), "x\n#arch=arm\n").unwrap();
+    let odd = lines();
+    assert!(odd[0].starts_with("It can't be used again: "), "{odd:?}");
+    assert_eq!(odd[1..], [trash]);
+
+    // Neither way works with another prefix inside.
+    fs::write(old.join("system.reg"), "x\n").unwrap();
+    fs::create_dir_all(old.join("inner")).unwrap();
+    fs::write(old.join("inner/system.reg"), "").unwrap();
+    assert_eq!(
+        lines(),
+        [format!(
+            "It can't be used again: {path} holds other prefixes; choose the game's own prefix"
+        )]
+    );
+
+    fs::remove_dir_all(&old).unwrap();
+    fs::create_dir_all(old.join("pfx/drive_c")).unwrap();
+    fs::write(old.join("pfx/system.reg"), "x\n#arch=win32\n").unwrap();
+    let win32 = lines();
+    assert!(
+        win32[0].starts_with("It can't be used again: "),
+        "{win32:?}"
+    );
+    fs::write(old.join("pfx/system.reg"), "x\n#arch=win64\n").unwrap();
+    assert!(lines()[0].starts_with("Use it again: "));
+}
+
+#[test]
+fn a_skipped_look_names_what_is_in_the_way() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let said = |f: &Fixture| {
+        let report = f.check();
+        assert!(!codes(&report).contains(&Code::PrefixUnowned));
+        let found: Vec<_> = report
+            .problems
+            .iter()
+            .filter(|problem| problem.code == Code::PrefixScanSkipped)
+            .map(|problem| (problem.message.to_string(), problem.fix.clone()))
+            .collect();
+        assert_eq!(found.len(), 1);
+        found[0].clone()
+    };
+    let start = "didn't look for prefixes no environment uses: ";
+    assert_eq!(
+        said(&f),
+        (
+            format!(
+                "{start}{} doesn't exist",
+                f.paths.contract(&f.paths.environments_dir()).unwrap()
+            ),
+            None
+        )
+    );
+    f.write_config("game", "kind = [\n");
+    assert_eq!(
+        said(&f).0,
+        format!(
+            "{start}{} can't be read, and it could name one",
+            f.paths
+                .contract(&f.paths.environment_config("game"))
+                .unwrap()
+        )
+    );
+    f.native("game", "");
+    let entry = crate::trash::remove(&f.paths, "game", false).unwrap();
+    let dir = f.paths.trash_dir().join(entry.id);
+    let manifest = dir.join("manifest.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(&manifest, text.replace("\"trashed\"", "\"removing\"")).unwrap();
+    assert_eq!(
+        said(&f).0,
+        format!(
+            "{start}work on {} isn't finished, and it could name one",
+            f.paths.contract(&dir).unwrap()
+        )
+    );
+    fs::remove_dir_all(&dir).unwrap();
+    let (root, disk) = (f.paths.default_prefix_root(), f.root.join("disk"));
+    fs::rename(&root, &disk).unwrap();
+    symlink(&disk, &root).unwrap();
+    assert_eq!(
+        said(&f).0,
+        format!(
+            "{start}{} is a link to somewhere else",
+            f.paths.contract(&root).unwrap()
+        )
+    );
+}
+
+/// Everything `wineo rm` clears, left under `name`.
+fn leave_signs(f: &Fixture, name: &str) {
+    fs::create_dir_all(f.paths.runtime_dir(name)).unwrap();
+    let log = f.stats_log(name);
+    fs::create_dir_all(log.parent().unwrap()).unwrap();
+    fs::write(log, "").unwrap();
+    #[cfg(target_os = "linux")]
+    f.stray_entry(name, name);
+}
+
+fn signs_left(f: &Fixture, name: &str) -> bool {
+    let library = fs::read_to_string(f.paths.library_file()).unwrap();
+    let mut left = vec![
+        f.paths.runtime_dir(name).exists(),
+        f.stats_log(name).exists(),
+        library.contains(&format!("[environments.{name}]")),
+    ];
+    #[cfg(target_os = "linux")]
+    left.push(
+        f.paths
+            .applications_dir()
+            .join(format!("wineo-{name}-{name}.desktop"))
+            .exists(),
+    );
+    assert!(left.iter().all(|sign| *sign == left[0]), "{left:?}");
+    left[0]
+}
+
+#[test]
+fn fix_keeps_the_signs_of_a_lost_config_while_its_prefix_is_there() {
+    // Also in a run that couldn't look for leftovers.
+    for skipped in [false, true] {
+        let f = bare();
+        f.prefix("lost");
+        leave_signs(&f, "lost");
+        leave_signs(&f, "gone");
+        write_library(
+            &f,
+            "schema_version = 1\n[environments.lost]\nhidden = true\n[environments.gone]\nhidden = true\n",
+        );
+        if skipped {
+            f.write_config("broken", "kind = [\n");
+        }
+        fix_all(&f);
+        assert!(signs_left(&f, "lost"));
+        assert!(!signs_left(&f, "gone"));
+        // Still reported, with no fix to pick.
+        let report = f.check();
+        assert!(codes(&report).contains(&Code::StateDirStray));
+        assert_eq!(report.fixes(), []);
+
+        fs::remove_file(f.paths.environment_config("broken")).ok();
+        let message = f.only(Code::PrefixUnowned).message.to_string();
+        assert!(message.contains("its config is missing"), "{message}");
+        // They go once the prefix has.
+        fs::remove_dir_all(f.prefix_dir("lost")).unwrap();
+        fix_all(&f);
+        assert!(!signs_left(&f, "lost"));
+    }
+}
+
+#[test]
+fn fix_clears_whats_left_under_a_name_whose_prefix_another_game_uses() {
+    let f = Fixture::new();
+    let prefix = f.prefix("old");
+    f.wine_at("new", &prefix, HEALTHY);
+    fs::create_dir_all(f.paths.runtime_dir("old")).unwrap();
+    fix_all(&f);
+    assert!(!f.paths.runtime_dir("old").exists());
+}
+
+#[test]
+fn fix_keeps_saved_state_under_another_name_that_points_to_a_lost_prefix() {
+    let f = bare();
+    let prefix = f.prefix("old-game");
+    f.lost_run("renamed");
+    let runtime = Runtime::new(&f.paths, "renamed");
+    let mut run = runtime.read_state().unwrap().unwrap();
+    run.native = false;
+    run.prefix = Some(prefix);
+    run.finish(RunStatus::Exited);
+    runtime.write_state(&run).unwrap();
+    assert_eq!(f.only(Code::StateDirStray).fix, None);
+    fix_all(&f);
+    let message = f.only(Code::PrefixUnowned).message.to_string();
+    assert!(message.contains("its config is missing"), "{message}");
+}
+
+#[test]
+fn fix_keeps_a_lost_configs_gog_owner() {
+    use crate::gog::folder::{FolderLock, FolderState};
+    let f = bare();
+    f.prefix("old-game");
+    let folder = f.root.join("Games/x");
+    fs::create_dir_all(&folder).unwrap();
+    FolderLock::exclusive(&f.paths, &folder, &|| false)
+        .unwrap()
+        .write(&FolderState::new(
+            folder.clone(),
+            Some("old-game".to_owned()),
+        ))
+        .unwrap();
+    assert_eq!(f.only(Code::GogOwnerMissing).fix, None);
+    fs::remove_dir_all(f.prefix_dir("old-game")).unwrap();
+    assert!(f.only(Code::GogOwnerMissing).fix.is_some());
+}
+
+#[test]
+fn checking_one_environment_says_nothing_of_leftovers() {
+    let f = Fixture::new();
+    f.wine("game", HEALTHY);
+    f.prefix("old-game");
+    assert_eq!(check_environment(&f.paths, "game").unwrap().problems, []);
+}
+
+#[test]
+fn every_leftover_message_is_worded_with_what_it_holds() {
+    const OWN: &str = r#"
+core-validate-unowned = ONE { $path }{ $ways }
+core-validate-unowned-lost = LOST { $path }{ $ways }
+core-validate-unowned-several = { $number }:{ $prefixes }
+core-validate-unowned-item = ITEM { $path }{ $ways }
+core-validate-unowned-item-lost = ITEM LOST { $path }{ $ways }
+core-validate-unowned-again = AGAIN { $path } AS { $name }
+core-validate-unowned-again-unnamed = AGAIN { $path }
+core-validate-unowned-trash = TRASH { $name }
+core-validate-unowned-unusable = NOT { $error }
+core-import-no-drive = NO C { $path }
+"#;
+    let f = bare();
+    let said = || crate::text::said_in(OWN, f.only(Code::PrefixUnowned).message);
+    let (a, b) = (shown(&f, "a"), shown(&f, "b c"));
+    f.prefix("a");
+    assert_eq!(said(), format!("ONE {a}\nAGAIN {a} AS a\nTRASH a"));
+    fs::create_dir_all(f.art_dir("a")).unwrap();
+    assert_eq!(said(), format!("LOST {a}\nAGAIN {a} AS a"));
+    let odd = f.prefix("b c");
+    let escaped = b.replace(' ', "\\ ");
+    assert_eq!(
+        said(),
+        format!("2:\nITEM LOST {a}\nAGAIN {a} AS a\nITEM {b}\nAGAIN {escaped}\nTRASH b\\ c")
+    );
+    fs::remove_dir_all(odd.join("drive_c")).unwrap();
+    assert!(said().contains(&format!("\nNOT NO C {b}\n")));
+}

@@ -604,3 +604,71 @@ fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environme
         )
     );
 }
+
+/// A prefix in the default folder that no environment uses.
+fn leftover(f: &Fixture, name: &str) -> PathBuf {
+    let prefix = f.paths().default_prefix_root().join(name);
+    fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    prefix
+}
+
+#[test]
+fn a_prefix_no_environment_uses_is_listed_with_its_commands_and_never_fixed() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let prefix = leftover(&f, "old-game");
+    let shown = f.shown(&prefix);
+    let output = f.run(&["validate", "--fix"]);
+    assert_success(&output);
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}\n  warning  no environment here uses the prefix {shown}\n\
+             \x20          Use it again: wineo import prefix {shown} -n old-game --adopt\n\
+             \x20          Move it to the trash: wineo rm --leftover old-game\n\n\
+             1 warning.\n",
+            f.shown(prefix.parent().unwrap())
+        )
+    );
+    assert!(prefix.join("system.reg").exists());
+}
+
+#[test]
+fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let shown = f.shown(&leftover(&f, "old-game"));
+    let problems = || -> Vec<serde_json::Value> {
+        let output = f.run(&["validate", "--json"]);
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let problems = json["problems"].as_array().unwrap();
+        let ours =
+            |problem: &&serde_json::Value| problem["code"].as_str().unwrap().starts_with("prefix_");
+        problems.iter().filter(ours).cloned().collect()
+    };
+    let found = problems();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], "prefix_unowned");
+    assert_eq!(found[0]["level"], "warning");
+    assert_eq!(found[0]["area"], "wine");
+    assert_eq!(
+        found[0]["message"],
+        format!(
+            "no environment here uses the prefix {shown}\nUse it again: wineo import prefix {shown} -n old-game --adopt\nMove it to the trash: wineo rm --leftover old-game"
+        )
+    );
+
+    let broken = f.config_dir().join("environments/bad.toml");
+    fs::write(&broken, "[").unwrap();
+    let found = problems();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], "prefix_scan_skipped");
+    assert_eq!(
+        found[0]["message"],
+        format!(
+            "didn't look for prefixes no environment uses: {} can't be read, and it could name one",
+            f.shown(&broken)
+        )
+    );
+}

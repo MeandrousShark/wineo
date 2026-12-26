@@ -31,6 +31,7 @@ use crate::gog::folder::{self, DeviceOf, FolderState};
 use crate::install::{self, Wanted};
 use crate::installer::{self, Cleaned};
 use crate::launch;
+use crate::leftover::{self, Leftover, Scan, Skipped};
 use crate::library::{self, FindingKind};
 use crate::name;
 use crate::operation::{Locks, Operation};
@@ -42,9 +43,9 @@ use crate::runtime::Runtime;
 use crate::snapshot;
 use crate::steam::{self, AppState};
 use crate::templates::{Template, Templates};
-use crate::text::{Message, Text, count, fail, list, text};
+use crate::text::{Message, Text, count, fail, lines, list, text};
 use crate::themes;
-use crate::trash::{self, Phase};
+use crate::trash::{self, GogClaims, Phase};
 use crate::winetricks;
 use crate::winpath;
 
@@ -175,6 +176,8 @@ codes! {
     PrefixMissing => "prefix_missing", Level::Warning, Area::Wine;
     PrefixRefused => "prefix_refused", Level::Error, Area::Wine;
     PrefixNested => "prefix_nested", Level::Error, Area::Wine;
+    PrefixUnowned => "prefix_unowned", Level::Warning, Area::Wine;
+    PrefixScanSkipped => "prefix_scan_skipped", Level::Warning, Area::Wine;
     BottleShared => "bottle_shared", Level::Error, Area::Wine;
     RunnerRefused => "runner_refused", Level::Error, Area::Wine;
     EnvManaged => "env_managed", Level::Error, Area::Wine;
@@ -215,6 +218,7 @@ codes! {
     GogFolderTaken => "gog_folder_taken", Level::Error, Area::Gog;
     GogMidUpdate => "gog_mid_update", Level::Error, Area::Gog;
     GogOwnerMissing => "gog_owner_missing", Level::Warning, Area::Gog;
+    GogFilesStray => "gog_files_stray", Level::Warning, Area::Gog;
     EpicRecordInvalid => "epic_record_invalid", Level::Error, Area::Epic;
     EpicRecordMissing => "epic_record_missing", Level::Error, Area::Epic;
     EpicRecordMismatch => "epic_record_mismatch", Level::Error, Area::Epic;
@@ -302,12 +306,18 @@ pub enum Fix {
         folder: PathBuf,
         owner: String,
     },
+    /// Removes the Galaxy files of a GOG folder that has no record any more.
+    RemoveGogFiles {
+        key: String,
+        /// One of them, for the label.
+        path: PathBuf,
+    },
     /// Renames every deprecated key in one config to its new name.
     RenameDeprecatedKeys(deprecated::Config),
     /// Backs up an unreadable `library.toml` and writes what can be salvaged.
     RepairLibrary,
-    /// Removes every `library.toml` entry whose environment doesn't exist,
-    /// worked out again when it's applied.
+    /// Removes every `library.toml` entry whose environment doesn't exist and
+    /// that isn't a sign of a lost config, worked out again when it's applied.
     RemoveStrayLibraryEntries,
 }
 
@@ -392,6 +402,7 @@ impl Fix {
             Fix::ReleaseGogFolder { folder, owner } => {
                 text!("core-validate-fix-release-gog", owner, folder)
             }
+            Fix::RemoveGogFiles { path, .. } => text!("core-validate-fix-gog-files", path),
             Fix::RenameDeprecatedKeys(config) => match config {
                 deprecated::Config::Global => text!("core-validate-fix-rename-global"),
                 deprecated::Config::Environment(name) => {
@@ -581,6 +592,7 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
     let names = environment::names(paths)?;
     let entries = listed_entries(paths)?;
     let exports = emulator::flatpak_exports(paths, Path::new("/"));
+    let leftovers = leftover::scan(paths, None, Some(&entries));
     for name in &names {
         if !pending.contains(name) {
             check_one(paths, &global, name, &entries, &exports, &mut report)?;
@@ -593,6 +605,7 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
         None,
         &names,
         &pending,
+        Some(&leftovers),
         &folder::device_of,
         &mut report,
     );
@@ -608,16 +621,106 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
         .problems
         .iter()
         .any(|problem| problem.code == Code::TrashInvalid);
-    check_library(paths, None, &names, &pending, trash_readable, &mut report);
+    check_library(
+        paths,
+        None,
+        &names,
+        &pending,
+        trash_readable.then_some(&leftovers),
+        &mut report,
+    );
     check_themes(paths, &mut report);
     let mut protected = names.clone();
     protected.extend(pending);
     if trash_readable {
-        check_strays(paths, &protected, &entries, &mut report)?;
+        check_strays(paths, &protected, &entries, &leftovers, &mut report)?;
     }
+    check_leftovers(paths, &leftovers, &mut report);
     report.environments = names;
     contract(paths, &mut report);
     Ok(report)
+}
+
+/// Prefixes nothing uses. There is no fix: which one to use again and which
+/// to give up is the user's call, one at a time.
+fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
+    let (code, message) = match &leftovers.found {
+        Ok(found) if found.is_empty() => return,
+        Ok(found) => (Code::PrefixUnowned, unowned(paths, found)),
+        Err(Skipped { path, why }) => (
+            Code::PrefixScanSkipped,
+            text!("core-validate-prefix-scan-skipped", path, why = why.key()),
+        ),
+    };
+    report.push(Problem::new(code, None, message, None));
+}
+
+fn unowned(paths: &Paths, found: &[Leftover]) -> Text {
+    if let [leftover] = found {
+        let (path, ways) = (&leftover.path, ways(paths, leftover));
+        return if leftover.config_missing {
+            text!("core-validate-unowned-lost", path, ways = lines(&ways))
+        } else {
+            text!("core-validate-unowned", path, ways = lines(&ways))
+        };
+    }
+    let prefixes: Vec<Text> = found
+        .iter()
+        .map(|leftover| {
+            let (path, ways) = (&leftover.path, ways(paths, leftover));
+            if leftover.config_missing {
+                text!("core-validate-unowned-item-lost", path, ways = lines(&ways))
+            } else {
+                text!("core-validate-unowned-item", path, ways = lines(&ways))
+            }
+        })
+        .collect();
+    text!(
+        "core-validate-unowned-several",
+        number = prefixes.len(),
+        prefixes = lines(&prefixes)
+    )
+}
+
+/// What can be done with a leftover, or why not, one line each.
+fn ways(paths: &Paths, leftover: &Leftover) -> Vec<Text> {
+    let name = leftover.name();
+    let mut ways = Vec::new();
+    match crate::import::unadoptable(&leftover.path) {
+        Some(error) => ways.push(text!("core-validate-unowned-unusable", error)),
+        None => {
+            let path = shell_word(&leftover.path.to_string_lossy());
+            // The guided import asks for a name when the folder's won't do.
+            let free = name::is_valid(name) && !paths.environment_config(name).exists();
+            ways.push(if free {
+                text!("core-validate-unowned-again", path, name)
+            } else {
+                text!("core-validate-unowned-again-unnamed", path)
+            });
+        }
+    }
+    // Moving it to the trash would take the one inside along.
+    if !leftover.config_missing && !crate::import::holds_other_prefixes(&leftover.path) {
+        ways.push(text!(
+            "core-validate-unowned-trash",
+            name = shell_word(name)
+        ));
+    }
+    ways
+}
+
+/// `text` as one word of a shell command. Quotes would keep the `~` a
+/// message puts for the home folder from being expanded, so it's escaped.
+fn shell_word(text: &str) -> String {
+    let mut word = String::with_capacity(text.len());
+    for char in text.chars() {
+        if !char.is_alphanumeric() && !matches!(char, '/' | '.' | '-' | '_' | '+' | ',' | '@' | '%')
+        {
+            word.push('\\');
+        }
+        word.push(char);
+    }
+    word
 }
 
 /// Paths in messages are shown with `~` for the home dir, as elsewhere.
@@ -658,6 +761,7 @@ pub fn check_environment(paths: &Paths, name: &str) -> Result<Report> {
         Some(name),
         &names,
         &pending,
+        None,
         &folder::device_of,
         &mut report,
     );
@@ -669,7 +773,7 @@ pub fn check_environment(paths: &Paths, name: &str) -> Result<Report> {
         &|| find_legendary(paths, &global),
         &mut report,
     );
-    check_library(paths, Some(name), &names, &pending, false, &mut report);
+    check_library(paths, Some(name), &names, &pending, None, &mut report);
     contract(paths, &mut report);
     Ok(report)
 }
@@ -744,14 +848,15 @@ fn check_bottles(paths: &Paths, selected: Option<&str>, names: &[String], report
 
 /// `library.toml` as a whole, and its entries. With `selected`, only that
 /// environment's entry, since a file that can't be read affects every one.
-/// `strays` reports entries for environments that don't exist; leave it off
-/// when the trash can't be read, since a pending name would look stray.
+/// With `strays`, entries for environments that don't exist are reported;
+/// leave it out when the trash can't be read, since a pending name would look
+/// stray. An entry it keeps is a sign of a lost config and gets no fix.
 fn check_library(
     paths: &Paths,
     selected: Option<&str>,
     names: &[String],
     pending: &BTreeSet<String>,
-    strays: bool,
+    strays: Option<&Scan>,
     report: &mut Report,
 ) {
     let inspection = library::inspect(paths);
@@ -785,7 +890,7 @@ fn check_library(
             None,
         ));
     }
-    if strays {
+    if let Some(leftovers) = strays {
         for name in inspection.entries {
             if exists(&name) || pending.contains(&name) {
                 continue;
@@ -805,7 +910,7 @@ fn check_library(
                 Code::LibraryEntryStray,
                 &name,
                 text!("core-validate-library-stray", name),
-                Some(Fix::RemoveStrayLibraryEntries),
+                (!leftovers.keeps(&name)).then_some(Fix::RemoveStrayLibraryEntries),
             ));
         }
     }
@@ -847,12 +952,15 @@ fn library_names(paths: &Paths) -> anyhow::Result<BTreeSet<String>> {
 
 /// GOG folder states, and environments whose `gog_id` names a game. Host
 /// root only, since GOG games live in the host library. With `selected`,
-/// only that environment and the folders it owns.
+/// only that environment and the folders it owns. A record that's a sign of a
+/// lost config, by `leftovers`, or that the trash still needs gets no fix.
+#[allow(clippy::too_many_arguments)]
 fn check_gog(
     paths: &Paths,
     selected: Option<&str>,
     names: &[String],
     pending: &BTreeSet<String>,
+    leftovers: Option<&Scan>,
     device_of: DeviceOf<'_>,
     report: &mut Report,
 ) {
@@ -891,12 +999,25 @@ fn check_gog(
         }
     }
     let known = |owner: &str| names.iter().any(|name| name == owner) || pending.contains(owner);
+    let trash = GogClaims::read(paths);
+    let clearable = |state: &FolderState| {
+        trash.as_ref().is_ok_and(|trash| !trash.claims(state))
+            && !state.owner.as_deref().is_some_and(|owner| {
+                known(owner) || leftovers.is_some_and(|leftovers| leftovers.keeps(owner))
+            })
+    };
     for state in &states {
         if selected.is_some() && state.owner.as_deref() != selected {
             continue;
         }
         let environment = state.owner.as_deref().filter(|owner| known(owner));
-        check_gog_folder(paths, state, environment, device_of, report);
+        let clearable = clearable(state);
+        // Clearing the owner first would take a second run to forget it.
+        let forget = (clearable && folder::forgettable(paths, state, device_of).unwrap_or(false))
+            .then(|| Fix::ForgetGogFolder {
+                folder: state.folder.clone(),
+            });
+        check_gog_folder(paths, state, environment, forget.clone(), device_of, report);
         // An install whose config isn't written yet is finished by
         // installing again, which releasing its owner would prevent.
         if let Some(owner) = &state.owner
@@ -907,11 +1028,39 @@ fn check_gog(
                 Code::GogOwnerMissing,
                 None,
                 text!("core-validate-gog-owner", folder = state.folder, owner),
-                Some(Fix::ReleaseGogFolder {
-                    folder: state.folder.clone(),
-                    owner: owner.clone(),
+                forget.or_else(|| {
+                    clearable.then(|| Fix::ReleaseGogFolder {
+                        folder: state.folder.clone(),
+                        owner: owner.clone(),
+                    })
                 }),
             ));
+        }
+    }
+    if selected.is_none() {
+        match folder::side_files(paths) {
+            Ok(found) => {
+                for files in found {
+                    let clearable = trash
+                        .as_ref()
+                        .is_ok_and(|trash| !trash.claims_key(&files.key));
+                    report.push(Problem::new(
+                        Code::GogFilesStray,
+                        None,
+                        text!("core-validate-gog-files", path = files.path),
+                        clearable.then_some(Fix::RemoveGogFiles {
+                            key: files.key,
+                            path: files.path,
+                        }),
+                    ));
+                }
+            }
+            Err(err) => report.push(Problem::new(
+                Code::GogStateInvalid,
+                None,
+                text!("core-validate-gog-states", error = Message::of(&err)),
+                None,
+            )),
         }
     }
     for name in names {
@@ -954,11 +1103,13 @@ fn check_gog(
     }
 }
 
-/// A folder mid-update, or one that can't be found.
+/// A folder mid-update, or one that can't be found, which `forget` fixes when
+/// it was surely deleted.
 fn check_gog_folder(
     paths: &Paths,
     state: &FolderState,
     environment: Option<&str>,
+    forget: Option<Fix>,
     device_of: DeviceOf<'_>,
     report: &mut Report,
 ) {
@@ -989,16 +1140,11 @@ fn check_gog_folder(
     match device_of(&state.folder) {
         Ok(Some(_)) => {}
         Ok(None) => {
-            let safe = state.owner.is_none()
-                && state.journal.is_none()
-                && folder::surely_deleted(state, device_of);
             report.push(Problem::new(
                 Code::GogFolderMissing,
                 environment,
                 text!("core-validate-gog-folder-missing", folder),
-                safe.then(|| Fix::ForgetGogFolder {
-                    folder: state.folder.clone(),
-                }),
+                forget,
             ));
         }
         // Can't tell whether it's there, so it's never forgotten.
@@ -2390,23 +2536,25 @@ fn check_art(paths: &Paths, name: &str, report: &mut Report) {
 }
 
 /// State dirs, desktop entries, and art dirs left by environments that no
-/// longer exist.
+/// longer exist. One that's a sign of a lost config gets no fix.
 fn check_strays(
     paths: &Paths,
     names: &[String],
     entries: &[Entry],
+    leftovers: &Scan,
     report: &mut Report,
 ) -> Result<()> {
     let known: BTreeSet<&str> = names.iter().map(String::as_str).collect();
     // Import logs lived here before they moved to a dot directory, so it
     // holds logs rather than a removed environment's state.
     let legacy_imports = paths.runtime_dir("imports");
+    let clearable = |name: &str| name::is_valid(name) && !leftovers.keeps(name);
 
     for (dir, stray) in subdirs(&parent(&paths.runtime_dir("x")))? {
         if known.contains(stray.as_str()) || dir == legacy_imports {
             continue;
         }
-        let fix = name::is_valid(&stray).then(|| Fix::RemoveStateDir {
+        let fix = clearable(&stray).then(|| Fix::RemoveStateDir {
             environment: stray.clone(),
         });
         report.push(Problem::stray(
@@ -2426,7 +2574,7 @@ fn check_strays(
                 || entry.path.display().to_string(),
                 |file| file.to_string_lossy().into_owned(),
             );
-            let fix = (name::is_valid(&entry.environment) && name::is_valid(&entry.target))
+            let fix = (clearable(&entry.environment) && name::is_valid(&entry.target))
                 .then(|| Fix::RemoveDesktopEntry(entry.clone()));
             report.push(Problem::stray(
                 Code::DesktopEntryStray,
@@ -2453,7 +2601,7 @@ fn check_strays(
         if known.contains(stray.as_str()) {
             continue;
         }
-        let fix = name::is_valid(&stray).then(|| Fix::RemoveStatsLog {
+        let fix = clearable(&stray).then(|| Fix::RemoveStatsLog {
             environment: stray.clone(),
         });
         report.push(Problem::stray(
@@ -2628,6 +2776,8 @@ pub fn apply(
         }
         Fix::ForgetGogFolder { folder } => {
             let cancel = || token.is_canceled();
+            // An owner that doesn't exist keeps the record otherwise.
+            folder::release_missing_owner(paths, folder, &cancel)?;
             if !folder::remove_if_deleted(paths, folder, &folder::device_of, &cancel)? {
                 fail!("core-validate-folder-changed", folder);
             }
@@ -2636,6 +2786,12 @@ pub fn apply(
             let cancel = || token.is_canceled();
             if !folder::release_missing_owner(paths, folder, &cancel)? {
                 fail!("core-validate-folder-changed", folder);
+            }
+        }
+        Fix::RemoveGogFiles { key, path } => {
+            let cancel = || token.is_canceled();
+            if !folder::remove_side_files(paths, key, &cancel)? {
+                fail!("core-validate-gog-files-changed", path);
             }
         }
         Fix::RenameDeprecatedKeys(config) => {
@@ -2648,7 +2804,8 @@ pub fn apply(
                 .collect());
         }
         Fix::RemoveStrayLibraryEntries => {
-            library::remove_strays(paths, || library_names(paths))?;
+            let leftovers = leftover::scan(paths, None, None);
+            library::remove_strays(paths, || library_names(paths), |name| leftovers.keeps(name))?;
         }
     }
     Ok(Vec::new())

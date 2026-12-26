@@ -542,6 +542,7 @@ checkup-fix-delete-trash = Dewete unweadabwe twash entwy { $id }
 checkup-fix-snapshot = Roll back { $environment }'s intewwupted snapshot westowe
 checkup-fix-forget-gog = Fowget the deweted GOG fowder { $folder }
 checkup-fix-release-gog = Cwear { $owner } as the owner of { $folder }
+checkup-fix-gog-files = Wemove the weftover GOG fiwes { $path }
 checkup-fix-rename-global = Wename the gwobal config's depwecated keys
 checkup-fix-rename-environment = Wename { $name }'s depwecated keys
 checkup-fix-rename-template = Wename tempwate { $name }'s depwecated keys

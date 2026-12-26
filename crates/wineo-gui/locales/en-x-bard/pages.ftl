@@ -542,6 +542,7 @@ checkup-fix-delete-trash = Destroy unreadable trash entry { $id }
 checkup-fix-snapshot = Wind back { $environment }'s interrupted snapshot restore
 checkup-fix-forget-gog = Forget the destroyed GOG folder { $folder }
 checkup-fix-release-gog = Strike { $owner } as the owner of { $folder }
+checkup-fix-gog-files = Banish the forsaken GOG files { $path }
 checkup-fix-rename-global = Christen anew the global config's outmoded keys
 checkup-fix-rename-environment = Christen anew { $name }'s outmoded keys
 checkup-fix-rename-template = Christen anew template { $name }'s outmoded keys
