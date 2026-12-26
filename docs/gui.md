@@ -1813,7 +1813,8 @@ still open.
 - **Stop**, **Force stop**, and **Cancel** change to **Sure?** for 3 seconds,
   and a second press does it. A click or a key doesn't ask. Stopping during an
   after hook opens its question, on Cancel.
-- **Log** opens, and the sticks and D-pad scroll it. **Actions** and
+- **Log** opens, and the sticks and D-pad scroll it. Scrolling up pauses
+  following new lines until you're back at the bottom. **Actions** and
   **Progress** open, and you can pick from them.
 - **Update**, **Finish**, **Checkup**, **Settings**, **Art**, notes, and
   **Version** open too, but on those pages only B does anything. So does an
@@ -1821,6 +1822,11 @@ still open.
 - If the highlighted button goes away, such as Stop when the game quits,
   nothing is highlighted and A does nothing until you push again. A press meant
   for Stop never starts the game.
+- If the mouse wheel scrolled the highlighted button out of view, the first
+  press only scrolls back to it.
+
+Closing a page or menu with B or a key goes back to the button that opened it,
+and closing it with a click goes back to the library.
 
 Moving the mouse, clicking, pressing a key, choosing another game, or leaving
 the window ends it. Enter, Space, and Tab work from the highlighted button
