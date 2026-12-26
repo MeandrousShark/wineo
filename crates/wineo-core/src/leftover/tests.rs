@@ -335,6 +335,55 @@ fn a_name_anywhere_in_other_text_counts() {
 }
 
 #[test]
+fn an_escape_right_before_a_name_doesnt_hide_it() {
+    // Names that start like more of the escape would.
+    for (name, written) in [
+        ("old-game", "old-game"),
+        ("7th game", "7th game"),
+        ("face", "face"),
+        ("bob's game", "bob\\'s game"),
+        ("bob's game", "bob\"'\"s game"),
+        ("old-game", "Old-Game"),
+    ] {
+        let f = Fixture::new();
+        f.prefix(name);
+        f.prefix("other");
+        let aside = f.paths.environments_dir().join("old.json");
+        for escape in [
+            "\\n",
+            "\\t",
+            "\\r",
+            "\\x0a",
+            "\\u000a",
+            "\\u000A",
+            "\\U0000000a",
+            "\\012",
+        ] {
+            let hook = format!("printf 'x{escape}{written}'");
+            says(&f, &hook);
+            assert_eq!(f.found(), ["other"], "{hook}");
+            says(&f, "true");
+            // As it is, and as JSON has the hook.
+            for text in [
+                format!("{{\"a\": \"x{escape}{written}\"}}"),
+                serde_json::json!({ "a": hook }).to_string(),
+            ] {
+                fs::write(&aside, &text).unwrap();
+                assert_eq!(f.found(), ["other"], "{text}");
+            }
+            fs::remove_file(&aside).unwrap();
+        }
+        // The rest of a longer name is no mention.
+        says(&f, &format!("printf 'x\\n{written}-2'"));
+        assert_eq!(f.found().len(), 2, "{name}");
+    }
+    let f = Fixture::new();
+    f.prefix("old-game");
+    says(&f, "ls C:\\new\\old-game");
+    assert_eq!(f.found(), Vec::<String>::new());
+}
+
+#[test]
 fn a_folder_and_a_name_in_different_places_count() {
     let f = Fixture::new();
     f.prefix("old-game");

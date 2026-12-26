@@ -60,9 +60,10 @@ impl Names {
 
     /// The names in `text`, by their place in what `new` was given.
     pub(super) fn find(&self, text: &str) -> Vec<usize> {
+        let broken = broken_at_escapes(text).to_lowercase();
         let text = text.to_lowercase();
-        let mut forms = vec![unescaped(&text), text];
-        if forms[1].contains('%') {
+        let mut forms = vec![unescaped(&text), broken, text];
+        if forms.iter().any(|form| form.contains('%')) {
             let decoded: Vec<String> = forms.iter().map(|form| percent_decoded(form)).collect();
             forms.extend(decoded);
         }
@@ -135,6 +136,38 @@ fn unescaped(text: &str) -> String {
             Some(char)
         };
         out.extend(char.filter(|char| !matches!(char, '"' | '\'')));
+    }
+    out
+}
+
+/// `text` with a space for every escape, such as `\n` or `\x0a`, whose letters
+/// would otherwise run into a name right after it. Backslashes in a row are one
+/// escape written inside another text.
+fn broken_at_escapes(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(char) = chars.next() {
+        if matches!(char, '"' | '\'') {
+            continue;
+        }
+        if char != '\\' {
+            out.push(char);
+            continue;
+        }
+        while chars.next_if_eq(&'\\').is_some() {}
+        let (digits, base) = match chars.next() {
+            // Dropped like any other quote.
+            Some('"' | '\'') => continue,
+            Some('x') => (2, 16),
+            Some('u') => (4, 16),
+            Some('U') => (8, 16),
+            Some('0'..='7') => (2, 8),
+            _ => (0, 10),
+        };
+        for _ in 0..digits {
+            chars.next_if(|char| char.is_digit(base));
+        }
+        out.push(' ');
     }
     out
 }
