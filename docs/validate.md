@@ -161,7 +161,7 @@ that trash entry. A prefix you deleted yourself from wineo's own folder doesn't
 get in the way.
 
 A `prefix_root` you chose isn't looked at, since other programs may keep
-prefixes there, and CrossOver bottles never count.
+prefixes there. CrossOver bottles never count, so on macOS nothing is listed.
 
 ## What it checks
 

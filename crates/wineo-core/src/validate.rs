@@ -677,6 +677,10 @@ pub fn check_all(paths: &Paths) -> Result<Report> {
 /// Prefixes nothing uses. There is no fix: which one to use again and which
 /// to give up is the user's call, one at a time.
 fn check_leftovers(paths: &Paths, leftovers: &Scan, report: &mut Report) {
+    // Every environment on macOS is a CrossOver bottle, and those never count.
+    if !Capabilities::current().has(Feature::LinuxRunners) {
+        return;
+    }
     let found = match &leftovers.found {
         Ok(found) if found.is_empty() => return,
         Ok(found) => found,

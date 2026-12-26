@@ -17,6 +17,7 @@ use rustix::fs::{Access, AtFlags, CWD, accessat};
 use rustix::io::Errno;
 
 use crate::cancel::Token;
+use crate::capabilities::{Capabilities, Feature};
 use crate::config::{Arch, EnvironmentConfig, GlobalConfig};
 use crate::files::is_gone;
 use crate::import::{config_text, write_config_once};
@@ -205,6 +206,7 @@ fn remove(
 /// The leftover in the folder `name`, or why it isn't one that can be moved.
 /// The environment `own` was made for it, and is no use of it.
 fn leftover(paths: &Paths, name: &str, own: Option<&str>) -> Result<Leftover> {
+    Capabilities::current().check(Feature::LinuxRunners)?;
     if name.contains('/') {
         fail!("core-leftover-path", name = shown(name));
     }
