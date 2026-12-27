@@ -53,6 +53,17 @@ browser either. Pasting the address stays the way to log in:
 5. Small fixes: the whole reason when a remove fails, and Update from the
    poster badge.
 
+For 1.17.0 (maintainer, 2026-12-27), a release about knowing your games. The
+plans still need writing or approval:
+
+1. Game details in the panel, with links to the store and a PCGamingWiki search
+   (plan 0094, a draft), and a Library filter by genre.
+2. ProtonDB ratings, in the app and the terminal.
+3. Crisper small icons and hairlines at fractional scales.
+4. German, built last so it covers the new text.
+
+IGDB as a source is left for later.
+
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
 
