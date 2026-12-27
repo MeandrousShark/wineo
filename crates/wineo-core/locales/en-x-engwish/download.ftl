@@ -5,7 +5,7 @@
 core-download-unknown-provider = unknown downwoad pwovider `{ $provider }`
 core-download-unsupported-host = downwoads cuwwentwy suppowt Linux x86_64 hosts onwy
 # $name is a file's or a folder's.
-core-download-running = Another downwoad of { $name } is wunning >.<
+core-download-running = Another downwoad of { $name } is wunning.
 core-download-lock = couldn't wock the destination
 core-download-lock-waiting = faiwed to wock the downwoad destination
 core-download-publish = cannot pubwish without wepwacing { $path }

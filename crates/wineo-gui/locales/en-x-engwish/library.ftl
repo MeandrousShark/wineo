@@ -112,7 +112,7 @@ notes-keep-editing = Keep editing
 notes-discard = Toss it
 notes-discard-question = Toss changes to notes?
 notes-gone = Not saved: it's no longer in the wibwawy.
-notes-changed-elsewhere = The notes were changed ewsewhewe >w<
+notes-changed-elsewhere = The notes were changed ewsewhewe.
 notes-save-failed = Couldn't keep the notes safe: { $error }
 
 ## A card's context menu, and what toggling a flag does.

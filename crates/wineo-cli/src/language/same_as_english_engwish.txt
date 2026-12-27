@@ -232,8 +232,6 @@ prompt-choice
 answer-yes-key
 answer-no-key
 
-# run.ftl
-
 # setup.ftl
 setup-build-skip
 setup-menu-question

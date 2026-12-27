@@ -57,7 +57,7 @@ core-error-library-unreadable = Can't keep changes safe in library.toml: it can'
 
 ## Something else is using it. $doing is one of the core-operation messages.
 
-core-error-busy-environment = enviwonment `{ $name }` is busy: { $doing } ;w;
+core-error-busy-environment = enviwonment `{ $name }` is busy: { $doing }
 core-error-busy-prefix = pwefix { $path } is busy: { $doing }
 core-error-busy-config = config { $path } is busy: { $doing }
 # $id is Steam's number for the game.
@@ -110,7 +110,7 @@ core-error-before-hook-failed = Waunch cancewed: the befowe hook exited with cod
 ## Environments.
 
 core-error-environment-unknown = enviwonment `{ $name }` does not exist >.<
-core-error-environment-exists = enviwonment `{ $name }` awweady exists >.<
+core-error-environment-exists = enviwonment `{ $name }` awweady exists
 # $names is a list of environments.
 core-error-environments-unreadable = could not inspect enviwonments: { $names }
 core-error-native-no-prefix = { $name } is a native enviwonment, so it has no pwefix
@@ -234,7 +234,7 @@ core-error-steamgriddb-no-key = no SteamGridDB key, wun `wineo art key` or set W
 
 ## A target, which is a program an environment runs.
 
-core-error-exe-not-found = `{ $path }` does not exist ;w;
+core-error-exe-not-found = `{ $path }` does not exist
 core-error-exe-relative = invawid exe `{ $path }`: use an absowute path or one stawting with ~/
 core-error-exe-native-windows = { $name } is native, so its tawget can't be a Windows pwogwam
 core-error-exe-not-executable = { $path } is not executabwe. Wun chmod +x on it, pwease.
