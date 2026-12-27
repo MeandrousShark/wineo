@@ -52,4 +52,4 @@ core-gog-package-staged-check = failed to check { $path } in staging
 core-gog-package-staged-assemble = failed to assemble { $path } in staging
 core-gog-package-staged-remove = failed to remove { $path } in staging
 # $operation is in quotes already.
-core-gog-package-operation = { $operation } isn't a valid operation id
+core-gog-package-operation = { $operation } isn't a valid operation ID

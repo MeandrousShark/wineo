@@ -6,7 +6,7 @@ core-keys-not-text = the saved key is not text
 ## Keychain, on a Mac. $code is the system's number for the error.
 
 core-keys-keychain-locked = Keychain is locked and macOS can't ask to unlock it here
-core-keys-keychain-cancelled = the Keychain prompt was cancelled
+core-keys-keychain-cancelled = the Keychain prompt was canceled
 core-keys-keychain-denied = Keychain is locked or denied access to the key
 # $reason is macOS's own words.
 core-keys-keychain-error = Keychain: { $reason } (error { $code })

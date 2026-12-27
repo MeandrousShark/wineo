@@ -1147,10 +1147,10 @@ pub(crate) mod tests {
             warnings: Vec::new(),
         };
 
-        let _ = page.update(Event::ReviewLoaded(8, Err("import cancelled".into())));
+        let _ = page.update(Event::ReviewLoaded(8, Err("import canceled".into())));
 
         assert_eq!(page.step, Step::Details);
-        assert_eq!(page.error.as_deref(), Some("import cancelled"));
+        assert_eq!(page.error.as_deref(), Some("import canceled"));
         assert_eq!(page.take_outcome().as_deref(), Some("origin"));
     }
 

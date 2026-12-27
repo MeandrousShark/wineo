@@ -389,6 +389,32 @@ fn a_planning_failure_ends_with_how_to_finish_once_only_with_a_journal() {
 }
 
 #[test]
+fn an_interrupted_install_tried_in_another_folder_gives_one_direction() {
+    let world = Galaxy::new();
+    // Planned before the other install began, for the check under the locks.
+    let elsewhere = Choices {
+        dir: world
+            .folder()
+            .with_file_name("Elsewhere")
+            .display()
+            .to_string(),
+        ..choices(&world)
+    };
+    let late = prepared(&world, &elsewhere, None).plan.unwrap();
+    interrupted(&world);
+    // As if it had stopped before the config was written.
+    std::fs::remove_file(world.paths.environment_config(NAME)).unwrap();
+    let message = format!(
+        "{NAME}'s install in {} didn't finish. Install it again there to finish it.",
+        std::fs::canonicalize(world.folder()).unwrap().display()
+    );
+    let error = prepared(&world, &elsewhere, None).plan.unwrap_err();
+    assert_eq!(error, message);
+    let failure = install(&world, &late, &Token::new(), |_| {}).unwrap_err();
+    assert_eq!(failure.message, message);
+}
+
+#[test]
 fn canceling_while_planning_says_whether_an_install_is_left_to_finish() {
     let world = Galaxy::new();
     let canceled = Token::new();

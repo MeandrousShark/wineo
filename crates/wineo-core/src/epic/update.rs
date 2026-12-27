@@ -1040,6 +1040,16 @@ pub fn is_cancel(error: &anyhow::Error) -> bool {
     ) || install::is_cancel(error)
 }
 
+/// Whether `error` says something else is using the game's folder, most often
+/// another update. A mark in the record is then most likely that one's, still
+/// going, and trying again later finishes it either way.
+pub fn is_in_use(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<GameError>(),
+        Some(GameError::InUse { holders, .. }) if holders.is_empty()
+    )
+}
+
 /// Whether `app`'s record has an update or repair mark, so the work is there
 /// to finish.
 pub fn left_unfinished(paths: &Paths, app: &str) -> Option<Work> {

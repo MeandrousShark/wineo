@@ -30,7 +30,7 @@ use wineo_core::gog::update::galaxy::present::{
 use wineo_core::gog::update::galaxy::{
     self as core_galaxy, GalaxyError, Planned as Plan, install as galaxy_install,
 };
-use wineo_core::gog::update::install::{self, Installed, Request};
+use wineo_core::gog::update::install::{self, InstallError, Installed, Request};
 use wineo_core::gog::update::windows::{Event as WindowsEvent, SetupError};
 use wineo_core::gog::update::{self, Reporter, UpdateError};
 use wineo_core::gog::{language, product};
@@ -1230,6 +1230,15 @@ fn finish_hint(paths: &Paths, name: &str) -> Saying {
     }
 }
 
+/// Whether `error` says itself where to finish the install, so another hint
+/// would only send people somewhere else.
+fn pending_elsewhere(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref(),
+        Some(InstallError::PendingElsewhere { .. })
+    )
+}
+
 /// Plans installing `offer` with `choices`. A plan that fails is part of
 /// what's prepared, so the review can still offer other choices.
 #[cfg(test)]
@@ -1286,6 +1295,7 @@ pub(crate) fn prepare_known(
     // still knows whether there was another to fall back to.
     let mut chosen = None;
     let mut choosing_failed = false;
+    let mut says_where = false;
     let plan = (|| {
         if !language.is_empty() {
             language::validate(language)?;
@@ -1327,7 +1337,10 @@ pub(crate) fn prepare_known(
         };
         core_galaxy::plan(paths, &mut session, &request, Some(track), token)
             .map(Box::new)
-            .map_err(|error| Saying::of(&error))
+            .map_err(|error| {
+                says_where = pending_elsewhere(&error);
+                Saying::of(&error)
+            })
     })();
     let journaled = update::journal_for(paths, &name, Some(offer.gog_id)).is_some();
     if token.is_canceled() {
@@ -1340,7 +1353,7 @@ pub(crate) fn prepare_known(
     // The failure of a plan that left an unfinished install ends with how
     // to finish it.
     let plan = plan.map_err(|message| {
-        if journaled {
+        if journaled && !says_where {
             message.with_hint(finish_hint(paths, &name))
         } else {
             message
@@ -1590,6 +1603,7 @@ fn failure(
             // Whatever else stopped a Galaxy install, a journal still in
             // the folder is there to finish.
             _ if matches!(plan, Plan::Galaxy(_))
+                && !pending_elsewhere(error)
                 && update::journal_for(paths, plan.environment(), Some(plan.gog_id()))
                     .is_some() =>
             {

@@ -64,6 +64,8 @@ epic-bad-id
 epic-state-unfinished
 epic-install-finish-it
 epic-login-code
+epic-stalled[minutes=one]
+epic-stalled[minutes=other]
 
 # frame.ftl
 note-line

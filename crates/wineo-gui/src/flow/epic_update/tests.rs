@@ -142,6 +142,28 @@ fn an_interrupted_update_says_which_button_finishes_it_and_finish_does() {
 }
 
 #[test]
+fn an_update_during_another_only_says_its_in_use() {
+    let epic = installed();
+    let plan = ready(&epic);
+    epic.set_mode("AppOffline", "hang");
+    let token = Token::new();
+    let (paths, worker_token) = (epic.paths.clone(), token.clone());
+    let worker = std::thread::spawn(move || {
+        update_with(&paths, &plan, install::STALL, &worker_token, |_| {})
+    });
+    epic.wait_started("AppOffline");
+    let second = ready(&epic);
+    let error = update_with(&epic.paths, &second, install::STALL, &Token::new(), |_| {});
+    token.cancel();
+    worker.join().unwrap().unwrap_err();
+    assert_eq!(
+        error.unwrap_err(),
+        "Something else is using offline-game's game folder. Try again once it's done."
+    );
+    assert!(epic.sweep().is_empty());
+}
+
+#[test]
 fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     let epic = installed();
     let mut page = page_with(&epic, Planning::Ready(Box::new(ready(&epic))));

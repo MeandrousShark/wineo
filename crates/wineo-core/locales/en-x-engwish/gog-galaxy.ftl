@@ -96,7 +96,7 @@ core-gog-galaxy-record-link-outside = link { $path } points outside the game
 core-gog-galaxy-record-redist = wedistwibutabwe { $id } is invawid
 # $path is in quotes already.
 core-gog-galaxy-record-path = { $path } isn't a wewative path
-core-gog-galaxy-record-operation = invawid opewation id
+core-gog-galaxy-record-operation = invawid opewation ID
 core-gog-galaxy-record-store = invawid wedistwibutabwe vewsion
 
 ## Setup: the programs that run in the prefix after the files are in place.
@@ -120,7 +120,7 @@ core-gog-galaxy-setup-space = Setup's own wites in the pwefix aren't counted in 
 core-gog-galaxy-md5-unknown = { $path }'s MD5 isn't known
 # $code, $build, and $version are in quotes already.
 core-gog-galaxy-setup-language = GOG's wanguage code { $code } isn't one setup can be given
-core-gog-galaxy-setup-build = GOG's buiwd id { $build } isn't one setup can be given
+core-gog-galaxy-setup-build = GOG's buiwd ID { $build } isn't one setup can be given
 core-gog-galaxy-setup-version = GOG's vewsion name { $version } isn't one setup can be given
 core-gog-galaxy-setup-path = { $path } has a chawacter in it that setup can't be given
 # $label is a step's name as it stands, not a game's: GOG's setup script for

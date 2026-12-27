@@ -14,6 +14,7 @@ use wineo_core::gog::account::Session;
 use wineo_core::gog::api::Secret;
 use wineo_core::gog::folder::{FolderError, Journal};
 use wineo_core::gog::update::galaxy::GalaxyError;
+use wineo_core::gog::update::install::InstallError;
 use wineo_core::gog::update::windows::SetupError;
 use wineo_core::gog::update::{
     self, DlcState, DlcStatus, GameError, Progress, Reason, Status, UpdateState,
@@ -74,6 +75,10 @@ pub(crate) fn hinted(error: anyhow::Error, command: String) -> anyhow::Error {
             command,
         }
         .into();
+    }
+    // It says where to finish the install, which is the folder to give.
+    if let Some(InstallError::PendingElsewhere { .. }) = error.downcast_ref() {
+        return error;
     }
     let message = Message::of(&error);
     // By the English, which holds the command in every language.

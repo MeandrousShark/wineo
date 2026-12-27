@@ -20,7 +20,11 @@ epic-downloading = Fetching
 epic-repairing = Making whole
 epic-downloading-of = Fetching { $index } of { $total }
 epic-repairing-of = Making whole { $index } of { $total }
-epic-stalled = No download progress for { $minutes } minutes. It keepeth trying; press Ctrl+C to cease, and run the same command once more to resume.
+epic-stalled =
+    No download progress for { $minutes ->
+        [one] { $minutes } minute
+       *[other] { $minutes } minutes
+    }. It keepeth trying; press Ctrl+C to cease, and run the same command once more to resume.
 epic-forgot = Forgot Epic game { $app }. Its files lie yet in { $path }.
 
 ## Listing.

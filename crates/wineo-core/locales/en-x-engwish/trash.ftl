@@ -80,16 +80,16 @@ core-trash-blocks-prefix = pwefix wocation bewongs to twash entwy { $id }; bwing
 # $work is what was begun: remove, restore, or prune.
 core-trash-pending =
     { $work ->
-        [remove] twash entwy { $id } has pending Wemove for { $name }; wecover with `wineo validate --fix`
-        [restore] twash entwy { $id } has pending Westowe for { $name }; wecover with `wineo validate --fix`
-       *[prune] twash entwy { $id } has pending Pwune for { $name }; wecover with `wineo validate --fix`
+        [remove] wemoving twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+        [restore] westowing twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+       *[prune] pwuning twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
     }
 # $phase is where it stopped: removing, restoring, or pruning.
 core-trash-interrupted =
     { $phase ->
-        [removing] twash entwy { $id } has intewwupted Wemoving for { $name }; wecover with `wineo validate --fix`
-        [restoring] twash entwy { $id } has intewwupted Westowing for { $name }; wecover with `wineo validate --fix`
-       *[pruning] twash entwy { $id } has intewwupted Pwuning for { $name }; wecover with `wineo validate --fix`
+        [removing] wemoving twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+        [restoring] westowing twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+       *[pruning] pwuning twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
     }
 
 ## Files and folders that aren't what the trash recorded.

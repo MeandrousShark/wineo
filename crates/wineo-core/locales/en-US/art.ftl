@@ -2,7 +2,7 @@
 # icon, grid, hero, and logo are the names people type.
 
 core-art-unknown-kind = expected icon, grid, hero, or logo, got `{ $kind }`
-core-art-stage = failed to create a staging dir in { $path }
+core-art-stage = failed to create a staging folder in { $path }
 core-art-create-for = failed to create art directory for { $path }
 core-art-copy = failed to copy { $path }
 core-art-publish = cannot publish without replacing { $path }

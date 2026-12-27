@@ -134,7 +134,7 @@ core-library-repair-none = No library entries were recognized.
 core-library-repair-one = Recovered the one recognized entry.
 core-library-repair-all =
     { $count ->
-        [one] Recovered all { $entries } recognized entries.
+        [one] Recovered all { $entries } recognized entry.
        *[other] Recovered all { $entries } recognized entries.
     }
 # $count goes with $entries, $full_count with $full, and $partly_count with
