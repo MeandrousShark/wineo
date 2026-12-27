@@ -217,7 +217,7 @@ fn a_failed_launchs_log_is_english_in_engwish() {
 #[test]
 fn an_engwish_error_and_success_end_in_a_face_instead_of_a_full_stop() {
     let f = Fixture::new();
-    let [_, worded] = in_engwish(&f, &["start", "nope"]).map(|output| stderr(&output));
+    let worded = stderr(&in_engwish(&f, &["start", "nope"])[1]);
     assert_eq!(worded, "ewwor: enviwonment `nope` does not exist >.<\n");
 
     f.environment("game", "");

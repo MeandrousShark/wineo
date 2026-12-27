@@ -1891,13 +1891,10 @@ fn a_filter_toggled_from_the_keyboard_keeps_its_focus_as_update_comes_and_goes()
 fn engwish_offers_to_keep_the_preset_safe_on_one_line() {
     let (_root, mut app) = booted(FILE);
     open_filters(&mut app);
-    wineo_l10n::with_language("en-x-engwish", || {
-        let shown = crate::layout_probe::shown(app.view(), app.window_size);
-        let row = shown
-            .iter()
-            .find(|text| text.text == "Keep the pweset safe")
-            .expect("the row that saves the view as a preset");
-        assert!(row.line <= row.bounds.width, "{row:?}");
-        assert!(row.bounds.height < 2.0 * 14.0, "{row:?}");
-    });
+    let (label, _) = wineo_l10n::with_language("en-x-engwish", || {
+        crate::layout_probe::text_and_box(app.view(), app.window_size, "Keep the pweset safe")
+    })
+    .expect("the row that saves the view as a preset");
+    assert!(label.width <= ROW_TEXT, "{label:?}");
+    assert!(label.height < 2.0 * 14.0, "{label:?}");
 }
