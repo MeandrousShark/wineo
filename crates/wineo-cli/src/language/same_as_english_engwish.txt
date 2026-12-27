@@ -35,6 +35,8 @@ runners-switch-warned
 # config.ftl
 set-nothing-to-change
 set-language-set-and-unset
+set-help-emulator-dolphin
+set-help-emulator-retroarch
 
 # copies.ftl
 prefix-layout-wine
