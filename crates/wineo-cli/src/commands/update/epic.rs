@@ -550,6 +550,7 @@ fn apply(paths: &Paths, legendary: &Legendary, plan: &Plan) -> anyhow::Result<Up
             .into()),
             None => Err(Canceled.into()),
         },
+        Err(error) if core_update::is_in_use(&error) => Err(error),
         Err(error) => match left {
             Some(work) => {
                 let command = core_update::finish_command(plan.environment(), "", work);
