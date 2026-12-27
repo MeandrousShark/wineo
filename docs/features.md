@@ -47,7 +47,10 @@ These are for 1.15.0, in this order (maintainer, 2026-12-23 and 2026-12-25):
 For 1.16.0 (maintainer, 2026-12-25). Plans 0087, 0088, 0090, and 0091 are
 approved, and the small fixes need none. Plan 0086, an HDR switch, was moved out
 of 1.16.0 on 2026-12-26: the maintainer's monitors claim HDR but can't show it,
-so it waits for their new one and has no release yet.
+so it waits for their new one and has no release yet. 1.16.0 is
+published no sooner than five days after 1.15.0 (maintainer, 2026-12-26). If
+it's finished before then, it's installed locally for the maintainer and
+released when the five days are up.
 Plan 0089, a GOG login window, was dropped on 2026-12-26: a throwaway browser
 window has no password manager, and the maintainer doesn't want a built-in
 browser either. Pasting the address stays the way to log in:
