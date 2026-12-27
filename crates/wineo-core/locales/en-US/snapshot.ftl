@@ -11,8 +11,8 @@ core-snapshot-prefix-moved = configured prefix root changed during inspection
 # $names is a list of environments.
 core-snapshot-shared =
     { $count ->
-        [one] prefix is shared with environment(s): { $names }
-       *[other] prefix is shared with environment(s): { $names }
+        [one] prefix is shared with environment: { $names }
+       *[other] prefix is shared with environments: { $names }
     }
 core-snapshot-review-changed = reviewed environment changed; inspect it again
 core-snapshot-restore-review-changed = reviewed restore changed; inspect it again

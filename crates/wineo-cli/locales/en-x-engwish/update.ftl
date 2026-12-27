@@ -40,7 +40,7 @@ update-setup-stopped = Setting up { $title } stopped: { $label } faiwed ({ $deta
 update-installer-not-started-finish = { $label }'s instawwer never stawted (exit code { $code }). Finish the update with: wineo update { $name }
 update-installer-not-started = { $label }'s instawwer never stawted (exit code { $code }), so nothing changed.
 # $finished says what was done, with no full stop.
-update-finished = { $finished }.
+update-finished = { $finished } ^w^
 update-now-owns = { $name } now owns { $path }.
 update-moved-aside = Moved your fiwes aside where the new vewsion has fiwes:
 update-moved-aside-file = { "  " }{ $path } -> { $saved }

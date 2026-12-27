@@ -5,7 +5,7 @@ epic-login-needs-terminal = Logging in to Epic needs a tewminal.
 epic-dry-run-unchanged = Dwy wun, nothing was changed :3
 epic-login-browser = Log in to Epic in your bwowser. If it doesn't open, go to:
 epic-login-paste = Then paste what the page shows, or onwy its authorizationCode.
-epic-login-no-code = No code entewed.
+epic-login-no-code = No code entewed >.<
 epic-logged-in = Logged in to Epic as { $name } :3
 epic-logout-removed = Wemoved the Epic login.
 epic-logout-none = No Epic login was saved.
@@ -20,7 +20,11 @@ epic-downloading = Downwoading
 epic-repairing = Wepaiwing
 epic-downloading-of = Downwoading { $index } of { $total }
 epic-repairing-of = Wepaiwing { $index } of { $total }
-epic-stalled = No downwoad pwogwess for { $minutes } minutes. It keeps twying; pwess Ctrl+C to stop, and wun the same command again to wesume owo
+epic-stalled =
+    No downwoad pwogwess for { $minutes ->
+        [one] { $minutes } minute
+       *[other] { $minutes } minutes
+    }. It keeps twying; pwess Ctrl+C to stop, and wun the same command again to wesume owo
 epic-forgot = Fowgot Epic game { $app }. Its fiwes are still in { $path }.
 
 ## Listing.

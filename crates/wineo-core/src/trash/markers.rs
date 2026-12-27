@@ -241,6 +241,7 @@ pub fn pending_entries(paths: &Paths) -> Result<Vec<PendingEntry>> {
                 id: marker.manifest.id,
                 name: marker.manifest.name,
                 finished: marker.finished,
+                pruning: marker.intent == Intent::Prune,
             });
         }
     }

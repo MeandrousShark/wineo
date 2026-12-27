@@ -327,8 +327,9 @@ fn gog_update_and_install_refusals() {
             UpdateError::LaterRelease {
                 name: name(),
                 kind: JournalKind::Repair,
+                gog_id: 7,
             },
-            "game has an unfinished GOG repair, which galaxy::plan_update finishes.",
+            "game has an unfinished GOG repair. Finish it with `wineo update game`.",
         ),
         (
             UpdateError::NoInstaller {
@@ -355,7 +356,7 @@ fn gog_update_and_install_refusals() {
         ),
         (
             InstallError::GalaxyPending { name: name() },
-            "game's Galaxy install didn't finish, which galaxy::plan finishes.",
+            "game's Galaxy install didn't finish. Install it again to finish it.",
         ),
     ]);
     each([

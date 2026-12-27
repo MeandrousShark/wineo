@@ -926,6 +926,7 @@ fn changes() -> Vec<Change> {
         Change::Trash(Trash::Recover {
             id: "1".into(),
             name: "game".into(),
+            deletes: false,
         }),
         Change::Downloads(Downloads::Delete(Build::new(
             wineo_core::build_lock::Kind::Runner,

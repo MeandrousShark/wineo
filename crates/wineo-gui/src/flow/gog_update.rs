@@ -870,7 +870,11 @@ pub(crate) fn plan_with_options(
                     Some(AccountError::LoggedOut)
                 ) =>
         {
-            Err(Saying::said(self::logged_out))
+            let message = Saying::said(self::logged_out);
+            Err(match update::journal_of(paths, name) {
+                Some(journal) => message.with_hint(finish_hint(journal.kind, name)),
+                None => message,
+            })
         }
         Err(error) => Err(planning_failed(paths, name, &error)),
     }

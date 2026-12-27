@@ -158,6 +158,7 @@ fn the_trash_page_compares_its_entries_and_their_age_labels() {
                 id: (*id).into(),
                 name: (*id).into(),
                 finished: false,
+                pruning: false,
             })
             .collect();
         Ok(snapshot)

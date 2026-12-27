@@ -24,7 +24,7 @@ gog-install-dry-run = Dwy wun, nothing was instawwed ^w^
 gog-install-needs-yes = Instawwing without a tewminal needs --yes.
 gog-install-bad-id = { $id } isn't a GOG game id.
 gog-install-already-owns = Awweady instawwed. { $name } owns { $path }.
-gog-install-already = Awweady instawwed as { $name }.
+gog-install-already = Awweady instawwed as { $name } owo
 # $flags are flags, joined.
 gog-install-native-flags = { $title } instawws nativewy, so leave out { $flags }.
 gog-install-resume-flags = { $title }'s instaww didn't finish, so --game finishes it. Leave out { $flags }.
@@ -101,7 +101,7 @@ gog-migrate-summary =
         [one] Migwated { $done } of { $total } game.
        *[other] Migwated { $done } of { $total } games.
     }
-gog-migrate-nothing = Nothing to migwate.
+gog-migrate-nothing = Nothing to migwate :3
 gog-migrate-already-summary = { $count } awweady migwated: { $names }
 gog-migrate-needs-terminal = guided GOG migwation needs a tewminal; pass --game <id>, or --all --yes
 gog-migrate-none = Heroic has no GOG games to migwate.

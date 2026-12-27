@@ -252,7 +252,8 @@ fn plan(
             )
         {
             // Logging in comes first, and says so.
-            return anyhow::anyhow!(logged_out_message());
+            let error = anyhow::anyhow!(logged_out_message());
+            return with_finish_hint(paths, error, name, None, false);
         }
         let error = if matches!(
             error.downcast_ref::<SetupError>(),

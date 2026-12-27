@@ -68,7 +68,7 @@ core-download-archive-too-large = archive exceeds advertised size
 # $expected is how many bytes there should be.
 core-download-archive-short =
     { $count ->
-        [one] incomplete archive: expected { $expected } bytes, received { $received }
+        [one] incomplete archive: expected { $expected } byte, received { $received }
        *[other] incomplete archive: expected { $expected } bytes, received { $received }
     }
 core-download-checksum-mismatch = archive checksum mismatch ({ $digest })

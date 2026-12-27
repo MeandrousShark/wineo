@@ -1033,6 +1033,37 @@ fn active_remove_refuses_trash_restore_and_prune() {
     ));
 }
 
+#[test]
+fn recovering_an_interrupted_delete_says_it_deleted() {
+    for (point, said, left) in [
+        // Stopped before it began, so the entry is still there.
+        ("marker.after_publish", "Recovered game.", 1),
+        ("marker.before_finish", "Deleted game.", 0),
+        ("marker.before_retire", "Deleted game.", 0),
+    ] {
+        let (_root, mut app) = fixture();
+        native(&app.paths, "game");
+        let id = remove(&app, "game").id;
+        let review = trash_work::review_selection(&app.paths, &Selection::All).unwrap();
+        trash::set_trash_failpoint(Some(point));
+        let results = trash::prune_reviewed(&app.paths, &review);
+        trash::set_trash_failpoint(None);
+        assert!(results[0].1.is_err(), "{point}");
+
+        open_trash(&mut app);
+        send(&mut app, Event::Recover(id.clone()));
+        let result = trash_work::recover_entry(&app.paths, id);
+        let generation = app.change_generation;
+        send(&mut app, Event::Recovered(generation, result));
+        assert_eq!(
+            app.trash_page.feedback(),
+            vec![(said.to_owned(), false)],
+            "{point}"
+        );
+        assert_eq!(trash::list(&app.paths).unwrap().len(), left, "{point}");
+    }
+}
+
 // Only a removal that copies leaves the config in both places to choose from,
 // and that takes a trash on another filesystem.
 #[cfg(target_os = "linux")]

@@ -80,16 +80,16 @@ core-trash-blocks-prefix = prefix location belongs to trash entry { $id }; resto
 # $work is what was begun: remove, restore, or prune.
 core-trash-pending =
     { $work ->
-        [remove] trash entry { $id } has pending Remove for { $name }; recover with `wineo validate --fix`
-        [restore] trash entry { $id } has pending Restore for { $name }; recover with `wineo validate --fix`
-       *[prune] trash entry { $id } has pending Prune for { $name }; recover with `wineo validate --fix`
+        [remove] removing trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
+        [restore] restoring trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
+       *[prune] pruning trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
     }
 # $phase is where it stopped: removing, restoring, or pruning.
 core-trash-interrupted =
     { $phase ->
-        [removing] trash entry { $id } has interrupted Removing for { $name }; recover with `wineo validate --fix`
-        [restoring] trash entry { $id } has interrupted Restoring for { $name }; recover with `wineo validate --fix`
-       *[pruning] trash entry { $id } has interrupted Pruning for { $name }; recover with `wineo validate --fix`
+        [removing] removing trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
+        [restoring] restoring trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
+       *[pruning] pruning trash entry { $id } for { $name } was interrupted; recover with `wineo validate --fix`
     }
 
 ## Files and folders that aren't what the trash recorded.

@@ -99,6 +99,17 @@ fn the_gog_product_fallback_and_finish_hint_say_what_english_does() {
     });
 }
 
+#[test]
+fn a_stalled_download_counts_its_minutes() {
+    for tag in ["en-US", "en-x-pirate", "en-x-bard", "en-x-engwish"] {
+        wineo_l10n::with_language(tag, || {
+            let said = |minutes: u64| tr!("epic-stalled", minutes = minutes);
+            assert!(said(1).contains(" 1 minute. "), "{tag}: {}", said(1));
+            assert!(said(5).contains(" 5 minutes. "), "{tag}: {}", said(5));
+        });
+    }
+}
+
 /// Reads `id = value` pairs from one catalog file, with a message's later
 /// lines folded in, so a plural compares as a whole.
 fn messages(path: &Path) -> std::collections::BTreeMap<String, String> {

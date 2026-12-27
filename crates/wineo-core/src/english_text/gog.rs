@@ -549,12 +549,12 @@ fn an_installers_progress_lines() {
     );
 }
 
-/// One file is still "files", and no count is grouped.
+/// No count is grouped.
 #[test]
 fn an_installers_published_files_are_counted() {
     for (total, publishing, published) in [
         (0, "Publishing 0 files", "Published 0 of 0 files"),
-        (1, "Publishing 1 files", "Published 1 of 1 files"),
+        (1, "Publishing 1 file", "Published 1 of 1 file"),
         (2, "Publishing 2 files", "Published 2 of 2 files"),
         (
             1000,

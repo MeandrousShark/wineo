@@ -929,6 +929,27 @@ fn a_running_game_refuses_an_update_and_a_repair() {
 }
 
 #[test]
+fn an_update_during_another_only_says_its_in_use() {
+    let epic = epic();
+    offline_game(&epic);
+    offer(&epic, "0.25");
+    set_version(&epic, APP, "0.25");
+    epic.set_mode(APP, "hang");
+    fs::remove_file(epic.file("installing-AppOffline")).unwrap();
+    let child = spawn(&epic, &["update", "offline-game", "--yes"]);
+    epic.wait_started(APP);
+    let output = epic.install(&["update", "offline-game", "--yes"]);
+    assert_code(&output, 1);
+    assert_eq!(
+        stderr(&output),
+        "error: Something else is using offline-game's game folder. Try again once it's done.\n"
+    );
+    interrupt(&child);
+    assert_code(&child.wait_with_output().unwrap(), 130);
+    assert_eq!(epic.sweep(), Vec::<i32>::new());
+}
+
+#[test]
 fn an_unfinished_install_is_finished_by_installing_again() {
     let epic = epic();
     offline_game(&epic);

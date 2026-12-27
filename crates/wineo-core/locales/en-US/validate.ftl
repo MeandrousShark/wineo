@@ -215,10 +215,10 @@ core-validate-trash-finalizing = trash entry { $id } has pending recovery (final
 # $phase is where it stopped.
 core-validate-trash-interrupted =
     { $phase ->
-        [removing] trash entry { $id } has interrupted Removing; recover with `wineo validate --fix`
-        [trashed] trash entry { $id } has interrupted Trashed; recover with `wineo validate --fix`
-        [restoring] trash entry { $id } has interrupted Restoring; recover with `wineo validate --fix`
-       *[pruning] trash entry { $id } has interrupted Pruning; recover with `wineo validate --fix`
+        [removing] removing trash entry { $id } was interrupted; recover with `wineo validate --fix`
+        [trashed] work on trash entry { $id } was interrupted; recover with `wineo validate --fix`
+        [restoring] restoring trash entry { $id } was interrupted; recover with `wineo validate --fix`
+       *[pruning] pruning trash entry { $id } was interrupted; recover with `wineo validate --fix`
     }
 core-validate-trash-markers = pending trash markers cannot be inspected: { $error }
 core-validate-trash-storage = trash storage cannot be inspected: { $error }

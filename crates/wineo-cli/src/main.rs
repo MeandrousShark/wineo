@@ -93,6 +93,7 @@ enum Command {
     /// Save or restore a local environment snapshot
     Snapshot(commands::snapshot::Args),
     /// Change settings of an environment, or the global config
+    #[command(after_long_help = commands::set::AFTER_HELP)]
     Set(commands::set::Args),
     /// Add a tag to environments or remove one
     Tag(commands::tag::Args),

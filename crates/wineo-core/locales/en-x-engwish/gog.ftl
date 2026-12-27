@@ -49,7 +49,7 @@ core-gog-reason-wrong-range = GOG's downwoad sewver sent the wong pawt of the fi
 ## What was pasted after logging in isn't a login.
 
 core-gog-paste-empty = Nothing was pasted.
-core-gog-paste-not-a-login = That isn't the addwess GOG's login ended on, or a login code.
+core-gog-paste-not-a-login = That isn't the addwess GOG's login ended on, or a login code ;w;
 core-gog-paste-no-code = That addwess has no login code. Log in again and paste the addwess you land on.
 
 ## Heroic, another launcher. $origin is which kind of it: native, flatpak, or
@@ -89,7 +89,7 @@ core-gog-heroic-place =
 ## The GOG login. Everything after a colon is a command to type.
 
 core-gog-account-logged-out = Log in to GOG again, pwease: wineo import gog --login.
-core-gog-account-code-rejected = GOG didn't accept that login. Log in again and paste the new addwess.
+core-gog-account-code-rejected = GOG didn't accept that login. Log in again and paste the new addwess ;-;
 core-gog-account-unreadable = The saved GOG login can't be wead. Log in again: wineo import gog --login.
 core-gog-account-changed = The GOG login changed whiwe it was being wenewed. Twy again.
 core-gog-account-switched = Another GOG account logged in whiwe this was wunning. Twy again.
@@ -207,11 +207,11 @@ core-gog-game = GOG game { $gog_id }
 ## says how the game starts, and $gog_id, $found, $expected, and $other are
 ## games' numbers on GOG.
 
-core-gog-migrate-running = { $name } is wunning. Stop it befowe migwating, pwease.
-core-gog-migrate-no-folder = Heroic's game fowder { $folder } doesn't exist.
+core-gog-migrate-running = { $name } is wunning. Stop it befowe migwating, pwease >.<
+core-gog-migrate-no-folder = Heroic's game fowder { $folder } doesn't exist ;w;
 core-gog-migrate-no-info = { $folder } has no { $file }.
 core-gog-migrate-id-mismatch = { $folder } howds GOG game { $found }, not { $expected }.
-core-gog-migrate-id-none = { $folder } howds GOG game none, not { $expected }.
+core-gog-migrate-id-none = { $folder } doesn't howd a GOG game.
 core-gog-migrate-no-task = { $info } names no game to waunch.
 # $detail is one of the core-gog-migrate-task messages.
 core-gog-migrate-bad-task = { $info } has a pway task wineo can't use: { $detail }.
@@ -225,7 +225,7 @@ core-gog-migrate-ambiguous = GOG game { $gog_id } matches mowe than one enviwonm
 core-gog-migrate-other-game = { $name } wuns GOG game { $other }, not { $gog_id }.
 core-gog-migrate-unreadable = { $name } wecowds GOG game { $gog_id }, but its config can't be wead ({ $error }).
 core-gog-migrate-state-other = { $folder } howds the state of GOG game { $other }, not { $gog_id }.
-core-gog-migrate-state-none = { $folder } howds the state of GOG game none, not { $gog_id }.
+core-gog-migrate-state-none = { $folder } doesn't howd the state of a GOG game.
 core-gog-migrate-needs-runner = A Windows game needs a wunner.
 core-gog-migrate-prefix-copied = A migwated game keeps Heroic's pwefix where it is ^w^
 core-gog-migrate-changed =

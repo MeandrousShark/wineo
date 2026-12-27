@@ -10,6 +10,19 @@ use crate::commands::{components, desktop};
 use crate::language::{self, tr};
 use crate::style;
 
+/// What follows `set --help`, as man pages get it.
+pub(crate) const AFTER_HELP: &str = "Emulator settings use the emulator's own names:
+  wineo set NAME emulation.options.Dolphin.Core.DSPHLE=False
+  wineo set NAME emulation.options.video_smooth=true";
+
+/// `AFTER_HELP` in the active language.
+pub(crate) fn after_help() -> String {
+    let heading = tr!("set-help-emulator");
+    let dolphin = tr!("set-help-emulator-dolphin");
+    let retroarch = tr!("set-help-emulator-retroarch");
+    format!("{heading}\n  {dolphin}\n  {retroarch}")
+}
+
 #[derive(clap::Args)]
 pub struct Args {
     /// Environment to change, left out with --global

@@ -534,6 +534,7 @@ pub(crate) fn update_with(
                 None => Saying::said(canceled),
             });
         }
+        Err(error) if update::is_in_use(&error) => return Err(Saying::of(&error)),
         Err(error) => {
             let message = Saying::of(&error);
             return Err(match left {

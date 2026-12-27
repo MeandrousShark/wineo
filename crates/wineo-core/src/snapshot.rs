@@ -543,11 +543,12 @@ pub fn restore_reviewed_with(
     })();
     if let Err(err) = result {
         if let Err(rollback) = rollback_locked(paths, &marker_path, &marker, &config_lock) {
+            let original = original_prefix(&marker);
             fail!(
                 "core-snapshot-restore-failed",
                 error = Message::top(&err),
                 rollback = Message::top(&rollback),
-                staged = staging_path,
+                staged = original,
                 marker = marker_path,
                 name = reviewed.name
             );
@@ -556,11 +557,12 @@ pub fn restore_reviewed_with(
     }
     if let Err(err) = fs::remove_file(&marker_path) {
         if let Err(rollback) = rollback_locked(paths, &marker_path, &marker, &config_lock) {
+            let original = original_prefix(&marker);
             fail!(
                 "core-snapshot-restore-marker-kept",
                 error = Message::top_error(&err),
                 rollback = Message::top(&rollback),
-                staged = staging_path,
+                staged = original,
                 marker = marker_path,
                 name = reviewed.name
             );
@@ -1062,6 +1064,15 @@ fn rollback_locked(
     remove_tree(&marker.staging)
         .say(|| text!("core-snapshot-recover-copy-kept", path = marker.staging))?;
     Ok(())
+}
+
+/// Where the original prefix is after a failed rollback, which may have put
+/// it back before it failed.
+fn original_prefix(marker: &RestoreMarker) -> &Path {
+    match directory_identity(&marker.prefix) {
+        Ok(live) if marker.old_directory.matches(live) => &marker.prefix,
+        _ => &marker.staging,
+    }
 }
 
 fn with_config_build_locks<T>(

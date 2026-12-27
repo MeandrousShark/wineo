@@ -66,6 +66,8 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-GB", "error.ftl"),
     catalog!("en-GB", "gog.ftl"),
     catalog!("en-GB", "gog-update.ftl"),
+    catalog!("en-GB", "import.ftl"),
+    catalog!("en-GB", "keys.ftl"),
     catalog!("en-GB", "library.ftl"),
     catalog!("en-GB", "portable.ftl"),
     catalog!("en-GB", "prefix.ftl"),

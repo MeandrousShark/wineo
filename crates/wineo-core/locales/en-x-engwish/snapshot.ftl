@@ -6,13 +6,13 @@
 ## Before anything is written.
 
 core-snapshot-label-invalid = invawid snapshot wabel `{ $label }`
-core-snapshot-exists = snapshot `{ $label }` awweady exists
+core-snapshot-exists = snapshot `{ $label }` awweady exists >.<
 core-snapshot-prefix-moved = configuwed pwefix woot changed duwing inspection
 # $names is a list of environments.
 core-snapshot-shared =
     { $count ->
-        [one] pwefix is shawed with enviwonment(s): { $names }
-       *[other] pwefix is shawed with enviwonment(s): { $names }
+        [one] pwefix is shawed with enviwonment: { $names }
+       *[other] pwefix is shawed with enviwonments: { $names }
     }
 core-snapshot-review-changed = weviewed enviwonment changed; inspect it again
 core-snapshot-restore-review-changed = weviewed westowe changed; inspect it again

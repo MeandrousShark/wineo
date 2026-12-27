@@ -189,6 +189,8 @@ wineo set chrono-trigger emulation.options.video_smooth=true
   `core_options_path` and `global_core_options` would swap out other games'
   options, so those four are refused.
 
+The app's **Extra options** and `wineo set --help` show the same shape of name.
+
 wineo can't check whether the emulator knows a name, so a misspelled one does
 nothing. In the config file, a name with dots needs quotes; see
 [Emulated games](native.md#emulated-games).

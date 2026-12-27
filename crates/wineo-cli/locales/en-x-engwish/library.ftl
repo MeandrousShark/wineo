@@ -1,7 +1,7 @@
 # Tags, progress, and notes: what wineo keeps about each environment
 # beside its config. $name is an environment and $tag a tag.
 
-tag-added = Added { $tag } to { $name }
+tag-added = Added { $tag } to { $name } uwu
 tag-removed = Wemoved { $tag } fwom { $name }
 tag-already-has = { $name } awweady has { $tag }
 tag-does-not-have = { $name } doesn't have { $tag }
@@ -21,7 +21,7 @@ progress-unknown-filter = unknown pwogwess `{ $value }`: use { $keys }, or { $no
 notes-stdin-unreadable = faiwed to wead the notes fwom standawd input
 notes-cleared = Cweawed notes for { $name }
 notes-none = { $name } has no notes owo
-notes-saved = Kept the notes for { $name } safe
+notes-saved = Kept the notes for { $name } safe ^w^
 notes-unchanged = The notes for { $name } are unchanged
 notes-edit-needs-terminal = `wineo notes edit` needs a tewminal. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to wead standawd input.
 notes-no-editor = Neither VISUAL nor EDITOR is set, so there's no editor to open. Use `wineo notes set NAME TEXT` instead, with `-` as TEXT to wead standawd input.

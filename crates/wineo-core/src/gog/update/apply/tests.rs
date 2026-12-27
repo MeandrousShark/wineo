@@ -1844,7 +1844,7 @@ fn galaxy_games_are_refused_by_the_installer_only_plan() {
     let fx = Fixture::new();
     for (track, said) in [(
         Track::Galaxy,
-        "rimworld is on the Galaxy track, which galaxy::plan_update updates.",
+        "rimworld is on the Galaxy track. Update it with `wineo update rimworld`.",
     )] {
         windows(&fx, track);
         let before = fx.state();
@@ -1885,7 +1885,7 @@ fn a_repair_journal_is_refused_by_the_installer_only_plan() {
     let error = fx.plan_with(true, Options::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "rimworld has an unfinished GOG repair, which galaxy::plan_update finishes."
+        "rimworld has an unfinished GOG repair. Finish it with `wineo update rimworld`."
     );
     assert_eq!(fx.state(), state);
 }

@@ -44,8 +44,8 @@ core-error-setting-read-only = `{ $key }` can't be changed: { $reason }
 ## Themes, presets, and notes. The first three are shown under the field the
 ## name was typed in.
 
-core-error-theme-name-taken = Name taken.
-core-error-preset-name-taken = The name { $name } is taken.
+core-error-theme-name-taken = Name taken ;w;
+core-error-preset-name-taken = The name { $name } is taken ;w;
 core-error-preset-unknown = There is no pweset named { $name }.
 core-error-theme-unknown = There is no custom theme `{ $id }`.
 core-error-theme-id-invalid = invawid theme id `{ $id }`
@@ -67,10 +67,10 @@ core-error-busy-emulated = emuwated game impowts is busy: { $doing }
 core-error-busy-environment-hook = { $name } is busy { $doing }
 core-error-busy-prefix-hook = pwefix { $path } is busy { $doing }
 
-core-error-already-running = { $name } is awweady wunning
-core-error-already-running-steam = { $name } is awweady wunning (stawted fwom Steam).
-core-error-running-first = { $name } is wunning, stop it fiwst
-core-error-running-winetricks = { $name } is wunning, stop it befowe wunning winetricks
+core-error-already-running = { $name } is awweady wunning >.<
+core-error-already-running-steam = { $name } is awweady wunning (stawted fwom Steam) >.<
+core-error-running-first = { $name } is wunning, stop it fiwst ;-;
+core-error-running-winetricks = { $name } is wunning, stop it befowe wunning winetricks ;-;
 core-error-running-removing = { $name } is wunning, stop it befowe wemoving it
 core-error-running-target = { $name } is awweady wunning tawget `{ $running }`, stop it befowe stawting `{ $requested }`
 core-error-run-lost = { $name }'s wast wun was lost, so wine may still be wunning in its pwefix. Cwean it up with `wineo stop { $name }` fiwst
@@ -78,7 +78,7 @@ core-error-installer-unresolved = { $name }'s wast instawwer did not finish cwea
 core-error-prefix-changed = { $name }'s pwefix changed whiwe this was being pwepawed, so nothing ran. Twy again
 core-error-still-running =
     { $count ->
-        [one] still wunning after { $seconds } seconds
+        [one] still wunning after { $seconds } second
        *[other] still wunning after { $seconds } seconds
     }
 
@@ -109,7 +109,7 @@ core-error-before-hook-failed = Waunch cancewed: the befowe hook exited with cod
 
 ## Environments.
 
-core-error-environment-unknown = enviwonment `{ $name }` does not exist
+core-error-environment-unknown = enviwonment `{ $name }` does not exist >.<
 core-error-environment-exists = enviwonment `{ $name }` awweady exists
 # $names is a list of environments.
 core-error-environments-unreadable = could not inspect enviwonments: { $names }
@@ -239,4 +239,4 @@ core-error-exe-relative = invawid exe `{ $path }`: use an absowute path or one s
 core-error-exe-native-windows = { $name } is native, so its tawget can't be a Windows pwogwam
 core-error-exe-not-executable = { $path } is not executabwe. Wun chmod +x on it, pwease.
 core-error-exe-app-bundle = { $path } is a macOS app. Name the pwogwam inside it, in Contents/MacOS, instead.
-core-error-cwd-not-found = wowking diwectowy `{ $path }` does not exist
+core-error-cwd-not-found = wowking diwectowy `{ $path }` does not exist ;-;

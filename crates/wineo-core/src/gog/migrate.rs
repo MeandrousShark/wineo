@@ -97,11 +97,9 @@ impl MigrateError {
             Self::Running { name } => text!("core-gog-migrate-running", name),
             Self::MissingFolder(folder) => text!("core-gog-migrate-no-folder", folder),
             Self::MissingInfo { folder, file } => text!("core-gog-migrate-no-info", folder, file),
-            Self::IdMismatch {
-                folder,
-                expected,
-                found,
-            } if found.is_empty() => text!("core-gog-migrate-id-none", folder, expected),
+            Self::IdMismatch { folder, found, .. } if found.is_empty() => {
+                text!("core-gog-migrate-id-none", folder)
+            }
             Self::IdMismatch {
                 folder,
                 expected,
@@ -124,11 +122,9 @@ impl MigrateError {
                 gog_id,
                 detail,
             } => text!("core-gog-migrate-unreadable", name, gog_id, error = detail),
-            Self::StateOtherGame {
-                folder,
-                gog_id,
-                other,
-            } if other.is_empty() => text!("core-gog-migrate-state-none", folder, gog_id),
+            Self::StateOtherGame { folder, other, .. } if other.is_empty() => {
+                text!("core-gog-migrate-state-none", folder)
+            }
             Self::StateOtherGame {
                 folder,
                 gog_id,

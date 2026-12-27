@@ -102,6 +102,8 @@ pub struct PendingEntry {
     pub id: String,
     pub name: String,
     pub finished: bool,
+    /// Whether it's a delete for good that was interrupted.
+    pub pruning: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

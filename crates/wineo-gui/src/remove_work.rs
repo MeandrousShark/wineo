@@ -302,6 +302,7 @@ mod tests {
             id: "older-id".to_owned(),
             name: "game".to_owned(),
             finished: false,
+            pruning: false,
         }];
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
@@ -322,6 +323,7 @@ mod tests {
             id: "new-id".to_owned(),
             name: "game".to_owned(),
             finished: false,
+            pruning: false,
         }];
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
@@ -348,6 +350,7 @@ mod tests {
             id: "another-attempt-id".into(),
             name: "game".into(),
             finished: false,
+            pruning: false,
         }];
         let pending_created = has_new_pending_entry("game", None, &pending);
         assert_eq!(

@@ -281,18 +281,16 @@ core-validate-trash-interrupted = { $id } { $phase }
         assert_eq!(text.to_string(), english);
         assert_eq!(said_in(OWN, text), own);
     }
-    for (phase, own) in [
-        (Phase::Removing, "ID removing"),
-        (Phase::Trashed, "ID trashed"),
-        (Phase::Restoring, "ID restoring"),
-        (Phase::Pruning, "ID pruning"),
+    for (phase, own, work) in [
+        (Phase::Removing, "ID removing", "removing"),
+        (Phase::Trashed, "ID trashed", "work on"),
+        (Phase::Restoring, "ID restoring", "restoring"),
+        (Phase::Pruning, "ID pruning", "pruning"),
     ] {
         let text = trash_interrupted("ID", phase);
         assert_eq!(
             text.to_string(),
-            format!(
-                "trash entry ID has interrupted {phase:?}; recover with `wineo validate --fix`"
-            )
+            format!("{work} trash entry ID was interrupted; recover with `wineo validate --fix`")
         );
         assert_eq!(said_in(OWN, text), own);
     }

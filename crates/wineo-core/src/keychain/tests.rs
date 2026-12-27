@@ -38,7 +38,7 @@ fn each_failure_reads_plainly() {
     let locked = "Keychain is locked and macOS can't ask to unlock it here";
     assert_eq!(said(code(-25308)), locked);
     assert_eq!(said(code(-25315)), locked);
-    assert_eq!(said(code(-128)), "the Keychain prompt was cancelled");
+    assert_eq!(said(code(-128)), "the Keychain prompt was canceled");
     assert_eq!(
         said(code(-25293)),
         "Keychain is locked or denied access to the key"

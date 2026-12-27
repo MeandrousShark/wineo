@@ -78,7 +78,7 @@ core-error-installer-unresolved = { $name }'s last installer did not finish clea
 core-error-prefix-changed = { $name }'s prefix changed while this was being prepared, so nothing ran. Try again
 core-error-still-running =
     { $count ->
-        [one] still running after { $seconds } seconds
+        [one] still running after { $seconds } second
        *[other] still running after { $seconds } seconds
     }
 

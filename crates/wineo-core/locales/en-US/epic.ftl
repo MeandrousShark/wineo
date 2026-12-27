@@ -38,7 +38,7 @@ core-epic-legendary-gone =
 # $size is how many bytes there should be, and $received how many came.
 core-epic-legendary-short =
     { $count ->
-        [one] Couldn't get Legendary { $version }: the download ended after { $received } of { $size } bytes.
+        [one] Couldn't get Legendary { $version }: the download ended after { $received } of { $size } byte.
        *[other] Couldn't get Legendary { $version }: the download ended after { $received } of { $size } bytes.
     }
 # $reason is one of the messages after this one, or an error.
@@ -64,7 +64,7 @@ core-epic-command-said = { $ended }: { $line }
 core-epic-command-long = it printed more than { $size } MiB
 core-epic-command-timed-out =
     { $count ->
-        [one] `legendary { $command }` didn't finish in { $seconds } seconds.
+        [one] `legendary { $command }` didn't finish in { $seconds } second.
        *[other] `legendary { $command }` didn't finish in { $seconds } seconds.
     }
 

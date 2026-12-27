@@ -123,25 +123,25 @@ fn a_damaged_entry_says_what_is_wrong_and_whom_it_blocks() {
 }
 
 #[test]
-fn interrupted_work_is_named_as_rust_writes_it() {
+fn interrupted_work_says_what_it_was() {
     for (phase, intent, interrupted, pending) in [
         (
             Phase::Removing,
             Intent::Remove,
-            "trash entry ID has interrupted Removing for game; recover with `wineo validate --fix`",
-            "trash entry ID has pending Remove for game; recover with `wineo validate --fix`",
+            "removing trash entry ID for game was interrupted; recover with `wineo validate --fix`",
+            "removing trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
         (
             Phase::Restoring,
             Intent::Restore,
-            "trash entry ID has interrupted Restoring for game; recover with `wineo validate --fix`",
-            "trash entry ID has pending Restore for game; recover with `wineo validate --fix`",
+            "restoring trash entry ID for game was interrupted; recover with `wineo validate --fix`",
+            "restoring trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
         (
             Phase::Pruning,
             Intent::Prune,
-            "trash entry ID has interrupted Pruning for game; recover with `wineo validate --fix`",
-            "trash entry ID has pending Prune for game; recover with `wineo validate --fix`",
+            "pruning trash entry ID for game was interrupted; recover with `wineo validate --fix`",
+            "pruning trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
     ] {
         let f = Fixture::new();

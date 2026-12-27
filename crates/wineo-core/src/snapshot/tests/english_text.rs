@@ -16,9 +16,9 @@ fn a_shared_prefix_names_everyone_on_it() {
             .unwrap_err()
             .to_string()
     };
-    assert_eq!(refused(), "prefix is shared with environment(s): zed");
+    assert_eq!(refused(), "prefix is shared with environment: zed");
     fs::write(paths.environment_config("abe"), &config).unwrap();
-    assert_eq!(refused(), "prefix is shared with environment(s): abe, zed");
+    assert_eq!(refused(), "prefix is shared with environments: abe, zed");
 }
 
 #[test]

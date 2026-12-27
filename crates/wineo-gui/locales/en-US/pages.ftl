@@ -70,6 +70,8 @@ trash-deleted = Deleted { $name } ({ $id }) forever.
 trash-delete-failed = Failed to delete { $name } ({ $id }): { $error }
 trash-restored = Restored environment { $name } from trash { $id }.
 trash-recovered = Recovered { $name }.
+# Recovering an interrupted delete finishes it.
+trash-recover-deleted = Deleted { $name }.
 trash-none-selected = No trash entries selected.
 trash-review-failed = Could not review trash entry { $id }: { $error }
 

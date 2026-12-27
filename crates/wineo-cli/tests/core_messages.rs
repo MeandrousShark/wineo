@@ -244,3 +244,19 @@ fn a_british_computer_reads_cores_words_in_british_spelling() {
     let json = british(&["validate", "--fix", "--json"]);
     assert!(json.contains("recognized entry"), "{json}");
 }
+
+#[test]
+fn an_engwish_error_and_success_end_in_a_face_instead_of_a_full_stop() {
+    let f = Fixture::new();
+    let worded = stderr(&in_engwish(&f, &["start", "nope"])[1]);
+    assert_eq!(worded, "ewwor: enviwonment `nope` does not exist >.<\n");
+
+    f.environment("game", "");
+    let mut command = f.wineo();
+    command
+        .env("WINEO_LANGUAGE", ENGWISH)
+        .args(["notes", "set", "game", "hello"]);
+    let output = command.output().unwrap();
+    assert_success(&output);
+    assert_eq!(stdout(&output), "Kept the notes for game safe ^w^\n");
+}

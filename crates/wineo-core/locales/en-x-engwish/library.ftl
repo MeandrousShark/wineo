@@ -134,7 +134,7 @@ core-library-repair-none = No wibwawy entwies were wecognized.
 core-library-repair-one = Wecovewed the one wecognized entwy.
 core-library-repair-all =
     { $count ->
-        [one] Wecovewed all { $entries } wecognized entwies.
+        [one] Wecovewed all { $entries } wecognized entwy.
        *[other] Wecovewed all { $entries } wecognized entwies.
     }
 # $count goes with $entries, $full_count with $full, and $partly_count with

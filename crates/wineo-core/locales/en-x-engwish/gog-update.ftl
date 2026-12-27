@@ -16,7 +16,7 @@ core-gog-installer-no-version = GOG wists no vewsion for { $label }'s { $os } in
 # $files is how many, as digits, and $count only picks the form.
 core-gog-installer-pieces =
     { $count ->
-        [one] { $label }'s Linux instawwer comes in { $files } fiwes, which wineo can't unpack.
+        [one] { $label }'s Linux instawwer comes in { $files } fiwe, which wineo can't unpack.
        *[other] { $label }'s Linux instawwer comes in { $files } fiwes, which wineo can't unpack.
     }
 core-gog-product-unlisted = GOG wists no details for { $label }.
@@ -56,15 +56,16 @@ core-gog-pinned-app-version = Pinned to buiwd { $build } ({ $version }). Use Cha
 
 core-gog-update-not-tracked = { $name } doesn't twack a GOG game.
 core-gog-update-unloadable = { $name } can't be checked: its config can't be wead ({ $error }).
-core-gog-update-on-galaxy = { $name } is on the Galaxy twack, which galaxy::plan_update updates.
+core-gog-update-on-galaxy = { $name } is on the Galaxy twack. Update it with `wineo update { $name }`.
 core-gog-update-no-branches = Onwy Galaxy games have bwanches.
 core-gog-update-no-branches-move = Onwy Galaxy games have bwanches. Move it with --reinstall --track galaxy.
+# $gog_id is the game's number on GOG.
 core-gog-update-later =
     { $work ->
-        [install] { $name } has an unfinished GOG instaww, which galaxy::plan_update finishes.
-        [update] { $name } has an unfinished GOG update, which galaxy::plan_update finishes.
-        [reinstall] { $name } has an unfinished GOG weinstaww, which galaxy::plan_update finishes.
-       *[repair] { $name } has an unfinished GOG wepair, which galaxy::plan_update finishes.
+        [install] { $name } has an unfinished GOG instaww. Finish it with `wineo import gog --game { $gog_id }`.
+        [update] { $name } has an unfinished GOG update. Finish it with `wineo update { $name }`.
+        [reinstall] { $name } has an unfinished GOG weinstaww. Finish it with `wineo update { $name }`.
+       *[repair] { $name } has an unfinished GOG wepair. Finish it with `wineo update { $name }`.
     }
 core-gog-update-cant = { $name } can't be updated: { $why }
 # $path is a file in the game that one product ships, and $parent the folder
@@ -84,7 +85,7 @@ core-gog-install-cant = { $title } can't be instawwed: { $why }
 # $what is a folder or an environment's name.
 core-gog-install-changed = { $what } changed since the instaww was pwanned; pwan it again.
 core-gog-install-elsewhere = { $name }'s instaww in { $folder } didn't finish. Instaww it again there to finish it.
-core-gog-install-on-galaxy = { $name }'s Galaxy instaww didn't finish, which galaxy::plan finishes.
+core-gog-install-on-galaxy = { $name }'s Galaxy instaww didn't finish. Instaww it again to finish it.
 # $warning is one or more sentences about the library.
 core-gog-install-failed-warned = { $error }; { $warning }
 # Goes between two of those sentences.
@@ -106,7 +107,7 @@ core-gog-setup-no-desktop = Instawwing a Windows game needs a gwaphical session.
 # $programs is how many, as digits, and $count only picks the form.
 core-gog-setup-programs =
     { $count ->
-        [one] { $label }'s Windows instawwer has { $programs } setup pwogwams, so wineo can't tell which to wun.
+        [one] { $label }'s Windows instawwer has { $programs } setup pwogwam, so wineo can't tell which to wun.
        *[other] { $label }'s Windows instawwer has { $programs } setup pwogwams, so wineo can't tell which to wun.
     }
 # $needed and $free are sizes, like 1.5 GiB, and $place a folder.
@@ -194,13 +195,13 @@ core-gog-progress-unpack-size = Unpacking { $label }: { $done } / { $size }
 # $total is how many files, as digits, and $count only picks the form.
 core-gog-progress-publish =
     { $count ->
-        [one] Pubwishing { $total } fiwes
+        [one] Pubwishing { $total } fiwe
        *[other] Pubwishing { $total } fiwes
     }
 # $files of the $total files are done.
 core-gog-progress-published =
     { $count ->
-        [one] Pubwished { $files } of { $total } fiwes
+        [one] Pubwished { $files } of { $total } fiwe
        *[other] Pubwished { $files } of { $total } fiwes
     }
 core-gog-progress-setup-window = Opening { $label }'s setup window

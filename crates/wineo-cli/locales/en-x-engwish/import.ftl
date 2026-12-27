@@ -8,7 +8,7 @@ import-dry-run = Dwy wun, nothing was impowted ^w^
 import-prefix-imported = Impowted { $name }. Add tawgets with `wineo setup { $name }`
 import-prefix-needs-terminal = guided impowt needs a tewminal; specify a souwce, -n <name>, and --runner <runner> for nonintewactive impowt
 import-invalid-name = invawid enviwonment name `{ $name }`
-import-already = Awweady impowted as { $name }.
+import-already = Awweady impowted as { $name } owo
 import-imported = Impowted { $name } :3
 # $reason is core's English.
 import-failed = Faiwed { $name }: { $reason }
@@ -25,7 +25,7 @@ import-already-summary = { $count } awweady impowted: { $names }
 
 ## Steam. $error is core's English.
 
-import-steam-not-portable = Steam games can't be impowted into a powtabwe fowder.
+import-steam-not-portable = Steam games can't be impowted into a powtabwe fowder >.<
 import-steam-needs-terminal = guided Steam impowt needs a tewminal; pass --game <appid> or --all --yes
 import-steam-column-app-id = APP ID
 import-steam-column-title = TITLE
@@ -33,7 +33,7 @@ import-steam-column-size = SIZE
 import-steam-column-state = STATE
 import-steam-column-imported = IMPOWTED
 import-steam-unreadable-manifest = unweadabwe manifest
-import-steam-not-found = Steam wasn't found.
+import-steam-not-found = Steam wasn't found ;w;
 import-steam-key-check-failed = Couldn't check the key: { $error }
 import-steam-art-failed = SteamGridDB awt couldn't be fetched: { $error }.
 # $kind is an art kind, like cover.
@@ -227,7 +227,7 @@ heroic-tool = Heroic's { $name }
 ## Emulated games. $folder is a folder or file of games, $query what was
 ## typed, and $emulator an emulator's name.
 
-roms-not-portable = Emuwated games can't be impowted into a powtabwe fowder.
+roms-not-portable = Emuwated games can't be impowted into a powtabwe fowder >.<
 # $known are emulator ids, joined with commas.
 roms-unknown-emulator = Unknown emuwator `{ $id }`. Known: { $known }.
 roms-no-emulators = Oh noes, wineo found no emuwators.
@@ -251,7 +251,7 @@ roms-what-game = --game NAME, --all, or --list
 roms-what-yes = --yes to skip the confiwmation
 roms-core-retroarch-only = --core is onwy for RetroArch.
 roms-core-ambiguous = `{ $query }` matches mowe than one RetroArch cowe: { $cores }. Pass --core with its path.
-roms-no-cores = No RetroArch cowes were found.
+roms-no-cores = No RetroArch cowes were found ;-;
 roms-no-matching-core = No instawwed RetroArch cowe pways the fiwes in { $folder }.
 roms-all-needs-folder = --all needs a fowder of games, not one game >w<
 roms-game-no-match = --game `{ $query }` doesn't match { $folder }.
@@ -301,7 +301,7 @@ import-where-epic = An Epic game
 import-where-roms = Emuwated games
 import-prefix-label = Existing pwefix
 import-prefix-not-a-directory = Choose an existing pwefix diwectowy
-import-name-taken = `{ $name }` is awweady wegistewed
+import-name-taken = `{ $name }` is awweady wegistewed >.<
 import-as-question = Is it a game or softwawe?
 import-as-label = Game or softwawe
 import-as-game = Game
@@ -395,7 +395,7 @@ heroic-runner-not-copyable = Heroic wunner cannot be copied: { $reason }. Choose
 heroic-runner-name = Wineo wunner name
 heroic-runner-name-invalid = wunner names may use wetters, digits, dots, dashes, and undewscowes
 heroic-runner-name-alias = latest awiases are managed by wineo; choose a concwete wunner name
-heroic-runner-name-taken = wunner `{ $runner }` is awweady instawwed
+heroic-runner-name-taken = wunner `{ $runner }` is awweady instawwed ;w;
 
 ## Heroic's --all. $count is how many games, and $component DXVK or
 ## vkd3d-proton.

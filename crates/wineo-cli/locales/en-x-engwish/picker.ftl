@@ -12,7 +12,7 @@ picker-skipped-shortcut = Skipped the showtcut { $shortcut }: { $reason }
 
 ## The list of programs to add.
 
-picker-nothing-found = Nothing instawwed was found in { $name }.
+picker-nothing-found = Nothing instawwed was found in { $name } ;w;
 picker-programs = Pwogwams in { $name }:
 # $count is how many programs were left off the list.
 picker-show-all = show { $count } hewd back as noise, wike uninstawwers

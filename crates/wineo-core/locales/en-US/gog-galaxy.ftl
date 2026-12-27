@@ -96,7 +96,7 @@ core-gog-galaxy-record-link-outside = link { $path } points outside the game
 core-gog-galaxy-record-redist = redistributable { $id } is invalid
 # $path is in quotes already.
 core-gog-galaxy-record-path = { $path } isn't a relative path
-core-gog-galaxy-record-operation = invalid operation id
+core-gog-galaxy-record-operation = invalid operation ID
 core-gog-galaxy-record-store = invalid redistributable version
 
 ## Setup: the programs that run in the prefix after the files are in place.
@@ -120,7 +120,7 @@ core-gog-galaxy-setup-space = Setup's own writes in the prefix aren't counted in
 core-gog-galaxy-md5-unknown = { $path }'s MD5 isn't known
 # $code, $build, and $version are in quotes already.
 core-gog-galaxy-setup-language = GOG's language code { $code } isn't one setup can be given
-core-gog-galaxy-setup-build = GOG's build id { $build } isn't one setup can be given
+core-gog-galaxy-setup-build = GOG's build ID { $build } isn't one setup can be given
 core-gog-galaxy-setup-version = GOG's version name { $version } isn't one setup can be given
 core-gog-galaxy-setup-path = { $path } has a character in it that setup can't be given
 # $label is a step's name as it stands, not a game's: GOG's setup script for

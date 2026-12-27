@@ -795,6 +795,28 @@ fn rollback_finds_the_original_after_a_reboot_renumbers_its_device() {
 }
 
 #[test]
+fn a_failed_rollback_finds_the_original_on_either_side_of_the_exchange() {
+    let (_root, _paths, prefix, config) = fixture(false);
+    let staging = prefix.parent().unwrap().join(".wineo-restore-x");
+    fs::create_dir(&staging).unwrap();
+    let marker = RestoreMarker {
+        version: VERSION,
+        environment: "game".to_owned(),
+        prefix: prefix.clone(),
+        staging: staging.clone(),
+        old_directory: directory_identity(&prefix).unwrap(),
+        old_fingerprint: import::fingerprint(&prefix).unwrap(),
+        old_config: config,
+        config_target: None,
+    };
+    assert_eq!(original_prefix(&marker), prefix);
+    fs::rename(&prefix, prefix.with_extension("moved")).unwrap();
+    fs::rename(&staging, &prefix).unwrap();
+    fs::rename(prefix.with_extension("moved"), &staging).unwrap();
+    assert_eq!(original_prefix(&marker), staging);
+}
+
+#[test]
 fn directory_identity_without_birth_still_needs_the_device() {
     let saved = DirectoryIdentity {
         device: 5,
@@ -1355,6 +1377,11 @@ fn recovery_refuses_a_link_that_moved_until_it_is_pointed_back() {
     let error = restore_reviewed(&paths, &global, &restore, &Token::new(), |_| {}).unwrap_err();
     assert!(
         format!("{error:#}").contains("rollback failed"),
+        "{error:#}"
+    );
+    // The prefixes were swapped back before the config failed.
+    assert!(
+        format!("{error:#}").contains(&format!("original copy at {};", prefix.display())),
         "{error:#}"
     );
     let marker = marker_path(&paths, "game");

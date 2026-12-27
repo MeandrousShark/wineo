@@ -364,6 +364,24 @@ fn a_planning_failure_ends_with_how_to_finish_once_only_with_a_journal() {
 }
 
 #[test]
+fn an_interrupted_update_that_needs_a_login_says_how_to_finish_after_it() {
+    let world = world();
+    interrupted(&world);
+    let error = plan_with(
+        &world.paths,
+        &super::keyring(),
+        world.server.client(),
+        NAME,
+        &Token::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        format!("Log in to GOG first, in Settings. Use Finish update on {NAME} to finish it.")
+    );
+}
+
+#[test]
 fn canceling_while_planning_says_whether_an_update_is_left_to_finish() {
     let world = world();
     let canceled = Token::new();

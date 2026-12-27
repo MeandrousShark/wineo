@@ -2,7 +2,7 @@
 # $destination are whole paths, and $name an environment's name, all shown as
 # they are.
 
-core-import-canceled = import cancelled
+core-import-canceled = import canceled
 
 ## Looking at a prefix. system.reg, drive_c, and pfx are names of files and
 ## folders in it.

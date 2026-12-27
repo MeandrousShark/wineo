@@ -73,6 +73,10 @@ clone-review-kind-native
 review-snapshots
 portable-review-templates
 
+# config.ftl: commands typed as they are.
+set-help-emulator-dolphin
+set-help-emulator-retroarch
+
 # new.ftl: field labels with values.
 new-dry-target
 new-dry-desktop

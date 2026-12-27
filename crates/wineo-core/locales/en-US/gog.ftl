@@ -211,7 +211,7 @@ core-gog-migrate-running = { $name } is running. Stop it before migrating.
 core-gog-migrate-no-folder = Heroic's game folder { $folder } doesn't exist.
 core-gog-migrate-no-info = { $folder } has no { $file }.
 core-gog-migrate-id-mismatch = { $folder } holds GOG game { $found }, not { $expected }.
-core-gog-migrate-id-none = { $folder } holds GOG game none, not { $expected }.
+core-gog-migrate-id-none = { $folder } doesn't hold a GOG game.
 core-gog-migrate-no-task = { $info } names no game to launch.
 # $detail is one of the core-gog-migrate-task messages.
 core-gog-migrate-bad-task = { $info } has a play task wineo can't use: { $detail }.
@@ -225,7 +225,7 @@ core-gog-migrate-ambiguous = GOG game { $gog_id } matches more than one environm
 core-gog-migrate-other-game = { $name } runs GOG game { $other }, not { $gog_id }.
 core-gog-migrate-unreadable = { $name } records GOG game { $gog_id }, but its config can't be read ({ $error }).
 core-gog-migrate-state-other = { $folder } holds the state of GOG game { $other }, not { $gog_id }.
-core-gog-migrate-state-none = { $folder } holds the state of GOG game none, not { $gog_id }.
+core-gog-migrate-state-none = { $folder } doesn't hold the state of a GOG game.
 core-gog-migrate-needs-runner = A Windows game needs a runner.
 core-gog-migrate-prefix-copied = A migrated game keeps Heroic's prefix where it is.
 core-gog-migrate-changed =

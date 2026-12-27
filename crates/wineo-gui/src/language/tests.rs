@@ -457,7 +457,8 @@ fn shakespearean_english_reads_differently_unless_the_message_is_listed() {
 
 /// Messages that say settings for what they are, config values, and not
 /// the Settings page.
-const SETTINGS_AS_VALUES: [&str; 5] = [
+const SETTINGS_AS_VALUES: [&str; 6] = [
+    "settings-emulator-options-note-dolphin",
     "portable-changed-settings",
     "settings-advanced-switch",
     "flow-heroic-launch-settings",

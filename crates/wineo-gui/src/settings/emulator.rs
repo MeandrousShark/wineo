@@ -143,7 +143,6 @@ pub(super) fn view<'a>(
     let emulator = values.emulator();
     let loaded = editor.form.loaded.emulation.as_ref();
     let takes = emulator.takes_settings();
-    let note = |words: String| text(words).size(13).color(palette.muted);
     // Every row has a slot, so one that goes doesn't move the rest.
     let mut content = column![];
     if !takes {
@@ -177,14 +176,14 @@ pub(super) fn view<'a>(
     if takes {
         if !values.offers(Key::Resolution) {
             content = content.push(spaced(
-                note(tr!("settings-emulator-resolution-note")).into(),
+                note(tr!("settings-emulator-resolution-note"), palette),
                 6.0,
             ));
         }
-        content = content.push(note(tr!(
-            "settings-emulator-note",
-            emulator = emulator.name()
-        )));
+        content = content.push(note(
+            tr!("settings-emulator-note", emulator = emulator.name()),
+            palette,
+        ));
     }
     if takes || !values.options.is_empty() {
         let gap = if takes { 20.0 } else { 0.0 };
@@ -199,6 +198,16 @@ pub(super) fn view<'a>(
 fn spaced(content: Element<'_, Message>, below: f32) -> Element<'_, Message> {
     container(content)
         .padding(iced::Padding::ZERO.bottom(below))
+        .into()
+}
+
+/// A muted line about the section's settings. A setting's name can be too long
+/// for a narrow window's line, so it may break inside one.
+fn note<'a>(words: String, palette: Palette) -> Element<'a, Message> {
+    text(words)
+        .size(13)
+        .color(palette.muted)
+        .wrapping(text::Wrapping::WordOrGlyph)
         .into()
 }
 
@@ -309,6 +318,15 @@ fn options<'a>(
             .color(palette.foreground)
     ]
     .spacing(12);
+    // An emulator that takes none only has leftovers to clear.
+    let hint = match values.emulator() {
+        Emulator::Dolphin => Some(tr!("settings-emulator-options-note-dolphin")),
+        Emulator::RetroArch => Some(tr!("settings-emulator-options-note-retroarch")),
+        _ => None,
+    };
+    if let Some(hint) = hint {
+        rows = rows.push(note(hint, palette));
+    }
     let loaded = editor.form.loaded.emulation.as_ref();
     let problems = values.option_problems(loaded);
     for (index, (row, problem)) in values.options.iter().zip(problems).enumerate() {

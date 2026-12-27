@@ -44,7 +44,6 @@ flow-import-desktop-off
 flow-emulated-custom-emulator
 flow-emulated-flatpak
 flow-emulated-core-in-folder
-flow-emulated-missing
 flow-steam-title-games
 flow-steam-getting-owned
 flow-steam-open-settings
@@ -234,7 +233,6 @@ filters-show-hidden
 chip-not
 chip-not-beaten
 chip-not-abandoned
-preset-name-taken
 preset-update
 preset-keep
 preset-open-checkup
@@ -317,7 +315,6 @@ portable-keep-editing
 art-where-hero
 art-not-picked
 art-select-artwork[kind=icon]
-art-no-matches
 art-picker-title[kind=icon]
 art-game
 art-change
@@ -381,7 +378,6 @@ settings-gamescope-output-width
 settings-gamescope-output-height
 settings-gamescope-window
 settings-build-none
-settings-env-name-empty
 settings-target-enter-name
 settings-environment-title
 settings-changes
@@ -452,7 +448,6 @@ settings-theme-light
 settings-kind-light
 settings-theme-custom-description
 settings-theme-copy-button
-settings-theme-name-taken
 settings-color-placeholder
 settings-role-muted
 settings-role-success
