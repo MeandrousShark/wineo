@@ -264,18 +264,20 @@ changelog_version() { sed -nE '1 s/^wineo \(([^)]+)\).*/\1/p' "$1"; }
 
 ebuild_revision() { sed -nE 's/^# Release revision: ([0-9]+)$/\1/p' "$1"; }
 
-# Asset names as in release.yml's `gh release create`; test-publish.sh compares
-# them with that step, and SHA256SUMS lists the first four.
-checksummed_assets() {
-    printf '%s\n' \
-        "wineo-$1-x86_64-linux.tar.gz" \
-        "wineo_$1_amd64.deb" \
-        "wineo-$1-1.x86_64.rpm" \
-        "wineo-$1-vendored.tar.xz"
+# release_assets VERSION ARGS...: check-release-assets.sh for that release.
+# Releases before 1.15.0 have no fixed-name copies. Going by the version, a
+# copy that never got attached can't pass for a release that had none.
+release_assets() {
+    local flags=()
+    version_at_least "$1" 1.15.0 || flags=(--versioned-only)
+    shift
+    "$(dirname "${BASH_SOURCE[0]}")/check-release-assets.sh" "${flags[@]}" "$@"
 }
 
+# The names in release.yml's `gh release create`; test-publish.sh compares them
+# with that step.
 expected_assets() {
-    checksummed_assets "$1"
+    release_assets "$1" --list "$1" || return
     echo SHA256SUMS
 }
 
@@ -2242,27 +2244,22 @@ check_recipes() {
 }
 
 check_assets() {
-    local name attached listed sums=$assets/SHA256SUMS failed
+    local name attached expected
+    # A variable, not < <(...): a failure in there would go unseen.
+    expected=$(expected_assets "$version") || die "could not list the assets of $tag"
     attached=$(jq -r '.assets[].name' "$work/release.json")
     while read -r name; do
         grep -qxF -- "$name" <<<"$attached" || die "the Release for $tag has no $name"
-    done < <(expected_assets "$version")
+    done <<<"$expected"
 
     mkdir -p "$assets"
     while read -r name; do
         gh release download "$tag" -R "$repo" -D "$assets" --clobber --pattern "$name" ||
             die "could not download $name from the Release"
-    done < <(expected_assets "$version")
+    done <<<"$expected"
 
-    listed=$(awk '{print $2}' "$sums" | sort)
-    [[ $listed == "$(checksummed_assets "$version" | sort)" ]] ||
-        die "SHA256SUMS does not list exactly the expected assets:
-$listed"
-    # --strict fails on a malformed line instead of skipping it.
-    if ! failed=$(cd "$assets" && sha256sum --strict -c SHA256SUMS 2>&1); then
-        die "an asset does not match SHA256SUMS:
-$(grep -v ': OK$' <<<"$failed")"
-    fi
+    release_assets "$version" "$version" "$assets" ||
+        die "the assets of the Release for $tag are wrong"
 }
 
 # On the tag's tree, the exact crate graph the tarball carries.

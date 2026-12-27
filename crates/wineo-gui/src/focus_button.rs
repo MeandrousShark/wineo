@@ -135,9 +135,25 @@ fn leaves_submit<'a, M: Clone + 'a>(
     })
 }
 
-/// A control that takes focus only from the keyboard, for a layer over the
-/// page: its press never reaches the controls beneath, so taking focus on
-/// one would leave theirs showing too.
+/// An `answer` that takes focus only from the keyboard, for a control that
+/// Settings shares with the flows.
+pub(crate) fn quiet_answer<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    enabled: bool,
+    id: impl Into<iced::widget::Id>,
+    on_press: M,
+) -> Element<'a, M> {
+    Element::new(FocusControl {
+        mouse_focus: false,
+        leaves_submit: true,
+        ..FocusControl::new(content, enabled, id, on_press)
+    })
+}
+
+/// A control that takes focus only from the keyboard. For a layer over the
+/// page, whose press never reaches the controls beneath, so taking focus on
+/// one would leave theirs showing too, and for one that shows no ring after
+/// a click, like a switch.
 pub(crate) fn keyboard_control<'a, M: Clone + 'a>(
     content: Element<'a, M>,
     enabled: bool,
@@ -147,6 +163,20 @@ pub(crate) fn keyboard_control<'a, M: Clone + 'a>(
     Element::new(FocusControl {
         mouse_focus: false,
         ..FocusControl::new(content, enabled, id, on_press)
+    })
+}
+
+/// A closed dropdown, which Up and Down press as well as Enter and Space.
+/// Like `keyboard_control` it takes focus only from the keyboard.
+pub(crate) fn opener<'a, M: Clone + 'a>(
+    content: Element<'a, M>,
+    id: impl Into<iced::widget::Id>,
+    on_press: M,
+) -> Element<'a, M> {
+    Element::new(FocusControl {
+        mouse_focus: false,
+        opens: true,
+        ..FocusControl::new(content, true, id, on_press)
     })
 }
 
@@ -294,6 +324,8 @@ struct FocusControl<'a, M, R: AdvancedRenderer = iced::Renderer> {
     menu: Option<M>,
     /// Left and Right press it as well, for a segment of two choices.
     arrows: bool,
+    /// Up and Down press it as well, for a closed dropdown.
+    opens: bool,
     /// With `arrows`, what Left sends instead of `on_press`, for a segment
     /// whose choices have an order.
     back: Option<M>,
@@ -324,6 +356,7 @@ impl<'a, M, R: AdvancedRenderer> FocusControl<'a, M, R> {
             exclude: None,
             menu: None,
             arrows: false,
+            opens: false,
             back: None,
             rename: None,
             delete: None,
@@ -334,6 +367,9 @@ impl<'a, M, R: AdvancedRenderer> FocusControl<'a, M, R> {
 #[derive(Default)]
 struct State {
     focused: bool,
+    /// The control's id at the last diff. iced keeps state by place, so
+    /// this tells when another control has taken the place.
+    id: Option<iced::widget::Id>,
 }
 
 impl iced::advanced::widget::operation::Focusable for State {
@@ -365,13 +401,22 @@ where
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::default())
+        tree::State::new(State {
+            focused: false,
+            id: Some(self.id.clone()),
+        })
     }
 
     fn diff(&self, tree: &mut tree::Tree) {
         tree.diff_children(std::slice::from_ref(&self.content));
+        let state = tree.state.downcast_mut::<State>();
+        if state.id.as_ref() != Some(&self.id) {
+            // The next Enter would press a button nobody moved to.
+            state.unfocus();
+            state.id = Some(self.id.clone());
+        }
         if !self.enabled {
-            tree.state.downcast_mut::<State>().unfocus();
+            state.unfocus();
         }
     }
 
@@ -459,6 +504,26 @@ where
                         _ => self.on_press.clone(),
                     });
                 }
+                shell.capture_event();
+                return;
+            }
+            Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                key,
+                modifiers,
+                repeat: false,
+                ..
+            }) if match key.as_ref() {
+                iced::keyboard::Key::Named(
+                    iced::keyboard::key::Named::ArrowUp | iced::keyboard::key::Named::ArrowDown,
+                ) => self.opens,
+                // Space can arrive as text.
+                iced::keyboard::Key::Character(" ") => true,
+                _ => false,
+            } && self.enabled
+                && state.focused
+                && !(modifiers.control() || modifiers.alt() || modifiers.logo()) =>
+            {
+                shell.publish(self.on_press.clone());
                 shell.capture_event();
                 return;
             }
@@ -1033,5 +1098,33 @@ mod tests {
         assert!(tree.state.downcast_ref::<State>().focused);
         let (messages, _) = send(&mut widget, &mut tree, &node, over, key_event(Named::Enter));
         assert!(matches!(messages.as_slice(), [crate::Message::Undo]));
+    }
+
+    /// Focuses a control, puts one with `id` in its place, and says whether
+    /// that has focus, then whether Enter presses it.
+    fn replaced_by(id: &'static str, enabled: bool) -> (bool, bool) {
+        let view = |id: &'static str, enabled, message| -> Element<'static, crate::Message> {
+            control(iced::widget::button("Button").into(), enabled, id, message)
+        };
+        let size = Size::new(100.0, 40.0);
+        let mut laid = crate::layout_probe::lay_out(view("save", true, crate::Message::Undo), size);
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus::<()>("save".into()),
+        ));
+        assert_eq!(laid.focused(), ["save".into()]);
+        let next = view(id, enabled, crate::Message::Rebuild);
+        let mut laid = crate::layout_probe::relay_out(next, laid.into_tree(), size);
+        let focused = !laid.focused().is_empty();
+        let (messages, _) = press(&mut laid, Named::Enter, keyboard::Modifiers::empty());
+        (focused, !messages.is_empty())
+    }
+
+    #[test]
+    fn a_control_that_takes_anothers_place_doesnt_take_its_focus() {
+        assert_eq!(replaced_by("reload", true), (false, false));
+        assert_eq!(replaced_by("reload", false), (false, false));
+        // The same control with something else to send keeps it.
+        assert_eq!(replaced_by("save", true), (true, true));
+        assert_eq!(replaced_by("save", false), (false, false));
     }
 }

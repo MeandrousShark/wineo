@@ -9,10 +9,14 @@ use wineo_core::config::GlobalConfig;
 use wineo_core::emulator::{self, Core, Emulator, Install};
 use wineo_core::launch;
 use wineo_core::paths::Paths;
-use wineo_core::rom_import::{self, Applying, Batch, BatchReport, Emulating, Entry, Listing, Scan};
+use wineo_core::rom_import::{
+    self, Applying, Batch, BatchReport, Emulating, Entry, Failure, Listing, Scan,
+};
+use wineo_core::source::Platform;
 
 use crate::flow::artwork::Fetcher;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
+use crate::words;
 
 pub(super) fn portable_refusal() -> String {
     tr!("flow-emulated-portable-refusal")
@@ -78,11 +82,12 @@ impl Chosen {
     }
 
     /// The Source its games get.
-    pub(super) fn source(&self) -> &'static str {
-        match self {
-            Self::BuiltIn(emulator, _) => emulator.name(),
-            Self::Custom { .. } => Emulator::Other.name(),
-        }
+    pub(super) fn source(&self) -> String {
+        let emulator = match self {
+            Self::BuiltIn(emulator, _) => *emulator,
+            Self::Custom { .. } => Emulator::Other,
+        };
+        words::platform(Platform::Emulated(emulator))
     }
 
     pub(super) fn scan(&self, core: Option<&Core>) -> Scan {
@@ -178,11 +183,11 @@ pub(crate) struct Found {
 
 /// The emulators installed, looked for with `host`, or the host's own when
 /// None.
-pub(crate) fn find(paths: &Paths, host: Option<Host>) -> Result<Found, String> {
+pub(crate) fn find(paths: &Paths, host: Option<Host>) -> Result<Found, Saying> {
     if paths.portable_root().is_some() {
-        return Err(portable_refusal());
+        return Err(Saying::said(portable_refusal));
     }
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let host = host.unwrap_or_else(|| Host::system(paths, &global));
     let installs = Emulator::BUILT_IN
         .into_iter()
@@ -205,14 +210,14 @@ pub(super) fn pick_file(
     host: &Host,
     emulator: Emulator,
     file: &str,
-) -> Result<Chosen, String> {
+) -> Result<Chosen, Saying> {
     let file = file.trim();
     if file.is_empty() {
-        return Err(tr!("flow-emulated-file-needed"));
+        return Err(Saying::said(|| tr!("flow-emulated-file-needed")));
     }
     emulator::pick_file(paths, emulator, &host.exports, file)
         .map(|install| Chosen::BuiltIn(emulator, install))
-        .map_err(|error| error.to_string())
+        .map_err(|error| Saying::top(&error))
 }
 
 /// What the Custom page's fields make, checked the way the import will
@@ -224,19 +229,19 @@ pub(super) fn custom(
     args: &str,
     extensions: &str,
     system: &str,
-) -> Result<Chosen, String> {
-    rom_import::check_custom_command(paths, exe, &host.path_var).map_err(|e| format!("{e:#}"))?;
+) -> Result<Chosen, Saying> {
+    rom_import::check_custom_command(paths, exe, &host.path_var).map_err(|e| Saying::of(&e))?;
     let exe = exe.trim();
-    emulator::custom_target(exe, args, Path::new("/game")).map_err(|e| e.to_string())?;
+    emulator::custom_target(exe, args, Path::new("/game")).map_err(|e| Saying::top(&e))?;
     let extensions: Vec<String> = extensions
         .split(|c: char| c == ',' || c.is_whitespace())
         .map(|extension| extension.trim().trim_start_matches('.').to_owned())
         .filter(|extension| !extension.is_empty())
         .collect();
     if extensions.is_empty() {
-        return Err(tr!("flow-emulated-file-types-needed"));
+        return Err(Saying::said(|| tr!("flow-emulated-file-types-needed")));
     }
-    let system = rom_import::custom_system(system).map_err(|e| e.to_string())?;
+    let system = rom_import::custom_system(system).map_err(|e| Saying::top_of(&e))?;
     Ok(Chosen::Custom {
         exe: exe.to_owned(),
         args: args.to_owned(),
@@ -246,19 +251,19 @@ pub(super) fn custom(
 }
 
 /// The folder or file typed, with `~` expanded, if it's there.
-pub(super) fn folder(paths: &Paths, typed: &str) -> Result<PathBuf, String> {
+pub(super) fn folder(paths: &Paths, typed: &str) -> Result<PathBuf, Saying> {
     let typed = typed.trim();
     if typed.is_empty() {
-        return Err(tr!("flow-emulated-folder-needed"));
+        return Err(Saying::said(|| tr!("flow-emulated-folder-needed")));
     }
-    let path = paths.absolute(typed).map_err(|error| error.to_string())?;
+    let path = paths.absolute(typed).map_err(|error| Saying::top(&error))?;
     if path.exists() {
         Ok(path)
     } else {
-        Err(tr!(
-            "flow-emulated-missing",
-            path = path.display().to_string()
-        ))
+        Err({
+            let path = path.display().to_string();
+            Saying::said(move || tr!("flow-emulated-missing", path = path.as_str()))
+        })
     }
 }
 
@@ -268,24 +273,23 @@ pub(super) fn matching_cores(
     host: &Host,
     install: &Install,
     folder: &Path,
-) -> Result<Vec<Core>, String> {
+) -> Result<Vec<Core>, Saying> {
     let cores = host.cores(paths, install);
     if cores.is_empty() {
-        return Err(tr!("flow-emulated-no-cores"));
+        return Err(Saying::said(|| tr!("flow-emulated-no-cores")));
     }
-    let matching =
-        rom_import::matching_cores(paths, &cores, folder).map_err(|e| format!("{e:#}"))?;
+    let matching = rom_import::matching_cores(paths, &cores, folder).map_err(|e| Saying::of(&e))?;
     if matching.is_empty() {
-        return Err(tr!(
-            "flow-emulated-no-matching-core",
-            folder = folder.display().to_string()
-        ));
+        return Err({
+            let folder = folder.display().to_string();
+            Saying::said(move || tr!("flow-emulated-no-matching-core", folder = folder.as_str()))
+        });
     }
     Ok(matching)
 }
 
-pub(super) fn listing(paths: &Paths, scan: &Scan, folder: &Path) -> Result<Listing, String> {
-    rom_import::listing(paths, scan, folder).map_err(|error| format!("{error:#}"))
+pub(super) fn listing(paths: &Paths, scan: &Scan, folder: &Path) -> Result<Listing, Saying> {
+    rom_import::listing(paths, scan, folder).map_err(|error| Saying::of(&error))
 }
 
 pub(super) fn plan(
@@ -293,10 +297,34 @@ pub(super) fn plan(
     emulating: &Emulating,
     entries: Vec<Entry>,
     system: Option<&str>,
-) -> Result<Batch, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+) -> Result<Batch, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     rom_import::plan_batch(paths, &global, emulating, entries, system)
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
+}
+
+/// Core's report, with the art's problems among its warnings.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Report {
+    pub(crate) done: Vec<String>,
+    pub(crate) total: usize,
+    pub(crate) already: Vec<String>,
+    pub(crate) failures: Vec<Failure>,
+    pub(crate) warnings: Vec<Saying>,
+    pub(crate) canceled: bool,
+}
+
+impl From<BatchReport> for Report {
+    fn from(report: BatchReport) -> Self {
+        Self {
+            done: report.done,
+            total: report.total,
+            already: report.already,
+            failures: report.failures,
+            warnings: report.warnings.into_iter().map(Into::into).collect(),
+            canceled: report.canceled,
+        }
+    }
 }
 
 /// Imports the batch, fetching each new game's art with `fetch` when given.
@@ -306,35 +334,42 @@ pub(super) fn run_import(
     batch: Batch,
     token: &Token,
     fetch: Option<&Fetcher>,
-    mut progress: impl FnMut(String),
-) -> Result<BatchReport, String> {
+    mut progress: impl FnMut(Saying),
+) -> Result<Report, Saying> {
     let count = batch.ready.len();
     let mut position = 0;
     let mut notes = Vec::new();
-    let mut report = rom_import::apply_batch(paths, batch, token, |applying| {
+    let report = rom_import::apply_batch(paths, batch, token, |applying| {
         match applying {
             Applying::Starting(plan) => {
                 position += 1;
-                progress(if count > 1 {
-                    tr!(
-                        "flow-import-importing-one-of",
-                        position = position,
-                        count = count,
-                        title = plan.title.as_str()
-                    )
-                } else {
-                    tr!("flow-import-importing-one", title = plan.title.as_str())
-                });
+                let title = plan.title.clone();
+                progress(Saying::said(move || {
+                    if count > 1 {
+                        tr!(
+                            "flow-import-importing-one-of",
+                            position = position,
+                            count = count,
+                            title = title.as_str()
+                        )
+                    } else {
+                        tr!("flow-import-importing-one", title = title.as_str())
+                    }
+                }));
             }
             Applying::Imported(plan, applied) => {
                 if let Some(fetch) = fetch {
                     let name = &applied.environment.name;
-                    let named =
-                        |note: String| tr!("flow-emulated-note", name = name.as_str(), note = note);
+                    let named = |note: Saying| {
+                        let name = name.clone();
+                        note.framed(move |note| {
+                            tr!("flow-emulated-note", name = name.as_str(), note = note)
+                        })
+                    };
                     match fetch(paths, name, &plan.title, applied.identity, token).art {
                         Ok(fetched) => notes.extend(fetched.into_iter().map(named)),
                         Err(_) if token.is_canceled() => {
-                            notes.push(named(tr!("flow-import-art-canceled")))
+                            notes.push(named(Saying::said(|| tr!("flow-import-art-canceled"))))
                         }
                         Err(error) if error.names_environment() => notes.push(error.note()),
                         Err(error) => notes.push(named(error.note())),
@@ -345,13 +380,14 @@ pub(super) fn run_import(
         }
         Ok(())
     })
-    .map_err(|error| format!("{error:#}"))?;
+    .map_err(|error| Saying::of(&error))?;
+    let mut report = Report::from(report);
     report.warnings.extend(notes);
     Ok(report)
 }
 
 /// The finish page's lines, counted like `wineo import roms --all`.
-pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
+pub(super) fn report_lines(report: &Report) -> Vec<String> {
     let mut lines = vec![tr!(
         "flow-import-report-imported",
         done = report.done.len(),
@@ -361,7 +397,7 @@ pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
         lines.push(tr!(
             "flow-import-report-already",
             count = report.already.len(),
-            names = report.already.join(&tr!("pages-separator"))
+            names = language::list(&report.already)
         ));
     }
     if !report.failures.is_empty() {
@@ -373,7 +409,7 @@ pub(super) fn report_lines(report: &BatchReport) -> Vec<String> {
         lines.push(tr!(
             "flow-import-report-failed",
             count = report.failures.len(),
-            names = names.join(&tr!("pages-separator"))
+            names = language::list(&names)
         ));
     }
     lines

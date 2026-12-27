@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use anyhow::bail;
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -19,7 +19,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         bail!(tr!("restore-interrupted", id = args.id.as_str()));
     }
     for warning in trash::restore(paths, &args.id)? {
-        eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+        eprintln!("{}", language::warning_line(&warning));
     }
     println!(
         "{}",

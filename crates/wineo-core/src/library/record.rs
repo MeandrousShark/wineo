@@ -25,7 +25,12 @@ pub enum Recorded {
 }
 
 impl Recorded {
-    pub(super) const NAMES: &str = "baseline, dismissed, imported, claimed";
+    pub(super) const ALL: [Self; 4] = [
+        Self::Baseline,
+        Self::Dismissed,
+        Self::Imported,
+        Self::Claimed,
+    ];
 
     pub(super) fn from_str(value: &str) -> Option<Self> {
         match value {
@@ -37,7 +42,7 @@ impl Recorded {
         }
     }
 
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Self::Baseline => "baseline",
             Self::Dismissed => "dismissed",

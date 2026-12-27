@@ -270,7 +270,7 @@ fn the_prefix_flow_reads_in_pirate_english_with_one_dependency_and_two() {
     has(&prompt, "Yer prefix an' name will be lost to the deep.");
     page.discard_prompt = false;
     page.step = Step::ArtFailed;
-    page.error = Some("x".to_owned());
+    page.error = Some("x".to_owned().into());
     has(&shown(&page), "Have another go at the artwork");
     page.step = Step::Finished;
     has(&shown(&page), "Hauled in the environment.");

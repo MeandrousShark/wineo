@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use iced::widget::{button, container, text};
 use iced::{Element, border};
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::ui::secondary_style;
 use crate::{App, Message, focus_button, sidebar};
@@ -27,7 +27,7 @@ pub(crate) struct ImportToast {
 
 #[derive(Debug)]
 struct Shown {
-    text: String,
+    text: Saying,
     /// The environment a click selects. None for several games.
     target: Option<String>,
     /// Set once the Library is on screen, so the toast isn't missed behind
@@ -61,12 +61,18 @@ impl ImportToast {
         self.shown = match found.as_slice() {
             [] => return,
             [(name, title)] => Some(Shown {
-                text: tr!("toast-imported", title = *title),
+                text: {
+                    let title = (*title).to_owned();
+                    Saying::said(move || tr!("toast-imported", title = title.as_str()))
+                },
                 target: Some((*name).to_owned()),
                 until: None,
             }),
             many => Some(Shown {
-                text: tr!("toast-imported-steam", count = many.len()),
+                text: {
+                    let count = many.len();
+                    Saying::said(move || tr!("toast-imported-steam", count = count))
+                },
                 target: None,
                 until: None,
             }),

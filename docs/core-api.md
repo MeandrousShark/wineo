@@ -67,9 +67,40 @@ follows it with `log::Tail`. Prefix creation always writes
 wrapping one, so `err.downcast_ref::<Error>()` finds the typed cause. The
 variants a frontend usually handles:
 
+**Core's sentences.** Core's own text is a `text::Text` (one sentence: a
+message id and its arguments, in `crates/wineo-core/locales/en-US/`) or a
+`text::Message` (a whole error or warning, kept to be worded later). Both
+print and serialize as English, so logs and `--json` never change with the
+language. To show one, a frontend registers `text::CATALOGS` beside its own
+and calls `Message::worded(language)`, then `whole()` for a message on its own
+or `within(..)` to put a sentence around it. Those keep text that must
+survive, like notes no file could hold, on its own lines at the end.
+`Message::of(&error)` is everything an error says, as `{error:#}` is, and
+`Message::top(&error)` only its outermost sentence. A language that lacks any
+part of a message shows all of it in English. `Text::plain` is only for words
+that aren't wineo's, like a file's name or what another program said.
+
+In core, `text!("core-id", name = value)` makes a sentence, `fail!` returns
+one as an error, and `.say(|| text!(..))` puts one around an error, where
+anyhow's `context` would keep only its English. A number that picks a plural
+is `count(n)`, written in the call, and the digits shown are an argument of
+their own. A list is `list(&items, text!("core-list-comma"))`, whose separator
+is a message too. For words a frontend has already translated,
+`text::listed(&words)` joins them with commas, and `text::listed_phrases` with
+semicolons, for phrases that may hold commas. A new error type needs a line in `text/layers.rs`, which a
+test checks; a `Text` inside an `io::Error` is read without one. Another test
+fails on an error or `Text::plain` made from an English string.
+
+Values that hold core's words give them the same way: `Fix::label()`,
+`RepairReport::text()`, and `library::Problem::message()` are a `Text`, a
+`HeroicIssue`'s `message` and a `ReviewItem`'s `detail` are messages, and
+clone's and portable's `changed_settings` is a list of `Text`. The ones saved
+to disk are saved in English. An issue's `field` isn't for show: it's a saved
+key, like `heroic::EXTERNAL_FILES_FIELD`, so a frontend words it itself.
+
 | Variant | Meaning |
 |---|---|
-| `Canceled(what)` | The token stopped it |
+| `Canceled(work)` | The token stopped it. `work` is the `error::Work` that was under way |
 | `Network(_)` | A download or API request failed, including rate limits. It keeps the underlying error's message and causes |
 | `Busy { holder, .. }` | Another operation holds the lock. `holder` is the `Operation` when known |
 | `Running { name, .. }` | The environment is running, so this can't touch it |
@@ -177,7 +208,8 @@ CLI's attached `wineo run` holds the terminal and isn't meant for a GUI.
 - `launch::exec(paths, name, program, args, env, &token, events) -> ExitStatus`:
   validates explicit paths, builds a missing prefix, reconciles, and runs an
   arbitrary program. Shared launch and build locks last until the immediate
-  command exits. Output arrives as `ExecEvent::OutputLine`; nonzero and
+  command exits. Output arrives as `ExecEvent::OutputLine`,
+  and wineo's own warnings among it as `ExecEvent::Notice`; nonzero and
   canceled exits are statuses. Cancellation signals only its process group.
   Wine handoffs may survive, and a frontend crash leaves the program running
   while releasing locks. It doesn't record playtime or install declared verbs.
@@ -333,7 +365,7 @@ in the host root, needs no GOG login, and never edits Heroic's files.
   Windows environment needs a runner first, through `plan_runner`; its
   prefix is always adopted in place. `game_plan_mut` and `native_plan_mut`
   edit a new environment like a Heroic import. `dlc_labels()` gives each
-  DLC as `NAME (ID)`, named from the folder's info files.
+  DLC as `NAME (ID)`, named from the folder's info files, as a `Text`.
 - `apply(paths, global, &source, &migration, &token, progress) -> Outcome`
   checks everything again under the locks and writes `gog_id` into the
   config before the folder's state. It returns `AlreadyMigrated` or
@@ -442,8 +474,8 @@ through `gog::update::plan` and `apply`:
   one: GOG publishes no unpacked size). A folder with a journal is always
   `Update`, finishing the journal's own kind. `session` may be None only
   for recovery whose cached packages all verify. `dlc_label(id)` names a
-  DLC as `NAME (ID)`, from GOG's title or else the folder's name, so a
-  recovery from cached packages names DLC too.
+  DLC as a `Text`, `NAME (ID)`, from GOG's title or else the folder's
+  name, so a recovery from cached packages names DLC too.
 - `apply(paths, session, &pending, &token, progress) -> Updated` downloads
   and verifies every package holding no lock, so the game can be played
   meanwhile, then takes the owner's operation lock, the in-use lock, and
@@ -556,7 +588,7 @@ here works only in the host root and needs a session.
 - `galaxy::switch::apply(paths, &FollowPlan, &token) -> Updated` applies a
   `Follow` plan: a record write under the folder's state lock, no journal,
   refused with `Changed` when the follow changed since planning.
-  `FollowPlan::review_rows(show_path, wording)` and `action()` word it.
+  `FollowPlan::review_rows(show_path, wording)` and `heading()` word it.
 - `galaxy::listing::list(paths, &mut session, name, entered, refresh,
   read_only) -> Listing` lists the generation 2 builds GOG offers, what
   `--builds` prints and the app's picker shows. `Listing` has the
@@ -582,13 +614,14 @@ here works only in the host root and needs a session.
   `apply_with_events` forms, which pass on setup's `windows::Event`s)
   report `galaxy::Progress`: `Verify { files, files_total, bytes,
   bytes_total }` while hashing, `Download { done, total }`, and `Setup {
-  done, total, step }`, where `step` names the step starting. A failure or
-  cancel after the journal is written leaves it; `UpdateError::Canceled {
-  journal }` says whether one was left.
+  done, total, step }`, where `step` names the step starting, as a `Text`.
+  A failure or cancel after the journal is written leaves it;
+  `UpdateError::Canceled { journal }` says whether one was left.
 - `GalaxyError` names the refusals a frontend may tell apart: `NotWindows`,
   `NoBuild` (no generation 2 build), `NoLanguage`, `InstallerPending` (the
   environment's unfinished install is from offline installers),
-  `ProductGone { installed }`, `Setup` (a setup step failed; the journal
+  `ProductGone { installed }`, `Setup` (a setup step failed, with the
+  step's `label` as a `Text` and why as the `Message` `detail`; the journal
   stays and the next run carries on from that step), `BuildGone` and
   `BuildUnknown` (a repair can't find its build), `NoBranch`,
   `NeedsPassword { title, branch, command }` (a private branch with no
@@ -599,14 +632,15 @@ here works only in the host root and needs a session.
   builds), `BranchEmpty`, `PinGone`, `Unfinished` (a branch or pin change
   while an operation is unfinished), and `Layout`.
 - `gog::update::galaxy::present` holds the wording both frontends use:
-  `Plan::review_rows` (rows as a `Label` and a value, each frontend wording
+  `Plan::review_rows` (rows as a `Label` and a `Text`, each frontend wording
   the labels), `note_lines`, `changes`, `saved_heading`, the install plan's
   `review_rows`, `restart_lines`, and a `Reporter` that turns `Progress`
   into status lines at most once per interval. Review rows take a
   `Wording` (`Cli` or `App`): the CLI's pin row names `--latest`, and the
   app names the installer track `Offline installer`, as its Track picker
-  does. `Plan::action()` and
-  `finished()` name what's being done, as `Pending`'s do.
+  does. `Plan::heading()` is a review's first line and `finished()` says what
+  was done, as `Pending`'s do. All of these are `Text`s, for a frontend to
+  word where it shows them.
 - Each game's record of its installed manifest and setup steps lives
   beside its folder state as `<key>.galaxy.json`; support files under
   `Paths::gog_support_dir(key)`, and redistributables in the shared store
@@ -619,7 +653,7 @@ regular files up to 64 KiB, and skips anything else silently, since a name
 is never worth failing over. `dlc_label(base_title, id, name)` gives
 `NAME (ID)`, dropping a leading `Base - ` or `Base: `
 (`RimWorld - Royalty` becomes `Royalty (1233017772)`), or `DLC (ID)` with
-no name.
+no name. The label is a `Text`, since "DLC" is a word.
 
 A folder in use refuses an update or migration with `FolderError::InUse`,
 which names the environments running from it (`rimworld-copy is running

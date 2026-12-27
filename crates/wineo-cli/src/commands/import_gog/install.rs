@@ -25,13 +25,13 @@ use crate::cancel;
 use crate::commands::galaxy::{self, GogTrack};
 use crate::commands::gog_support::{
     Account, Reporter, ask_password, ask_wizard, finish_command, needs_password, offers_wizard,
-    password_from_stdin, usage_error, warn, with_finish_hint,
+    password_from_stdin, usage_error, warn, warn_core, with_finish_hint,
 };
 use crate::commands::setup::{self, watched_message};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
 use crate::commands::{components, desktop};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker::{self, Place};
 use crate::prompt::{self, Ask, Reply, terminal};
 use crate::style;
@@ -458,7 +458,7 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
         rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
         let downloads = creation.downloads();
         if !downloads.is_empty() {
-            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
+            rows.push((tr!("gog-review-downloads"), language::list(&downloads)));
         }
         if creation.gamemode_off() {
             rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));
@@ -491,7 +491,10 @@ fn installer_rows(plan: &wineo_core::gog::update::install::Plan, rows: &mut Vec<
         if product.id == plan.gog_id() {
             rows.push((tr!("update-review-version"), version));
         } else {
-            dlc.push(format!("{} {version}", plan.dlc_label(product.id)));
+            dlc.push(format!(
+                "{} {version}",
+                language::text(&plan.dlc_label(product.id))
+            ));
         }
     }
     // One DLC per line; the rest sit under the first one's value.
@@ -525,10 +528,10 @@ fn print_review(paths: &Paths, plan: &Plan) {
         println!("{line}");
     }
     for warning in plan.warnings() {
-        warn(warning);
+        warn_core(warning);
     }
     for note in plan.notes() {
-        warn(note);
+        warn_core(&note.clone().into());
     }
 }
 
@@ -553,7 +556,7 @@ fn apply(
                 &cancellation.token,
                 |step| {
                     if let Some(line) = progress.line(&step) {
-                        eprintln!("{line}");
+                        eprintln!("{}", language::text(&line));
                     }
                     #[cfg(debug_assertions)]
                     galaxy::pause_for_test(name, &step, &cancellation.token);
@@ -603,7 +606,7 @@ fn apply(
 pub(crate) fn created(paths: &Paths, name: &str, event: CreateEvent) {
     match event {
         CreateEvent::Warning(warning) => {
-            eprintln!("{}", tr!("warning-line", message = warning.as_str()))
+            eprintln!("{}", language::warning_line(&warning))
         }
         CreateEvent::Fetching { build } => eprintln!(
             "{}",
@@ -668,8 +671,8 @@ fn stopped(
                 message = tr!(
                     "gog-install-setup-stopped",
                     title = title.as_str(),
-                    label = label.as_str(),
-                    detail = detail.to_string()
+                    label = language::text(label),
+                    detail = language::message(detail).whole()
                 )
             ))
         );
@@ -707,7 +710,9 @@ fn stopped(
         _ if update::journal_for(paths, name, Some(plan.gog_id())).is_some() => {
             eprintln!(
                 "{}",
-                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                style::error_stderr(
+                    language::error(&error).within(|message| tr!("error-line", message = message))
+                )
             );
             finish();
             Ok(ExitCode::FAILURE)
@@ -719,10 +724,11 @@ fn stopped(
 /// How `plan` names the product `id`.
 fn product_label(plan: &Plan, id: u64) -> String {
     match plan {
-        Plan::Installer(plan) => plan.product_label(id),
+        Plan::Installer(plan) => language::text(&plan.product_label(id)),
         Plan::Galaxy(plan) => plan
             .product_labels()
-            .remove(&id)
+            .get(&id)
+            .map(language::text)
             .unwrap_or_else(|| tr!("gog-product-fallback", id = id.to_string())),
     }
 }
@@ -770,13 +776,13 @@ fn report(paths: &Paths, plan: &Plan, installed: &Installed) -> anyhow::Result<(
     }
     // The plan's warnings came first, and the review already showed them.
     for warning in installed.warnings.iter().skip(plan.warnings().len()) {
-        warn(warning);
+        warn_core(warning);
     }
     let global = GlobalConfig::load(paths)?;
     let title = plan.title();
     super::extras::import(paths, &global, name, installed.gog_id, title);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
     }
     // A plan carried on after the wizard question is still the same install.
     if plan.resumes() {

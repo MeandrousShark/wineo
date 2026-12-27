@@ -12,6 +12,7 @@ use wineo_core::heroic_import::{
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 use wineo_core::steamgriddb::Key;
+use wineo_core::text::listed;
 
 use super::summary::{show_game_summary, warnings_line};
 use super::{
@@ -23,7 +24,7 @@ use crate::commands::art::{Access, KeyCheck, Pick};
 use crate::commands::components;
 use crate::commands::download;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal};
 use crate::style;
 use crate::text;
@@ -292,7 +293,7 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
         };
         let (component, count, unique) = (offer.component, offer.games, offer.versions);
         offered.push(component);
-        let pinned: Vec<&str> = unique.iter().filter_map(|v| v.as_deref()).collect();
+        let pinned: Vec<String> = unique.iter().flatten().cloned().collect();
         let question = if pinned.is_empty() {
             tr!(
                 "heroic-bulk-build-latest",
@@ -304,7 +305,7 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
                 "heroic-bulk-build-exact",
                 component = component.label(),
                 count = count,
-                versions = pinned.join(", "),
+                versions = language::text(&listed(&pinned)),
                 pinned = pinned.len()
             )
         };
@@ -349,7 +350,7 @@ pub(super) fn bulk_rows(library: &LibraryPlan) -> Vec<BulkRow> {
             Entry::Pending(game) => BulkRow {
                 name: game.plan().name().to_owned(),
                 title: game.plan().heroic().title.clone(),
-                status: RowStatus::Skipped(game.reason().to_owned()),
+                status: RowStatus::Skipped(language::message(game.reason()).whole()),
                 launch_scripts: false,
             },
             Entry::Skipped(skipped) => BulkRow {
@@ -370,7 +371,7 @@ fn skip_text(reason: &SkipReason) -> String {
         SkipReason::NameTaken(name) => tr!("import-heroic-skip-taken", name = name.as_str()),
         SkipReason::Blocked(message)
         | SkipReason::Unreadable(message)
-        | SkipReason::Unavailable(message) => message.clone(),
+        | SkipReason::Unavailable(message) => language::message(message).whole(),
     }
 }
 
@@ -465,7 +466,7 @@ pub(super) fn render_bulk_table(
     if !already.is_empty() {
         out.push_str(&format!(
             "{}\n",
-            tr!("import-heroic-already", names = already.join(", "))
+            tr!("import-heroic-already", names = language::list(already))
         ));
     }
     if let Some(warning) = shared_warning {
@@ -545,7 +546,7 @@ fn import_all(bulk: &Bulk, games: Vec<Game>) -> anyhow::Result<ExitCode> {
         let failures = tr!(
             "import-failed-summary",
             count = failed.len(),
-            names = failed.join(", ")
+            names = language::list(&failed)
         );
         println!("{summary} {failures}");
     }
@@ -577,10 +578,8 @@ pub(super) fn import_progress<W: Write, T>(
         Err(error) => writeln!(
             output,
             "{}",
-            tr!(
-                "import-heroic-importing-failed",
-                error = format!("{error:#}")
-            )
+            language::error(error)
+                .within(|error| tr!("import-heroic-importing-failed", error = error))
         )?,
     }
     output.flush()?;
@@ -610,7 +609,7 @@ pub(super) fn import_one(
     let registered = apply_plan_with_cancellation(paths, global, bulk.source, &plan, cancellation)?;
     report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let top = Pick::<NoInput, Vec<u8>>::Top(out);
     // A top match can't be canceled.

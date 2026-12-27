@@ -180,6 +180,9 @@ fn lists_only_unimported_installed_games_and_keeps_healthy_manifests() {
     assert_eq!(listing.games[0].app_id, "2");
     assert_eq!(listing.issues.len(), 1);
     assert!(listing.issues[0].contains("4"));
+    assert!(listing.issues[0].contains("has no value"));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || listing.issues[0].whole());
+    assert!(!shown.contains("has no value"), "{shown}");
 }
 
 #[test]
@@ -256,15 +259,18 @@ fn every_step_sits_inside_the_dialog_padding() {
         "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
     listing.games[3].installed = false;
     listing.games[3].note = Some(Note::Updating);
-    listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
+    listing.issues = vec!["A Steam library folder couldn't be read.".into()];
     page.listing = Some(listing);
     page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
     page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();
     let failure = Failure {
         app_id: "12210".to_owned(),
         name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
-        reason: "Steam no longer lists the install folder for this game, so it can't be imported"
-            .to_owned(),
+        reason: wineo_core::text::Text::plain(
+            "Steam no longer lists the install folder for this game, so it can't be imported"
+                .to_owned(),
+        )
+        .into(),
     };
     page.review = Some(Review {
         ready: Vec::new(),
@@ -276,7 +282,12 @@ fn every_step_sits_inside_the_dialog_padding() {
         total: 3,
         already: vec!["portal-2".to_owned()],
         failures: vec![failure],
-        warnings: vec!["Desktop entry: the menu folder couldn't be written".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain(
+                "Desktop entry: the menu folder couldn't be written".to_owned(),
+            )
+            .into(),
+        ],
         canceled: true,
     });
     // The smallest dialog the window allows, a small one, and the widest.
@@ -535,7 +546,7 @@ fn summary_keeps_apply_time_skips_out_of_the_total() {
         failures: vec![Failure {
             app_id: "3".to_owned(),
             name: "gamma".to_owned(),
-            reason: "broken manifest".to_owned(),
+            reason: wineo_core::text::Text::plain("broken manifest".to_owned()).into(),
         }],
         ..Report::default()
     };
@@ -696,7 +707,7 @@ fn without_a_key_installed_games_show_with_a_link_to_settings() {
     let _ = page.update(Event::OwnedListed(page.owned_generation, result));
     assert_eq!(page.owned_note, Some(OwnedNote::NoKey));
     assert_eq!(
-        NO_KEY_HINT,
+        tr!("flow-steam-no-key"),
         "Add a Steam Web API key to see uninstalled games."
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -718,7 +729,9 @@ fn a_failed_fetch_without_a_cache_lists_installed_games_and_says_why() {
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Couldn't get owned games: can't reach Steam".to_owned()
+            "Couldn't get owned games: can't reach Steam"
+                .to_owned()
+                .into()
         ))
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -741,14 +754,16 @@ fn refresh_forces_a_fetch_and_falls_back_to_the_cache() {
     assert!(page.owned_loading);
     assert_ne!(page.owned_generation, first);
     // An answer from before the refresh can't land on top of it.
-    let _ = page.update(Event::OwnedListed(first, Err("stale".to_owned())));
+    let _ = page.update(Event::OwnedListed(first, Err("stale".to_owned().into())));
     assert!(page.owned_loading);
     let result = load_owned(&paths, true, owned_with_key(true));
     let _ = page.update(Event::OwnedListed(page.owned_generation, result));
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Couldn't refresh owned games: can't reach Steam".to_owned()
+            "Couldn't refresh owned games: can't reach Steam"
+                .to_owned()
+                .into()
         ))
     );
     let games = &page.listing.as_ref().unwrap().games;
@@ -767,7 +782,9 @@ fn several_accounts_with_none_most_recent_show_that_error() {
     assert_eq!(
         page.owned_note,
         Some(OwnedNote::Problem(
-            "Steam doesn't say which account was used last".to_owned()
+            "Steam doesn't say which account was used last"
+                .to_owned()
+                .into()
         ))
     );
     assert_eq!(page.listing.as_ref().unwrap().games.len(), 1);
@@ -968,7 +985,7 @@ fn a_banner_review_whose_games_are_gone_says_so() {
 }
 
 /// What the page's listing task would answer.
-fn page_listing(paths: &Paths, page: &Page) -> Result<Listing, String> {
+fn page_listing(paths: &Paths, page: &Page) -> Result<Listing, Saying> {
     load_listing_only(paths, page.only.as_deref())
 }
 
@@ -987,7 +1004,7 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
     let failure = Failure {
         app_id: "12210".to_owned(),
         name: "alpha".to_owned(),
-        reason: "Steam no longer lists it".to_owned(),
+        reason: wineo_core::text::Text::plain("Steam no longer lists it".to_owned()).into(),
     };
     page.review = Some(Review {
         ready: Vec::new(),
@@ -1043,10 +1060,10 @@ fn every_steam_step_reads_in_pirate_english_with_one_game_and_several() {
 }
 
 /// Under the pseudo-locale every step of Haul in from Steam shows only
-/// catalog text, besides titles, names, ids, and core's English.
+/// catalog text, besides titles, names, ids, and outside text.
 #[test]
 fn every_step_of_the_steam_import_is_all_from_catalogs() {
-    use crate::language::sweep::Sweep;
+    use crate::language::sweep::{Sweep, core_failure};
     wineo_l10n::with_language("en-x-pseudo", || {
         let temp = TempDir::new().unwrap();
         let (mut page, _) = Page::new(paths(temp.path(), false));
@@ -1054,17 +1071,13 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
         let size = iced::Size::new(900.0, 1600.0);
         let titles: Vec<String> = (0..12).map(|index| format!("Game {index}")).collect();
         let mut data: Vec<&str> = titles.iter().map(String::as_str).collect();
-        let reason =
-            "Steam no longer lists the install folder for this game, so it can't be imported";
         data.extend([
             "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City",
             "grand-theft-auto-iv-the-complete-edition",
             "12210",
             "portal-2",
             "half-life-2",
-            reason,
-            "Desktop entry: the menu folder couldn't be written",
-            "A Steam library folder couldn't be read.",
+            "ystrad",
         ]);
         sweep.look(
             "reading Steam",
@@ -1078,14 +1091,14 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             "Grand Theft Auto IV: The Complete Edition and Episodes from Liberty City".to_owned();
         listing.games[3].installed = false;
         listing.games[3].note = Some(Note::Updating);
-        listing.issues = vec!["A Steam library folder couldn't be read.".to_owned()];
+        listing.issues = vec![core_failure().into()];
         page.listing = Some(listing);
         page.grid.chosen = ["0", "3", "7"].map(str::to_owned).into();
         page.name = "grand-theft-auto-iv-the-complete-edition".to_owned();
         let failure = Failure {
             app_id: "12210".to_owned(),
             name: "grand-theft-auto-iv-the-complete-edition".to_owned(),
-            reason: reason.to_owned(),
+            reason: core_failure(),
         };
         page.review = Some(Review {
             ready: Vec::new(),
@@ -1097,7 +1110,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             total: 3,
             already: vec!["portal-2".to_owned()],
             failures: vec![failure],
-            warnings: vec!["Desktop entry: the menu folder couldn't be written".to_owned()],
+            warnings: vec![core_failure()],
             canceled: true,
         });
         for step in [
@@ -1110,7 +1123,7 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
             page.step = step;
             page.token = (step == Step::Working).then(Token::new);
             if step == Step::Working {
-                page.status = tr!("flow-steam-importing");
+                page.status = tr!("flow-steam-importing").into();
             }
             sweep.look(
                 &format!("{step:?}"),
@@ -1121,4 +1134,21 @@ fn every_step_of_the_steam_import_is_all_from_catalogs() {
         }
         sweep.done();
     });
+}
+
+/// A plan that never started has no game to name, so its line names the
+/// import, in the language it's drawn in.
+#[test]
+fn a_plan_that_never_started_is_named_when_its_drawn() {
+    let report = Report {
+        failures: vec![Failure {
+            app_id: String::new(),
+            name: String::new(),
+            reason: crate::language::sweep::core_failure(),
+        }],
+        total: 1,
+        ..Report::default()
+    };
+    let failed = Saying::said(move || report_lines(&report).pop().unwrap());
+    crate::language::redraw_tests::redrawn(&failed, "1 failed: Steam import", &[]);
 }

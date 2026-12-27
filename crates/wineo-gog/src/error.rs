@@ -140,7 +140,6 @@ impl Error {
         Self { endpoint, kind }
     }
 
-    #[cfg(test)]
     pub fn endpoint(&self) -> Endpoint {
         self.endpoint
     }
@@ -178,3 +177,6 @@ impl Error {
         }
     }
 }
+
+#[cfg(test)]
+mod english_text;

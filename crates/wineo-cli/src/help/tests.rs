@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use wineo_l10n::with_language;
 
 use super::*;
-use crate::language::CATALOGS;
+use crate::language::{CATALOGS, tr};
 
 /// The id a catalog line starts a message with, as Fluent reads one: at
 /// the start of the line, with or without spaces before the `=`.
@@ -41,7 +41,8 @@ fn every_help_text_has_a_message_and_no_message_is_left_over() {
         tree.len(),
         "two help texts share an id, so one would show the other's text"
     );
-    for tag in ["en-US", "en-x-pirate"] {
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
         let catalog = catalog_ids(tag);
         let missing: Vec<_> = tree.iter().filter(|id| !catalog.contains(id)).collect();
         assert!(missing.is_empty(), "{tag} has no message for {missing:?}");
@@ -136,6 +137,30 @@ fn pirate_help_comes_from_the_catalog_and_the_command_still_checks_out() {
         assert_eq!(Some(pirate), message.as_ref(), "{id}");
         assert_ne!(pirate, english, "{id} reads the same in Pirate English");
     }
+}
+
+#[test]
+fn set_help_ends_with_how_to_name_an_emulator_setting() {
+    let examples = "
+  wineo set NAME emulation.options.Dolphin.Core.DSPHLE=False
+  wineo set NAME emulation.options.video_smooth=true
+";
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
+        let mut command = with_language(tag, command);
+        command.build();
+        let set = command.find_subcommand_mut("set").unwrap();
+        let heading = with_language(tag, || tr!("set-help-emulator"));
+        let tip = format!("\n\n{heading}{examples}");
+        let long = set.render_long_help().to_string();
+        assert!(long.ends_with(&tip), "{tag}: {long}");
+        let short = set.render_help().to_string();
+        assert!(!short.contains("emulation.options"), "{tag}: {short}");
+    }
+    assert_eq!(
+        with_language("en-US", || tr!("set-help-emulator")),
+        "Emulator settings use the emulator's own names:"
+    );
 }
 
 #[test]

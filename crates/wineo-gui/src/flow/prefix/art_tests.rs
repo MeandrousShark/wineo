@@ -76,7 +76,10 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
             identity,
         });
         if token.is_canceled() {
-            return Fetched::answer(Err(FetchError::Other("canceled".to_owned())), identity);
+            return Fetched::answer(
+                Err(FetchError::Other("canceled".to_owned().into())),
+                identity,
+            );
         }
         fs::create_dir_all(paths.host_data()).unwrap();
         fs::write(paths.host_data().join("fetched.marker"), "").unwrap();
@@ -88,7 +91,7 @@ fn fake_fetcher(answer: Result<Vec<String>, FetchError>) -> (Fetcher, Calls) {
 /// A fetch's result as the page gets it, with no identity.
 fn parts(art: Result<Vec<String>, FetchError>, entries: Result<(), EntriesError>) -> FetchParts {
     FetchParts {
-        art,
+        art: art.map(|notes| notes.into_iter().map(Into::into).collect()),
         entries,
         identity: None,
     }
@@ -99,7 +102,8 @@ fn call_count(calls: &Calls) -> usize {
 }
 
 /// Runs `task` to its end and returns the events it produced, giving up
-/// after a few seconds so a stuck worker fails the test instead of hanging.
+/// after two minutes so a stuck worker fails the test instead of hanging. A slow
+/// machine can take most of one to give up on a held config lock.
 pub(super) fn outputs(task: Task<Event>) -> Vec<Event> {
     use iced::futures::StreamExt;
     let Some(mut stream) = iced_runtime::task::into_stream(task) else {
@@ -112,7 +116,7 @@ pub(super) fn outputs(task: Task<Event>) -> Vec<Event> {
     runtime.block_on(async {
         let mut events = Vec::new();
         while let Ok(Some(action)) =
-            tokio::time::timeout(Duration::from_secs(20), stream.next()).await
+            tokio::time::timeout(Duration::from_secs(120), stream.next()).await
         {
             if let iced_runtime::Action::Output(event) = action {
                 events.push(event);
@@ -326,12 +330,15 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     let _task = page.start_fetch();
     assert!(page.fetching);
     let _ = page.update_with_key_availability(
-        Event::Warning(generation, "a file could not be copied".to_owned()),
+        Event::Warning(
+            generation,
+            wineo_core::text::Text::plain("a file could not be copied".to_owned()).into(),
+        ),
         true,
     );
     assert_eq!(page.warning.as_deref(), Some("a file could not be copied"));
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 250 files...".to_owned()),
+        Event::Progress(generation, "Copied 250 files...".into()),
         true,
     );
     assert_eq!(page.status, "Fetching artwork...");
@@ -339,7 +346,7 @@ fn a_late_warning_still_shows_and_a_late_progress_does_not_overwrite_the_fetch()
     // Working without a fetch still takes progress.
     page.fetching = false;
     let _ = page.update_with_key_availability(
-        Event::Progress(generation, "Copied 500 files...".to_owned()),
+        Event::Progress(generation, "Copied 500 files...".into()),
         true,
     );
     assert_eq!(page.status, "Copied 500 files...");
@@ -446,7 +453,7 @@ fn a_failed_fetch_lands_on_art_failed_and_retry_fetches_again_through_skip() {
     let (mut page, _calls) = reviewed(root.path());
     page.imported_name = Some("imported".to_owned());
     page.fetch_art = true;
-    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned())));
+    let (fetcher, _) = fake_fetcher(Err(FetchError::Other("offline".to_owned().into())));
     page.fetcher = fetcher;
     let task = page.start_fetch();
     drive(&mut page, task, true);
@@ -469,12 +476,15 @@ fn a_failed_fetch_lands_on_art_failed_and_retry_fetches_again_through_skip() {
 
     // A retry that gets through clears the error and keeps the notes.
     page.step = Step::ArtFailed;
-    page.error = Some("offline".to_owned());
+    page.error = Some("offline".to_owned().into());
     let task = page.update_with_key_availability(Event::RetryArt, true);
     drive(&mut page, task, true);
     assert_eq!(page.step, Step::Finished);
     assert!(page.error.is_none());
-    assert!(page.notes.contains(&"No logo artwork found".to_owned()));
+    assert!(
+        page.notes
+            .contains(&"No logo artwork found".to_owned().into())
+    );
     assert_eq!(call_count(&retried), 2);
 }
 
@@ -503,7 +513,9 @@ fn a_failed_entry_refresh_in_the_worker_lands_on_art_failed_and_retry_fetches_fi
     let generation = page.generation;
     let outcome = ImportOutcome {
         name: "imported".to_owned(),
-        entry_error: Some(EntriesError::Failed("no applications folder".to_owned())),
+        entry_error: Some(EntriesError::Failed(
+            "no applications folder".to_owned().into(),
+        )),
         identity: None,
     };
     let task = page.update_with_key_availability(
@@ -557,7 +569,7 @@ fn skip_artwork_on_art_failed_reapplies_the_entry_and_says_what_was_skipped() {
         page.imported_name = Some("imported".to_owned());
         page.fetch_art = fetch_art;
         page.fetch_done = fetch_done;
-        page.error = Some("offline".to_owned());
+        page.error = Some("offline".to_owned().into());
         page.step = Step::ArtFailed;
         let task = page.update_with_key_availability(Event::SkipArt, true);
         assert_eq!(page.status, "Refreshing desktop entries...", "{case}");
@@ -568,7 +580,7 @@ fn skip_artwork_on_art_failed_reapplies_the_entry_and_says_what_was_skipped() {
         assert_eq!(call_count(&calls), 0, "{case}: Skip artwork never fetches");
         assert_eq!(desktop_entries(&page.paths), 1, "{case}: the entry is back");
         assert_eq!(
-            page.notes.contains(&"Artwork skipped".to_owned()),
+            page.notes.contains(&"Artwork skipped".to_owned().into()),
             skipped,
             "{case}: {:?}",
             page.notes
@@ -590,7 +602,7 @@ fn a_fetch_that_got_through_keeps_its_notes_when_only_the_entry_failed() {
             sequence,
             parts(
                 Ok(notes.clone()),
-                Err(EntriesError::Failed("no folder".to_owned())),
+                Err(EntriesError::Failed("no folder".to_owned().into())),
             ),
         ),
         true,
@@ -626,8 +638,8 @@ fn a_failed_fetch_blames_the_fetch_even_when_the_entry_failed_too() {
         Event::ArtFetched(
             sequence,
             parts(
-                Err(FetchError::Other("offline".to_owned())),
-                Err(EntriesError::Failed("no folder".to_owned())),
+                Err(FetchError::Other("offline".to_owned().into())),
+                Err(EntriesError::Failed("no folder".to_owned().into())),
             ),
         ),
         true,
@@ -649,7 +661,13 @@ fn a_failed_or_canceled_import_never_fetches() {
     assert!(page.fetch_art);
     let generation = page.generation;
     let task = page.update_with_key_availability(
-        Event::ImportFinished(generation, Err("disk full".to_owned())),
+        Event::ImportFinished(
+            generation,
+            Err(ImportFailure {
+                error: "disk full".into(),
+                adopt: false,
+            }),
+        ),
         true,
     );
     assert_eq!(page.step, Step::Review);
@@ -668,6 +686,49 @@ fn a_failed_or_canceled_import_never_fetches() {
     assert!(!page.paths.environment_config("imported").exists());
     assert!(!page.fetching);
     assert_eq!(call_count(&calls), 0);
+}
+
+/// The page offers the prefix it kept by what the failure is, and its words
+/// change with the language.
+#[test]
+fn an_import_that_kept_its_prefix_offers_it_in_any_language() {
+    let root = tempfile::tempdir().unwrap();
+    let (mut page, _) = reviewed(root.path());
+    let config = page.paths.environment_config("imported");
+    let held = wineo_core::operation::Locks::new(&page.paths)
+        .config(&config)
+        .unwrap();
+    let events = outputs(page.update_with_key_availability(Event::Import, false));
+    drop(held);
+    let failure = events
+        .into_iter()
+        .find_map(|event| match event {
+            Event::ImportFinished(_, Err(failure)) => Some(failure),
+            _ => None,
+        })
+        .expect("the config was locked");
+    assert!(failure.adopt, "{failure:?}");
+    let destination = page.review.as_ref().unwrap().destination.clone();
+    assert!(Path::new(&destination).exists());
+
+    let mut finish = |failure| {
+        page.step = Step::Working;
+        page.recovery_path = None;
+        let event = Event::ImportFinished(page.generation, Err(failure));
+        let _ = page.update_with_key_availability(event, false);
+        page.recovery_path.clone()
+    };
+    let reworded = ImportFailure {
+        error: "in other words".into(),
+        ..failure.clone()
+    };
+    assert_eq!(finish(reworded), Some(destination.clone()));
+    // The same words about a prefix that has to be removed first.
+    let elsewhere = ImportFailure {
+        adopt: false,
+        ..failure
+    };
+    assert_eq!(finish(elsewhere), None);
 }
 
 #[test]
@@ -712,8 +773,8 @@ fn the_fetch_notes_show_as_lines_on_finished() {
     };
     assert_eq!(first_button(&page, 2), ["OpenSettings"]);
     page.notes = vec![
-        "No artwork match for imported".to_owned(),
-        "No logo artwork found".to_owned(),
+        "No artwork match for imported".to_owned().into(),
+        "No logo artwork found".to_owned().into(),
     ];
     // Each note is a line of its own, so the buttons sit two children later.
     assert_eq!(first_button(&page, 4), ["OpenSettings"]);
@@ -743,7 +804,7 @@ fn finished_buttons_wrap_in_small_dialogs() {
     let root = tempfile::tempdir().unwrap();
     let (mut page, _) = reviewed(root.path());
     page.imported_name = Some("imported".to_owned());
-    page.notes = vec!["No artwork match for imported".to_owned()];
+    page.notes = vec!["No artwork match for imported".to_owned().into()];
     page.step = Step::Finished;
     // The title, the target line, the note, then the buttons in a row.
     let row = |child: usize| [&FINISHED_BODY[..], &[3, child]].concat();
@@ -1046,7 +1107,7 @@ fn retry_reuses_the_identity_the_import_handed_over() {
     page.imported_name = Some("imported".to_owned());
     page.identity = Some(identity);
     page.fetch_art = true;
-    let (fetcher, calls) = fake_fetcher(Err(FetchError::Other("offline".to_owned())));
+    let (fetcher, calls) = fake_fetcher(Err(FetchError::Other("offline".to_owned().into())));
     page.fetcher = fetcher;
     let task = page.start_fetch();
     drive(&mut page, task, true);
@@ -1154,7 +1215,7 @@ fn skip_after_another_failure_leaves_a_replacements_entries_alone() {
     let root = tempfile::tempdir().unwrap();
     let mut page = hades(root.path(), "/none/", |_| {});
     page.fetch_art = false;
-    page.error = Some("offline".to_owned());
+    page.error = Some("offline".to_owned().into());
     page.step = Step::ArtFailed;
     wineo_core::test_support::replace_environment(&page.paths, "hades").unwrap();
     let task = page.update_with_key_availability(Event::SkipArt, true);
@@ -1179,7 +1240,7 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
         move |_, _, _, identity, _| {
             calls.lock().unwrap().push(identity);
             Fetched::answer(
-                Err(FetchError::Other("offline".to_owned())),
+                Err(FetchError::Other("offline".to_owned().into())),
                 identity.or(Some(taken)),
             )
         }
@@ -1192,28 +1253,39 @@ fn an_import_with_no_identity_keeps_its_first_fetchs_for_retry() {
 }
 
 /// Under the pseudo-locale every step of Import prefix shows only catalog
-/// text, besides names, paths, runners, and core's English: Details with
+/// text, besides names, paths, runners, and outside text: Details with
 /// its prompt, the review with its dependencies, the work, art that
 /// failed, and the end.
 #[test]
 fn every_step_of_import_prefix_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
+    use crate::language::{Saying, tr};
     wineo_l10n::with_language("en-x-pseudo", || {
         let root = tempfile::tempdir().unwrap();
         let (mut page, _calls) = reviewed(root.path());
+        page.fetcher = Arc::new(|_, _, _, identity, _| Fetched {
+            art: Ok(vec![Saying::said(|| {
+                tr!(
+                    "flow-artwork-none-found-for",
+                    kind = "logo",
+                    game = "imported"
+                )
+            })]),
+            ..Fetched::answer(Ok(Vec::new()), identity)
+        });
         let shown_root = root.path().display().to_string();
         let data = [
             shown_root.as_str(),
             "imported",
             "fake-wine",
             "win64",
-            "Wine",
+            // The kind of the runner, behind its name.
+            "(Wine)",
             "/games/0",
             "/prefix/0",
             "/games/1",
             "/prefix/1",
-            "No logo artwork found",
-            "SteamGridDB couldn't be reached",
+            "ystrad",
         ];
         let mut sweep = Sweep::default();
         let size = iced::Size::new(900.0, 2000.0);
@@ -1258,7 +1330,7 @@ fn every_step_of_import_prefix_is_all_from_catalogs() {
         assert_eq!(page.step, Step::Finished, "{:?}", page.error);
         look(&mut sweep, "finished", &page);
         page.step = Step::ArtFailed;
-        page.error = Some("SteamGridDB couldn't be reached".to_owned());
+        page.error = Some(crate::language::sweep::core_failure().into());
         look(&mut sweep, "art that failed", &page);
         sweep.done();
     });

@@ -28,6 +28,7 @@ use wineo_core::heroic_import::{self, Policy, RunnerSuggestion};
 use wineo_core::key_store::{Keyring, SystemKeyring};
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
+use wineo_core::text::Text as CoreText;
 
 use super::Action;
 use super::frame;
@@ -37,7 +38,7 @@ use super::import_grid::{ImportGrid, Tile};
 use super::review_card::{LABEL_WIDTH, ReviewCard};
 use super::store_posters::{self, Cover, PosterLoad};
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::runner_label::Choice;
 use crate::task;
 use crate::theme::Palette;
@@ -55,10 +56,10 @@ pub(super) struct Network {
 }
 
 impl Network {
-    fn open() -> Result<Self, String> {
+    fn open() -> Result<Self, Saying> {
         Ok(Self {
-            client: wineo_core::gog::client_from_env().map_err(|error| error.to_string())?,
-            transport: Box::new(Https::new().map_err(|error| error.to_string())?),
+            client: wineo_core::gog::client_from_env().map_err(|error| Saying::top(&error))?,
+            transport: Box::new(Https::new().map_err(|error| Saying::top_of(&error))?),
         })
     }
 }
@@ -100,7 +101,7 @@ enum Step {
 enum Standing {
     Ready(Box<Migration>),
     Already { environment: String },
-    Failed(String),
+    Failed(Saying),
 }
 
 #[derive(Debug, Clone)]
@@ -110,18 +111,18 @@ pub(crate) struct Candidate {
     standing: Standing,
     /// Which Heroic the game is read from, when another config that lists
     /// it was set aside.
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Listing {
     games: Vec<Candidate>,
     /// Heroic records that couldn't be used, as sentences.
-    issues: Vec<String>,
+    issues: Vec<Saying>,
     /// The owned games Heroic doesn't have, by what wineo has of them.
     owned: Vec<Owned>,
     /// Why the owned games aren't all listed, like being logged out.
-    owned_note: Option<String>,
+    owned_note: Option<Saying>,
 }
 
 /// An owned game, and what wineo has of it, like `import gog --list` says.
@@ -154,14 +155,14 @@ enum Entry {
 #[derive(Debug, Clone)]
 pub(crate) struct Prepared {
     source: HeroicSource,
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
     migration: Box<Migration>,
     runners: Vec<Choice>,
     runner: String,
     suggestion: Option<RunnerSuggestion>,
     missing_build: Option<(Component, Option<String>)>,
     /// Why it can't be migrated as it stands.
-    blocking: Option<String>,
+    blocking: Option<Saying>,
 }
 
 impl Prepared {
@@ -175,8 +176,8 @@ impl Prepared {
 /// What a migration did, for the finish page.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Report {
-    lines: Vec<String>,
-    warnings: Vec<String>,
+    lines: Vec<Saying>,
+    warnings: Vec<Saying>,
     environment: Option<String>,
 }
 
@@ -185,19 +186,19 @@ pub(crate) enum Event {
     Back,
     Discard,
     KeepEditing,
-    Listed(u64, Result<Listing, String>),
+    Listed(u64, Result<Listing, Saying>),
     Pick(usize),
-    Prepared(u64, Result<Box<Prepared>, String>),
+    Prepared(u64, Result<Box<Prepared>, Saying>),
     Runner(String),
     CopyRunner,
     DownloadRunner,
     DownloadBuild(Component, Option<String>),
-    PrerequisiteFinished(u64, Result<String, String>),
+    PrerequisiteFinished(u64, Result<String, Saying>),
     Migrate,
     Cancel,
     Force,
-    Progress(u64, String),
-    Finished(u64, Result<Report, String>),
+    Progress(u64, Saying),
+    Finished(u64, Result<Report, Saying>),
     BackToLibrary,
     /// Opens the install of the owned game at this index.
     Install(usize),
@@ -205,7 +206,7 @@ pub(crate) enum Event {
     /// a review that was left can't reach the next one.
     Installing(u64, Box<gog_install::Event>),
     /// A decoded poster, with the load it belongs to and the id of its tile.
-    Poster(u64, String, Result<image::Handle, String>),
+    Poster(u64, String, Result<image::Handle, Saying>),
     /// The poster worker of this load has stopped, with or without a poster
     /// for every game it was given.
     PostersEnded(u64),
@@ -222,9 +223,9 @@ pub(crate) struct Page {
     prepared: Option<Prepared>,
     report: Option<Report>,
     token: Option<Token>,
-    status: String,
-    error: Option<String>,
-    notes: Vec<String>,
+    status: Saying,
+    error: Option<Saying>,
+    notes: Vec<Saying>,
     leave_prompt: bool,
     action: Option<Action>,
     install: Option<Box<Install>>,
@@ -278,7 +279,7 @@ impl Page {
             prepared: None,
             report: None,
             token: None,
-            status: String::new(),
+            status: Saying::default(),
             error: None,
             notes: Vec::new(),
             leave_prompt: false,
@@ -492,7 +493,7 @@ impl Page {
         self.listing = None;
         self.posters.found.clear();
         self.posters.stop(&mut self.grid);
-        self.status = tr!("gog-reading");
+        self.status = Saying::said(|| tr!("gog-reading"));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -569,7 +570,8 @@ impl Page {
         let heroic = candidate.heroic.clone();
         let migration = migration.clone();
         self.error = None;
-        self.status = tr!("gog-checking", title = candidate.game.title.as_str());
+        let title = candidate.game.title.clone();
+        self.status = Saying::said(move || tr!("gog-checking", title = title.as_str()));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         task::blocking(
@@ -609,10 +611,8 @@ impl Page {
         self.token = Some(token.clone());
         self.step = Step::Working;
         self.error = None;
-        self.status = tr!(
-            "gog-migrating",
-            title = prepared.migration.game().title.as_str()
-        );
+        let title = prepared.migration.game().title.clone();
+        self.status = Saying::said(move || tr!("gog-migrating", title = title.as_str()));
         let generation = self.next_generation();
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
@@ -763,8 +763,12 @@ impl Page {
                 self.step = Step::Review;
                 match result {
                     Ok(name) => {
-                        self.notes
-                            .push(tr!("flows-prerequisite-installed", name = name.as_str()));
+                        self.notes.push({
+                            let name = name.clone();
+                            Saying::said(move || {
+                                tr!("flows-prerequisite-installed", name = name.as_str())
+                            })
+                        });
                         // A copied or first runner becomes the pick; a build
                         // leaves the runner as it was.
                         let runner = self.prepared.as_ref().and_then(|prepared| {
@@ -970,7 +974,7 @@ impl Page {
                             Some(tr!("gog-tile-migrated", name = environment.as_str())),
                             None,
                         ),
-                        Standing::Failed(reason) => (Some(reason.clone()), None),
+                        Standing::Failed(reason) => (Some(reason.whole()), None),
                     };
                     (
                         candidate.game.id.clone(),
@@ -1005,8 +1009,8 @@ impl Page {
                 Tile {
                     title,
                     poster: self.posters.get(&id),
-                    reason,
-                    note,
+                    reason: reason.map(Saying::plain),
+                    note: note.map(Saying::plain),
                     chosen: false,
                     focus_ring: self.grid.focus_ring(position),
                     // Nearly every game here isn't installed, so
@@ -1030,7 +1034,7 @@ impl Page {
         };
         let mut card = ReviewCard::new(LABEL_WIDTH, palette);
         card.heading(&prepared.migration.game().title);
-        for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_deref()) {
+        for (label, value) in review_rows(&prepared.migration, prepared.heroic.as_ref()) {
             card.shown(label, value);
         }
         if matches!(prepared.migration.target(), Target::Windows { .. }) {
@@ -1067,8 +1071,11 @@ impl Page {
                 );
                 if let Some(reason) = copy_blocked {
                     body = body.push(
-                        text(tr!("flows-heroic-copy-blocked", reason = reason.as_str()))
-                            .color(palette.warning),
+                        text(tr!(
+                            "flows-heroic-copy-blocked",
+                            reason = language::message(reason).whole()
+                        ))
+                        .color(palette.warning),
                     );
                 }
             }
@@ -1119,10 +1126,10 @@ fn windows_plan(migration: &Migration) -> Option<&heroic_import::GamePlan> {
 
 /// The review's rows, the same ones `wineo import gog` prints, except the
 /// runner, which the review picks below them.
-fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(String, String)> {
+fn review_rows(migration: &Migration, heroic: Option<&CoreText>) -> Vec<(String, String)> {
     let show = |path: &Path| path.display().to_string();
     migration
-        .review_rows(heroic.map(str::to_owned), show)
+        .review_rows(heroic.cloned(), show)
         .into_iter()
         .filter_map(|(label, value)| {
             let label = match label {
@@ -1140,21 +1147,21 @@ fn review_rows(migration: &Migration, heroic: Option<&str>) -> Vec<(String, Stri
                 ReviewLabel::Prefix => tr!("store-row-prefix"),
                 ReviewLabel::FolderState => tr!("store-row-folder-state"),
             };
-            Some((label, value))
+            Some((label, language::text(&value)))
         })
         .collect()
 }
 
-fn load_listing(paths: &Paths) -> Result<Listing, String> {
+fn load_listing(paths: &Paths) -> Result<Listing, Saying> {
     if paths.portable_root().is_some() {
-        return Err(MigrateError::Portable.to_string());
+        return Err(Saying::top(&MigrateError::Portable));
     }
-    let sources = heroic_import::sources(paths, None).map_err(|error| error.to_string())?;
+    let sources = heroic_import::sources(paths, None).map_err(|error| Saying::top(&error))?;
     let mut listing = listing_from(paths, &sources);
     let keyring = SystemKeyring::gog();
     match wineo_core::gog::client_from_env() {
         Ok(client) => add_owned(paths, &keyring, client, &mut listing),
-        Err(error) => listing.owned_note = Some(error.to_string()),
+        Err(error) => listing.owned_note = Some(Saying::top(&error)),
     }
     Ok(listing)
 }
@@ -1172,22 +1179,26 @@ pub(crate) fn add_owned(
     let mut session = match Session::open(paths, keyring, client) {
         Ok(Some(session)) => session,
         Ok(None) => {
-            listing.owned_note = Some(tr!("gog-owned-logged-out"));
+            listing.owned_note = Some(Saying::said(|| tr!("gog-owned-logged-out")));
             return;
         }
         Err(error) => {
-            listing.owned_note = Some(tr!("gog-login-unreadable", error = error.to_string()));
+            listing.owned_note = Some(
+                Saying::top(&error).framed(|error| tr!("gog-login-unreadable", error = error)),
+            );
             return;
         }
     };
     let owned = match wineo_core::gog::owned::load(&mut session, false) {
         Ok(owned) => owned,
         Err(error) => {
-            listing.owned_note = Some(tr!("store-list-owned-failed", error = error.to_string()));
+            listing.owned_note = Some(
+                Saying::top(&error).framed(|error| tr!("store-list-owned-failed", error = error)),
+            );
             return;
         }
     };
-    listing.owned_note = owned.warning;
+    listing.owned_note = owned.warning.map(Into::into);
     let in_heroic: BTreeSet<&str> = listing
         .games
         .iter()
@@ -1233,24 +1244,27 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
     let mut listing = Listing::default();
     listing
         .issues
-        .extend(found.problems.into_iter().map(|problem| match problem.id {
-            Some(id) => tr!(
-                "gog-issue-game",
-                id = id.as_str(),
-                message = problem.message.as_str()
-            ),
-            None => tr!("gog-issue-heroic", message = problem.message.as_str()),
+        .extend(found.problems.into_iter().map(|problem| {
+            let id = problem.id;
+            Saying::from(problem.message).framed(move |message| match &id {
+                Some(id) => tr!("gog-issue-game", id = id.as_str(), message = message),
+                None => tr!("gog-issue-heroic", message = message),
+            })
         }));
     // A game the configs put in different folders is never dropped quietly.
     listing
         .issues
         .extend(found.conflicts.iter().map(|conflict| {
-            tr!(
-                "gog-issue-conflict",
-                id = conflict.id.as_str(),
-                count = conflict.places.len(),
-                places = conflict.places_text(|folder| folder.display().to_string())
-            )
+            let (id, count) = (conflict.id.clone(), conflict.places.len());
+            let places = conflict.places_text(|folder| folder.display().to_string());
+            Saying::said(move || {
+                tr!(
+                    "gog-issue-conflict",
+                    id = id.as_str(),
+                    count = count,
+                    places = language::text(&places)
+                )
+            })
         }));
     for entry in found.games {
         let source = entry.source;
@@ -1259,7 +1273,7 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
             Ok(Plan::Migrate(migration)) => Standing::Ready(Box::new(migration)),
             Ok(Plan::AlreadyMigrated { environment, .. }) => Standing::Already { environment },
             Ok(Plan::NotInstalled { .. }) => continue,
-            Err(error) => Standing::Failed(format!("{error:#}")),
+            Err(error) => Standing::Failed(Saying::of(&error)),
         };
         listing.games.push(Candidate {
             source: source.clone(),
@@ -1279,11 +1293,11 @@ pub(crate) fn listing_from(paths: &Paths, sources: &[HeroicSource]) -> Listing {
 fn prepare(
     paths: &Paths,
     source: HeroicSource,
-    heroic: Option<String>,
+    heroic: Option<CoreText>,
     mut migration: Box<Migration>,
     runner: Option<String>,
-) -> Result<Prepared, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+) -> Result<Prepared, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let mut prepared = Prepared {
         source,
         heroic,
@@ -1305,7 +1319,7 @@ fn prepare(
         if !prepared.runner.is_empty()
             && let Err(error) = migration.plan_runner(paths, &global, &prepared.runner, None, None)
         {
-            prepared.blocking = Some(format!("{error:#}"));
+            prepared.blocking = Some(Saying::of(&error));
         }
     }
     // New environments get desktop entries like a Heroic import's. GOG games
@@ -1320,20 +1334,22 @@ fn prepare(
         if prepared.blocking.is_none()
             && let Some(finding) = plan.blocking().next()
         {
-            prepared.blocking = Some(finding.issue.message.clone());
+            prepared.blocking = Some(finding.issue.message.clone().into());
         }
         match plan.missing_build(paths, &global) {
             Ok(missing) => {
                 prepared.missing_build = missing.map(|missing| (missing.component, missing.version))
             }
             Err(error) => {
-                prepared.blocking.get_or_insert_with(|| error.to_string());
+                prepared.blocking.get_or_insert_with(|| Saying::top(&error));
             }
         }
     }
     if prepared.blocking.is_none() && migration.name_taken(paths) {
         let name = migration.environment().unwrap_or_default();
-        prepared.blocking = Some(wineo_core::Error::EnvironmentExists(name.to_owned()).to_string());
+        prepared.blocking = Some(Saying::top(&wineo_core::Error::EnvironmentExists(
+            name.to_owned(),
+        )));
     }
     prepared.migration = migration;
     Ok(prepared)
@@ -1346,18 +1362,18 @@ fn run(
     paths: &Paths,
     prepared: &Prepared,
     token: &Token,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
     extras: impl FnOnce(&Paths, &GlobalConfig, &str, u64, &str, &Token) -> Extras,
-) -> Result<Report, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+) -> Result<Report, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let migration = &prepared.migration;
     let title = migration.game().title.clone();
     let outcome = migrate::apply(paths, &global, &prepared.source, migration, token, |_| {})
         .map_err(|error| {
             if token.is_canceled() {
-                tr!("gog-import-canceled")
+                Saying::said(|| tr!("gog-import-canceled"))
             } else {
-                format!("{error:#}")
+                Saying::of(&error)
             }
         })?;
     let mut report = Report::default();
@@ -1366,11 +1382,17 @@ fn run(
             environment,
             folder,
         } => {
-            report.lines.push(tr!(
-                "gog-already-migrated",
-                name = environment.as_str(),
-                folder = folder.display().to_string()
-            ));
+            report.lines.push({
+                let name = environment.clone();
+                let folder = folder.display().to_string();
+                Saying::said(move || {
+                    tr!(
+                        "gog-already-migrated",
+                        name = name.as_str(),
+                        folder = folder.as_str()
+                    )
+                })
+            });
             report.environment = Some(environment);
             return Ok(report);
         }
@@ -1380,14 +1402,18 @@ fn run(
     if let Some(registered) = &migrated.registered {
         report
             .warnings
-            .extend(heroic::playtime_note(&registered.playtime));
-        report.warnings.extend(registered.warnings.iter().cloned());
+            .extend(heroic::playtime_saying(&registered.playtime));
+        report
+            .warnings
+            .extend(registered.warnings.iter().cloned().map(Into::into));
     }
     let icon = if token.is_canceled() {
-        report.warnings.push(tr!("gog-skipped-canceled"));
+        report
+            .warnings
+            .push(Saying::said(|| tr!("gog-skipped-canceled")));
         false
     } else {
-        progress(tr!("gog-adding-extras", title = title.as_str()));
+        progress(adding_extras(&title));
         match migration.game().id.parse::<u64>() {
             Ok(gog_id) => {
                 let extras = extras(paths, &global, &migrated.environment, gog_id, &title, token);
@@ -1404,45 +1430,40 @@ fn run(
             Ok(changes) => report
                 .lines
                 .extend(changes.iter().map(crate::settings::desktop_line)),
-            Err(error) => report
-                .warnings
-                .push(tr!("flows-desktop-entry-error", error = error.to_string())),
+            Err(error) => report.warnings.push(
+                Saying::top(&error).framed(|error| tr!("flows-desktop-entry-error", error = error)),
+            ),
         },
         None if icon && wineo_core::desktop::supported(paths).is_ok() => {
             if let Err(error) = wineo_core::desktop::apply(paths, &migrated.environment, false) {
-                report.warnings.push(tr!(
-                    "store-desktop-entries-failed",
-                    error = format!("{error:#}")
-                ));
+                report.warnings.push(entries_failed(Saying::top(&error)));
             }
         }
         None => {}
     }
-    report.lines.insert(
-        0,
-        tr!(
-            "gog-migrated",
-            title = title.as_str(),
-            name = migrated.environment.as_str()
-        ),
-    );
+    report.lines.insert(0, {
+        let title = title.clone();
+        let name = migrated.environment.clone();
+        Saying::said(move || tr!("gog-migrated", title = title.as_str(), name = name.as_str()))
+    });
     if matches!(migrated.state, StateChange::Reclaim { journal: true }) {
         let galaxy_install = crate::gog_library::galaxy_install(paths, &migrated.environment);
         report
             .lines
             .push(interrupted_line(galaxy_install, &migrated.environment));
     }
-    report.lines.push(heroic_note());
+    report.lines.push(Saying::said(heroic_note));
     Ok(report)
 }
 
 /// What a reclaimed folder's journal leaves to do: a Galaxy first install is
 /// finished from the install page, anything else by updating.
-fn interrupted_line(galaxy_install: bool, name: &str) -> String {
+fn interrupted_line(galaxy_install: bool, name: &str) -> Saying {
+    let name = name.to_owned();
     if galaxy_install {
-        tr!("gog-interrupted-install", name = name)
+        Saying::said(move || tr!("gog-interrupted-install", name = name.as_str()))
     } else {
-        tr!("gog-interrupted-update", name = name)
+        Saying::said(move || tr!("gog-interrupted-update", name = name.as_str()))
     }
 }
 
@@ -1454,9 +1475,30 @@ pub(crate) fn heroic_note() -> String {
 /// What importing GOG's extras said.
 #[derive(Debug, Default)]
 pub(super) struct Extras {
-    pub(super) lines: Vec<String>,
-    pub(super) notes: Vec<String>,
+    pub(super) lines: Vec<Saying>,
+    pub(super) notes: Vec<Saying>,
     icon: bool,
+}
+
+/// The status line while GOG's playtime and art are added.
+pub(super) fn adding_extras(title: &str) -> Saying {
+    let title = title.to_owned();
+    Saying::said(move || tr!("gog-adding-extras", title = title.as_str()))
+}
+
+/// Desktop entries that couldn't be written once a game was in.
+pub(super) fn entries_failed(error: Saying) -> Saying {
+    error.framed(|error| tr!("store-desktop-entries-failed", error = error))
+}
+
+impl From<extras::Report> for Extras {
+    fn from(report: extras::Report) -> Self {
+        Self {
+            lines: report.lines().into_iter().map(Into::into).collect(),
+            icon: report.art.iter().any(|filled| filled.kind == Kind::Icon),
+            notes: report.notes.into_iter().map(Into::into).collect(),
+        }
+    }
 }
 
 /// Imports GOG's playtime and art, like `import gog` does after migrating.
@@ -1477,24 +1519,26 @@ pub(super) fn import_extras(
         Ok(client) => match Session::open(paths, &keyring, client) {
             Ok(session) => session,
             Err(error) => {
-                out.notes
-                    .push(tr!("gog-skipped-playtime", error = error.to_string()));
+                out.notes.push(
+                    Saying::top(&error).framed(|error| tr!("gog-skipped-playtime", error = error)),
+                );
                 None
             }
         },
         Err(error) => {
-            out.notes
-                .push(tr!("gog-skipped-playtime", error = error.to_string()));
+            out.notes.push(
+                Saying::top(&error).framed(|error| tr!("gog-skipped-playtime", error = error)),
+            );
             None
         }
     };
     let transport = match Https::new() {
         Ok(transport) => transport,
         Err(error) => {
-            out.notes.push(tr!(
-                "gog-skipped-playtime-and-art",
-                error = format!("{error:#}")
-            ));
+            out.notes.push(
+                Saying::of(&error)
+                    .framed(|error| tr!("gog-skipped-playtime-and-art", error = error)),
+            );
             return out;
         }
     };
@@ -1505,8 +1549,9 @@ pub(super) fn import_extras(
     ) {
         Ok(key) => key.map(|key| key.value),
         Err(error) => {
-            out.notes
-                .push(tr!("store-skipped-steamgriddb", error = error.to_string()));
+            out.notes.push(
+                Saying::top(&error).framed(|error| tr!("store-skipped-steamgriddb", error = error)),
+            );
             None
         }
     };
@@ -1523,13 +1568,14 @@ pub(super) fn import_extras(
     };
     match extras::import(paths, session.as_mut(), &request, token) {
         Ok(report) => {
-            out.lines = report.lines();
-            out.notes.extend(report.notes.iter().cloned());
-            out.icon = report.art.iter().any(|filled| filled.kind == Kind::Icon);
+            let imported = Extras::from(report);
+            out.lines = imported.lines;
+            out.notes.extend(imported.notes);
+            out.icon = imported.icon;
         }
         Err(error) => out
             .notes
-            .push(tr!("gog-extras-failed", error = format!("{error:#}"))),
+            .push(Saying::of(&error).framed(|error| tr!("gog-extras-failed", error = error))),
     }
     out
 }

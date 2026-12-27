@@ -1401,7 +1401,7 @@ impl Keyring for WipeFails {
     }
 
     fn delete_all_branches(&self) -> Result<bool, key_store::KeyringError> {
-        Err(key_store::KeyringError::Failed("locked".to_owned()))
+        Err(key_store::KeyringError::Failed(Text::plain("locked")))
     }
 }
 

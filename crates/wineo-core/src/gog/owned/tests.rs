@@ -163,7 +163,7 @@ fn a_failed_page_keeps_the_last_complete_list_with_a_warning() {
     let owned = owned.unwrap();
     assert_eq!(titles(&owned), ["Alpha"]);
     assert_eq!(
-        owned.warning.as_deref(),
+        owned.warning.as_ref().map(ToString::to_string).as_deref(),
         Some(
             "Couldn't refresh owned GOG games: GOG owned games request failed: GOG answered with status 500"
         )
@@ -212,6 +212,7 @@ fn a_temporary_renewal_failure_falls_back_but_logged_out_never_does() {
         owned
             .warning
             .unwrap()
+            .to_string()
             .starts_with("Couldn't refresh owned GOG games: GOG token request failed")
     );
 
@@ -336,6 +337,7 @@ fn a_cache_that_cannot_be_written_is_a_warning() {
         owned
             .warning
             .unwrap()
+            .to_string()
             .starts_with("Couldn't save owned GOG games: ")
     );
 }
@@ -398,7 +400,7 @@ fn a_second_refusal_falls_back_to_the_cache_and_keeps_the_login() {
     let owned = owned.unwrap();
     assert_eq!(titles(&owned), ["Alpha"]);
     assert_eq!(
-        owned.warning.as_deref(),
+        owned.warning.as_ref().map(ToString::to_string).as_deref(),
         Some(
             "Couldn't refresh owned GOG games: GOG owned games request failed: GOG rejected the login"
         )

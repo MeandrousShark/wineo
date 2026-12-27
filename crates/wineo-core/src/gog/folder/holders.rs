@@ -18,9 +18,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use anyhow::{Context, Result, bail};
+use anyhow::Result;
 use rustix::fs::{FlockOperation, flock};
 use rustix::io::Errno;
+
+use crate::text::{Say, fail, text};
 
 const RECORD: &str = ".holder";
 const TEMPORARY: &str = ".tmp";
@@ -41,7 +43,7 @@ pub(super) struct Record {
 impl Record {
     /// Writes a record naming `holder` in `dir`, locked.
     pub(super) fn create(dir: &Path, holder: &str) -> Result<Self> {
-        fs::create_dir_all(dir).with_context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(dir).say(|| text!("core-files-create", path = dir))?;
         for _ in 0..ATTEMPTS {
             let nanos = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
@@ -63,8 +65,7 @@ impl Record {
                 Ok(file) => file,
                 Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
                 Err(error) => {
-                    return Err(error)
-                        .with_context(|| format!("failed to create {}", temporary.display()));
+                    return Err(error).say(|| text!("core-files-create", path = temporary));
                 }
             };
             let locked = loop {
@@ -78,7 +79,7 @@ impl Record {
                     Err(error) => {
                         let _ = fs::remove_file(&temporary);
                         return Err(io::Error::from(error))
-                            .with_context(|| format!("failed to lock {}", temporary.display()));
+                            .say(|| text!("core-files-lock", path = temporary));
                     }
                 }
             };
@@ -95,15 +96,11 @@ impl Record {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 Err(error) => {
                     let _ = fs::remove_file(&temporary);
-                    return Err(error)
-                        .with_context(|| format!("failed to write {}", path.display()));
+                    return Err(error).say(|| text!("core-files-write", path));
                 }
             }
         }
-        bail!(
-            "failed to record who holds the game folder in {}",
-            dir.display()
-        )
+        fail!("core-gog-folder-record-holder", path = dir)
     }
 }
 

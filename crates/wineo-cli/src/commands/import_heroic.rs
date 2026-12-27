@@ -2,7 +2,9 @@ use anyhow::bail;
 use std::io::{self, Write};
 use std::process::ExitCode;
 use wineo_core::config::{Arch, GlobalConfig};
-use wineo_core::heroic::{HeroicGameKind, HeroicIssue, HeroicSource};
+use wineo_core::heroic::{
+    EXTERNAL_FILES_FIELD, HeroicGameKind, HeroicIssue, HeroicOrigin, HeroicRunnerKind, HeroicSource,
+};
 use wineo_core::heroic_import::{
     self, GamePlan, Options, Playtime, Policy, Registered, apply, blocker, inspect_copyable_runner,
     listing, plan_game, write_import_log,
@@ -16,7 +18,7 @@ use super::external_runners;
 use super::import::{ReturnToSourceMenu, finish_guided};
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -303,7 +305,7 @@ fn run_with_access(
         };
         report_playtime(&registered.playtime);
         for warning in &registered.warnings {
-            eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+            eprintln!("{}", language::warning_line(warning));
         }
         let environment = &registered.environment;
         let mut prompt = (art.enabled && prompt::interactive())
@@ -353,10 +355,10 @@ fn run_with_access(
         if imported.runner.source.is_some()
             && let Err(error) = inspect_copyable_runner(&imported)
         {
-            bail!(tr!(
-                "import-heroic-runner-not-copyable",
-                error = format!("{error:#}")
-            ));
+            bail!(
+                language::error(&error)
+                    .within(|error| tr!("import-heroic-runner-not-copyable", error = error))
+            );
         }
     }
     anyhow::ensure!(
@@ -417,7 +419,11 @@ fn source_guided<I: Input, W: Write>(
     }
     let choices = numbered(sources.iter().map(|source| {
         (
-            format!("{:?}: {}", source.origin(), source.config_dir().display()),
+            format!(
+                "{}: {}",
+                origin_word(source.origin()),
+                source.config_dir().display()
+            ),
             source.clone(),
         )
     }));
@@ -437,6 +443,32 @@ fn source_guided<I: Input, W: Write>(
     }
 }
 
+fn origin_word(origin: HeroicOrigin) -> String {
+    match origin {
+        HeroicOrigin::Native => tr!("import-heroic-origin-native"),
+        HeroicOrigin::Flatpak => "Flatpak".to_owned(),
+        HeroicOrigin::Explicit => tr!("import-heroic-origin-explicit"),
+    }
+}
+
+fn game_word(kind: HeroicGameKind) -> String {
+    match kind {
+        HeroicGameKind::Windows => "Windows".to_owned(),
+        HeroicGameKind::Native => tr!("import-heroic-kind-native"),
+        HeroicGameKind::Browser => tr!("import-heroic-kind-browser"),
+        HeroicGameKind::Unknown => tr!("import-heroic-kind-unknown"),
+    }
+}
+
+fn runner_word(kind: HeroicRunnerKind) -> String {
+    match kind {
+        HeroicRunnerKind::Wine => "Wine".to_owned(),
+        HeroicRunnerKind::Proton => "Proton".to_owned(),
+        HeroicRunnerKind::System => tr!("import-heroic-kind-system"),
+        HeroicRunnerKind::Unknown => tr!("import-heroic-kind-unknown"),
+    }
+}
+
 fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::Result<()> {
     let listing = listing(paths, global, source)?;
     println!(
@@ -444,7 +476,7 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
         tr!(
             "import-heroic-source",
             path = source.config_dir().display().to_string(),
-            origin = format!("{:?}", source.origin())
+            origin = origin_word(source.origin())
         )
     );
     for issue in &listing.issues {
@@ -452,8 +484,10 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
     }
     for candidate in listing.candidates {
         println!(
-            "{}  {}  {:?}",
-            candidate.id, candidate.title, candidate.kind
+            "{}  {}  {}",
+            candidate.id,
+            candidate.title,
+            game_word(candidate.kind)
         );
         if candidate.kind == HeroicGameKind::Native {
             native::list_lines(&candidate);
@@ -474,7 +508,7 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
                 tr!(
                     "import-heroic-list-runner",
                     runner = runner.name.as_str(),
-                    kind = format!("{:?}", runner.kind)
+                    kind = runner_word(runner.kind)
                 )
             );
         }
@@ -629,7 +663,7 @@ fn guided<I: Input, W: Write>(
     let registered = apply_plan(paths, global, &source, &plan)?;
     report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let environment = &registered.environment;
     let fetched = fetch_art(
@@ -690,17 +724,13 @@ pub(super) fn report_playtime(playtime: &Playtime) {
     match playtime {
         Playtime::None | Playtime::Imported => {}
         Playtime::Unreadable(reason) => {
-            let message = tr!(
-                "import-heroic-playtime-unreadable",
-                reason = reason.to_string()
-            );
+            let message = language::message(reason)
+                .within(|reason| tr!("import-heroic-playtime-unreadable", reason = reason));
             eprintln!("{}", tr!("warning-line", message = message));
         }
         Playtime::NotRecorded(reason) => {
-            let message = tr!(
-                "import-heroic-playtime-not-recorded",
-                reason = reason.to_string()
-            );
+            let message = language::message(reason)
+                .within(|reason| tr!("import-heroic-playtime-not-recorded", reason = reason));
             eprintln!("{}", tr!("warning-line", message = message));
         }
     }
@@ -737,16 +767,28 @@ fn plan_options(paths: &Paths, args: &Args, name: Option<String>) -> anyhow::Res
     })
 }
 
+/// A setting's name is Heroic's own and stays as it is.
+fn field_label(field: &str) -> String {
+    match field {
+        EXTERNAL_FILES_FIELD => tr!("heroic-label-external-files"),
+        field => field.to_owned(),
+    }
+}
+
 fn print_issue(prefix: &str, issue: &HeroicIssue) {
-    eprintln!(
+    eprintln!("{}", issue_line(prefix, issue));
+}
+
+fn issue_line(prefix: &str, issue: &HeroicIssue) -> String {
+    format!(
         "{prefix}: {}{}",
         issue
             .field
             .as_deref()
-            .map(|field| format!("{field}: "))
+            .map(|field| format!("{}: ", field_label(field)))
             .unwrap_or_default(),
-        issue.message
-    );
+        language::message(&issue.message).whole()
+    )
 }
 
 fn print_log_path(paths: &Paths, name: &str, body: &str) {
@@ -759,7 +801,8 @@ fn print_log_path(paths: &Paths, name: &str, body: &str) {
             "{}",
             tr!(
                 "warning-line",
-                message = tr!("import-heroic-log-failed", error = format!("{error:#}"))
+                message = language::error(&error)
+                    .within(|error| tr!("import-heroic-log-failed", error = error))
             )
         ),
     }

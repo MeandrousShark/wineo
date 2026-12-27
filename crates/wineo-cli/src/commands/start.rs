@@ -1,6 +1,5 @@
 use std::process::ExitCode;
 
-use anyhow::Context;
 use wineo_core::installer::Output;
 use wineo_core::launch::{self, LaunchEvent, Overrides, StartOutcome};
 use wineo_core::paths::Paths;
@@ -9,7 +8,7 @@ use crate::cancel;
 use crate::commands::build;
 use crate::commands::run::LaunchArgs;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{Told, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -34,7 +33,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 }
 
 pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<bool> {
-    let exe = std::env::current_exe().with_context(|| tr!("start-binary-not-found"))?;
+    let exe = std::env::current_exe().told(|| tr!("start-binary-not-found"))?;
     let mut cancellation = Some(Cancellation::new()?);
     let token = cancellation.as_ref().unwrap().token.clone();
     let mut signal_error = None;

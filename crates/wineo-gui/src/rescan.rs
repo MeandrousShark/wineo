@@ -2,6 +2,7 @@
 //! and redraws the whole window, so a rescan only reaches `update` when its
 //! result differs from what the app shows.
 
+use crate::language::Saying;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -12,6 +13,7 @@ use wineo_core::environment::Observed;
 use wineo_core::library::{self as saved, Problem};
 use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
+use wineo_core::text::Message as CoreMessage;
 
 use crate::Message;
 use crate::art_page::{self, EnvironmentIdentity};
@@ -28,7 +30,7 @@ pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
 /// own last result.
 #[derive(Default)]
 struct Shown {
-    library: Option<Result<Vec<Card>, String>>,
+    library: Option<Result<Vec<Card>, Saying>>,
     /// `library.toml`'s problem, as last shown.
     problem: Option<Problem>,
     /// Its presets, as last shown.
@@ -41,14 +43,14 @@ struct Shown {
     badge: Option<TrashBadge>,
     /// The trash page's snapshot, with its "removed N ago" labels as of
     /// when it was applied.
-    trash: Option<(Result<Snapshot, String>, Vec<String>)>,
+    trash: Option<(Result<Snapshot, CoreMessage>, Vec<String>)>,
     /// The open Art page's name, its environment identity, and what it
     /// last loaded.
     art: Option<(String, EnvironmentIdentity, ArtSnapshot)>,
     revisions: Revisions,
 }
 
-type ArtSnapshot = Result<art_page::Snapshot, String>;
+type ArtSnapshot = Result<art_page::Snapshot, Saying>;
 
 /// Bumped on every write and when an explicit reload starts, so a scan read
 /// before that reload started can't replace its result.
@@ -119,7 +121,7 @@ impl Watch {
         self.shown().revisions
     }
 
-    pub(crate) fn show_library(&self, library: Result<Vec<Card>, String>) {
+    pub(crate) fn show_library(&self, library: Result<Vec<Card>, Saying>) {
         let mut shown = self.shown();
         shown.library = Some(library);
         shown.revisions.library += 1;
@@ -223,7 +225,7 @@ impl Watch {
         shown.revisions.trash += 1;
     }
 
-    pub(crate) fn show_trash(&self, snapshot: Result<Snapshot, String>, now: jiff::Timestamp) {
+    pub(crate) fn show_trash(&self, snapshot: Result<Snapshot, CoreMessage>, now: jiff::Timestamp) {
         let labels = labels(&snapshot, now);
         let mut shown = self.shown();
         shown.trash = Some((snapshot, labels));
@@ -327,7 +329,7 @@ impl Watch {
 pub(crate) struct Scan {
     /// What was shown when the read started.
     pub(crate) revisions: Revisions,
-    pub(crate) library: Option<Result<Vec<Card>, String>>,
+    pub(crate) library: Option<Result<Vec<Card>, Saying>>,
     /// `library.toml`'s problem, read with `library`.
     pub(crate) problem: Option<Option<Problem>>,
     /// Its presets, from the same read.
@@ -354,7 +356,7 @@ pub(crate) struct Art {
 pub(crate) enum Trash {
     Badge(TrashBadge),
     /// The trash page reads the whole snapshot, which also gives the badge.
-    Page(Result<Snapshot, String>),
+    Page(Result<Snapshot, CoreMessage>),
 }
 
 /// The subscription's identity. Opening or leaving the trash page or an Art
@@ -415,7 +417,7 @@ pub(crate) fn read_with(
         Some(&caches.appinfo),
     ) {
         Ok(Loaded { cards, discovery }) => (Ok(cards), Some(discovery)),
-        Err(error) => (Err(error.to_string()), None),
+        Err(error) => (Err(Saying::top_of(&error)), None),
     };
     Scan {
         revisions,
@@ -481,7 +483,7 @@ pub(crate) fn stream(rescan: &Rescan) -> impl Stream<Item = Message> + use<> {
 }
 
 // Pending markers come back in directory order.
-fn same_snapshot(a: &Result<Snapshot, String>, b: &Result<Snapshot, String>) -> bool {
+fn same_snapshot(a: &Result<Snapshot, CoreMessage>, b: &Result<Snapshot, CoreMessage>) -> bool {
     match (a, b) {
         (Ok(a), Ok(b)) => {
             let pending = |snapshot: &Snapshot| {
@@ -500,7 +502,7 @@ fn same_snapshot(a: &Result<Snapshot, String>, b: &Result<Snapshot, String>) -> 
     }
 }
 
-fn labels(snapshot: &Result<Snapshot, String>, now: jiff::Timestamp) -> Vec<String> {
+fn labels(snapshot: &Result<Snapshot, CoreMessage>, now: jiff::Timestamp) -> Vec<String> {
     snapshot.as_ref().map_or_else(
         |_| Vec::new(),
         |snapshot| {

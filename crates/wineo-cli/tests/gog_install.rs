@@ -650,6 +650,48 @@ fn an_installer_that_never_starts_offers_its_own_setup_window() {
 }
 
 #[test]
+fn an_interrupted_install_tried_in_another_folder_gives_one_direction() {
+    let (f, api) = world();
+    let mut command = f.gog_command(&api);
+    command.env("WINEO_TEST_UPDATE_PAUSE", "publish").args([
+        "import",
+        "gog",
+        "--game",
+        &rimworld_id(),
+        "--yes",
+    ]);
+    let mut pty = Pty::spawn(command);
+    pty.expect("Publishing");
+    let status = Command::new("kill")
+        .args(["-INT", &pty.id().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    pty.finish();
+    // As if it had stopped before the config was written.
+    fs::remove_file(f.paths().environment_config("rimworld")).unwrap();
+
+    let folder = fs::canonicalize(games(&f).join("RimWorld")).unwrap();
+    let elsewhere = games(&f).join("Elsewhere");
+    let install = |dir: &Path| {
+        let dir = dir.to_str().unwrap();
+        import(&f, &api, &["--game", &rimworld_id(), "--dir", dir, "--yes"])
+    };
+    let out = install(&elsewhere);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        stderr(&out),
+        format!(
+            "error: rimworld's install in {} didn't finish. Install it again there to finish it.\n",
+            folder.display()
+        )
+    );
+    // Which is a direction that works.
+    assert_success(&install(&folder));
+    assert!(state(&f, &folder).journal.is_none());
+}
+
+#[test]
 fn declining_the_setup_window_leaves_the_install_to_finish() {
     let (f, api) = world();
     disco(&api, "1", &fails_once(&f, 3));

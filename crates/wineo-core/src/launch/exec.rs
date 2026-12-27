@@ -9,19 +9,19 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
 use rustix::process::Signal;
 
 use crate::cancel::Token;
 use crate::config::GlobalConfig;
 use crate::environment::Environment;
-use crate::error::Error;
+use crate::error::{Error, Work, warning_line};
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::Paths;
 use crate::process::{Ended, Escalation, Step};
 use crate::runner::Runner;
 use crate::runtime::{Runtime, exit_code};
 use crate::supervisor::{Notice, Settle, Supervisor, Watched};
+use crate::text::{Message, Say, Text, text};
 
 use super::{ExecResolution, Host, Launch, LaunchEvent, ensure_prefix, reconcile, runner_locked};
 
@@ -33,13 +33,17 @@ const NOTE_AFTER: Duration = Duration::from_millis(250);
 /// How long kills keep being retried before a stopped exec gives up waiting,
 /// as for installers.
 const GIVE_UP: Duration = Duration::from_secs(10);
-const UNCONFIRMED: &str = "the program's processes could not be confirmed stopped";
+fn unconfirmed() -> Text {
+    text!("core-launch-exec-unconfirmed")
+}
 
 #[derive(Debug)]
 pub enum ExecEvent {
     Launch(LaunchEvent),
     Started,
     OutputLine(String),
+    /// A line of wineo's own, shown among the program's output.
+    Notice(Message),
     Stopping,
     Killing,
     /// Other programs may still be running in the prefix after this exit.
@@ -118,7 +122,13 @@ pub fn exec(
     };
     Environment::ensure_exists(paths, name)?;
     Runtime::new(paths, name).check_resolved(name)?;
-    let folders = super::orchestration::protect_as(paths, &environment, &launch, token, "exec")?;
+    let folders = super::orchestration::protect_as(
+        paths,
+        &environment,
+        &launch,
+        token,
+        crate::error::Work::Exec,
+    )?;
     reconcile(paths, &global, &environment, &launch, |event| {
         events(ExecEvent::Launch(event));
     })?;
@@ -151,7 +161,7 @@ fn run_settled(
     token: &Token,
     events: &mut impl FnMut(ExecEvent),
 ) -> anyhow::Result<ExitStatus> {
-    let log = tempfile::tempfile().context("failed to create exec output log")?;
+    let log = tempfile::tempfile().say(|| text!("core-launch-exec-log"))?;
     let mut lines = Lines::new(log.try_clone()?);
     let child = launch
         .command()
@@ -160,7 +170,7 @@ fn run_settled(
         .stderr(Stdio::from(log.try_clone()?))
         .process_group(0)
         .spawn()
-        .with_context(|| format!("failed to start {}", launch.host.launcher()))?;
+        .say(|| text!("core-process-start", program = launch.host.launcher()))?;
     crate::process::quiet_core_dumps(&child);
     events(ExecEvent::Started);
     let mut failed = None;
@@ -179,11 +189,9 @@ fn run_settled(
             }
             Settling::Stopping => events(ExecEvent::Stopping),
             Settling::Killing => events(ExecEvent::Killing),
-            // Shown with the program's output, the way the CLI prints one.
-            Settling::Warning(err) => events(ExecEvent::OutputLine(format!(
-                "warning: {}",
-                crate::error::chain(&err)
-            ))),
+            Settling::Warning(err) => {
+                events(ExecEvent::Notice(warning_line(&Message::of_error(&err))))
+            }
             Settling::Exited | Settling::StillWaiting => {}
         },
     );
@@ -231,7 +239,7 @@ impl Settled {
     pub fn finish(self) -> anyhow::Result<ExitStatus> {
         self.settled?;
         self.status
-            .ok_or_else(|| Error::Unsettled("the program's exit status was lost".to_owned()).into())
+            .ok_or_else(|| Error::Unsettled(text!("core-launch-exec-status-lost").into()).into())
     }
 }
 
@@ -292,7 +300,7 @@ pub fn watch_settled(
         },
         Err(_) => Settled {
             status: None,
-            settled: Err(Error::Unsettled("the exec watch failed".to_owned())),
+            settled: Err(Error::Unsettled(text!("core-launch-exec-watch").into())),
         },
     }
 }
@@ -393,18 +401,15 @@ impl Bottle<'_> {
     fn cancel(&self, host: &Host, events: &mut impl FnMut(ExecEvent)) -> bool {
         let mut guard = self.guard.borrow_mut();
         match cancel_in_bottle(self.paths, self.name, host, &mut guard) {
-            Ok(Some(BottleCancel::WrapperOnly)) => events(ExecEvent::OutputLine(
-                crate::crossover::text::exec_left_open(self.program, self.name),
+            Ok(Some(BottleCancel::WrapperOnly)) => events(ExecEvent::Notice(
+                crate::crossover::text::exec_left_open(self.program, self.name).into(),
             )),
-            Ok(Some(BottleCancel::Shared)) => events(ExecEvent::OutputLine(
-                crate::crossover::text::exec_left_open_shared(self.program),
+            Ok(Some(BottleCancel::Shared)) => events(ExecEvent::Notice(
+                crate::crossover::text::exec_left_open_shared(self.program).into(),
             )),
             Ok(Some(BottleCancel::Unconfirmed)) => return false,
             Ok(Some(BottleCancel::Ended) | None) => {}
-            Err(err) => events(ExecEvent::OutputLine(format!(
-                "warning: {}",
-                crate::error::chain(&err)
-            ))),
+            Err(err) => events(ExecEvent::Notice(warning_line(&Message::of_error(&err)))),
         }
         true
     }
@@ -428,7 +433,7 @@ fn wait_for_bottle(
             events(ExecEvent::Stopping);
             if !bottle.cancel(host, events) {
                 return Err(
-                    Error::Unsettled(crate::crossover::text::EXEC_STOP_FAILED.to_owned()).into(),
+                    Error::Unsettled(crate::crossover::text::exec_stop_failed().into()).into(),
                 );
             }
             Ok(())
@@ -439,7 +444,7 @@ fn wait_for_bottle(
 
 fn check_cancel(token: &Token) -> anyhow::Result<()> {
     if token.is_canceled() {
-        return Err(Error::Canceled("exec").into());
+        return Err(Error::Canceled(Work::Exec).into());
     }
     Ok(())
 }
@@ -453,7 +458,7 @@ fn run(
 ) -> anyhow::Result<ExitStatus> {
     // Descendants can inherit output past the immediate child's exit. A file
     // avoids waiting for pipe EOF or breaking their output when we return.
-    let log = tempfile::tempfile().context("failed to create exec output log")?;
+    let log = tempfile::tempfile().say(|| text!("core-launch-exec-log"))?;
     let mut lines = Lines::new(log.try_clone()?);
     let mut child = launch
         .command()
@@ -462,7 +467,7 @@ fn run(
         .stderr(Stdio::from(log.try_clone()?))
         .process_group(0)
         .spawn()
-        .with_context(|| format!("failed to start {}", launch.host.launcher()))?;
+        .say(|| text!("core-process-start", program = launch.host.launcher()))?;
     crate::process::quiet_core_dumps(&child);
     events(ExecEvent::Started);
     let mut escalation = Escalation::new(Duration::from_secs(stop_timeout.into()), None);
@@ -492,14 +497,10 @@ fn run(
     );
     // The third value: the stop gave up, so it already killed the group
     // until none was left or its bound ran out.
-    let failed = match stopped {
+    let failed = match stopped.say(|| text!("core-launch-exec-stop")) {
         Ok(Ok(ended)) => Ok(ended),
         Ok(Err((err, ended))) => Err((anyhow::Error::from(err), ended == Ended::Stopped, true)),
-        Err(err) => Err((
-            anyhow::Error::from(err).context("failed to stop exec process group"),
-            false,
-            false,
-        )),
+        Err(err) => Err((err, false, false)),
     };
     let ended = match failed {
         Ok(ended) => ended,
@@ -509,19 +510,20 @@ fn run(
             } else {
                 crate::process::kill_and_reap(&mut child)
             };
-            return Err(if settled && reaped {
-                err
+            let failed = Err(err);
+            return if settled && reaped {
+                failed
             } else {
-                err.context(UNCONFIRMED)
-            });
+                failed.say(unconfirmed)
+            };
         }
     };
-    let status = child.wait().context("failed to wait for exec")?;
+    let status = child.wait().say(|| text!("core-launch-exec-wait"))?;
     if ended == Ended::Unconfirmed {
-        return Err(Error::Unsettled(UNCONFIRMED.to_owned()).into());
+        return Err(Error::Unsettled(unconfirmed().into()).into());
     }
     if !bottle_stopped {
-        return Err(Error::Unsettled(crate::crossover::text::EXEC_STOP_FAILED.to_owned()).into());
+        return Err(Error::Unsettled(crate::crossover::text::exec_stop_failed().into()).into());
     }
     // Read only what is present now; handed-off programs can keep writing,
     // and must not extend the lifetime of this worker.

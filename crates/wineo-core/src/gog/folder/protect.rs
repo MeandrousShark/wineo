@@ -6,10 +6,11 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 
 use super::{FolderError, FolderLock, FolderState, InUseGuard, InUseLock, find, key, read_file};
 use crate::paths::Paths;
+use crate::text::{Message, fail, text};
 
 /// How many times a launch looks for its folders again when one appeared
 /// while it was locking, before giving up.
@@ -149,7 +150,7 @@ pub fn protect(
             let lock = FolderLock::shared(paths, folder, cancel)?;
             lock.read().map_err(|error| FolderError::UnreadableFolder {
                 folder: folder.clone(),
-                detail: format!("{error:#}"),
+                detail: Message::of(&error),
             })?
         };
         found.check(folder, state)?;
@@ -246,7 +247,7 @@ fn lock_touched<'a>(
             return Ok((again, guards));
         }
     }
-    bail!("{name}'s GOG folders changed while locking; retry")
+    fail!("core-gog-folder-changed", name)
 }
 
 #[cfg(test)]
@@ -292,7 +293,7 @@ pub fn folder_holding(paths: &Paths, path: &Path) -> Result<Option<FolderState>>
     let resolved = resolve(path);
     for folder in resolved.ancestors() {
         let file = super::state_path(paths, folder);
-        let unreadable = |detail: String| FolderError::UnreadableFolder {
+        let unreadable = |detail: Message| FolderError::UnreadableFolder {
             folder: folder.to_owned(),
             detail,
         };
@@ -300,19 +301,24 @@ pub fn folder_holding(paths: &Paths, path: &Path) -> Result<Option<FolderState>>
             Ok(_) => {}
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return Err(
-                    unreadable(format!("failed to inspect {}: {error}", file.display())).into(),
-                );
+                return Err(unreadable(Message::of_error(&crate::Error::Io {
+                    context: text!("core-files-inspect", path = &file),
+                    source: error,
+                }))
+                .into());
             }
         }
-        match read_file(&file).map_err(|error| unreadable(format!("{error:#}")))? {
+        match read_file(&file).map_err(|error| unreadable(Message::of(&error)))? {
             None => continue,
             Some(state) if state.folder != folder => {
-                return Err(unreadable(format!(
-                    "{} names {}",
-                    file.display(),
-                    state.folder.display()
-                ))
+                return Err(unreadable(
+                    text!(
+                        "core-gog-folder-state-names",
+                        path = file,
+                        folder = state.folder
+                    )
+                    .into(),
+                )
                 .into());
             }
             Some(state) => return Ok(Some(state)),

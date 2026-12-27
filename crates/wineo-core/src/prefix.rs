@@ -9,14 +9,15 @@ use rustix::process::Signal;
 
 use crate::cancel::Token;
 use crate::config::Arch;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::installer::Output;
 use crate::paths::{self, Paths};
 use crate::process::{Ended, Escalation};
 use crate::runner::{Family, Runner};
+use crate::text::text;
 
 const CHILD_POLL: Duration = Duration::from_millis(25);
-const UNCONFIRMED: &str = "the prefix processes could not be confirmed stopped";
+
 const CANCEL_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Debug)]
@@ -57,11 +58,39 @@ impl Layout {
         }
     }
 
-    pub fn describe(self) -> &'static str {
+    /// What `core-error-prefix-layout` picks its words by.
+    pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Wine => "Wine prefix",
-            Self::Proton => "Proton prefix",
-            Self::Bottle => "CrossOver bottle",
+            Self::Wine => "wine",
+            Self::Proton => "proton",
+            Self::Bottle => "bottle",
+        }
+    }
+}
+
+/// What a runner needs instead of the layout a folder has.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Needed {
+    Wine,
+    Proton,
+    Bottle,
+    /// Wine's or Proton's, for a runner known only by its name.
+    Either,
+    /// Wine's where Proton's was found: "needs a Wine one".
+    WineOne,
+    /// Proton's where Wine's was found.
+    ProtonOne,
+}
+
+impl Needed {
+    pub(crate) fn key(self) -> &'static str {
+        match self {
+            Self::Wine => "wine",
+            Self::Proton => "proton",
+            Self::Bottle => "bottle",
+            Self::Either => "either",
+            Self::WineOne => "wine-one",
+            Self::ProtonOne => "proton-one",
         }
     }
 }
@@ -105,14 +134,14 @@ pub fn check_layout(runner: &Runner, dir: &Path) -> Result<()> {
 pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
     let crossover = crate::crossover::names_crossover(runner);
     let (found, needed) = match layout(dir) {
-        Some(Layout::Bottle) if !crossover => (Layout::Bottle, "Wine or Proton prefix"),
-        Some(found) if crossover && found != Layout::Bottle => (found, Layout::Bottle.describe()),
+        Some(Layout::Bottle) if !crossover => (Layout::Bottle, Needed::Either),
+        Some(found) if crossover && found != Layout::Bottle => (found, Needed::Bottle),
         _ => return Ok(()),
     };
     Err(Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.to_owned(),
-        found: found.describe(),
+        found,
         needed,
     })
 }
@@ -121,14 +150,16 @@ pub fn check_layout_named(runner: &str, dir: &Path) -> Result<()> {
 /// and naming both in full when a bottle is one of them.
 pub(crate) fn layout_error(dir: &Path, runner: &Runner, found: Layout, needed: Layout) -> Error {
     let needed = match (found, needed) {
-        (Layout::Bottle, _) | (_, Layout::Bottle) => needed.describe(),
-        (_, Layout::Wine) => "Wine one",
-        (_, Layout::Proton) => "Proton one",
+        (_, Layout::Bottle) => Needed::Bottle,
+        (Layout::Bottle, Layout::Wine) => Needed::Wine,
+        (Layout::Bottle, Layout::Proton) => Needed::Proton,
+        (_, Layout::Wine) => Needed::WineOne,
+        (_, Layout::Proton) => Needed::ProtonOne,
     };
     Error::PrefixLayout {
         path: dir.to_owned(),
         runner: runner.name().to_owned(),
-        found: found.describe(),
+        found,
         needed,
     }
 }
@@ -168,9 +199,9 @@ pub fn wine_prefix_in(dir: &Path) -> Option<PathBuf> {
 /// Reads the arch wine records in the registry header, e.g. `#arch=win64`.
 pub fn detect_arch(dir: &Path) -> Result<Option<Arch>> {
     let path = dir.join("system.reg");
-    let file = File::open(&path).context(|| format!("failed to read {}", path.display()))?;
+    let file = File::open(&path).context(|| text!("core-files-read", path))?;
     for line in BufReader::new(file).lines().take(10) {
-        let line = line.context(|| format!("failed to read {}", path.display()))?;
+        let line = line.context(|| text!("core-files-read", path))?;
         if let Some(arch) = line.strip_prefix("#arch=") {
             return Ok(arch.trim().parse().ok());
         }
@@ -254,7 +285,9 @@ pub fn build_plan(
         Err(err) if err.kind() == io::ErrorKind::NotADirectory => {
             return Err(Error::NotAPrefix(dir.to_owned()));
         }
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| text!("core-files-read", path = dir));
+        }
     }
     Ok(BuildPlan::Build)
 }
@@ -272,17 +305,16 @@ pub fn prepare_dir(dir: &Path) -> Result<bool> {
         },
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             if let Some(parent) = dir.parent() {
-                fs::create_dir_all(parent)
-                    .context(|| format!("failed to create {}", parent.display()))?;
+                fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             }
             match fs::create_dir(dir) {
                 Ok(()) => Ok(true),
                 // Created by someone else in the meantime, so never ours to clean up.
                 Err(err) if err.kind() == io::ErrorKind::AlreadyExists => prepare_dir(dir),
-                Err(err) => Err(err).context(|| format!("failed to create {}", dir.display())),
+                Err(err) => Err(err).context(|| text!("core-files-create", path = dir)),
             }
         }
-        Err(err) => Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => Err(err).context(|| text!("core-files-read", path = dir)),
     }
 }
 
@@ -301,7 +333,7 @@ pub fn create(
     mut events: impl FnMut(PrefixEvent),
 ) -> Result<()> {
     if token.is_canceled() {
-        return Err(Error::Canceled("prefix creation"));
+        return Err(Error::Canceled(Work::PrefixCreation));
     }
     let error_log = match output {
         Output::Inherit => log,
@@ -310,7 +342,7 @@ pub fn create(
     let mut started = false;
     let result = (|| {
         if let Output::Inherit = output {
-            File::create(log).context(|| format!("failed to create {}", log.display()))?;
+            File::create(log).context(|| text!("core-files-create", path = log))?;
         }
         // umu creates the prefix when it is handed an empty program, and waits for
         // it. Proton prefixes are always win64, so WINEARCH means nothing there.
@@ -332,14 +364,12 @@ pub fn create(
         command.stdin(Stdio::null()).process_group(0);
         if let Output::Log(path) = output {
             if let Some(parent) = path.parent() {
-                fs::create_dir_all(parent)
-                    .context(|| format!("failed to create {}", parent.display()))?;
+                fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
             }
-            let file =
-                File::create(path).context(|| format!("failed to create {}", path.display()))?;
+            let file = File::create(path).context(|| text!("core-files-create", path))?;
             let stderr = file
                 .try_clone()
-                .context(|| format!("failed to open {}", path.display()))?;
+                .context(|| text!("core-files-open", path))?;
             command.stdout(file).stderr(stderr);
         }
         events(PrefixEvent::Started {
@@ -347,9 +377,9 @@ pub fn create(
         });
         started = true;
         let child = command.spawn().context(|| {
-            format!(
-                "failed to run {}",
-                if runner.is_crossover() {
+            text!(
+                "core-process-run",
+                program = if runner.is_crossover() {
                     "cxbottle"
                 } else {
                     "wineboot"
@@ -359,7 +389,7 @@ pub fn create(
         crate::process::quiet_core_dumps(&child);
         let status = wait_for_child(child, token, || Ok(()))?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
         // Success is cxbottle's exit status. Its template writes the
         // settings checked here, and already ignores menus.
@@ -398,7 +428,7 @@ pub fn create(
         // Wine only writes the registry files once wineserver shuts down.
         runner.wait_idle_cancellable(dir, token)?;
         if token.is_canceled() {
-            return Err(Error::Canceled("prefix creation"));
+            return Err(Error::Canceled(Work::PrefixCreation));
         }
 
         if menu_builder_disabled && is_prefix(&runner.wine_prefix(dir)) {
@@ -438,7 +468,7 @@ pub(crate) fn wait_for_child(
             }
             on_cancel()
         })
-        .context(|| "failed to stop the prefix process group".to_owned());
+        .context(|| text!("core-prefix-stop"));
     // The third value: the stop gave up, so it already killed the group
     // until none was left or its bound ran out.
     let failed = match stopped {
@@ -457,26 +487,26 @@ pub(crate) fn wait_for_child(
             return Err(crate::process::failed_stop(
                 err,
                 settled && reaped,
-                UNCONFIRMED,
+                |error| text!("core-prefix-unconfirmed-after", error),
             ));
         }
     };
     let group = child.id();
     let status = child
         .wait()
-        .context(|| "failed to wait for wineboot".to_owned())?;
+        .context(|| text!("core-process-wait", program = "wineboot"))?;
     match ended {
         Ended::Exited => Ok(status),
-        Ended::Stopped => Err(Error::Canceled("prefix creation")),
+        Ended::Stopped => Err(Error::Canceled(Work::PrefixCreation)),
         // Without `/proc`, wait for the group number itself to go, which needs
         // none, as this always did.
         Ended::Unconfirmed => loop {
             match crate::process::group_exists(group) {
-                Some(false) => return Err(Error::Canceled("prefix creation")),
+                Some(false) => return Err(Error::Canceled(Work::PrefixCreation)),
                 Some(true) => token.wait_timeout(CHILD_POLL),
                 None => {
                     return Err(Error::Unsettled(
-                        "the canceled prefix process group could not be inspected".to_owned(),
+                        text!("core-prefix-canceled-unknown").into(),
                     ));
                 }
             }
@@ -504,7 +534,7 @@ pub fn disable_menu_builder(
             .create(true)
             .append(true)
             .open(log)
-            .context(|| format!("failed to open {}", log.display()))?;
+            .context(|| text!("core-files-open", path = log))?;
     }
     let mut command = runner.command(dir, &[])?;
     command.args([
@@ -522,22 +552,21 @@ pub fn disable_menu_builder(
     command.stdin(Stdio::null()).process_group(0);
     if let Output::Log(path) = output {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .context(|| format!("failed to create {}", parent.display()))?;
+            fs::create_dir_all(parent).context(|| text!("core-files-create", path = parent))?;
         }
         let file = OpenOptions::new()
             .create(true)
             .append(true)
             .open(path)
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| text!("core-files-open", path))?;
         let stderr = file
             .try_clone()
-            .context(|| format!("failed to open {}", path.display()))?;
+            .context(|| text!("core-files-open", path))?;
         command.stdout(file).stderr(stderr);
     }
     let child = command
         .spawn()
-        .context(|| "failed to run wine reg add".to_owned())?;
+        .context(|| text!("core-process-run", program = "wine reg add"))?;
     crate::process::quiet_core_dumps(&child);
     let status = wait_for_child(child, token, || runner.kill(dir, None).map(|_| ()))?;
     if status.success() {

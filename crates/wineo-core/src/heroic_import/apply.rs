@@ -4,11 +4,10 @@
 //! frontend fetches art between them: the desktop entry is written last so it
 //! gets the art's icon from the start.
 
+use std::fmt;
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
-
-use anyhow::Context;
 
 use crate::art::{self, Kind};
 use crate::cancel::Token;
@@ -20,15 +19,31 @@ use crate::import::{self, ImportProgress};
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::stats;
+use crate::text::{Message, Say, Text, text};
 
 use super::{GamePlan, NativePlan};
 
 /// Why an apply was refused before it wrote anything.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum ApplyError {
-    #[error("Heroic settings changed while they were being reviewed; inspect the game again")]
     SourceChanged,
 }
+
+impl ApplyError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::SourceChanged => text!("core-heroic-plan-changed"),
+        }
+    }
+}
+
+impl fmt::Display for ApplyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for ApplyError {}
 
 /// What became of the playtime Heroic tracked for the game. Never fails an
 /// import: a game worth playing is worth importing even if its history can't be.
@@ -38,9 +53,9 @@ pub enum Playtime {
     None,
     Imported,
     /// Heroic's playtime couldn't be read. Holds why.
-    Unreadable(String),
+    Unreadable(Message),
     /// The environment's play log couldn't be written. Holds why.
-    NotRecorded(String),
+    NotRecorded(Message),
 }
 
 /// An environment that's registered, with its desktop entries still to write.
@@ -50,7 +65,7 @@ pub struct Registered {
     /// The new environment's identity, for its art step to carry.
     pub identity: Option<EnvironmentIdentity>,
     pub playtime: Playtime,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     runner: Option<Runner>,
     destination: Option<PathBuf>,
 }
@@ -160,7 +175,7 @@ pub fn store_poster(
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => {
             return Err(crate::error::Error::Io {
-                context: format!("failed to read {}", poster.display()),
+                context: text!("core-files-read", path = poster),
                 source: error,
             });
         }
@@ -217,11 +232,11 @@ pub(super) fn import_playtime(
             };
             match stats::set_imported(paths, name, imported) {
                 Ok(()) => Playtime::Imported,
-                Err(error) => Playtime::NotRecorded(format!("{:#}", anyhow::Error::from(error))),
+                Err(error) => Playtime::NotRecorded(Message::of(&error.into())),
             }
         }
         Ok(None) => Playtime::None,
-        Err(error) => Playtime::Unreadable(format!("{:#}", anyhow::Error::from(error))),
+        Err(error) => Playtime::Unreadable(Message::of(&error.into())),
     }
 }
 
@@ -230,14 +245,13 @@ pub(super) fn import_playtime(
 pub fn write_import_log(paths: &Paths, name: &str, body: &str) -> anyhow::Result<PathBuf> {
     let path = paths.import_log(name);
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .with_context(|| format!("failed to create {}", parent.display()))?;
+        std::fs::create_dir_all(parent).say(|| text!("core-files-create", path = parent))?;
     }
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&path)
-        .with_context(|| format!("failed to open {}", path.display()))?;
+        .say(|| text!("core-files-open", path))?;
     writeln!(file, "=== {} ===", jiff::Timestamp::now())?;
     write!(file, "{body}")?;
     if !body.ends_with('\n') {

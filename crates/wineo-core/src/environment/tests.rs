@@ -670,7 +670,7 @@ fn canceling_prefix_creation_from_another_thread_removes_partial_state() {
 
     let error = worker.join().unwrap().unwrap_err();
     assert!(
-        matches!(error, Error::Canceled("prefix creation")),
+        matches!(error, Error::Canceled(crate::error::Work::PrefixCreation)),
         "{error}"
     );
     assert!(!prefix.exists());
@@ -752,7 +752,7 @@ fn canceling_into_an_existing_empty_dir_empties_it_and_keeps_it() {
 
     let error = worker.join().unwrap().unwrap_err();
     assert!(
-        matches!(error, Error::Canceled("prefix creation")),
+        matches!(error, Error::Canceled(crate::error::Work::PrefixCreation)),
         "{error}"
     );
     assert!(prefix.is_dir());

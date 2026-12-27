@@ -17,6 +17,7 @@ use crate::launch::{self, WINDOWS_EXTENSIONS};
 use crate::name;
 use crate::operation::{Locks, Operation};
 use crate::paths::{self, Paths};
+use crate::text::{Message, Text, fail, list, text};
 use crate::winpath;
 
 mod scan;
@@ -53,7 +54,7 @@ pub enum EntryState {
     /// Some environment's `[emulation] rom` is this ROM.
     AlreadyImported(String),
     /// Why it can't be imported.
-    Unusable(String),
+    Unusable(Message),
 }
 
 /// One game in a listing.
@@ -93,11 +94,11 @@ pub struct Listing {
 pub fn check_custom_command(paths: &Paths, exe: &str, path_var: &OsStr) -> anyhow::Result<()> {
     let exe = exe.trim();
     if exe.is_empty() {
-        anyhow::bail!("The emulator's command is empty.");
+        fail!("core-roms-command-empty");
     }
     let lower = exe.to_ascii_lowercase();
     if winpath::is_windows_path(exe) || WINDOWS_EXTENSIONS.iter().any(|ext| lower.ends_with(ext)) {
-        anyhow::bail!("`{exe}` is a Windows program, not a native one.");
+        fail!("core-roms-command-windows", command = exe);
     }
     launch::resolve_native_exe(paths, exe, exe, path_var)?;
     Ok(())
@@ -111,7 +112,7 @@ pub fn custom_system(raw: &str) -> anyhow::Result<Option<String>> {
     }
     let id = name::from_title(raw);
     if id.is_empty() {
-        anyhow::bail!("Invalid system: {raw}.");
+        fail!("core-roms-system-invalid", system = raw);
     }
     Ok(Some(id))
 }
@@ -128,7 +129,7 @@ fn custom_extensions(extensions: &[String]) -> anyhow::Result<Vec<String>> {
         .filter(|extension| !extension.is_empty())
         .collect();
     if cleaned.is_empty() {
-        anyhow::bail!("Give at least one file type for the emulator's games.");
+        fail!("core-roms-types-empty");
     }
     Ok(cleaned)
 }
@@ -232,9 +233,14 @@ impl Rules {
     }
 }
 
+fn unreadable(path: &Path, error: &std::io::Error) -> Text {
+    let error = Message::top_error(error);
+    text!("core-roms-unreadable", path, error)
+}
+
 fn check_portable(paths: &Paths) -> anyhow::Result<()> {
     if paths.portable_root().is_some() {
-        anyhow::bail!("Emulated games can't be imported into a portable folder.");
+        fail!("core-roms-portable");
     }
     Ok(())
 }
@@ -348,8 +354,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
     check_portable(paths)?;
     let rules = Rules::new(scan)?;
     let root = absolute(paths, path)?;
-    let metadata = std::fs::metadata(&root)
-        .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+    let metadata = std::fs::metadata(&root).map_err(|error| unreadable(&root, &error))?;
     let mut found: Vec<(PathBuf, bool)> = Vec::new();
     let mut skipped = Vec::new();
     if metadata.is_dir() {
@@ -359,8 +364,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         {
             found.push((root, true));
         } else {
-            std::fs::read_dir(&root)
-                .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+            std::fs::read_dir(&root).map_err(|error| unreadable(&root, &error))?;
             let scanned = scan::scan(&root, &rules.scan_rules());
             skipped = scanned.skipped;
             found.extend(scanned.games.into_iter().map(|game| {
@@ -372,16 +376,14 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         found.push((root, false));
     } else {
         match scan {
-            Scan::BuiltIn(emulator) => anyhow::bail!(
-                "`{}` isn't a file {} plays.",
-                root.display(),
-                emulator.name()
-            ),
+            Scan::BuiltIn(emulator) => {
+                fail!("core-roms-not-played", path = root, name = emulator.name())
+            }
             Scan::RetroArch(core) => {
-                anyhow::bail!("`{}` isn't a file {} plays.", root.display(), core.name())
+                fail!("core-roms-not-played", path = root, name = core.name())
             }
             Scan::Custom { .. } => {
-                anyhow::bail!("`{}` isn't one of the file types given.", root.display())
+                fail!("core-roms-other-type", path = root)
             }
         }
     }
@@ -390,7 +392,7 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
         .into_iter()
         .map(|(rom, folder_game)| {
             let state = if rom.to_str().is_none() {
-                EntryState::Unusable(format!("{} isn't valid UTF-8.", rom.display()))
+                EntryState::Unusable(text!("core-roms-not-utf8", path = rom).into())
             } else if let Some(name) = imported.get(&rom) {
                 EntryState::AlreadyImported(name.clone())
             } else {
@@ -427,11 +429,9 @@ pub fn listing(paths: &Paths, scan: &Scan, path: &Path) -> anyhow::Result<Listin
 pub fn matching_cores(paths: &Paths, cores: &[Core], path: &Path) -> anyhow::Result<Vec<Core>> {
     check_portable(paths)?;
     let root = absolute(paths, path)?;
-    let metadata = std::fs::metadata(&root)
-        .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+    let metadata = std::fs::metadata(&root).map_err(|error| unreadable(&root, &error))?;
     let files = if metadata.is_dir() {
-        std::fs::read_dir(&root)
-            .map_err(|error| anyhow::anyhow!("Can't read {}: {error}.", root.display()))?;
+        std::fs::read_dir(&root).map_err(|error| unreadable(&root, &error))?;
         scan::all_files(&root)
     } else {
         vec![root]
@@ -556,7 +556,7 @@ pub struct Failure {
     pub title: String,
     /// The name it was given, when planning got that far.
     pub name: Option<String>,
-    pub reason: String,
+    pub reason: Message,
 }
 
 /// A game some environment already has.
@@ -637,7 +637,7 @@ pub fn plan_batch(
                 rom: entry.rom,
                 title: entry.title,
                 name: Some(name),
-                reason: format!("{error:#}"),
+                reason: Message::of(&error),
             }),
         }
     }
@@ -660,7 +660,10 @@ fn ambiguous_system(
     };
     let Some(chosen) = chosen else {
         if needed {
-            anyhow::bail!("Some games could be {}; choose one.", systems.join(" or "));
+            fail!(
+                "core-roms-system-needed",
+                systems = list(systems, text!("core-list-or"))
+            );
         }
         return Ok(None);
     };
@@ -679,14 +682,16 @@ pub fn check_system(emulating: &Emulating, chosen: &str) -> anyhow::Result<()> {
         let name = match emulating {
             Emulating::BuiltIn { emulator, .. } => emulator.name(),
             Emulating::RetroArch { .. } => Emulator::RetroArch.name(),
-            Emulating::Custom { .. } => "A custom emulator",
+            Emulating::Custom { .. } => fail!("core-roms-no-system-custom"),
         };
         if systems.is_empty() {
-            anyhow::bail!("{name} has no system to choose.");
+            fail!("core-roms-no-system", name);
         }
-        anyhow::bail!(
-            "`{chosen}` isn't a system {name} plays: {}.",
-            systems.join(", ")
+        fail!(
+            "core-roms-system-other",
+            system = chosen,
+            name,
+            systems = list(systems, text!("core-list-comma"))
         );
     }
     Ok(())
@@ -723,7 +728,7 @@ pub struct Applied {
     pub environment: Environment,
     /// The new environment's identity, for its art step to carry.
     pub identity: Option<EnvironmentIdentity>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 #[derive(Debug)]
@@ -787,16 +792,13 @@ pub fn apply(paths: &Paths, plan: &Plan, cancel: &Token) -> anyhow::Result<Apply
 fn retroarch_quit_file<'a>(
     paths: &Paths,
     mut plans: impl Iterator<Item = &'a Plan>,
-) -> Option<String> {
+) -> Option<Message> {
     if !plans.any(|plan| plan.emulator == Emulator::RetroArch.id()) {
         return None;
     }
     match GlobalConfig::load(paths) {
         Ok(global) => emulator::refresh_quit_file(paths, global.retroarch.quit_with_game()),
-        Err(error) => Some(format!(
-            "Can't write RetroArch's quit file: {}.",
-            crate::error::chain(&error)
-        )),
+        Err(error) => Some(emulator::quit_file_warning(&error)),
     }
 }
 
@@ -852,7 +854,7 @@ pub struct BatchReport {
     pub total: usize,
     pub already: Vec<String>,
     pub failures: Vec<Failure>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     pub canceled: bool,
 }
 
@@ -912,7 +914,7 @@ pub fn apply_batch(
                 rom: plan.rom,
                 title: plan.title,
                 name: Some(plan.name),
-                reason: format!("{error:#}"),
+                reason: Message::of(&error),
             }),
         }
     }

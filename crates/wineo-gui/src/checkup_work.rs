@@ -1,6 +1,5 @@
 use std::sync::Arc;
 
-use anyhow::Context;
 use std::time::Duration;
 
 use iced::Task;
@@ -17,7 +16,7 @@ use wineo_core::winetricks::{EnsureOutput, WinetricksEvent};
 
 use crate::Message;
 use crate::checkup::{Event, Outcome, Scope};
-use crate::language::tr;
+use crate::language::{Saying, Told, tr};
 use crate::task;
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(250);
@@ -27,7 +26,7 @@ pub(crate) fn check(scope: Scope, generation: u64, paths: Paths) -> Task<Message
     task::blocking(
         move || {
             let result = check_report(&paths, &scope);
-            result.map_err(|error| paths.contract_text(&format!("{error:#}")))
+            result.map_err(|error| Saying::top(&error).contracted(&paths))
         },
         move |result| Message::Checkup(Event::Checked(event_scope, generation, result)),
     )
@@ -48,7 +47,7 @@ pub(crate) fn apply(generation: u64, paths: Paths, fixes: Vec<Fix>, token: Token
                 apply_one(&paths, fix, token, generation, &sender)
             });
             for (_, message) in &mut outcome.failed {
-                *message = paths.contract_text(message);
+                *message = message.clone().contracted(&paths);
             }
             outcome
         },
@@ -80,11 +79,11 @@ pub(crate) fn apply_confirmed(generation: u64, paths: Paths, fix: Fix) -> Task<M
                     outcome
                 }
                 Err(error) => Outcome {
-                    failed: vec![(fix, paths.contract_text(&format!("{error:#}")))],
+                    failed: vec![(fix, Saying::of(&error).contracted(&paths))],
                     ..Outcome::default()
                 },
             };
-            Ok::<_, String>(outcome)
+            Ok::<_, Saying>(outcome)
         },
         move |result| Message::Checkup(Event::Finished(generation, result)),
     )
@@ -128,7 +127,7 @@ pub(crate) fn run_fixes(
                 outcome.skipped = unique.len() - index - 1;
                 break;
             }
-            Err(error) => outcome.failed.push((fix.clone(), format!("{error:#}"))),
+            Err(error) => outcome.failed.push((fix.clone(), Saying::of(&error))),
         }
     }
 
@@ -143,8 +142,8 @@ impl Outcome {
     fn add_notes(&mut self, notes: Vec<Note>) {
         for note in notes {
             match note {
-                Note::Warning(warning) => self.warnings.push(warning),
-                note @ Note::LibraryRepaired(_) => self.notes.push(note.to_string()),
+                Note::Warning(warning) => self.warnings.push(warning.into()),
+                note @ Note::LibraryRepaired(_) => self.notes.push(note.message().into()),
             }
         }
     }
@@ -163,7 +162,10 @@ fn apply_one(
     generation: u64,
     sender: &UnboundedSender<Event>,
 ) -> anyhow::Result<Vec<Note>> {
-    let _ = sender.unbounded_send(Event::Progress(generation, crate::checkup::fix_label(fix)));
+    let _ = sender.unbounded_send(Event::Progress(generation, {
+        let fix = fix.clone();
+        Saying::said(move || crate::checkup::fix_label(&fix))
+    }));
     let install_log = match fix {
         Fix::InstallWinetricks { environment } => {
             Some(Runtime::new(paths, environment).install_log_path())
@@ -173,8 +175,10 @@ fn apply_one(
     let output = match install_log.as_deref() {
         Some(path) => {
             if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)
-                    .with_context(|| format!("failed to create {}", parent.display()))?;
+                std::fs::create_dir_all(parent).told(|| {
+                    let path = parent.display().to_string();
+                    Saying::said(move || tr!("checkup-folder-not-created", path = path.as_str()))
+                })?;
             }
             EnsureOutput::Log(path)
         }
@@ -231,6 +235,19 @@ fn forward_winetricks(
     }
 }
 
+/// Which release is on its way, and how it gets checked.
+fn downloading_line(tag: String, verification: Saying) -> Saying {
+    Saying::made(move || {
+        verification.worded().inside(|verification| {
+            tr!(
+                "checkup-downloading",
+                tag = tag.as_str(),
+                verification = verification
+            )
+        })
+    })
+}
+
 fn download_build(
     paths: &Paths,
     component: Component,
@@ -253,11 +270,7 @@ fn download_build(
     }?;
     let _ = sender.unbounded_send(Event::Progress(
         generation,
-        tr!(
-            "checkup-downloading",
-            tag = release.tag.as_str(),
-            verification = release.verification()
-        ),
+        downloading_line(release.tag.clone(), release.verification().into()),
     ));
 
     crate::download_progress::install(
@@ -275,9 +288,27 @@ fn download_build(
 }
 
 #[cfg(test)]
+mod english_text;
+#[cfg(test)]
 mod tests {
     use super::*;
     use wineo_core::download::Progress;
+    use wineo_core::text::Text;
+
+    /// Core's half and the app's are in one language when it's drawn.
+    #[test]
+    fn a_downloads_first_line_is_worded_when_its_shown() {
+        const CATALOG: &str = "core-download-unknown-provider = CHECKED";
+        let checked = Saying::from("x".parse::<Provider>().unwrap_err());
+        let line = downloading_line("v2.7".to_owned(), checked);
+        assert_eq!(
+            line.whole(),
+            "Downloading v2.7 (unknown download provider `x`)"
+        );
+        let text = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || line.whole());
+        assert!(text.contains("CHECKED"), "{text}");
+        assert!(!text.contains("Downloading"), "{text}");
+    }
 
     #[test]
     fn winetricks_only_forwards_status_events_and_log_start() {
@@ -289,7 +320,7 @@ mod tests {
         for event in [
             WinetricksEvent::OutputLine("log line".into()),
             WinetricksEvent::Done(std::process::ExitStatus::from_raw(0)),
-            WinetricksEvent::Warning("warning".into()),
+            WinetricksEvent::Warning(wineo_core::text::Text::plain("warning").into()),
         ] {
             forward_winetricks(&sender, 7, Some("game"), &done, event);
         }
@@ -344,7 +375,7 @@ mod tests {
         assert_eq!(outcome.applied, [fix("first"), fix("third")]);
         assert_eq!(
             outcome.failed,
-            [(fix("second"), "second failed".to_owned())]
+            [(fix("second"), Text::plain("second failed").into())]
         );
         assert!(!outcome.canceled);
         assert_eq!(outcome.skipped, 0);
@@ -362,7 +393,7 @@ mod tests {
             attempted.push(environment.clone());
             if environment == "current" {
                 token.cancel();
-                anyhow::bail!(CoreError::Canceled("download"));
+                anyhow::bail!(CoreError::Canceled(wineo_core::error::Work::Download));
             }
             Ok(Vec::new())
         });
@@ -377,7 +408,9 @@ mod tests {
     #[test]
     fn warnings_from_applied_fixes_are_retained() {
         let outcome = run_fixes(&[fix("first")], &Token::new(), |_, _| {
-            Ok(vec![Note::Warning("left something behind".to_owned())])
+            Ok(vec![Note::Warning(
+                Text::plain("left something behind").into(),
+            )])
         });
 
         assert_eq!(outcome.warnings, ["left something behind"]);

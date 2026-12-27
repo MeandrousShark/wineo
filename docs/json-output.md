@@ -125,12 +125,20 @@ An [emulated game](native.md#emulated-games), a native environment with an
 "emulation": {
   "emulator": "dolphin",
   "system": "gamecube",
-  "rom": "~/Games/roms/gamecube/Metroid Prime (USA).rvz"
+  "rom": "~/Games/roms/gamecube/Metroid Prime (USA).rvz",
+  "resolution": 4,
+  "renderer": null,
+  "aspect_ratio": null,
+  "vsync": true,
+  "options": { "Graphics.Settings.wideScreenHack": "True" }
 }
 ```
 
 `system` is `null` when the table has none, and `rom` is the path as the
-config holds it. Other environments leave `emulation` out.
+config holds it. The rest are [the game's own
+settings](emulators.md#settings-for-one-game) as the config holds them, even ones
+the emulator would ignore: `null` for each that isn't set, and an empty `options`
+when there are none. Other environments leave `emulation` out.
 
 A [Steam game](steam.md) has `"kind": "proxied"` and more fields:
 `launcher` (`steam`), `app_id`, `install`, one of `installed`, `updating`,
@@ -568,7 +576,7 @@ The codes are stable:
 | `environment_config` | `environment_config_invalid`, `title_invalid`, `unavailable_on_macos` |
 | `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused`, `env_managed` |
 | `target` | `exe_missing`, `cwd_missing`, `gamemode_missing`, `gamescope_missing`, `mangohud_missing`, `wayland_unsupported` |
-| `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing` |
+| `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing`, `emulated_setting_ignored` |
 | `environment` | `target_ambiguous` |
 | `runtime` | `lost_run`, `installer_unresolved`, `snapshot_restore_interrupted`, `state_dir_stray`, `stats_stray` |
 | `desktop` | `desktop_entry_stray`, `desktop_outdated`, `desktop_portable` |

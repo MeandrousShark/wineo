@@ -64,7 +64,7 @@ fn cleanup_in_steps<'scope>(
     steps: std::sync::mpsc::Sender<&'static str>,
 ) -> (
     std::sync::mpsc::Sender<()>,
-    std::thread::ScopedJoinHandle<'scope, Vec<String>>,
+    std::thread::ScopedJoinHandle<'scope, Vec<Message>>,
 ) {
     let (go, wait) = std::sync::mpsc::channel::<()>();
     let handle = scope.spawn(move || {
@@ -1844,7 +1844,7 @@ fn galaxy_games_are_refused_by_the_installer_only_plan() {
     let fx = Fixture::new();
     for (track, said) in [(
         Track::Galaxy,
-        "rimworld is on the Galaxy track, which galaxy::plan_update updates.",
+        "rimworld is on the Galaxy track. Update it with `wineo update rimworld`.",
     )] {
         windows(&fx, track);
         let before = fx.state();
@@ -1885,7 +1885,7 @@ fn a_repair_journal_is_refused_by_the_installer_only_plan() {
     let error = fx.plan_with(true, Options::default()).unwrap_err();
     assert_eq!(
         error.to_string(),
-        "rimworld has an unfinished GOG repair, which galaxy::plan_update finishes."
+        "rimworld has an unfinished GOG repair. Finish it with `wineo update rimworld`."
     );
     assert_eq!(fx.state(), state);
 }
@@ -2275,6 +2275,7 @@ fn cleanup_keeps_packages_while_a_state_cant_be_read() {
     assert_eq!(cached(&fx, RIMWORLD), 1);
     assert!(
         warnings[0]
+            .to_string()
             .starts_with("Kept the downloaded GOG packages in case another game needs them: "),
         "{warnings:?}"
     );
@@ -2333,7 +2334,10 @@ fn a_dlc_is_labeled_by_gog_s_title_before_the_folder_s_name() {
         pending.products()[1].name.as_deref(),
         Some("RimWorld - Royalty Edition")
     );
-    assert_eq!(pending.dlc_label(ROYALTY), format!("Royalty ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("Royalty ({ROYALTY})")
+    );
 }
 
 #[test]
@@ -2345,15 +2349,22 @@ fn a_recovery_labels_a_dlc_by_the_folder_s_name_or_its_id() {
     let pending = fx.pending(false, Options::default());
     assert!(pending.is_recovery());
     assert_eq!(pending.products()[1].title, None);
-    assert_eq!(pending.dlc_label(ROYALTY), format!("DLC ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("DLC ({ROYALTY})")
+    );
 
     write_info(&fx, RIMWORLD, "RimWorld");
     write_info(&fx, ROYALTY, "RimWorld - Royalty");
     let pending = fx.pending(false, Options::default());
-    assert_eq!(pending.dlc_label(ROYALTY), format!("Royalty ({ROYALTY})"));
+    assert_eq!(
+        pending.dlc_label(ROYALTY).to_string(),
+        format!("Royalty ({ROYALTY})")
+    );
 }
 
 mod dlc;
+mod english_text;
 pub(in crate::gog::update) mod install;
 mod real;
 mod windows;

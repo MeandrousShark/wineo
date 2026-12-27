@@ -497,7 +497,9 @@ fn a_broken_library_does_not_stop_a_migration_and_its_warning_is_returned() {
     let registered = fx.migrated(&migration).registered.unwrap();
     assert_eq!(registered.warnings.len(), 1, "{:?}", registered.warnings);
     assert!(
-        registered.warnings[0].starts_with("Can't update library.toml: it can't be read: "),
+        registered.warnings[0]
+            .to_string()
+            .starts_with("Can't update library.toml: it can't be read: "),
         "{:?}",
         registered.warnings
     );
@@ -1514,6 +1516,11 @@ fn a_changed_migration_says_what_changed() {
     );
 }
 
+fn dlc_labels(migration: &Migration) -> Vec<String> {
+    let labels = migration.dlc_labels();
+    labels.iter().map(ToString::to_string).collect()
+}
+
 #[test]
 fn a_migration_labels_dlc_by_the_names_the_folder_records() {
     let mut fx = Fixture::new();
@@ -1531,7 +1538,7 @@ fn a_migration_labels_dlc_by_the_names_the_folder_records() {
         .unwrap();
     }
     assert_eq!(
-        fx.migration(RIMWORLD).dlc_labels(),
+        dlc_labels(&fx.migration(RIMWORLD)),
         [
             "Royalty (1233017772)",
             "Ideology (1827857764)",
@@ -1545,7 +1552,7 @@ fn a_migration_without_info_files_labels_dlc_by_id() {
     let mut fx = Fixture::new();
     fx.rimworld();
     assert_eq!(
-        fx.migration(RIMWORLD).dlc_labels(),
+        dlc_labels(&fx.migration(RIMWORLD)),
         ["DLC (1233017772)", "DLC (1827857764)", "DLC (1865538500)"]
     );
 }
@@ -1572,4 +1579,35 @@ fn a_heroic_migration_keeps_heroics_runner_and_not_the_gaming_template() {
     assert_eq!(config.wine().unwrap().dxvk, None);
     // Heroic's own setting, not the template's or the machine's.
     assert_eq!(config.gamemode, Some(true));
+}
+
+mod english_text;
+
+#[test]
+fn arguments_that_cant_be_split_say_why_in_words() {
+    let mut fx = Fixture::new();
+    let disco = fx.disco();
+    let info = disco.join(format!("goggame-{DISCO}.info"));
+    let text = fs::read_to_string(&info).unwrap();
+    let mut root: Value = serde_json::from_str(&text).unwrap();
+    for task in root["playTasks"].as_array_mut().unwrap() {
+        task["arguments"] = "\"open".into();
+    }
+    fs::write(&info, root.to_string()).unwrap();
+    let error = migrate_error(fx.plan(DISCO));
+    assert!(
+        error.to_string().contains(
+            "its arguments can't be read (launcher arguments end inside a quoted string)"
+        ),
+        "{error}"
+    );
+    assert_eq!(
+        crate::text::said_in(
+            "core-gog-migrate-bad-task = { $detail }
+core-gog-migrate-task-arguments = ARGS ({ $error })
+core-heroic-args-quote = NO END QUOTE",
+            crate::text::Message::of_error(&error)
+        ),
+        "ARGS (NO END QUOTE)"
+    );
 }

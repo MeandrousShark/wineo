@@ -62,7 +62,7 @@ fn steamgriddb_key_work_does_not_block_unrelated_saves() {
             page.generation,
             sequence,
             input_session,
-            Err("SteamGridDB rejected the key".to_owned()),
+            Err("SteamGridDB rejected the key".to_owned().into()),
         ),
     );
 
@@ -102,7 +102,7 @@ fn steamgriddb_key_save_and_remove_results_stay_outside_the_save_bar() {
                     override_note: false,
                 },
                 warning: None,
-                result: Some("Saved the SteamGridDB key to the keyring".to_owned()),
+                result: Some("Saved the SteamGridDB key to the keyring".into()),
             }),
         ),
     );
@@ -140,7 +140,7 @@ fn steamgriddb_key_save_and_remove_results_stay_outside_the_save_bar() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the SteamGridDB key".to_owned(),
+                result: "Removed the SteamGridDB key".into(),
             }),
         ),
     );
@@ -246,7 +246,9 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
             page.generation,
             sequence,
             session,
-            Err("Couldn't check the key: Steam rejected the Web API key".to_owned()),
+            Err("Couldn't check the key: Steam rejected the Web API key"
+                .to_owned()
+                .into()),
         ),
     );
     assert!(page.steam_key.busy.is_none());
@@ -276,7 +278,7 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
                     override_note: false,
                 },
                 warning: None,
-                result: Some("Saved the Steam Web API key to the keyring".to_owned()),
+                result: Some("Saved the Steam Web API key to the keyring".into()),
             }),
         ),
     );
@@ -318,7 +320,7 @@ fn steam_key_row_saves_checks_and_removes_without_showing_the_key() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the Steam Web API key".to_owned(),
+                result: "Removed the Steam Web API key".into(),
             }),
         ),
     );
@@ -351,7 +353,7 @@ fn steam_key_results_for_a_closed_page_are_dropped() {
                     source: None,
                     override_note: false,
                 },
-                result: "Removed the Steam Web API key".to_owned(),
+                result: "Removed the Steam Web API key".into(),
             }),
         ),
     );
@@ -996,6 +998,15 @@ fn every_global_tab_ends_with_the_version_wineo_reports() {
     assert!(!page_texts(&page(&paths), &paths).contains(&line));
 }
 
+/// Some dropdown's list opening, and closing with a click elsewhere.
+fn menu_opened() -> Event {
+    Event::Menu(MenuEvent::Open(Menu::new("a-dropdown", Vec::new(), None)))
+}
+
+fn menu_closed() -> Event {
+    Event::Menu(MenuEvent::Dismiss)
+}
+
 fn setup() -> (tempfile::TempDir, Paths) {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().to_owned();
@@ -1066,8 +1077,8 @@ fn apply(page: &Page, paths: &Paths) -> wineo_core::settings::Applied {
 fn saved(page: &mut Page, paths: &Paths, lines: &[&str], failed: Option<&str>) {
     page.saving = true;
     let report = Report {
-        lines: lines.iter().map(|line| (*line).to_owned()).collect(),
-        failed: failed.map(str::to_owned),
+        lines: lines.iter().map(|line| (*line).into()).collect(),
+        failed: failed.map(str::to_owned).map(Into::into),
         checkup: false,
         created: Vec::new(),
     };
@@ -1423,13 +1434,13 @@ fn a_reload_closes_the_menu_state() {
     let (_root, paths) = setup();
     write(&paths, GAME);
     let mut page = page(&paths);
-    let _ = page.update(&paths, Event::MenuOpened);
+    let _ = page.update(&paths, menu_opened());
     write(&paths, &GAME.replace("gamemode = false", "gamemode = true"));
     check(&mut page, &paths);
-    assert!(!page.menu_open);
-    let _ = page.update(&paths, Event::MenuOpened);
+    assert!(!page.any_menu_open());
+    let _ = page.update(&paths, menu_opened());
     land(&mut page, &paths);
-    assert!(!page.menu_open);
+    assert!(!page.any_menu_open());
 }
 
 #[test]
@@ -1529,7 +1540,7 @@ fn a_kind_mismatch_at_save_gets_the_gui_wording() {
     };
     assert_eq!(
         load::save(&paths, "game", &edits),
-        Err(load::kind_mismatch())
+        Err(load::kind_mismatch().into())
     );
 }
 
@@ -2357,7 +2368,7 @@ fn open_global_app(paths: &Paths) -> App {
     app
 }
 
-fn steam_saved(ok: bool) -> Result<steam_key::Saved, String> {
+fn steam_saved(ok: bool) -> Result<steam_key::Saved, Saying> {
     if ok {
         Ok(steam_key::Saved {
             status: steam_key::Status {
@@ -2365,10 +2376,12 @@ fn steam_saved(ok: bool) -> Result<steam_key::Saved, String> {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the Steam Web API key to the keyring".to_owned()),
+            result: Some("Saved the Steam Web API key to the keyring".into()),
         })
     } else {
-        Err("Couldn't check the key: Steam rejected the Web API key".to_owned())
+        Err("Couldn't check the key: Steam rejected the Web API key"
+            .to_owned()
+            .into())
     }
 }
 
@@ -2475,7 +2488,7 @@ fn gog_logout_result_lands_after_leaving_and_returning() {
         None,
         Ok(gog::LoggedOut {
             status: gog::Status::LoggedOut,
-            result: "Removed the GOG login.".to_owned(),
+            result: "Removed the GOG login.".into(),
         }),
     ))));
     assert!(!app.gog_work.pending());
@@ -2619,7 +2632,7 @@ fn key_save_result_lands_after_leaving_and_returning_to_global_settings() {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the SteamGridDB key to the keyring".to_owned()),
+            result: Some("Saved the SteamGridDB key to the keyring".into()),
         }),
     )));
     assert!(app.steamgriddb_late_result.is_some());
@@ -2674,7 +2687,7 @@ fn failed_key_save_result_returns_with_an_empty_input_and_error() {
         generation,
         sequence,
         input_session,
-        Err("SteamGridDB rejected the key".to_owned()),
+        Err("SteamGridDB rejected the key".to_owned().into()),
     )));
     let _ = app.update(Message::Section(Section::Settings));
 
@@ -2728,7 +2741,7 @@ fn completed_save_drops_an_older_status_result() {
                 override_note: false,
             },
             warning: None,
-            result: Some("Saved the SteamGridDB key".to_owned()),
+            result: Some("Saved the SteamGridDB key".into()),
         }),
     )));
 
@@ -2835,7 +2848,7 @@ fn old_key_operation_results_leave_a_new_input_session_untouched() {
                         source: None,
                         override_note: false,
                     },
-                    result: "Old remove completed".to_owned(),
+                    result: "Old remove completed".into(),
                 }),
             )
         } else {
@@ -2849,7 +2862,7 @@ fn old_key_operation_results_leave_a_new_input_session_untouched() {
                         override_note: false,
                     },
                     warning: None,
-                    result: Some("Old save completed".to_owned()),
+                    result: Some("Old save completed".into()),
                 }),
             )
         };
@@ -3020,10 +3033,10 @@ fn escape_with_a_menu_open_stays_on_the_page() {
     write(&paths, GAME);
     let mut app = open_app(&paths);
     let escape = Key::Named(Named::Escape);
-    let _ = app.update(Message::Settings(Event::MenuOpened));
+    let _ = app.update(Message::Settings(menu_opened()));
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     assert!(app.settings.is_some());
-    let _ = app.update(Message::Settings(Event::MenuClosed));
+    let _ = app.update(Message::Settings(menu_closed()));
     let _ = app.settings_key(&escape, Modifiers::empty(), false);
     assert!(app.settings.is_none());
 }
@@ -3203,13 +3216,13 @@ fn sidebar_cannot_leave_settings_during_a_save_or_open_menu() {
     write(&paths, GAME);
     for global in [false, true] {
         let mut app = sidebar_app(&paths, global);
-        let _ = app.update(Message::Settings(Event::MenuOpened));
+        let _ = app.update(Message::Settings(menu_opened()));
         let _ = app.update(sidebar_request(Section::Trash, true));
         let _ = app.update(Message::Section(Section::Trash));
         assert!(app.settings.is_some());
         assert_eq!(app.section, Section::Library);
         assert_eq!(app.pending_section, None);
-        let _ = app.update(Message::Settings(Event::MenuClosed));
+        let _ = app.update(Message::Settings(menu_closed()));
         app.settings.as_mut().unwrap().saving = true;
         let _ = app.update(sidebar_request(Section::Checkup, true));
         let _ = app.update(Message::Section(Section::Checkup));
@@ -3318,7 +3331,7 @@ fn settings_row_waits_for_a_save_or_open_menu() {
     let (_root, paths) = setup();
     write(&paths, GAME);
     let mut app = sidebar_app(&paths, false);
-    let _ = app.update(Message::Settings(Event::MenuOpened));
+    let _ = app.update(Message::Settings(menu_opened()));
     let _ = app.update(sidebar_request(Section::Settings, true));
     let _ = app.update(Message::Section(Section::Settings));
     assert!(!app.global_settings_open());
@@ -3899,9 +3912,14 @@ fn a_portable_page_refuses_desktop_entries() {
 #[test]
 fn a_save_that_fell_back_to_default_settings_says_so() {
     let applied = settings::Applied {
-        warnings: vec!["using default settings: invalid config /c.toml:\nbad".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain(
+                "using default settings: invalid config /c.toml:\nbad".to_owned(),
+            )
+            .into(),
+        ],
         desktop: vec![wineo_core::desktop::Change::Warning(
-            "again\nlater".to_owned(),
+            wineo_core::text::Text::plain("again\nlater".to_owned()).into(),
         )],
         ..Default::default()
     };
@@ -3913,6 +3931,56 @@ fn a_save_that_fell_back_to_default_settings_says_so() {
             "Warning: again later"
         ]
     );
+}
+
+/// What a save says it did, one of each line.
+#[test]
+fn a_saves_report_is_worded_when_its_drawn() {
+    use wineo_core::components::Component;
+    use wineo_core::desktop::Change as Desktop;
+    use wineo_core::install::Change;
+    use wineo_core::settings::Applied;
+    let applied = Applied {
+        warnings: vec![crate::language::sweep::core_failure()],
+        components: vec![
+            Change::Installed {
+                component: Component::Dxvk,
+                build: "2.7".into(),
+            },
+            Change::Replaced {
+                component: Component::Vkd3d,
+                from: "2.1".into(),
+                to: "2.2".into(),
+            },
+            Change::Removed {
+                component: Component::Dxvk,
+                build: "2.7".into(),
+            },
+        ],
+        desktop: vec![
+            Desktop::Wrote {
+                target: "pellix".into(),
+                icon: true,
+            },
+            Desktop::Updated {
+                target: "pellix".into(),
+            },
+            Desktop::Skipped {
+                target: "pellix".into(),
+                reason: crate::language::sweep::core_failure(),
+            },
+        ],
+        changed_runner: Some("qorvel".into()),
+        running: true,
+        ..Applied::default()
+    };
+    let lines = load::report("hades", applied).lines;
+    assert_eq!(lines.len(), 9);
+    for line in lines {
+        let english = line.whole();
+        let data = ["ystrad", "pellix", "qorvel", "hades"];
+        crate::language::redraw_tests::redrawn(&line, &english, &data);
+    }
 }
 
 mod cmd_keys;
@@ -4011,3 +4079,15 @@ fn the_settings_pick_list_labels_are_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[path = "tests/choice.rs"]
+mod choice;
+
+#[path = "tests/switch.rs"]
+mod switch;
+
+#[path = "tests/buttons.rs"]
+mod buttons;
+
+#[path = "tests/emulator.rs"]
+mod emulator;

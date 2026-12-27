@@ -45,7 +45,7 @@ fn report_fixes_deduplicates_shared_downloads_in_problem_order() {
             Some(cleanup.clone()),
         ]
         .into_iter()
-        .map(|fix| Problem::new(Code::BuildMissing, None, "problem".to_owned(), fix))
+        .map(|fix| Problem::new(Code::BuildMissing, None, Text::plain("problem"), fix))
         .collect(),
         ..Report::default()
     };
@@ -433,6 +433,7 @@ fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     assert!(
         problem
             .message
+            .to_string()
             .starts_with(&format!("invalid config {}/config.toml: ", tilde_config())),
         "{}",
         problem.message
@@ -440,14 +441,19 @@ fn a_broken_global_config_is_an_error_and_the_rest_is_still_checked() {
     assert_eq!(problem.environment, None);
     assert_eq!(problem.level, Level::Error);
     assert!(
-        problem.message.contains("stop_timeuot"),
+        problem.message.to_string().contains("stop_timeuot"),
         "{}",
         problem.message
     );
 
     f.global("schema_version = 99\n");
     let problem = f.only(Code::GlobalConfigInvalid);
-    assert!(problem.message.contains("unsupported schema_version 99"));
+    assert!(
+        problem
+            .message
+            .to_string()
+            .contains("unsupported schema_version 99")
+    );
 }
 
 #[test]
@@ -469,10 +475,20 @@ fn templates_are_parsed_and_their_picks_resolved() {
     );
     assert_eq!(report.errors(), 2);
     assert_eq!(report.warnings(), 2);
-    assert!(report.problems[1].message.starts_with("template gone: "));
+    assert!(
+        report.problems[1]
+            .message
+            .to_string()
+            .starts_with("template gone: ")
+    );
     assert_eq!(report.problems[1].template.as_deref(), Some("gone"));
     assert_eq!(report.problems[3].template.as_deref(), Some("typo"));
-    assert!(report.problems[2].message.starts_with("template nodxvk: "));
+    assert!(
+        report.problems[2]
+            .message
+            .to_string()
+            .starts_with("template nodxvk: ")
+    );
     // The shipped template isn't the user's to fix.
     assert_eq!(report.templates, ["broken", "gone", "nodxvk", "typo"]);
 }
@@ -485,7 +501,7 @@ fn a_config_that_fails_to_parse_skips_its_other_checks() {
     let problem = f.only(Code::EnvironmentConfigInvalid);
     assert_eq!(f.codes(), [Code::EnvironmentConfigInvalid]);
     assert_eq!(problem.environment.as_deref(), Some("game"));
-    assert!(problem.message.contains("prefx"));
+    assert!(problem.message.to_string().contains("prefx"));
 }
 
 #[test]
@@ -497,7 +513,16 @@ fn an_interrupted_restore_is_an_error_and_skips_the_rest() {
     fs::write(&marker, "").unwrap();
     assert_eq!(f.codes(), [Code::SnapshotRestoreInterrupted]);
     let problem = f.only(Code::SnapshotRestoreInterrupted);
-    assert!(problem.message.contains("wineo snapshot recover game"));
+    assert!(
+        problem
+            .message
+            .to_string()
+            .contains("wineo snapshot recover game")
+    );
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`. Invalid recovery marker: EOF while parsing a value at line 1 column 0"
+    );
     assert_eq!(problem.fix, None);
 }
 
@@ -523,12 +548,16 @@ fn a_well_formed_restore_marker_offers_only_explicit_recovery() {
     });
     fs::write(&marker, serde_json::to_vec(&contents).unwrap()).unwrap();
     let problem = f.only(Code::SnapshotRestoreInterrupted);
+    assert_eq!(
+        problem.message,
+        "a snapshot restore was interrupted. Recover it with `wineo snapshot recover game`"
+    );
     let wanted = Fix::RecoverSnapshot {
         environment: "game".to_owned(),
     };
     assert_eq!(problem.fix, Some(wanted.clone()));
     assert_eq!(
-        wanted.label(),
+        wanted.label().to_string(),
         "Roll back game's interrupted snapshot restore"
     );
     assert!(!wanted.is_batch_safe());
@@ -553,7 +582,12 @@ fn a_runner_that_does_not_resolve_is_an_error_with_a_hint() {
     assert_eq!(problem.level, Level::Error);
     assert_eq!(problem.area, Area::Wine);
     assert_eq!(problem.fix, None);
-    assert!(problem.message.contains("wineo runners download"));
+    assert!(
+        problem
+            .message
+            .to_string()
+            .contains("wineo runners download")
+    );
     // The prefix is still there to check `C:\` paths against.
     assert_eq!(f.codes(), [Code::RunnerMissing]);
 }
@@ -573,8 +607,8 @@ fn a_crossover_runner_has_no_download_hint() {
             ),
         );
         let message = f.only(Code::RunnerMissing).message;
-        assert!(message.contains(runner), "{message}");
-        assert!(!message.contains("download"), "{message}");
+        assert!(message.to_string().contains(runner), "{message}");
+        assert!(!message.to_string().contains("download"), "{message}");
     }
 }
 
@@ -601,7 +635,10 @@ fn a_build_that_does_not_resolve_offers_a_download() {
             version: Some("vkd3d-proton-2.14".to_owned()),
         })
     );
-    assert_eq!(fix(&report.problems[0]).label(), "Download the latest DXVK");
+    assert_eq!(
+        fix(&report.problems[0]).label().to_string(),
+        "Download the latest DXVK"
+    );
 }
 
 #[test]
@@ -666,8 +703,13 @@ fn a_prefix_start_would_refuse_is_an_error() {
             Code::PrefixRefused
         ]
     );
-    assert!(report.problems[0].message.contains("wineo setup empty"));
-    assert!(report.problems[2].message.contains("Proton"));
+    assert!(
+        report.problems[0]
+            .message
+            .to_string()
+            .contains("wineo setup empty")
+    );
+    assert!(report.problems[2].message.to_string().contains("Proton"));
 }
 
 #[test]
@@ -686,7 +728,7 @@ fn missing_exes_and_working_dirs_are_errors() {
     let messages: Vec<(Code, &str)> = report
         .problems
         .iter()
-        .map(|problem| (problem.code, problem.message.as_str()))
+        .map(|problem| (problem.code, problem.message.english()))
         .collect();
     assert_eq!(
         messages,
@@ -736,22 +778,31 @@ fn launch_checks_report_missing_wrappers_and_unsupported_wayland() {
     ] {
         if runner::find_on_path(program).is_none() {
             let problem = has(code).unwrap();
-            assert!(problem.message.contains(program));
+            assert!(problem.message.to_string().contains(program));
             assert_eq!(problem.area, Area::Target);
             assert_eq!(problem.level, Level::Error);
         }
     }
     let problem = has(Code::WaylandUnsupported).unwrap();
-    assert!(problem.message.contains("fake doesn't support it"));
+    assert!(
+        problem
+            .message
+            .to_string()
+            .contains("fake doesn't support it")
+    );
     assert_eq!(problem.area, Area::Target);
     assert_eq!(problem.level, Level::Error);
 
     f.wine("game", &format!("mangohud = true\n{HEALTHY}"));
     let report = f.check();
     if runner::find_on_path("mangohud").is_none() {
-        assert!(report.problems.iter().any(
-            |p| p.code == Code::MangohudMissing && p.message.contains("mangohud was not found")
-        ));
+        assert!(
+            report
+                .problems
+                .iter()
+                .any(|p| p.code == Code::MangohudMissing
+                    && p.message.to_string().contains("mangohud was not found"))
+        );
     }
     assert!(
         !report
@@ -807,7 +858,7 @@ fn native_targets_are_resolved_like_a_launch() {
             Code::NativeExeInvalid
         ]
     );
-    assert!(report.problems[1].message.contains("chmod +x"));
+    assert!(report.problems[1].message.to_string().contains("chmod +x"));
     assert!(report.problems.iter().all(|p| p.area == Area::NativeTarget));
 }
 
@@ -837,6 +888,82 @@ fn an_emulated_rom_that_is_gone_is_a_warning() {
     fs::create_dir_all(f.root.join("roms/Game")).unwrap();
     f.native("prime", &config("~/roms/Game"));
     assert_eq!(f.codes(), []);
+}
+
+#[test]
+fn an_emulated_games_ignored_settings_are_warnings() {
+    let f = Fixture::new();
+    let emulator = f.root.join("emulator");
+    executable(&emulator, "#!/bin/sh\n");
+    let rom = f.root.join("a.rvz");
+    fs::write(&rom, b"").unwrap();
+    let check = |settings: &str, targets: &str| {
+        f.native(
+            "prime",
+            &format!(
+                "[emulation]\nemulator = 'dolphin'\nrom = '{}'\n{settings}\n{}",
+                rom.display(),
+                targets
+                    .replace("EXE", &emulator.display().to_string())
+                    .replace("ROM", &rom.display().to_string())
+            ),
+        );
+        let report = f.check();
+        for problem in &report.problems {
+            assert_eq!(problem.code, Code::EmulatedSettingIgnored);
+            assert_eq!(problem.level, Level::Warning);
+            assert_eq!(problem.environment.as_deref(), Some("prime"));
+        }
+        report
+            .problems
+            .iter()
+            .map(|problem| problem.message.to_string())
+            .collect::<Vec<_>>()
+    };
+    let game = "[targets.game]\nexe = 'EXE'\nargs = ['-e', 'ROM']\ndefault = true\n";
+    let tool = "[targets.tool]\nexe = 'EXE'\n";
+    let none: [&str; 0] = [];
+    assert_eq!(check("", game), none);
+    assert_eq!(check("resolution = 4", &format!("{game}{tool}")), none);
+    assert_eq!(
+        check(
+            "resolution = 40\nvsync = true\n[emulation.options]\nx = 'y'\n",
+            game
+        ),
+        [
+            "emulation.resolution is ignored: Dolphin takes 1 to 12, not `40`",
+            "emulation.options.x is ignored: a Dolphin option is `Dolphin` or `Graphics`, a section, and a key, like `Graphics.Settings.wideScreenHack`",
+        ]
+    );
+    let lost = "[targets.game]\nexe = 'EXE'\nargs = ['ROM']\ndefault = true\n";
+    assert_eq!(
+        check("resolution = 4", lost),
+        [
+            "target game: the game's emulator settings are ignored: it has no `-e` with the game's ROM"
+        ]
+    );
+    // With none that apply, the target has nothing to miss.
+    assert_eq!(check("", lost), none);
+    // A ROM named from the target's own folder, which is where it runs.
+    let near = format!(
+        "[targets.game]\nexe = 'EXE'\nargs = ['-e', 'a.rvz']\ncwd = '{}'\ndefault = true\n",
+        f.root.display()
+    );
+    assert_eq!(check("resolution = 4", &near), none);
+    // The folder still counts when the target can't start.
+    fs::remove_file(&emulator).unwrap();
+    let report = {
+        f.native(
+            "prime",
+            &format!(
+                "[emulation]\nemulator = 'dolphin'\nrom = '{}'\nresolution = 4\n{}",
+                rom.display(),
+                near.replace("EXE", &emulator.display().to_string())
+            ),
+        );
+        f.check()
+    };
+    assert_eq!(codes(&report), [Code::NativeExeInvalid]);
 }
 
 #[test]
@@ -874,7 +1001,7 @@ fn an_uninstalled_flatpak_emulator_is_a_warning() {
                 problem.code,
                 problem.level,
                 problem.area,
-                problem.message.as_str()
+                problem.message.english()
             ))
             .collect::<Vec<_>>(),
         [
@@ -930,7 +1057,7 @@ fn a_native_retroarch_targets_missing_core_is_a_warning() {
                     problem.code,
                     problem.level,
                     problem.area,
-                    problem.message.clone(),
+                    problem.message.to_string(),
                 )
             })
             .collect::<Vec<_>>()
@@ -997,7 +1124,7 @@ fn a_flatpak_retroarch_targets_missing_core_is_a_warning_only_when_installed() {
                     problem.code,
                     problem.level,
                     problem.area,
-                    problem.message.clone(),
+                    problem.message.to_string(),
                 )
             })
             .collect::<Vec<_>>()
@@ -1164,7 +1291,12 @@ fn proxied_validate_warns_when_a_steam_library_is_unavailable() {
     let problem = f.only(Code::SteamLibraryUnavailable);
     assert_eq!(problem.level, Level::Warning);
     assert_eq!(problem.area, Area::Steam);
-    assert!(problem.message.ends_with("missing-library is unavailable."));
+    assert!(
+        problem
+            .message
+            .to_string()
+            .ends_with("missing-library is unavailable.")
+    );
 }
 
 #[test]
@@ -1236,7 +1368,10 @@ fn a_lost_run_is_cleaned_up_like_stop_does() {
     f.lost_run("tool");
     let problem = f.only(Code::LostRun);
     assert_eq!(problem.level, Level::Warning);
-    assert_eq!(fix(&problem).label(), "Clean up tool's lost run");
+    assert_eq!(
+        fix(&problem).label().to_string(),
+        "Clean up tool's lost run"
+    );
 
     apply(&f.paths, fix(&problem), no_download).unwrap();
     let run = Runtime::new(&f.paths, "tool")
@@ -1257,7 +1392,9 @@ fn a_lost_run_reports_when_its_session_cannot_be_logged() {
 
     let notes = apply(&f.paths, fix(&problem), no_download).unwrap();
     assert_eq!(notes.len(), 1);
-    assert!(matches!(&notes[0], Note::Warning(message) if message.starts_with("failed to open ")));
+    assert!(
+        matches!(&notes[0], Note::Warning(message) if message.to_string().starts_with("failed to open "))
+    );
     let run = Runtime::new(&f.paths, "tool")
         .read_state()
         .unwrap()
@@ -1315,7 +1452,10 @@ fn a_state_dir_without_an_environment_is_removed() {
     );
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
-    assert_eq!(fix(&problem).label(), "Remove oldgame's leftover state");
+    assert_eq!(
+        fix(&problem).label().to_string(),
+        "Remove oldgame's leftover state"
+    );
     apply(&f.paths, fix(&problem), no_download).unwrap();
     assert!(!stray.exists());
     assert_eq!(f.codes(), []);
@@ -1334,12 +1474,12 @@ fn a_stats_log_without_an_environment_is_removed() {
     let problem = f.only(Code::StatsStray);
     assert_eq!(f.codes(), [Code::StatsStray]);
     assert_eq!(problem.area, Area::Runtime);
-    assert!(problem.message.contains("play stats"));
-    assert!(problem.message.contains("has no environment"));
+    assert!(problem.message.to_string().contains("play stats"));
+    assert!(problem.message.to_string().contains("has no environment"));
     assert_eq!(problem.environment, None);
     assert_eq!(problem.stray.as_deref(), Some("oldgame"));
     assert_eq!(
-        fix(&problem).label(),
+        fix(&problem).label().to_string(),
         "Remove oldgame's leftover play stats"
     );
     apply(&f.paths, fix(&problem), no_download).unwrap();
@@ -1489,11 +1629,11 @@ fn art_records_whose_file_or_target_is_gone_are_dropped() {
         "art: icon.png is recorded but missing"
     );
     assert_eq!(
-        fix(&report.problems[0]).label(),
+        fix(&report.problems[0]).label().to_string(),
         "Drop game's missing icon record"
     );
     assert_eq!(
-        fix(&report.problems[1]).label(),
+        fix(&report.problems[1]).label().to_string(),
         "Drop game's art records for old"
     );
     for problem in &report.problems {
@@ -1604,7 +1744,7 @@ fn a_fix_on_a_busy_environment_fails_without_stopping_the_others() {
             let result = apply(&f.paths, fix, no_download)
                 .map(|_| ())
                 .map_err(|err| err.to_string());
-            (fix.label(), result)
+            (fix.label().to_string(), result)
         })
         .collect();
     let mut expected = vec![
@@ -1702,7 +1842,7 @@ fn nested(report: &Report) -> Vec<(Option<String>, String)> {
         .problems
         .iter()
         .filter(|problem| problem.code == Code::PrefixNested)
-        .map(|problem| (problem.environment.clone(), problem.message.clone()))
+        .map(|problem| (problem.environment.clone(), problem.message.to_string()))
         .collect()
 }
 
@@ -1903,7 +2043,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
 
 // The JSON output depends on these values, so changing one is a contract change.
 #[rustfmt::skip]
-    const RECORDED_CODES: [(Code, &str, &str, &str); 65] = [
+    const RECORDED_CODES: [(Code, &str, &str, &str); 66] = [
         (Code::GlobalConfigInvalid, "global_config_invalid", "error", "global_config"),
         (Code::DefaultIgnored, "default_ignored", "warning", "global_config"),
         (Code::TemplateInvalid, "template_invalid", "error", "template"),
@@ -1930,6 +2070,7 @@ fn check_environment_reports_only_pairs_that_include_it() {
         (Code::NativeExeInvalid, "native_exe_invalid", "error", "native_target"),
         (Code::EmulatedRomMissing, "emulated_rom_missing", "warning", "native_target"),
         (Code::EmulatedEmulatorMissing, "emulated_emulator_missing", "warning", "native_target"),
+        (Code::EmulatedSettingIgnored, "emulated_setting_ignored", "warning", "native_target"),
         (Code::TargetAmbiguous, "target_ambiguous", "warning", "environment"),
         (Code::LostRun, "lost_run", "warning", "runtime"),
         (Code::InstallerUnresolved, "installer_unresolved", "warning", "runtime"),
@@ -2019,7 +2160,7 @@ fn codes_levels_and_areas_serialize_as_decision_six_shows() {
             "fix": "Drop zomboid's missing icon record",
         })
     );
-    let stray = Problem::stray(Code::ArtDirStray, "old", "gone".to_owned(), None);
+    let stray = Problem::stray(Code::ArtDirStray, "old", Text::plain("gone"), None);
     let json = serde_json::to_value(&stray).unwrap();
     assert_eq!(json["environment"], serde_json::Value::Null);
     assert_eq!(json["fix"], serde_json::Value::Null);
@@ -2356,18 +2497,20 @@ mod gog {
             .filter(|problem| problem.code == Code::GogFolderMissing)
             .collect();
         assert!(
-            unchecked
-                .iter()
-                .any(|problem| problem.message.contains("was-a-dir/game can't be checked")),
+            unchecked.iter().any(|problem| problem
+                .message
+                .to_string()
+                .contains("was-a-dir/game can't be checked")),
             "{:#?}",
             report.problems
         );
         // Running as root sees through the permissions.
         if !readable {
             assert!(
-                unchecked
-                    .iter()
-                    .any(|problem| problem.message.contains("locked/game can't be checked")),
+                unchecked.iter().any(|problem| problem
+                    .message
+                    .to_string()
+                    .contains("locked/game can't be checked")),
                 "{:#?}",
                 report.problems
             );
@@ -2387,7 +2530,11 @@ mod gog {
         let one = check_environment(&f.paths, "rimworld").unwrap();
         assert_eq!(codes(&one), [Code::GogStateInvalid, Code::GogStateMissing]);
         assert_eq!(
-            one.problems[0].message.matches("bad.toml").count(),
+            one.problems[0]
+                .message
+                .to_string()
+                .matches("bad.toml")
+                .count(),
             1,
             "{}",
             one.problems[0].message
@@ -2438,7 +2585,12 @@ fn deprecated_keys_are_reported_in_every_kind_of_config() {
     }
     let global = found
         .iter()
-        .find(|problem| problem.message.contains("test_old_stop_timeout"))
+        .find(|problem| {
+            problem
+                .message
+                .to_string()
+                .contains("test_old_stop_timeout")
+        })
         .unwrap();
     assert_eq!(global.environment, None);
     assert_eq!(
@@ -2454,18 +2606,28 @@ fn deprecated_keys_are_reported_in_every_kind_of_config() {
     );
     let template = found
         .iter()
-        .find(|problem| problem.message.contains("test_old_tags"))
+        .find(|problem| problem.message.to_string().contains("test_old_tags"))
         .unwrap();
     assert_eq!(template.template.as_deref(), Some("coop"));
     let target = found
         .iter()
-        .find(|problem| problem.message.contains("targets.game.test_old_exe"))
+        .find(|problem| {
+            problem
+                .message
+                .to_string()
+                .contains("targets.game.test_old_exe")
+        })
         .unwrap();
     assert_eq!(target.environment.as_deref(), Some("zomboid"));
-    assert!(target.message.contains("use `targets.game.exe`"));
+    assert!(
+        target
+            .message
+            .to_string()
+            .contains("use `targets.game.exe`")
+    );
     let art = found
         .iter()
-        .find(|problem| problem.message.contains("`test_old_game`"))
+        .find(|problem| problem.message.to_string().contains("`test_old_game`"))
         .unwrap();
     assert_eq!(
         art.fix,
@@ -2536,12 +2698,12 @@ fn both_spellings_are_the_files_invalid_config_error() {
     assert!(!codes.contains(&Code::DeprecatedKey), "{codes:?}");
     let problem = f.only(Code::EnvironmentConfigInvalid);
     assert!(
-        problem.message.contains("`test_old_gamemode`"),
+        problem.message.to_string().contains("`test_old_gamemode`"),
         "{}",
         problem.message
     );
     assert!(
-        problem.message.contains("`gamemode`"),
+        problem.message.to_string().contains("`gamemode`"),
         "{}",
         problem.message
     );
@@ -2603,7 +2765,7 @@ fn library_problems(report: &Report) -> Vec<(Code, Option<String>, Option<String
                 problem.code,
                 problem.environment.clone(),
                 problem.stray.clone(),
-                problem.message.clone(),
+                problem.message.to_string(),
             )
         })
         .collect()
@@ -2974,20 +3136,28 @@ fn an_unusable_theme_id_warns_with_no_fix() {
     assert!(
         problems[0]
             .message
+            .to_string()
             .contains("appearance.dark: expected a dark theme")
     );
     assert!(
         problems[1]
             .message
+            .to_string()
             .contains("appearance.light: expected a light theme")
     );
-    assert!(problems[2].message.contains("gone.toml is missing"));
+    assert!(
+        problems[2]
+            .message
+            .to_string()
+            .contains("gone.toml is missing")
+    );
 
     write_library(&f, "schema_version = 1\n[appearance]\ntheme = \"nope\"\n");
     let problem = f.only(Code::LibraryFieldInvalid);
     assert!(
         problem
             .message
+            .to_string()
             .contains("appearance.theme: expected a built-in theme")
     );
     assert_eq!(problem.fix, None);
@@ -3008,11 +3178,12 @@ fn a_theme_file_that_does_not_parse_warns_without_a_fix() {
     assert!(
         problem
             .message
+            .to_string()
             .contains("bad.toml can't be read as a theme (line 1"),
         "{}",
         problem.message
     );
-    assert!(!problem.message.contains("good"));
+    assert!(!problem.message.to_string().contains("good"));
 
     // A themes folder is global, so one environment's report leaves it out.
     let report = check_environment(&f.paths, "hades").unwrap();
@@ -3120,7 +3291,7 @@ mod epic_games {
                 (
                     problem.code,
                     problem.environment.as_deref(),
-                    problem.message.as_str(),
+                    problem.message.english(),
                 )
             })
             .collect()
@@ -3215,6 +3386,7 @@ mod epic_games {
         assert!(
             report.problems[0]
                 .message
+                .to_string()
                 .starts_with("Legendary's record of installed games can't be read: "),
             "{}",
             report.problems[0].message
@@ -3303,6 +3475,7 @@ mod epic_games {
         assert!(
             report.problems[0]
                 .message
+                .to_string()
                 .ends_with("isn't a valid Epic game record (missing field `folder`)"),
             "{}",
             report.problems[0].message
@@ -3551,3 +3724,6 @@ fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
     );
     assert_eq!(library_problems(&f.check()), [noted]);
 }
+
+mod english_text;
+mod text_tests;

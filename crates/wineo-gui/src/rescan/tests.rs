@@ -24,8 +24,8 @@ fn native(paths: &Paths, name: &str) {
     fs::write(config, "schema_version = 1\nkind = 'native'\n").unwrap();
 }
 
-fn library(paths: &Paths) -> Result<Vec<Card>, String> {
-    load_library(paths).map_err(|error| error.to_string())
+fn library(paths: &Paths) -> Result<Vec<Card>, Saying> {
+    load_library(paths).map_err(|error| Saying::top_of(&error))
 }
 
 /// The app after its first library and badge loads.
@@ -137,7 +137,7 @@ fn the_trash_page_compares_its_entries_and_their_age_labels() {
         app.trash_generation,
         snapshot.clone(),
     )));
-    let page = |snapshot: Result<Snapshot, String>| Scan {
+    let page = |snapshot: Result<Snapshot, wineo_core::text::Message>| Scan {
         trash: Some(Trash::Page(snapshot)),
         ..Scan::default()
     };
@@ -158,6 +158,7 @@ fn the_trash_page_compares_its_entries_and_their_age_labels() {
                 id: (*id).into(),
                 name: (*id).into(),
                 finished: false,
+                pruning: false,
             })
             .collect();
         Ok(snapshot)
@@ -898,7 +899,7 @@ fn a_failed_write_stays_pending_retries_and_warns_once() {
 
     // A success rearms the warning, for a later failure.
     let _ = app.update(Message::SteamRecorded(Ok(())));
-    let _ = app.update(Message::SteamRecorded(Err("again".to_owned())));
+    let _ = app.update(Message::SteamRecorded(Err("again".to_owned().into())));
     assert!(app.feature_notice.is_some());
 }
 

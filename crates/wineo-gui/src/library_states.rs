@@ -5,9 +5,10 @@
 use iced::widget::{Space, column, container, row, text};
 use iced::{Center, Element, Fill, Padding};
 use wineo_core::library::Problem;
+use wineo_core::text::Message as CoreMessage;
 
 use crate::filter_control::Event;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::library_menu::icon;
 use crate::ui;
 use crate::{App, Message, focus_button};
@@ -245,9 +246,8 @@ fn strip_style(tone: iced::Color) -> container::Style {
 /// The banner's words: what `validate` says about the file, and what that
 /// means for the library.
 pub(crate) fn banner_text(problem: &Problem) -> String {
-    let message = problem.message();
     // The newer-wineo message is already a sentence.
-    let message = message.trim_end_matches('.');
+    let message = language::message(&CoreMessage::from(problem.message()).without_stop()).whole();
     if problem.newer_version {
         tr!("banner-library-newer", problem = message)
     } else {

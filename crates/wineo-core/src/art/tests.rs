@@ -1324,3 +1324,35 @@ fn an_acquiring_removal_that_cant_look_mints_nothing() {
     );
     assert_eq!(fs::read(&library).unwrap(), before);
 }
+
+#[test]
+fn art_that_would_replace_a_file_says_so_in_artworks_own_message() {
+    let (_root, paths) = store();
+    let taken = paths.art_dir("hades").join("grid.png");
+    let file = taken.clone();
+    on_test_hook("art.publish", move || fs::write(file, "theirs").unwrap());
+    let identity = crate::test_support::identity(&paths, "hades");
+    let error = publish_source(
+        &paths,
+        "hades",
+        None,
+        Kind::Grid,
+        PNG,
+        Format::Png,
+        Source::SteamGridDb(1),
+        false,
+        None,
+        identity,
+    )
+    .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!("cannot publish without replacing {}", taken.display())
+    );
+    const OWN: &str = "core-art-publish = TAKEN { $path }";
+    assert_eq!(
+        crate::text::said_in(OWN, crate::text::Message::top_error(&error)),
+        format!("TAKEN {}", taken.display())
+    );
+    assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+}

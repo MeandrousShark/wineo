@@ -133,6 +133,64 @@ pub(crate) fn texts<M>(element: Element<'_, M>, size: Size) -> Vec<String> {
     found.lock().unwrap().clone()
 }
 
+/// A text as it's laid out.
+#[derive(Debug, Clone)]
+pub(crate) struct Shown {
+    pub(crate) text: String,
+    pub(crate) bounds: Rectangle,
+    /// How wide its longest line is, which can be more than `bounds` when a
+    /// word is too long for the line.
+    pub(crate) line: f32,
+}
+
+/// Each text `element` shows laid out in `size`, with where it is.
+pub(crate) fn shown<M>(element: Element<'_, M>, size: Size) -> Vec<Shown> {
+    use iced::advanced::widget::{text, tree};
+    type State = text::State<<iced::Renderer as iced::advanced::text::Renderer>::Paragraph>;
+    struct Bounds(std::sync::Arc<std::sync::Mutex<Vec<(String, Rectangle)>>>);
+    impl Operation for Bounds {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
+            operate(self);
+        }
+
+        fn text(&mut self, _id: Option<&Id>, bounds: Rectangle, text: &str) {
+            self.0.lock().unwrap().push((text.to_owned(), bounds));
+        }
+    }
+    fn lines(tree: &Tree, found: &mut Vec<(String, f32)>) {
+        if tree.tag == tree::Tag::of::<State>() {
+            let state = tree.state.downcast_ref::<State>();
+            found.push((state.content().to_owned(), state.min_width()));
+        }
+        for child in &tree.children {
+            lines(child, found);
+        }
+    }
+    let found = std::sync::Arc::default();
+    let mut laid = lay_out(element, size);
+    laid.run(Box::new(Bounds(std::sync::Arc::clone(&found))));
+    let mut measured = Vec::new();
+    lines(&laid.tree, &mut measured);
+    let mut found = found.lock().unwrap();
+    // A widget may keep an empty text to itself.
+    found.retain(|(text, _)| !text.is_empty());
+    measured.retain(|(text, _)| !text.is_empty());
+    // Both walk the tree in one order, so each text meets its own line.
+    assert_eq!(
+        found.iter().map(|(text, _)| text).collect::<Vec<_>>(),
+        measured.iter().map(|(text, _)| text).collect::<Vec<_>>()
+    );
+    found
+        .iter()
+        .zip(measured)
+        .map(|((text, bounds), (_, line))| Shown {
+            text: text.clone(),
+            bounds: *bounds,
+            line,
+        })
+        .collect()
+}
+
 /// Lays out `element` over `tree` from an earlier layout, diffed the way
 /// the runtime does after an update, so widget state carries over.
 pub(crate) fn relay_out<'a, M>(element: Element<'a, M>, mut tree: Tree, size: Size) -> Laid<'a, M> {

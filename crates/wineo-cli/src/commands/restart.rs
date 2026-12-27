@@ -9,7 +9,7 @@ use crate::cancel;
 use crate::commands::run::LaunchArgs;
 use crate::commands::start;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -105,7 +105,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         result => result?,
     };
     for message in stopped.messages() {
-        eprintln!("{message}");
+        eprintln!("{}", language::message(message).whole());
     }
     let was_running = matches!(
         stopped,

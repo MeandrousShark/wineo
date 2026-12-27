@@ -24,6 +24,36 @@ settings-source-global = global
 settings-source-environment = environment
 settings-source-here = set here
 
+## An emulated game's own settings, in a section named for its emulator.
+## $times is how many times the console's own resolution, which Native is, and
+## $emulator is Dolphin or RetroArch. The two option names show how the
+## emulator writes one, and are typed as they are. $name is a setting's label,
+## or an option as it's typed. $reason says why the emulator wouldn't use it,
+## from wineo's core, and ends without a full stop.
+
+settings-emulator-resolution = Resolution
+settings-emulator-renderer = Renderer
+settings-emulator-aspect-ratio = Aspect ratio
+settings-emulator-vsync = VSync
+settings-emulator-native = Native
+settings-emulator-times = { $times }x
+settings-emulator-vulkan = Vulkan
+settings-emulator-opengl = OpenGL
+settings-emulator-automatic = Automatic
+settings-emulator-stretch = Stretch
+settings-emulator-on = On
+settings-emulator-off = Off
+settings-emulator-note = Default uses { $emulator }'s own setting. If { $emulator } has settings saved for this game, those win.
+settings-emulator-resolution-note = Resolution is in RetroArch's core options.
+settings-emulator-options = Extra options
+settings-emulator-options-note-dolphin = Names are as in Dolphin.ini and GFX.ini, like Dolphin.Core.DSPHLE or Graphics.Settings.wideScreenHack.
+settings-emulator-options-note-retroarch = Names are as in retroarch.cfg, like video_smooth.
+settings-emulator-option-name-dolphin = System.Section.Key
+settings-emulator-option-name-retroarch = setting_name
+settings-emulator-ignored = Ignored: { $reason }.
+settings-emulator-would-ignore = { $name } would be ignored: { $reason }.
+settings-emulator-option-duplicate = Duplicate option { $name }.
+
 ## Gamescope's fields.
 
 settings-gamescope-width = Width
@@ -235,6 +265,7 @@ settings-hint-bar-switch = Show button hints
 settings-gamecube-adapter-switch = Use a GameCube adapter
 settings-no-controller = No controller found.
 settings-adapter-free = GameCube adapter
+settings-gamecube-controller = GameCube controller (port { $port })
 settings-adapter-busy = GameCube adapter: in use by another program.
 settings-adapter-no-access = GameCube adapter: no access. See the docs.
 settings-capture-prompt = Press a button...
@@ -384,7 +415,8 @@ settings-runner-changed = The prefix was not migrated. If it was set up by a new
 settings-running = { $name } is running, changes apply the next time it starts
 settings-theme-not-saved = A new theme wasn't saved.
 settings-open-failed = Failed to run { $program }: { $error }
-settings-open-status = { $program } failed: { $status }
+settings-open-exited = { $program } failed: exit status: { $code }
+settings-open-killed = { $program } failed: signal: { $signal }
 settings-pick-cwd = Select working directory
 settings-pick-exe = Select executable
 settings-pick-games = Select games folder

@@ -16,15 +16,13 @@ use wineo_core::download::Lazy;
 use wineo_core::emulator::{Core, Emulator};
 use wineo_core::environment::EnvironmentIdentity;
 use wineo_core::paths::Paths;
-use wineo_core::rom_import::{
-    Batch, BatchReport, Emulating, Entry, EntryState, EntrySystem, Listing,
-};
+use wineo_core::rom_import::{Batch, Emulating, Entry, EntryState, EntrySystem, Listing};
 
 use super::artwork::{self, Fetcher};
 use super::import_grid::{GridKey, ImportGrid};
 use super::{Action, frame};
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 use work::{Chosen, install_label};
 pub(crate) use work::{Found, Host, find};
@@ -89,7 +87,7 @@ pub(crate) enum Asked {
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Back,
-    Found(Result<Found, String>),
+    Found(Result<Found, Saying>),
     Install(usize),
     Other,
     Custom,
@@ -104,12 +102,12 @@ pub(crate) enum Event {
     Folder(String),
     BrowseFolder,
     BrowseFile,
-    Picked(u64, Result<Option<PathBuf>, String>),
+    Picked(u64, Result<Option<PathBuf>, Saying>),
     Next,
-    Cores(u64, Result<Vec<Core>, String>),
+    Cores(u64, Result<Vec<Core>, Saying>),
     Core(usize),
     System(usize),
-    Listed(u64, Result<Listing, String>),
+    Listed(u64, Result<Listing, Saying>),
     Toggle(usize),
     SelectAll,
     SelectNone,
@@ -117,12 +115,12 @@ pub(crate) enum Event {
     Fullscreen(bool),
     FetchArt(bool),
     ProgressDue(u64),
-    Planned(u64, Result<Batch, String>),
+    Planned(u64, Result<Batch, Saying>),
     Import,
     Cancel,
     Force,
-    Progress(u64, String),
-    Finished(u64, Result<BatchReport, String>),
+    Progress(u64, Saying),
+    Finished(u64, Result<work::Report, Saying>),
     BackToLibrary,
 }
 
@@ -148,12 +146,12 @@ pub(crate) struct Page {
     fullscreen: bool,
     fetch_art: bool,
     review: Option<Batch>,
-    report: Option<BatchReport>,
+    report: Option<work::Report>,
     token: Option<Token>,
-    status: String,
+    status: Saying,
     /// What the page is waiting on, which `status` words.
     asked: Option<Asked>,
-    error: Option<String>,
+    error: Option<Saying>,
     action: Option<Action>,
     picker_sequence: u64,
     /// Fetches art after import. Tests swap in their own.
@@ -196,7 +194,7 @@ impl Page {
             review: None,
             report: None,
             token: None,
-            status: tr!("flow-emulated-looking-emulators"),
+            status: Saying::said(|| tr!("flow-emulated-looking-emulators")),
             asked: Some(Asked::Emulators),
             error: None,
             action: None,
@@ -364,7 +362,7 @@ impl Page {
         match self.step {
             Step::Other => {
                 let Some(emulator) = self.other_emulator else {
-                    self.error = Some(tr!("flow-emulated-which-needed"));
+                    self.error = Some(Saying::said(|| tr!("flow-emulated-which-needed")));
                     return Task::none();
                 };
                 match work::pick_file(&self.paths, &host, emulator, &self.other_file) {
@@ -414,7 +412,7 @@ impl Page {
         let paths = self.paths.clone();
         match chosen.retroarch() {
             Some(install) => {
-                self.status = tr!("flow-emulated-looking-cores");
+                self.status = Saying::said(|| tr!("flow-emulated-looking-cores"));
                 self.asked = Some(Asked::Cores);
                 let install = install.clone();
                 task::blocking(
@@ -431,7 +429,7 @@ impl Page {
             return Task::none();
         };
         let scan = chosen.scan(self.core.as_ref());
-        self.status = tr!("flow-emulated-looking-games");
+        self.status = Saying::said(|| tr!("flow-emulated-looking-games"));
         self.asked = Some(Asked::Games);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -531,7 +529,7 @@ impl Page {
             self.fetch_art = false;
         }
         self.error = None;
-        self.status = tr!("flow-emulated-checking");
+        self.status = Saying::said(|| tr!("flow-emulated-checking"));
         self.asked = Some(Asked::Plan);
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -556,7 +554,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-emulated-importing");
+        self.status = Saying::said(|| tr!("flow-emulated-importing"));
         self.asked = None;
         self.error = None;
         self.generation = self.generation.wrapping_add(1);

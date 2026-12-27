@@ -9,19 +9,22 @@ use wineo_core::winetricks::{self, WinetricksEvent};
 
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 pub fn print_event(event: WinetricksEvent) {
     match event {
         WinetricksEvent::Installing(verbs) => {
-            eprintln!("{}", tr!("winetricks-installing", verbs = verbs.join(", ")));
+            eprintln!(
+                "{}",
+                tr!("winetricks-installing", verbs = language::list(&verbs))
+            );
         }
         WinetricksEvent::Stopping => {
             eprintln!("{}", tr!("winetricks-stopping"));
         }
         WinetricksEvent::Killing => eprintln!("{}", tr!("winetricks-killing")),
         WinetricksEvent::Warning(warning) => {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(&warning));
         }
         WinetricksEvent::OutputLine(_)
         | WinetricksEvent::Progress(_)

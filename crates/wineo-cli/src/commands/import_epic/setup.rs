@@ -9,7 +9,7 @@ use wineo_core::paths::Paths;
 
 use super::Args;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Prompt, Reply, Terminal};
 
 pub(crate) enum Found {
@@ -85,7 +85,7 @@ pub(crate) fn say_dry_run(missing: &Missing) {
 
 fn say_older(missing: &Missing) {
     if let Some(line) = missing.older_line() {
-        eprintln!("{line}");
+        eprintln!("{}", language::text(&line));
     }
 }
 
@@ -144,9 +144,9 @@ mod tests {
     /// The terminal's en-US words are core's, which other front ends match.
     #[test]
     fn the_legendary_question_in_english_is_cores_word_for_word() {
-        assert_eq!(question(), own_copy::question());
+        assert_eq!(question(), own_copy::question().to_string());
         wineo_l10n::with_language("en-x-pirate", || {
-            assert_ne!(question(), own_copy::question());
+            assert_ne!(question(), own_copy::question().to_string());
         });
     }
 }

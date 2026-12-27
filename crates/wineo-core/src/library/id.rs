@@ -3,6 +3,8 @@ use std::io;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::text::text;
+
 /// An environment's own identity, kept in its library entry. It survives
 /// edits to the environment's config, and an environment made again under
 /// the same name gets a new one. Unique, not secret.
@@ -14,8 +16,9 @@ impl Id {
     /// callers treat like a library that can't be written.
     pub(crate) fn mint() -> io::Result<Self> {
         let mut bytes = [0; 16];
-        getrandom::fill(&mut bytes)
-            .map_err(|error| io::Error::other(format!("failed to get random bytes: {error}")))?;
+        getrandom::fill(&mut bytes).map_err(|error| {
+            io::Error::other(text!("core-library-random", error = error.to_string()))
+        })?;
         Ok(Self(bytes))
     }
 

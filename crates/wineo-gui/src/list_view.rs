@@ -10,7 +10,7 @@ use wineo_core::library::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, SortKey}
 use crate::gog_library::Badge;
 use crate::grid::{card_area, install_bar, shows_identifier};
 use crate::grid_motion::PADDING;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::library::{Card, CardKind};
 use crate::library_actions::{EYE_OFF, STAR, STAR_OUTLINE};
 use crate::library_menu::icon;
@@ -792,7 +792,7 @@ pub(crate) fn row_text(
                     Column::Source => Cow::Borrowed(facts.source.as_str()),
                     Column::Tags => match facts.tags {
                         [tag] => Cow::Borrowed(tag.as_str()),
-                        tags => Cow::Owned(tags.join(", ")),
+                        tags => Cow::Owned(language::list(tags)),
                     },
                 };
                 (

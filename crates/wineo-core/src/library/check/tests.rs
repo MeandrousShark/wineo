@@ -21,7 +21,7 @@ fn messages(inspection: &Inspection, kind: FindingKind) -> Vec<String> {
         .findings
         .iter()
         .filter(|finding| finding.kind == kind)
-        .map(|finding| finding.message.clone())
+        .map(|finding| finding.message.to_string())
         .collect()
 }
 
@@ -123,6 +123,7 @@ fn a_syntax_error_names_its_line() {
     assert!(
         unreadable
             .message
+            .to_string()
             .starts_with("library.toml can't be read (line 4: "),
         "{}",
         unreadable.message
@@ -135,7 +136,7 @@ fn schema_versions_tell_newer_from_unsupported() {
     let newer = inspect_text("schema_version = 2\n").unreadable.unwrap();
     assert!(newer.newer);
     assert_eq!(
-        newer.message,
+        newer.message.to_string(),
         "library.toml was written by a newer wineo; update wineo to use it."
     );
     for (version, shown) in [("0", "0"), ("\"2\"", "\"2\"")] {
@@ -144,7 +145,7 @@ fn schema_versions_tell_newer_from_unsupported() {
             .unwrap();
         assert!(!old.newer, "{version}");
         assert_eq!(
-            old.message,
+            old.message.to_string(),
             format!("library.toml can't be read (unsupported schema_version {shown})")
         );
     }
@@ -157,7 +158,7 @@ fn a_newer_schema_version_is_found_in_a_file_that_does_not_parse() {
     let unreadable = inspection.unreadable.unwrap();
     assert!(unreadable.newer);
     assert_eq!(
-        unreadable.message,
+        unreadable.message.to_string(),
         "library.toml was written by a newer wineo; update wineo to use it."
     );
 

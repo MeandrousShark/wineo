@@ -762,7 +762,7 @@ fn a_new_entry_over_a_stray_with_notes_saves_them_and_names_the_file() {
         "{file_name}"
     );
     assert_eq!(
-        warning.as_deref(),
+        warning.map(|warning| warning.to_string()).as_deref(),
         Some(
             format!(
                 "The name hades had notes from an environment that's gone. They're saved in {}.",
@@ -837,7 +837,7 @@ fn an_unwritable_notes_file_puts_the_notes_in_the_warning_and_still_replaces_the
         stray_with(&fixture, &notes);
 
         let (id, warning) = fresh_noting(&fixture.paths, "hades").unwrap();
-        let warning = warning.unwrap();
+        let warning = warning.unwrap().to_string();
         assert!(
             warning.starts_with(
                 "The name hades had notes from an environment that's gone. They couldn't be saved to a file: failed to create "
@@ -891,7 +891,7 @@ fn copying_an_entry_replaces_a_strays_notes_only_when_they_differ() {
     };
     let (changed, warning) = put_saving_notes(&fixture.paths, "hades", Some(&other)).unwrap();
     assert!(changed);
-    assert!(warning.unwrap().contains("They're saved in "));
+    assert!(warning.unwrap().to_string().contains("They're saved in "));
     let files = saved_notes(&fixture);
     assert_eq!(files.len(), 1);
     assert_eq!(files[0].1, "same\n");
@@ -900,7 +900,7 @@ fn copying_an_entry_replaces_a_strays_notes_only_when_they_differ() {
     // A copy that has no entry at all clears the stray's, saving them too.
     let (changed, warning) = put_saving_notes(&fixture.paths, "hades", None).unwrap();
     assert!(changed);
-    assert!(warning.unwrap().contains("They're saved in "));
+    assert!(warning.unwrap().to_string().contains("They're saved in "));
     let mut texts: Vec<String> = saved_notes(&fixture)
         .into_iter()
         .map(|(_, text)| text)
@@ -921,7 +921,7 @@ fn a_long_name_is_cut_so_the_replaced_notes_file_still_fits() {
     };
     put(&fixture.paths, &name, Some(&entry)).unwrap();
     let (_, warning) = fresh_noting(&fixture.paths, &name).unwrap();
-    assert!(warning.unwrap().contains("They're saved in "));
+    assert!(warning.unwrap().to_string().contains("They're saved in "));
     let files = saved_notes(&fixture);
     assert_eq!(files.len(), 1);
     let file_name = files[0].0.file_name().unwrap().to_str().unwrap();

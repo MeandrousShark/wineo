@@ -5,7 +5,7 @@ use std::path::Path;
 
 use super::*;
 use crate::download::{Asset, UpstreamRelease, select_asset};
-use crate::error::Error;
+use crate::error::{Error, Work};
 use crate::test_script::write_script;
 
 fn paths(root: &Path) -> Paths {
@@ -215,7 +215,7 @@ fn a_cancel_stops_the_lookup_between_requests() {
     })
     .unwrap_err();
     assert!(
-        matches!(error.downcast_ref(), Some(Error::Canceled("download"))),
+        matches!(error.downcast_ref(), Some(Error::Canceled(Work::Download))),
         "{error}"
     );
     assert_eq!(*asked.borrow(), [Provider::Dxvk]);
@@ -239,7 +239,7 @@ fn a_cancel_before_a_download_says_nothing_about_it() {
     let mut events = Vec::new();
     let error = fetch(&paths, &fitted, &token, |event| events.push(event)).unwrap_err();
     assert!(
-        matches!(error.downcast_ref(), Some(Error::Canceled("download"))),
+        matches!(error.downcast_ref(), Some(Error::Canceled(Work::Download))),
         "{error}"
     );
     assert!(events.is_empty());

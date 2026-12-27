@@ -121,19 +121,26 @@ pub(crate) fn with_tooltip<'a>(
 }
 
 /// `with_tooltip` on another side, for a control away from the toolbar.
+/// An empty label draws nothing. Leaving the wrapper out instead would
+/// rebuild a control whose tooltip comes and goes, and drop its focus.
 pub(crate) fn with_tooltip_at<'a>(
     content: Element<'a, Message>,
     label: impl Into<String>,
     palette: Palette,
     position: iced::widget::tooltip::Position,
 ) -> Element<'a, Message> {
+    let label = label.into();
+    let empty = label.is_empty();
     tooltip(
         content,
-        label.into(),
+        label,
         |label| container(text(label).size(13)).padding([4, 8]).into(),
         position,
     )
     .style(move |_| {
+        if empty {
+            return container::Style::default();
+        }
         container::Style::default()
             .background(palette.surface)
             .border(border::rounded(8).width(1).color(palette.border))

@@ -9,7 +9,7 @@ use wineo_core::gog::update::galaxy::{self as core_galaxy, update as galaxy_upda
 use super::super::*;
 use crate::galaxy_fake::{Galaxy, NAME};
 
-fn plan(world: &Galaxy, options: Options) -> Result<Planned, String> {
+fn plan(world: &Galaxy, options: Options) -> Result<Planned, Saying> {
     plan_with_options(
         &world.paths,
         &world.keyring,
@@ -50,7 +50,7 @@ fn apply(
     world: &Galaxy,
     plan: &galaxy_update::Plan,
     token: &Token,
-    say: impl FnMut(String),
+    say: impl FnMut(Saying),
 ) -> Result<Updated, Failure> {
     apply_galaxy_with(
         &world.paths,
@@ -77,7 +77,7 @@ fn fits(page: &Page) {
 #[test]
 fn a_galaxy_update_reviews_its_build_files_and_notes() {
     let (world, plan) = planned();
-    assert_eq!(plan.action(), "Update");
+    assert_eq!(plan.heading().to_string(), format!("Update {NAME}"));
     let rows = galaxy_review_rows(&world.paths, &plan);
     assert_eq!(rows[0].0, "Folder");
     assert!(rows[0].1.ends_with("Games/Papers"), "{}", rows[0].1);
@@ -94,7 +94,10 @@ fn a_galaxy_update_reviews_its_build_files_and_notes() {
         ("Setup".to_owned(), "MSVC2017".to_owned())
     );
     assert_eq!(
-        plan.note_lines(),
+        plan.note_lines()
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>(),
         ["Setup's own writes in the prefix aren't counted in the space check."]
     );
 
@@ -126,7 +129,7 @@ fn a_galaxy_update_reports_progress_changes_and_files_moved_aside() {
         "MZ 1.4.11"
     );
 
-    let lines = galaxy_result_lines(&world.paths, &plan, &updated);
+    let lines = galaxy_result_lines(&plan, &updated);
     assert_eq!(
         lines,
         [
@@ -184,10 +187,13 @@ fn canceling_a_galaxy_download_leaves_an_update_to_finish() {
     ) else {
         panic!("expected the update to finish");
     };
-    assert_eq!(again.action(), "Finish the interrupted update of");
+    assert_eq!(
+        again.heading().to_string(),
+        format!("Finish the interrupted update of {NAME}")
+    );
     let updated = apply(&world, &again, &Token::new(), |_| {}).unwrap();
     assert_eq!(
-        galaxy_result_lines(&world.paths, &again, &updated)[0],
+        galaxy_result_lines(&again, &updated)[0],
         format!("Finished the interrupted update of {NAME}.")
     );
     assert!(update::journal_of(&world.paths, NAME).is_none());
@@ -250,7 +256,7 @@ fn a_repair_the_cli_left_is_finished_here_like_any_update() {
     ) else {
         panic!("expected a repair");
     };
-    assert_eq!(repair.action(), "Repair");
+    assert_eq!(repair.heading().to_string(), format!("Repair {NAME}"));
     let token = Token::new();
     let error = galaxy_update::apply(&world.paths, &mut session, &repair, &token, |step| {
         if matches!(step, core_galaxy::Progress::Download { .. }) {
@@ -271,14 +277,17 @@ fn a_repair_the_cli_left_is_finished_here_like_any_update() {
         panic!("expected the repair to finish");
     };
     assert_eq!(plan.kind(), JournalKind::Repair);
-    assert_eq!(plan.action(), "Finish the interrupted repair of");
+    assert_eq!(
+        plan.heading().to_string(),
+        format!("Finish the interrupted repair of {NAME}")
+    );
     let updated = apply(&world, &plan, &Token::new(), |_| {}).unwrap();
     assert_eq!(
         fs::read_to_string(world.file("Papers.exe")).unwrap(),
         "MZ 1.2.76"
     );
     assert_eq!(
-        galaxy_result_lines(&world.paths, &plan, &updated)[0],
+        galaxy_result_lines(&plan, &updated)[0],
         format!("Finished the interrupted repair of {NAME}.")
     );
     assert!(update::journal_of(&world.paths, NAME).is_none());
@@ -326,7 +335,7 @@ fn interrupted(world: &Galaxy) {
     assert_eq!(failure, Failure::Canceled { journal: true });
 }
 
-fn replan(world: &Galaxy, token: &Token) -> Result<Planned, String> {
+fn replan(world: &Galaxy, token: &Token) -> Result<Planned, Saying> {
     plan_with_options(
         &world.paths,
         &world.keyring,
@@ -352,6 +361,24 @@ fn a_planning_failure_ends_with_how_to_finish_once_only_with_a_journal() {
     let error = replan(&world, &Token::new()).unwrap_err();
     assert!(error.ends_with(&hint), "{error}");
     assert_eq!(error.matches(&hint).count(), 1, "{error}");
+}
+
+#[test]
+fn an_interrupted_update_that_needs_a_login_says_how_to_finish_after_it() {
+    let world = world();
+    interrupted(&world);
+    let error = plan_with(
+        &world.paths,
+        &super::keyring(),
+        world.server.client(),
+        NAME,
+        &Token::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        error,
+        format!("Log in to GOG first, in Settings. Use Finish update on {NAME} to finish it.")
+    );
 }
 
 #[test]
@@ -406,7 +433,7 @@ fn a_retargeted_update_shows_the_warning_and_updates_when_asked() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("300")),
+            .any(|warning| warning.to_string().contains("300")),
         "{:?}",
         plan.warnings()
     );
@@ -427,7 +454,7 @@ fn a_retargeted_update_shows_the_warning_and_updates_when_asked() {
         "MZ 1.5.0"
     );
     assert_eq!(
-        galaxy_result_lines(&world.paths, &plan, &updated)[0],
+        galaxy_result_lines(&plan, &updated)[0],
         format!("Finished the interrupted update of {NAME}.")
     );
 }
@@ -473,7 +500,10 @@ fn a_pinned_game_is_told_it_is_pinned_instead_of_failing() {
         Ok(Planned::Pinned(message.clone())),
     ));
     assert_eq!(page.step, Step::Finished);
-    assert_eq!(page.note.as_deref(), Some(message.as_str()));
+    assert_eq!(
+        page.note.as_deref(),
+        Some(language::message(&message).whole().as_str())
+    );
     assert_eq!(page.error, None);
     fits(&page);
 }
@@ -622,7 +652,7 @@ fn a_wrong_password_typed_on_the_page_asks_again_and_saves_nothing() {
 
 /// Plans `options` from a page opened with them, as the Version picker
 /// opens it.
-fn plan_from_page(world: &Galaxy, options: Options) -> Result<Planned, String> {
+fn plan_from_page(world: &Galaxy, options: Options) -> Result<Planned, Saying> {
     let page = Page::with_options(world.paths.clone(), NAME.to_owned(), options).0;
     plan(world, page.planning_options(None))
 }
@@ -664,7 +694,7 @@ fn a_change_that_moves_no_files_reviews_and_switches() {
     )
     .unwrap();
     assert_eq!(
-        ready_lines(&world.paths, &ready, &updated),
+        ready_lines(&ready, &updated),
         [format!("Pinned {NAME} to build 100.")]
     );
     assert_eq!(
@@ -861,7 +891,7 @@ fn debug_output_never_shows_a_password() {
 }
 
 /// Under the pseudo-locale every step of a Galaxy update shows only
-/// catalog text, besides names, paths, builds, and core's English.
+/// catalog text, besides names, paths, builds, and outside text.
 #[test]
 fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -901,38 +931,13 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let root = world.root.path().display().to_string();
         let failing_root = failing.root.path().display().to_string();
         let mut sweep = Sweep::default();
-        // Core-composed values: core's review value cells, each product's
-        // change, the Reporter's progress lines, and the plan's notes.
-        let show = |path: &std::path::Path| path.display().to_string();
-        sweep.core_composed(
-            [&plan, &repair, &failed_plan]
-                .iter()
-                .flat_map(|plan| {
-                    let repair = plan.kind() == JournalKind::Repair;
-                    // A repair's download row is the app's words.
-                    plan.review_rows(&world.paths, show, Wording::App)
-                        .into_iter()
-                        .filter(move |(label, _)| !(repair && matches!(label, Label::Download)))
-                })
-                .chain(follow.review_rows(show, Wording::App))
-                // The track is the app's word, not core's.
-                .filter(|(label, _)| !matches!(label, Label::Track))
-                .map(|(_, value)| value),
-        );
-        sweep.core_composed(
-            plan.changes(&world.paths, &updated)
-                .into_iter()
-                .map(|(_, change)| change),
-        );
-        sweep.core_composed(said.iter().cloned());
-        sweep.core_composed(plan.note_lines().into_iter().map(str::to_owned));
-        // Core's error from the failed step, which stays English.
         let data: Vec<&str> = vec![
             root.as_str(),
             failing_root.as_str(),
             NAME,
             "Papers, Please",
-            failed_text.as_str(),
+            // The runtime a setup step installs, by its id.
+            "MSVC2017",
         ];
         let size = iced::Size::new(900.0, 2000.0);
         let reviewing = |planned: Planned| {
@@ -982,15 +987,52 @@ fn every_step_of_a_galaxy_update_is_all_from_catalogs() {
         let refused = core_galaxy::GalaxyError::Refused {
             title: "Papers, Please".to_owned(),
             branch: "beta".to_owned(),
-        }
-        .to_string();
-        asking.error = Some(refused.clone());
+        };
+        asking.error = Some(Saying::top(&refused));
         sweep.look(
             "a wrong password",
             asking.view(Palette::DARK),
             size,
-            &[&data[..], &[refused.as_str(), "beta"]].concat(),
+            &[&data[..], &["beta"]].concat(),
         );
         sweep.done();
     });
+}
+
+/// What the worker sends is worded by each draw, so it follows a change of
+/// language: the progress, and a failed step's label and reason.
+#[test]
+fn progress_and_a_failed_step_are_worded_when_theyre_drawn() {
+    let world = world();
+    world.runtime(b"vc 2", "1");
+    let plan = planned_by(&world);
+    let mut said = Vec::new();
+    let failure = apply(&world, &plan, &Token::new(), |line| said.push(line)).unwrap_err();
+    let line = said
+        .iter()
+        .find(|line| line.starts_with("Running setup"))
+        .unwrap_or_else(|| panic!("{said:?}"))
+        .clone();
+    assert!(
+        failure
+            .message(NAME)
+            .contains("MSVC2017 failed (exit code 1)")
+    );
+
+    let mut page = Page::new(world.paths.clone(), NAME.to_owned()).0;
+    let generation = page.generation;
+    let _ = page.update(Event::Planned(generation, Ok(Planned::Galaxy(plan))));
+    let _ = page.update(Event::Update);
+    let generation = page.generation;
+    let _ = page.update(Event::Progress(generation, line));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || page.status.whole());
+    assert!(
+        shown.starts_with('[') && !shown.contains("Running"),
+        "{shown}"
+    );
+    let _ = page.update(Event::Finished(generation, Err(failure)));
+    let shown = wineo_l10n::with_language("en-x-pseudo", || page.error.as_ref().unwrap().whole());
+    for english in ["Setting up", "failed", "exit code"] {
+        assert!(!shown.contains(english), "{english:?} in {shown}");
+    }
 }

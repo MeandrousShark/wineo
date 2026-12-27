@@ -18,7 +18,7 @@ use wineo_core::runtime::Runtime;
 use wineo_core::winetricks::{self, EnsureEvent, EnsureOutput, WinetricksEvent};
 
 use crate::chips::{self, Chips};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -45,7 +45,7 @@ pub(crate) enum Event {
     Settings,
     Program(String),
     Browse,
-    Picked(u64, Result<Option<PathBuf>, String>),
+    Picked(u64, Result<Option<PathBuf>, Saying>),
     Argument(String),
     AddArgument,
     RemoveArgument(usize),
@@ -65,9 +65,11 @@ pub(crate) enum Event {
     Cancel,
     Force,
     Refresh,
-    Loaded(u64, Result<Vec<(String, bool)>, String>),
-    Progress(u64, String),
-    Output(u64, String),
+    Loaded(u64, Result<Vec<(String, bool)>, Saying>),
+    Progress(u64, Saying),
+    /// A line for the output, which is a transcript: once it's printed it
+    /// stays as it was worded, whatever the language does later.
+    Output(u64, Saying),
     LogStarted(u64),
     Finished(u64, Result<Option<i32>, Failure>),
     LogAction(iced::widget::text_editor::Action),
@@ -108,7 +110,7 @@ enum Work {
 #[derive(Debug, Clone)]
 pub(crate) struct Failure {
     canceled: bool,
-    message: String,
+    message: Saying,
 }
 
 pub(crate) struct Page {
@@ -124,10 +126,10 @@ pub(crate) struct Page {
     verb: String,
     extras: Vec<String>,
     extra: String,
-    declared: Result<Vec<(String, bool)>, String>,
-    status: Option<String>,
-    result: Option<String>,
-    error: Option<String>,
+    declared: Result<Vec<(String, bool)>, Saying>,
+    status: Option<Saying>,
+    result: Option<Saying>,
+    error: Option<Saying>,
     output: String,
     log: LogView,
     token: Option<Token>,
@@ -203,10 +205,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = Some(tr!("tools-stopping-now"));
+                self.status = Some(Saying::said(|| tr!("tools-stopping-now")));
             } else {
                 token.cancel();
-                self.status = Some(tr!("tools-stopping"));
+                self.status = Some(Saying::said(|| tr!("tools-stopping")));
             }
         }
     }
@@ -274,7 +276,7 @@ impl Page {
                         );
                         self.error = None;
                     }
-                    Err(error) => self.error = Some(error),
+                    Err(error) => self.error = Some(error.into()),
                 }
             }
             Event::RemoveVariable(key) if !self.busy() => {
@@ -286,7 +288,7 @@ impl Page {
                     self.verbs.push(std::mem::take(&mut self.verb));
                     self.error = None;
                 }
-                Err(error) => self.error = Some(error.to_string()),
+                Err(error) => self.error = Some(Saying::top_of(&error)),
             },
             Event::RemoveVerb(index) if !self.busy() && index < self.verbs.len() => {
                 self.verbs.remove(index);
@@ -311,7 +313,7 @@ impl Page {
                 self.status = Some(status);
             }
             Event::Output(generation, line) if generation == self.generation => {
-                self.append_output(&line);
+                self.append_output(&line.whole());
             }
             Event::LogStarted(generation) if generation == self.generation => {
                 self.output.clear();
@@ -321,16 +323,19 @@ impl Page {
                 self.token = None;
                 self.status = None;
                 self.outcome = true;
+                let exec = self.kind == Kind::Exec;
                 self.result = Some(match result {
-                    Ok(Some(0)) if self.kind == Kind::Exec => tr!("tools-exec-exited-zero"),
-                    Ok(Some(0)) => tr!("tools-winetricks-finished"),
-                    Ok(Some(code)) if self.kind == Kind::Exec => {
-                        tr!("tools-exec-exited", code = code)
-                    }
-                    Ok(Some(code)) => tr!("tools-winetricks-exited", code = code),
-                    Ok(None) => tr!("tools-installed-missing"),
-                    Err(error) if error.canceled => tr!("tools-canceled"),
-                    Err(error) => tr!("tools-failed", error = error.message.as_str()),
+                    Ok(code) => Saying::said(move || match code {
+                        Some(0) if exec => tr!("tools-exec-exited-zero"),
+                        Some(0) => tr!("tools-winetricks-finished"),
+                        Some(code) if exec => tr!("tools-exec-exited", code = code),
+                        Some(code) => tr!("tools-winetricks-exited", code = code),
+                        None => tr!("tools-installed-missing"),
+                    }),
+                    Err(error) if error.canceled => Saying::said(|| tr!("tools-canceled")),
+                    Err(error) => error
+                        .message
+                        .framed(|error| tr!("tools-failed", error = error)),
                 });
                 return if self.kind == Kind::Winetricks {
                     self.refresh(paths)
@@ -400,7 +405,7 @@ impl Page {
         self.error = None;
         if matches!(work, Work::Exec) {
             if self.program.trim().is_empty() {
-                self.error = Some(tr!("tools-choose-program-error"));
+                self.error = Some(Saying::said(|| tr!("tools-choose-program-error")));
                 return Task::none();
             }
             if let Err(error) = check_exec(paths, &self.name, &self.program, &self.variables) {
@@ -409,13 +414,13 @@ impl Page {
             }
         }
         if matches!(work, Work::Run) && self.verbs.is_empty() && self.extras.is_empty() {
-            self.error = Some(tr!("tools-add-verb-error"));
+            self.error = Some(Saying::said(|| tr!("tools-add-verb-error")));
             return Task::none();
         }
         if matches!(work, Work::Run) && self.kind == Kind::Winetricks {
             for verb in &self.verbs {
                 if let Err(error) = winetricks::validate_verb(verb) {
-                    self.error = Some(error.to_string());
+                    self.error = Some(Saying::top_of(&error));
                     return Task::none();
                 }
             }
@@ -425,7 +430,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.started = true;
-        self.status = Some(tr!("tools-preparing"));
+        self.status = Some(Saying::said(|| tr!("tools-preparing")));
         self.result = None;
         self.output.clear();
         let _ = self.log.resync("");
@@ -484,12 +489,12 @@ impl Page {
                         canceled: error
                             .downcast_ref::<Error>()
                             .is_some_and(|error| matches!(error, Error::Canceled(_))),
-                        message: error.to_string(),
+                        message: Saying::top_of(&error),
                     })
                 },
                 |error| Failure {
                     canceled: false,
-                    message: error.to_string(),
+                    message: Saying::top(&error),
                 },
             ),
             move |result| Event::Finished(generation, result),
@@ -538,6 +543,7 @@ impl Page {
                 body = body.push(text(tr!("tools-arguments")).size(14));
                 body = body.push(
                     Chips {
+                        id: "tools-arguments".to_owned(),
                         items: &self.arguments,
                         input: &self.argument,
                         placeholder: tr!("tools-add-argument").into(),
@@ -545,6 +551,7 @@ impl Page {
                         on_input: Box::new(Event::Argument),
                         on_add: Event::AddArgument,
                         on_remove: Box::new(Event::RemoveArgument),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),
@@ -594,16 +601,18 @@ impl Page {
                 body = body.push(text(tr!("tools-one-off")).size(17));
                 body = body.push(
                     Chips {
+                        id: "tools-verbs".to_owned(),
                         items: &self.verbs,
                         input: &self.verb,
                         placeholder: tr!("tools-add-verb").into(),
                         error: (!self.verb.is_empty())
                             .then(|| winetricks::validate_verb(&self.verb).err())
                             .flatten()
-                            .map(|error| error.to_string()),
+                            .map(|error| Saying::top_of(&error)),
                         on_input: Box::new(Event::Verb),
                         on_add: Event::AddVerb,
                         on_remove: Box::new(Event::RemoveVerb),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),
@@ -611,6 +620,7 @@ impl Page {
                 body = body.push(text(tr!("tools-additional")).size(14));
                 body = body.push(
                     Chips {
+                        id: "tools-extras".to_owned(),
                         items: &self.extras,
                         input: &self.extra,
                         placeholder: tr!("tools-add-exact").into(),
@@ -618,6 +628,7 @@ impl Page {
                         on_input: Box::new(Event::Extra),
                         on_add: Event::AddExtra,
                         on_remove: Box::new(Event::RemoveExtra),
+                        keyed: |message, _| message,
                         enabled,
                     }
                     .view(palette),
@@ -722,18 +733,18 @@ fn check_exec(
     name: &str,
     program: &str,
     variables: &BTreeMap<String, String>,
-) -> Result<(), String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+) -> Result<(), Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     let runner = Runners::new(paths, &global)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
         .resolve(
             &environment
                 .wine()
-                .map_err(|error| error.to_string())?
+                .map_err(|error| Saying::top(&error))?
                 .runner,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     launch::Launch::check_exec_with_resolution(
         paths,
         &global,
@@ -743,26 +754,26 @@ fn check_exec(
         variables,
         launch::ExecResolution::ExplicitPaths,
     )
-    .map_err(|error| error.to_string())
+    .map_err(|error| Saying::top(&error))
 }
 
-fn declared(paths: &Paths, name: &str) -> Result<Vec<(String, bool)>, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+fn declared(paths: &Paths, name: &str) -> Result<Vec<(String, bool)>, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     let runner = Runners::new(paths, &global)
-        .map_err(|error| error.to_string())?
+        .map_err(|error| Saying::top(&error))?
         .resolve(
             &environment
                 .wine()
-                .map_err(|error| error.to_string())?
+                .map_err(|error| Saying::top(&error))?
                 .runner,
         )
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     let prefix = environment
         .prefix(paths)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     let installed =
-        winetricks::installed(&runner.wine_prefix(&prefix)).map_err(|error| error.to_string())?;
+        winetricks::installed(&runner.wine_prefix(&prefix)).map_err(|error| Saying::top(&error))?;
     Ok(environment
         .config
         .winetricks
@@ -783,10 +794,20 @@ fn send_exec(
         ExecEvent::Launch(event) => {
             launch_status(&event).map(|status| Event::Progress(generation, status))
         }
-        ExecEvent::Started => Some(Event::Progress(generation, tr!("tools-running"))),
-        ExecEvent::OutputLine(line) => Some(Event::Output(generation, line)),
-        ExecEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
-        ExecEvent::Killing => Some(Event::Progress(generation, tr!("tools-stopping-now"))),
+        ExecEvent::Started => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-running")),
+        )),
+        ExecEvent::OutputLine(line) => Some(Event::Output(generation, Saying::plain(line))),
+        ExecEvent::Notice(notice) => Some(Event::Output(generation, Saying::from(notice))),
+        ExecEvent::Stopping => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-stopping")),
+        )),
+        ExecEvent::Killing => Some(Event::Progress(
+            generation,
+            Saying::said(|| tr!("tools-stopping-now")),
+        )),
         ExecEvent::Exited { .. } => None,
     };
     if let Some(message) = message {
@@ -806,26 +827,34 @@ fn send_ensure(
         EnsureEvent::Winetricks(event) => match event {
             WinetricksEvent::Installing(verbs) => Some(Event::Progress(
                 generation,
-                tr!("tools-installing", verbs = verbs.join(", ")),
+                Saying::said(move || tr!("tools-installing", verbs = language::list(&verbs))),
             )),
-            WinetricksEvent::OutputLine(line) => Some(Event::Output(generation, line)),
+            WinetricksEvent::OutputLine(line) => {
+                Some(Event::Output(generation, Saying::plain(line)))
+            }
             WinetricksEvent::Progress(step) => Some(Event::Progress(
                 generation,
-                tr!(
-                    "tools-installing-step",
-                    verb = step.verb.as_str(),
-                    position = step.position,
-                    total = step.total
-                ),
+                Saying::said(move || {
+                    tr!(
+                        "tools-installing-step",
+                        verb = step.verb.as_str(),
+                        position = step.position,
+                        total = step.total
+                    )
+                }),
             )),
             WinetricksEvent::LogStarted => Some(Event::LogStarted(generation)),
-            WinetricksEvent::Stopping => Some(Event::Progress(generation, tr!("tools-stopping"))),
-            WinetricksEvent::Killing => {
-                Some(Event::Progress(generation, tr!("tools-stopping-now")))
-            }
+            WinetricksEvent::Stopping => Some(Event::Progress(
+                generation,
+                Saying::said(|| tr!("tools-stopping")),
+            )),
+            WinetricksEvent::Killing => Some(Event::Progress(
+                generation,
+                Saying::said(|| tr!("tools-stopping-now")),
+            )),
             WinetricksEvent::Warning(note) => Some(Event::Output(
                 generation,
-                tr!("tools-warning", note = note.as_str()),
+                Saying::from(note).framed(|note| tr!("tools-warning", note = note)),
             )),
             WinetricksEvent::Done(_) => None,
         },
@@ -835,14 +864,16 @@ fn send_ensure(
     }
 }
 
-fn launch_status(event: &LaunchEvent) -> Option<String> {
+fn launch_status(event: &LaunchEvent) -> Option<Saying> {
     match event {
-        LaunchEvent::BuildingPrefix { .. } => Some(tr!("tools-building-prefix")),
-        LaunchEvent::Components(_) => Some(tr!("tools-preparing-components")),
-        LaunchEvent::Desktop(_) => Some(tr!("tools-updating-desktop")),
-        LaunchEvent::Winetricks(_) => Some(tr!("tools-preparing-winetricks")),
-        LaunchEvent::AskingEpic => Some(tr!("tools-asking-epic")),
-        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("tools-starting")),
+        LaunchEvent::BuildingPrefix { .. } => Some(Saying::said(|| tr!("tools-building-prefix"))),
+        LaunchEvent::Components(_) => Some(Saying::said(|| tr!("tools-preparing-components"))),
+        LaunchEvent::Desktop(_) => Some(Saying::said(|| tr!("tools-updating-desktop"))),
+        LaunchEvent::Winetricks(_) => Some(Saying::said(|| tr!("tools-preparing-winetricks"))),
+        LaunchEvent::AskingEpic => Some(Saying::said(|| tr!("tools-asking-epic"))),
+        LaunchEvent::Starting | LaunchEvent::Started => {
+            Some(Saying::said(|| tr!("tools-starting")))
+        }
         LaunchEvent::NoWaylandSession
         | LaunchEvent::AfterHook(_)
         | LaunchEvent::Warning(_)
@@ -963,11 +994,7 @@ mod language_tests {
             })
             .unwrap();
             let size = iced::Size::new(1000.0, 1600.0);
-            // Core's refusal, which stays English like its errors.
-            let refused = wineo_core::config::validate_env_key("WINEPREFIX", true)
-                .expect_err("core refuses WINEPREFIX");
             let data = [
-                "notes",
                 "C:/setup.exe",
                 "/quiet",
                 "FAKE_VAR",
@@ -977,12 +1004,11 @@ mod language_tests {
                 "-q",
                 "output line",
                 "test failure",
-                "no winetricks",
-                refused.as_str(),
+                "ystrad",
             ];
             let mut sweep = Sweep::default();
             for kind in [Kind::Exec, Kind::Winetricks] {
-                let (mut page, _) = Page::new(&paths, "notes".into(), kind);
+                let (mut page, _) = Page::new(&paths, "ystrad".into(), kind);
                 let label = format!("{kind:?}");
                 sweep.look(&label, page.view(Palette::DARK, false), size, &data);
                 let _ = page.submit(&paths);
@@ -1033,7 +1059,7 @@ mod language_tests {
                     Ok(None),
                     Err(Failure {
                         canceled: true,
-                        message: String::new(),
+                        message: String::new().into(),
                     }),
                     Err(Failure {
                         canceled: false,
@@ -1065,7 +1091,10 @@ mod language_tests {
                 let generation = page.generation;
                 let _ = page.update(
                     &paths,
-                    Event::Loaded(generation, Err("no winetricks".into())),
+                    Event::Loaded(
+                        generation,
+                        Err(crate::language::sweep::core_failure().into()),
+                    ),
                 );
                 sweep.look(
                     &format!("{label}, verbs unreadable"),
@@ -1091,5 +1120,19 @@ mod language_tests {
             );
         });
         assert_eq!(launch_status(&LaunchEvent::NoWaylandSession), None);
+    }
+
+    #[test]
+    fn a_tools_progress_is_worded_when_its_drawn() {
+        crate::language::redraw_tests::redrawn(
+            &launch_status(&LaunchEvent::AskingEpic).unwrap(),
+            "Asking Epic...",
+            &[],
+        );
+        crate::language::redraw_tests::redrawn(
+            &launch_status(&LaunchEvent::Starting).unwrap(),
+            "Starting...",
+            &[],
+        );
     }
 }

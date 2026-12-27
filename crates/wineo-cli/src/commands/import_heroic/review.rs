@@ -10,7 +10,7 @@ use wineo_core::paths::Paths;
 use super::summary::{display_args, env_count_label, final_facts_text, on_off};
 use super::{ArtChoice, print_issue};
 use crate::commands::table;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 use crate::style;
@@ -214,7 +214,9 @@ fn edit_arguments<I: Input, W: Write>(
 ) -> anyhow::Result<()> {
     let current = plan.resolved().launcher_args.clone();
     match prompt.text(&tr!("heroic-edit-args"), Some(&current), |value| {
-        wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
+        wineo_core::heroic::parse_launcher_args(value)
+            .map(|_| value.to_owned())
+            .map_err(|problem| language::text(&problem))
     })? {
         Reply::Value(value) => plan.set_launcher_args(&value)?,
         Reply::Back => {}
@@ -293,7 +295,7 @@ fn edit_destination<I: Input, W: Write>(
     match prompt.text(&tr!("import-destination-label"), Some(&default), |value| {
         paths
             .absolute(&picker::clean_path(value))
-            .map_err(|error| error.to_string())
+            .map_err(|error| language::top(&error).whole())
     })? {
         Reply::Value(value) => plan.set_copy(paths, global, Some(value))?,
         Reply::Back => {}
@@ -309,7 +311,8 @@ pub(super) fn edit_desktop<I: Input, W: Write>(
 ) -> anyhow::Result<DesktopEntry> {
     if let Err(err) = wineo_core::desktop::supported(paths) {
         desktop.enabled = false;
-        prompt.say(tr!("heroic-no-desktop", reason = err.to_string()))?;
+        prompt
+            .say(language::top(&err).within(|reason| tr!("heroic-no-desktop", reason = reason)))?;
         return Ok(desktop);
     }
     match prompt.confirm(&tr!("heroic-edit-desktop"), desktop.enabled)? {
@@ -394,7 +397,9 @@ pub(super) fn review_settings<I: Input, W: Write>(
     if plan.needs_input() == Some(InputKind::LauncherArgs) {
         let current = plan.resolved().launcher_args.clone();
         let args = match prompt.text(&tr!("heroic-correct-args"), Some(&current), |value| {
-            wineo_core::heroic::parse_launcher_args(value).map(|_| value.to_owned())
+            wineo_core::heroic::parse_launcher_args(value)
+                .map(|_| value.to_owned())
+                .map_err(|problem| language::text(&problem))
         })? {
             Reply::Value(value) => value,
             Reply::Back => return Err(anyhow::anyhow!(Canceled)),

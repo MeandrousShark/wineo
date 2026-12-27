@@ -1,5 +1,6 @@
 //! The SteamGridDB and Steam key rows.
 
+use crate::language::Saying;
 use iced::Task;
 use wineo_core::paths::Paths;
 
@@ -82,7 +83,7 @@ impl Page {
         paths: &Paths,
         generation: u64,
         sequence: u64,
-        result: Result<steamgriddb::Status, String>,
+        result: Result<steamgriddb::Status, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -113,7 +114,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steamgriddb::Saved, String>,
+        result: Result<steamgriddb::Saved, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -154,7 +155,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steamgriddb::Removed, String>,
+        result: Result<steamgriddb::Removed, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();
@@ -249,7 +250,7 @@ impl Page {
         paths: &Paths,
         generation: u64,
         sequence: u64,
-        result: Result<steam_key::Status, String>,
+        result: Result<steam_key::Status, Saying>,
     ) -> Step {
         if generation != self.generation || !self.global || sequence != self.steam_key_sequence {
             return Step::none();
@@ -270,7 +271,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steam_key::Saved, String>,
+        result: Result<steam_key::Saved, Saying>,
     ) -> Step {
         if generation != self.generation
             || !self.global
@@ -309,7 +310,7 @@ impl Page {
         generation: u64,
         sequence: u64,
         input_session: Option<u64>,
-        result: Result<steam_key::Removed, String>,
+        result: Result<steam_key::Removed, Saying>,
     ) -> Step {
         if generation != self.generation
             || !self.global

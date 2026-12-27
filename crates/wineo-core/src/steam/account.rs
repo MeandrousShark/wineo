@@ -1,11 +1,12 @@
 //! Steam's accounts and what they played: `config/loginusers.vdf`,
 //! `userdata/<account>/config/localconfig.vdf`, and `config/config.vdf`.
 
+use crate::text::{Text, text};
 use std::collections::HashMap;
 use std::fs;
 
 use super::vdf;
-use super::{Install, number};
+use super::{Install, in_file, number, unparsed, unreadable};
 
 /// A SteamID64 is the account id plus this.
 const ACCOUNT_BASE: u64 = 76_561_197_960_265_728;
@@ -18,24 +19,22 @@ pub enum Playtime {
         last_played: Option<u64>,
     },
     /// The reason can't be read, for people to see.
-    Unknown(String),
+    Unknown(Text),
 }
 
 /// The account id whose playtime Steam shows: the one marked `MostRecent`, or
 /// the only account listed.
-pub fn active_account(install: &Install) -> Result<u64, String> {
+pub fn active_account(install: &Install) -> Result<u64, Text> {
     active_steam_id(install).map(|steam_id| steam_id - ACCOUNT_BASE)
 }
 
 /// The SteamID64 of the same account, which the Web API takes.
-pub fn active_steam_id(install: &Install) -> Result<u64, String> {
+pub fn active_steam_id(install: &Install) -> Result<u64, Text> {
     let path = install.root().join("config/loginusers.vdf");
     #[cfg(any(test, feature = "test-support"))]
     crate::read_log::note(&path);
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("{} can't be read: {error}", path.display()))?;
-    let document = vdf::parse(&text)
-        .map_err(|error| format!("{} can't be parsed: {error}", path.display()))?;
+    let text = fs::read_to_string(&path).map_err(|error| unreadable(&path, &error))?;
+    let document = vdf::parse(&text).map_err(|error| unparsed(&path, &error))?;
 
     let accounts: Vec<(u64, bool)> = document
         .object("users")
@@ -54,11 +53,11 @@ pub fn active_steam_id(install: &Install) -> Result<u64, String> {
     ) {
         (Some((steam_id, _)), _) => *steam_id,
         (None, [(steam_id, _)]) => *steam_id,
-        (None, []) => return Err("Steam has no logged-in account".to_owned()),
-        (None, _) => return Err("Steam doesn't say which account was used last".to_owned()),
+        (None, []) => return Err(text!("core-steam-account-none")),
+        (None, _) => return Err(text!("core-steam-account-unknown")),
     };
     if steam_id < ACCOUNT_BASE {
-        return Err(format!("{steam_id} isn't a SteamID64"));
+        return Err(text!("core-steam-account-id", id = steam_id));
     }
     Ok(steam_id)
 }
@@ -74,7 +73,7 @@ pub fn playtime(install: &Install, app_id: &str) -> Playtime {
 /// and `localconfig.vdf` again every time.
 pub struct Playtimes {
     /// The file and its path, or why it can't be had.
-    file: Result<(std::path::PathBuf, vdf::Object), String>,
+    file: Result<(std::path::PathBuf, vdf::Object), Text>,
 }
 
 impl Playtimes {
@@ -94,7 +93,7 @@ impl Playtimes {
     }
 }
 
-fn read_localconfig(install: &Install) -> Result<(std::path::PathBuf, vdf::Object), String> {
+fn read_localconfig(install: &Install) -> Result<(std::path::PathBuf, vdf::Object), Text> {
     let account = active_account(install)?;
     let path = install
         .root()
@@ -103,18 +102,12 @@ fn read_localconfig(install: &Install) -> Result<(std::path::PathBuf, vdf::Objec
         .join("config/localconfig.vdf");
     #[cfg(any(test, feature = "test-support"))]
     crate::read_log::note(&path);
-    let text = fs::read_to_string(&path)
-        .map_err(|error| format!("{} can't be read: {error}", path.display()))?;
-    let document = vdf::parse(&text)
-        .map_err(|error| format!("{} can't be parsed: {error}", path.display()))?;
+    let text = fs::read_to_string(&path).map_err(|error| unreadable(&path, &error))?;
+    let document = vdf::parse(&text).map_err(|error| unparsed(&path, &error))?;
     Ok((path, document))
 }
 
-fn lookup(
-    path: &std::path::Path,
-    document: &vdf::Object,
-    app_id: &str,
-) -> Result<Playtime, String> {
+fn lookup(path: &std::path::Path, document: &vdf::Object, app_id: &str) -> Result<Playtime, Text> {
     let Some(app) = document.path(&[
         "UserLocalConfigStore",
         "Software",
@@ -130,11 +123,9 @@ fn lookup(
     };
     let app = app
         .as_object()
-        .ok_or_else(|| format!("{}: app {app_id} isn't a block", path.display()))?;
-    let minutes =
-        number(app, "Playtime").map_err(|error| format!("{}: {error}", path.display()))?;
-    let last_played =
-        number(app, "LastPlayed").map_err(|error| format!("{}: {error}", path.display()))?;
+        .ok_or_else(|| in_file(path, &text!("core-steam-app-not-block", app_id)))?;
+    let minutes = number(app, "Playtime").map_err(|problem| in_file(path, &problem))?;
+    let last_played = number(app, "LastPlayed").map_err(|problem| in_file(path, &problem))?;
     Ok(Playtime::Known {
         seconds: minutes.saturating_mul(60),
         last_played: (last_played > 0).then_some(last_played),

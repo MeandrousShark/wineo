@@ -1,10 +1,12 @@
 //! Argument tokenization matching Heroic's node-shlex dependency.
 //! Reference: https://github.com/rgov/node-shlex/blob/de4f5017fd4bba9deb5869933b28faab286a2706/shlex.js
 
+use crate::text::{Text, text};
+
 /// Parse arguments as data. Shell operators, comments, and variables stay literal.
-pub fn parse(input: &str) -> Result<Vec<String>, String> {
+pub fn parse(input: &str) -> Result<Vec<String>, Text> {
     if input.contains('\0') {
-        return Err("launcher arguments contain a NUL character".into());
+        return Err(text!("core-heroic-args-nul"));
     }
     let mut arguments = Vec::new();
     let mut token: Option<String> = None;
@@ -63,10 +65,10 @@ pub fn parse(input: &str) -> Result<Vec<String>, String> {
         }
     }
     if quote.is_some() {
-        return Err("launcher arguments end inside a quoted string".into());
+        return Err(text!("core-heroic-args-quote"));
     }
     if escaped {
-        return Err("launcher arguments end inside an escape sequence".into());
+        return Err(text!("core-heroic-args-escape"));
     }
     if let Some(token) = token {
         arguments.push(token);
@@ -91,7 +93,7 @@ fn double_escapes(input: &str) -> String {
     result
 }
 
-fn ansi_escapes(input: &str) -> Result<String, String> {
+fn ansi_escapes(input: &str) -> Result<String, Text> {
     let characters: Vec<_> = input.chars().collect();
     let mut units = Vec::new();
     let mut index = 0;
@@ -152,10 +154,7 @@ fn ansi_escapes(input: &str) -> Result<String, String> {
                 continue;
             }
             if *control as u32 > 0xffff {
-                return Err(
-                    "non-BMP ANSI-C control escapes are unsupported; enter the argument literally"
-                        .into(),
-                );
+                return Err(text!("core-heroic-args-control"));
             }
             units.push(if *control == '?' {
                 127
@@ -168,14 +167,9 @@ fn ansi_escapes(input: &str) -> Result<String, String> {
         units.push('\\' as u16);
     }
     if units.contains(&0) {
-        return Err(
-            "ANSI-C escape creates a NUL character, which cannot be passed as an argument".into(),
-        );
+        return Err(text!("core-heroic-args-escaped-nul"));
     }
-    String::from_utf16(&units).map_err(|_| {
-        "ANSI-C escape creates an unpaired Unicode surrogate; enter valid Unicode text instead"
-            .into()
-    })
+    String::from_utf16(&units).map_err(|_| text!("core-heroic-args-surrogate"))
 }
 
 #[cfg(test)]
@@ -249,6 +243,50 @@ mod tests {
             ["$literal", "it's", "", ""]
         );
         assert_eq!(parse(r"$'\U0001F600'").unwrap(), ["\u{f600}"]);
+    }
+
+    #[test]
+    fn every_refusal_says_why_in_english_and_in_words() {
+        const OWN: &str = "
+core-heroic-args-nul = NUL
+core-heroic-args-quote = QUOTE
+core-heroic-args-escape = ESCAPE
+core-heroic-args-control = CONTROL
+core-heroic-args-escaped-nul = ESCAPED NUL
+core-heroic-args-surrogate = SURROGATE
+";
+        for (input, english, own) in [
+            ("\0", "launcher arguments contain a NUL character", "NUL"),
+            (
+                "'open",
+                "launcher arguments end inside a quoted string",
+                "QUOTE",
+            ),
+            (
+                "trailing\\",
+                "launcher arguments end inside an escape sequence",
+                "ESCAPE",
+            ),
+            (
+                "$'\\c\u{1f600}'",
+                "non-BMP ANSI-C control escapes are unsupported; enter the argument literally",
+                "CONTROL",
+            ),
+            (
+                r"$'\0'",
+                "ANSI-C escape creates a NUL character, which cannot be passed as an argument",
+                "ESCAPED NUL",
+            ),
+            (
+                r"$'\uD800'",
+                "ANSI-C escape creates an unpaired Unicode surrogate; enter valid Unicode text instead",
+                "SURROGATE",
+            ),
+        ] {
+            let why = parse(input).unwrap_err();
+            assert_eq!(why.to_string(), english);
+            assert_eq!(crate::text::said_in(OWN, why), own);
+        }
     }
 
     #[test]

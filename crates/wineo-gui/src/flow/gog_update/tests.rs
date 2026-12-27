@@ -58,7 +58,7 @@ fn the_review_shows_versions_sizes_and_the_estimate() {
             format!("about {} (an estimate)", format_bytes(7340032))
         )
     );
-    assert_eq!(pending.action(), "Update");
+    assert_eq!(pending.heading().to_string(), "Update rimworld");
 }
 
 const ROYALTY: u64 = 1233017772;
@@ -163,7 +163,9 @@ fn updated() -> Updated {
         }],
         kept: vec!["Mods/old.dll".to_owned()],
         overwritten: vec!["RimWorldLinux".to_owned()],
-        warnings: vec!["Kept the downloaded GOG packages".to_owned()],
+        warnings: vec![
+            wineo_core::text::Text::plain("Kept the downloaded GOG packages".to_owned()).into(),
+        ],
         needs_restart: Vec::new(),
     }
 }
@@ -211,7 +213,7 @@ fn an_update_shows_what_changed_and_your_files() {
     let generation = page.generation;
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading RimWorld: 1.0 MiB / 7.0 MiB".to_owned(),
+        "Downloading RimWorld: 1.0 MiB / 7.0 MiB".into(),
     ));
     assert_eq!(page.status, "Downloading RimWorld: 1.0 MiB / 7.0 MiB");
     let _ = page.update(Event::Finished(generation, Ok(Box::new(updated()))));
@@ -348,7 +350,7 @@ fn planning_is_work_for_back_cancel_and_close() {
     assert!(page.token.as_ref().unwrap().is_canceled());
     assert_eq!(page.status, "Canceling...");
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(canceled())));
+    let _ = page.update(Event::Planned(generation, Err(canceled().into())));
     assert!(!page.busy());
     assert_eq!(page.error.as_deref(), Some("Update canceled."));
     let _ = page.update(Event::Back);
@@ -406,7 +408,9 @@ fn canceling_during_a_download_changes_nothing() {
     assert_eq!(failure, Failure::Canceled { journal: false }, "{said:?}");
     assert_eq!(failure.message("rimworld"), "Update canceled.");
     assert_eq!(said[0], started);
-    assert!(!said.contains(&finished), "{said:?}");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || said[0].whole());
+    assert!(!shown.contains("Downloading"), "{shown}");
+    assert!(!said.iter().any(|line| *line == finished), "{said:?}");
     assert!(
         !said.iter().any(|line| line.starts_with("Verifying")),
         "{said:?}"
@@ -428,7 +432,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
         total: 7340032,
     };
     assert_eq!(
-        reporter.line(&download(0)),
+        reporter.line(&download(0)).map(|line| line.to_string()),
         Some(format!(
             "Downloading RimWorld: {} / {}",
             format_bytes(0),
@@ -441,6 +445,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
     assert_eq!(
         reporter
             .line(&Progress::Verify { product: RIMWORLD })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Verifying RimWorld")
     );
@@ -451,12 +456,14 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
                 done: 0,
                 total: 9
             })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Unpacking RimWorld")
     );
     assert_eq!(
         reporter
             .line(&Progress::Publish { done: 0, total: 12 })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Publishing 12 files")
     );
@@ -466,6 +473,7 @@ fn progress_lines_read_like_the_cli_and_are_paced() {
                 product: RIMWORLD,
                 interactive: false
             })
+            .map(|line| line.to_string())
             .as_deref(),
         Some("Running RimWorld's installer")
     );
@@ -476,7 +484,7 @@ fn a_failed_plan_shows_its_error() {
     let (_root, paths) = setup();
     let (mut page, _) = Page::new(paths, "rimworld".to_owned());
     let generation = page.generation;
-    let _ = page.update(Event::Planned(generation, Err(logged_out())));
+    let _ = page.update(Event::Planned(generation, Err(logged_out().into())));
     assert_eq!(page.error.as_deref(), Some(logged_out().as_str()));
     assert_eq!(page.step, Step::Planning);
     let _ = page.update(Event::Back);
@@ -530,9 +538,10 @@ fn a_windows_update_shows_each_installer_and_offers_the_setup_window_once() {
     assert_eq!(
         first,
         Failure::NotStarted {
-            label: "Disco Elysium".to_owned(),
+            label: "Disco Elysium".into(),
             message: "Disco Elysium's installer never started (exit code 3), so nothing changed."
-                .to_owned(),
+                .to_owned()
+                .into(),
         }
     );
     let (mut page, _) = Page::new(world.paths.clone(), name.to_owned());
@@ -584,7 +593,7 @@ fn a_windows_update_shows_each_installer_and_offers_the_setup_window_once() {
     )
     .unwrap();
     assert!(
-        lines.contains(&"Opening Disco Elysium's setup window".to_owned()),
+        lines.contains(&"Opening Disco Elysium's setup window".into()),
         "{lines:?}"
     );
     let generation = page.generation;
@@ -616,7 +625,7 @@ fn a_windows_update_shows_each_installer_and_offers_the_setup_window_once() {
     )
     .unwrap();
     assert!(
-        lines.contains(&"Running Disco Elysium's installer".to_owned()),
+        lines.contains(&"Running Disco Elysium's installer".into()),
         "{lines:?}"
     );
     set_graphical_session(None);
@@ -656,7 +665,10 @@ fn an_interrupted_install_shows_finish_install_and_finishes_here() {
     .unwrap() else {
         panic!("expected the install to finish");
     };
-    assert_eq!(pending.action(), "Finish the interrupted install of");
+    assert_eq!(
+        pending.heading().to_string(),
+        format!("Finish the interrupted install of {name}")
+    );
     let (mut page, _) = Page::new(world.paths.clone(), name.to_owned());
     let generation = page.generation;
     let _ = page.update(Event::Planned(
@@ -698,7 +710,7 @@ mod galaxy;
 
 /// Under the pseudo-locale every step of a GOG update on the installer
 /// track shows only catalog text, besides names, paths, versions, and
-/// core's English.
+/// outside text.
 #[test]
 fn every_step_of_a_gog_update_is_all_from_catalogs() {
     use super::super::gog_install::tests::{World, disco, inno};
@@ -716,23 +728,10 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             "Data/Core/About.xml.wineo-saved",
             "Mods/old.dll",
             "RimWorldLinux",
+            // An environment in core's warning.
+            "ystrad",
         ];
         let mut sweep = Sweep::default();
-        // Core-composed values: core's review value cells, each product's
-        // change, a progress line from core's Reporter, and the warnings
-        // core's report carries.
-        sweep.core_composed(
-            pending
-                .review_rows(|path| path.display().to_string())
-                .into_iter()
-                .map(|(_, value)| value),
-        );
-        sweep.core_composed(
-            pending
-                .changes(&updated())
-                .into_iter()
-                .map(|(_, change)| change),
-        );
         let progress = wineo_core::gog::update::Reporter::new(
             pending.product_labels(),
             std::time::Duration::ZERO,
@@ -743,9 +742,8 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
             done: 1 << 20,
             total: 7 << 20,
         })
+        .map(|line| crate::language::text(&line))
         .expect("the first download line");
-        sweep.core_composed([progress.clone()]);
-        sweep.core_composed(updated().warnings);
         let size = iced::Size::new(900.0, 2000.0);
         let look = |sweep: &mut Sweep, place: &str, page: &Page, data: &[&str]| {
             sweep.look(place, page.view(Palette::DARK), size, data);
@@ -754,7 +752,7 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         look(&mut sweep, "planning", &planning, &data);
         let mut failed = Page::new(paths.clone(), "rimworld".to_owned()).0;
         let generation = failed.generation;
-        let _ = failed.update(Event::Planned(generation, Err(logged_out())));
+        let _ = failed.update(Event::Planned(generation, Err(logged_out().into())));
         look(&mut sweep, "a failed plan", &failed, &data);
         let mut current = Page::new(paths.clone(), "rimworld".to_owned()).0;
         let generation = current.generation;
@@ -766,11 +764,17 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         let _ = page.update(Event::Update);
         look(&mut sweep, "updating", &page, &data);
         let generation = page.generation;
-        let _ = page.update(Event::Progress(generation, progress.clone()));
+        let _ = page.update(Event::Progress(generation, progress.clone().into()));
         look(&mut sweep, "a progress line", &page, &data);
         let _ = page.update(Event::Cancel);
         look(&mut sweep, "canceling", &page, &data);
-        let _ = page.update(Event::Finished(generation, Ok(Box::new(updated()))));
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Box::new(Updated {
+                warnings: vec![crate::language::sweep::core_failure()],
+                ..updated()
+            })),
+        ));
         look(&mut sweep, "updated", &page, &data);
         for journal in [true, false] {
             let mut page = page_with(pending.clone(), paths.clone());
@@ -816,24 +820,9 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         )
         .unwrap_err();
         set_graphical_session(None);
-        let Failure::NotStarted { message, .. } = &first else {
-            panic!("expected the installer not to start");
-        };
+        assert!(matches!(first, Failure::NotStarted { .. }));
         let world_root = world.root.path().display().to_string();
-        let message = message.clone();
-        sweep.core_composed(
-            windows
-                .review_rows(|path| path.display().to_string())
-                .into_iter()
-                .map(|(_, value)| value),
-        );
-        // Core's error, which stays English.
-        let windows_data = [
-            world_root.as_str(),
-            message.as_str(),
-            "Disco Elysium",
-            "disco-elysium",
-        ];
+        let windows_data = [world_root.as_str(), "Disco Elysium", "disco-elysium"];
         let mut question = Page::new(world.paths.clone(), "disco-elysium".to_owned()).0;
         let generation = question.generation;
         let _ = question.update(Event::Planned(generation, Ok(Planned::Update(windows))));
@@ -850,4 +839,99 @@ fn every_step_of_a_gog_update_is_all_from_catalogs() {
         );
         sweep.done();
     });
+}
+
+/// The installer's failures name it with core's label, worded by each draw.
+#[test]
+fn an_installers_failure_is_worded_when_its_drawn() {
+    use wineo_core::gog::update::windows::SetupError;
+    let (_root, _paths, pending) = planned();
+    // Core's own words for a DLC with no name.
+    let label = wineo_core::gog::update::DlcStatus {
+        id: 9,
+        title: None,
+        name: None,
+        installed: None,
+        available: None,
+        state: wineo_core::gog::update::DlcState::Unknown,
+    }
+    .label("RimWorld");
+    let failed = |error: SetupError| setup_failure(&error.into(), &pending).unwrap();
+    let never = failed(SetupError::NotStarted {
+        product: 9,
+        label: label.clone(),
+        code: 3,
+        wizard: true,
+    });
+    let partway = failed(SetupError::Partway {
+        product: 9,
+        label: label.clone(),
+        name: "rimworld".to_owned(),
+        detail: label.into(),
+    });
+    assert!(never.message("rimworld").starts_with("DLC (9)'s installer"));
+    let Failure::NotStarted {
+        label: question, ..
+    } = &never
+    else {
+        panic!("expected a question");
+    };
+    wineo_l10n::with_language("en-x-pseudo", || {
+        for shown in [
+            question.whole(),
+            never.message("rimworld"),
+            partway.message("rimworld"),
+        ] {
+            assert!(!shown.contains("DLC"), "{shown}");
+        }
+    });
+}
+
+/// Made on a worker that spoke Pirate, then drawn there and in English.
+#[test]
+fn a_partway_updates_hint_follows_the_language_and_comes_once() {
+    use super::super::gog_install::tests::{World, disco, inno};
+    use wineo_core::gog::update::windows::set_graphical_session;
+    let world = World::new();
+    set_graphical_session(Some(true));
+    world.disco("1", "", true);
+    world.installed(&disco(), &inno()).unwrap();
+    world.disco("2", &world.fails_once(4), true);
+    let name = "disco-elysium";
+    let planned = plan_with_options(
+        &world.paths,
+        &world.keyring,
+        world.server.client(),
+        name,
+        Options {
+            refresh: true,
+            ..Options::default()
+        },
+        &Token::new(),
+    );
+    let Planned::Update(pending) = planned.unwrap() else {
+        panic!("expected an update");
+    };
+    let failure = wineo_l10n::with_language("en-x-pirate", || {
+        apply_with(
+            &world.paths,
+            &world.keyring,
+            world.server.client(),
+            &pending,
+            &Token::new(),
+            |_| {},
+        )
+        .unwrap_err()
+    });
+    set_graphical_session(None);
+    let hint = || tr!("store-finish-update-hint", name = name);
+    wineo_l10n::with_language("en-x-pirate", || {
+        let shown = failure.message(name);
+        assert_eq!(shown.matches(&hint()).count(), 1, "{shown}");
+        assert_eq!(shown.matches(name).count(), 1, "{shown}");
+    });
+    assert_eq!(
+        failure.message(name),
+        "Disco Elysium's installer stopped partway (exit code 4). Use Finish update on disco-elysium to finish it."
+    );
 }

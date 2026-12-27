@@ -128,6 +128,11 @@ its other refused keys. `emulator` ids aren't checked against wineo's list,
 so a newer wineo's emulator reads and `set`s fine in an older one that has
 the table. See [Emulated games](native.md#emulated-games).
 
+The table's optional settings for one game (`resolution`, `renderer`,
+`aspect_ratio`, `vsync`, and `options`) must be the right type. A value or an
+option the emulator doesn't have still loads: `validate` warns, and the game
+starts without it. An older wineo refuses a file that has any of them.
+
 ## Proxied environments
 
 `kind = "proxied"` makes an environment a game another launcher installs,

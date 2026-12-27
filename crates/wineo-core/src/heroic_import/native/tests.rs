@@ -8,6 +8,7 @@ use crate::heroic::HeroicIssue;
 use crate::heroic_import::plan::tests::paths;
 use crate::heroic_import::{ApplyError, Playtime, apply_native};
 use crate::test_snapshot::{assert_unchanged, snapshot_tree};
+use crate::text::Text;
 
 /// A Heroic library holding one native sideload, Dusklight, whose script
 /// is in the home directory `root`. `settings` is the game's own config.
@@ -66,7 +67,10 @@ fn broken_library_does_not_block_heroic_native_import() {
             .exists()
     );
     assert!(registered.warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -214,7 +218,7 @@ fn issue(kind: HeroicIssueKind, field: &str) -> HeroicIssue {
     HeroicIssue {
         kind,
         field: Some(field.to_owned()),
-        message: format!("{field} issue"),
+        message: Text::plain(format!("{field} issue")).into(),
     }
 }
 
@@ -307,7 +311,7 @@ fn apply_native_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "before hook".to_owned(),
-                detail: before.to_owned(),
+                detail: Text::plain(before).into(),
             })
     );
     assert!(
@@ -316,7 +320,7 @@ fn apply_native_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "after hook".to_owned(),
-                detail: after.to_owned(),
+                detail: Text::plain(after).into(),
             })
     );
 

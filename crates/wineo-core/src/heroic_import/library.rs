@@ -14,6 +14,7 @@ use crate::heroic::{
 };
 use crate::paths::{self, Paths};
 use crate::runners::Runners;
+use crate::text::{Message, fail};
 
 use super::native::exe_problem;
 use super::{GamePlan, NativePlan, Options, Policy, SkipReason, Warning};
@@ -301,7 +302,7 @@ pub struct PendingGame {
     version: Option<String>,
     /// The resolve error's own message, hint included, reused as the skip
     /// reason if the build doesn't turn up.
-    reason: String,
+    reason: Message,
 }
 
 impl PendingGame {
@@ -309,7 +310,7 @@ impl PendingGame {
         plan: GamePlan,
         component: Component,
         version: Option<String>,
-        reason: String,
+        reason: Message,
     ) -> Self {
         Self {
             plan,
@@ -333,7 +334,7 @@ impl PendingGame {
         self.version.as_deref()
     }
 
-    pub fn reason(&self) -> &str {
+    pub fn reason(&self) -> &Message {
         &self.reason
     }
 
@@ -347,7 +348,7 @@ impl PendingGame {
                 self.version = missing.version.clone();
                 self.reason = missing.message();
             }
-            Err(error) => self.reason = error.to_string(),
+            Err(error) => self.reason = Message::top_error(&error),
         }
     }
 }
@@ -579,10 +580,9 @@ fn plan_candidates(
         Some(name) => Some((name, Runners::new(paths, global)?.resolve(name)?)),
         None => None,
     };
-    anyhow::ensure!(
-        runner.is_some() || windows.is_empty(),
-        "a runner is needed to import Windows games"
-    );
+    if runner.is_none() && !windows.is_empty() {
+        fail!("core-heroic-plan-runner-needed");
+    }
 
     let mut existing = existing_environments(paths)?;
     let mut already = Vec::new();
@@ -754,8 +754,8 @@ fn plan_native(
 /// the library, then the game's place in it, then the global settings.
 struct LazyLibrary<'a> {
     source: &'a HeroicSource,
-    library: OnceCell<Result<Library, String>>,
-    global: OnceCell<Result<Global, String>>,
+    library: OnceCell<Result<Library, Message>>,
+    global: OnceCell<Result<Global, Message>>,
 }
 
 impl<'a> LazyLibrary<'a> {
@@ -767,7 +767,7 @@ impl<'a> LazyLibrary<'a> {
         }
     }
 
-    fn inputs(&self, id: &str) -> Result<Inputs<'_>, String> {
+    fn inputs(&self, id: &str) -> Result<Inputs<'_>, Message> {
         let library = self
             .library
             .get_or_init(|| {
@@ -777,33 +777,35 @@ impl<'a> LazyLibrary<'a> {
                         library.entries()?;
                         Ok(library)
                     })
-                    .map_err(|error| format!("{error:#}"))
+                    .map_err(|error| Message::top_error(&error))
             })
             .as_ref()
             .map_err(Clone::clone)?;
-        library.entry(id).map_err(|error| format!("{error:#}"))?;
+        library
+            .entry(id)
+            .map_err(|error| Message::top_error(&error))?;
         let global = self
             .global
             .get_or_init(|| {
                 self.source
                     .read_global()
-                    .map_err(|error| format!("{error:#}"))
+                    .map_err(|error| Message::top_error(&error))
             })
             .as_ref()
             .map_err(Clone::clone)?;
         Ok(Inputs { library, global })
     }
 
-    fn inspect(&self, id: &str) -> Result<HeroicImport, String> {
+    fn inspect(&self, id: &str) -> Result<HeroicImport, Message> {
         self.source
             .inspect_in(self.inputs(id)?, id)
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| Message::top_error(&error))
     }
 
-    fn inspect_native(&self, id: &str) -> Result<HeroicNativeImport, String> {
+    fn inspect_native(&self, id: &str) -> Result<HeroicNativeImport, Message> {
         self.source
             .inspect_native_in(self.inputs(id)?, id)
-            .map_err(|error| format!("{error:#}"))
+            .map_err(|error| Message::top_error(&error))
     }
 }
 
@@ -889,7 +891,7 @@ fn plan_windows(
     ) {
         Ok(plan) => plan,
         Err(error) => {
-            return skip(default, title, SkipReason::Unreadable(format!("{error:#}")));
+            return skip(default, title, SkipReason::Unreadable(Message::of(&error)));
         }
     };
     plan.resolve(Policy::Defaults);
@@ -914,7 +916,11 @@ fn plan_windows(
             missing.version.clone(),
             missing.message(),
         ))),
-        Err(error) => skip(name, title, SkipReason::Unavailable(format!("{error:#}"))),
+        Err(error) => skip(
+            name,
+            title,
+            SkipReason::Unavailable(Message::top_error(&error)),
+        ),
     }
 }
 

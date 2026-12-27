@@ -14,6 +14,7 @@ use super::{
 };
 use crate::error::Result;
 use crate::gog::folder::Platform;
+use crate::text::{Message, Text, all_of, text};
 
 /// A GOG game as Heroic recorded installing it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,18 +67,19 @@ pub struct HeroicGogConflict<'a> {
 impl HeroicGogConflict<'_> {
     /// `PATH (native Heroic) and PATH (Flatpak Heroic)`, with `show` writing
     /// each folder so a caller can shorten it.
-    pub fn places_text(&self, show: impl Fn(&Path) -> String) -> String {
-        let mut parts: Vec<String> = self
+    pub fn places_text(&self, show: impl Fn(&Path) -> String) -> Text {
+        let places: Vec<Text> = self
             .places
             .iter()
-            .map(|(source, folder)| format!("{} ({})", show(folder), source.origin().label()))
+            .map(|(source, folder)| {
+                text!(
+                    "core-gog-heroic-place",
+                    folder = show(folder),
+                    origin = source.origin().key()
+                )
+            })
             .collect();
-        match parts.pop() {
-            Some(last) if parts.is_empty() => last,
-            Some(last) if parts.len() == 1 => format!("{} and {last}", parts[0]),
-            Some(last) => format!("{}, and {last}", parts.join(", ")),
-            None => String::new(),
-        }
+        text!("core-gog-heroic-places", places = all_of(&places))
     }
 }
 
@@ -87,7 +89,7 @@ pub struct HeroicGogProblem<'a> {
     pub source: &'a HeroicSource,
     /// The game's id, or None when the config's whole GOG file can't be read.
     pub id: Option<String>,
-    pub message: String,
+    pub message: Message,
 }
 
 /// The GOG games across every config, each game once.
@@ -107,12 +109,12 @@ pub enum HeroicGogLookup<'a> {
 }
 
 impl HeroicOrigin {
-    /// How a message names this kind of config.
-    pub fn label(self) -> &'static str {
+    /// What a message that names this kind of config picks its words by.
+    pub(crate) fn key(self) -> &'static str {
         match self {
-            Self::Native => "native Heroic",
-            Self::Flatpak => "Flatpak Heroic",
-            Self::Explicit => "Heroic",
+            Self::Native => "native",
+            Self::Flatpak => "flatpak",
+            Self::Explicit => "folder",
         }
     }
 }
@@ -144,7 +146,11 @@ pub fn gog_games(sources: &[HeroicSource]) -> HeroicGogGames<'_> {
             Err(error) => out.problems.push(HeroicGogProblem {
                 source,
                 id: None,
-                message: format!("Couldn't read its GOG games: {error:#}"),
+                message: text!(
+                    "core-heroic-gog-unreadable",
+                    error = Message::top_error(&error)
+                )
+                .into(),
             }),
         }
     }
@@ -280,7 +286,7 @@ impl HeroicSource {
             .and_then(Value::as_array)
             .cloned()
             .map(Some)
-            .ok_or_else(|| invalid_json(&path, "expected an installed array"))
+            .ok_or_else(|| invalid_json(&path, text!("core-heroic-json-installed")))
     }
 
     /// Titles by id. A missing or unreadable cache just means no titles.
@@ -401,27 +407,29 @@ fn gog_store_entry(game: &HeroicGogGame, exe: &Path) -> Map<String, Value> {
 fn gog_entry(
     value: &Value,
     titles: &Map<String, Value>,
-) -> std::result::Result<Option<HeroicGogGame>, String> {
+) -> std::result::Result<Option<HeroicGogGame>, Text> {
     let entry = value
         .as_object()
-        .ok_or_else(|| "installed entry is not an object".to_owned())?;
+        .ok_or_else(|| text!("core-heroic-gog-entry-object"))?;
     if entry.get("is_dlc").and_then(Value::as_bool) == Some(true) {
         return Ok(None);
     }
-    let id = string_field(entry, &["appName"])
-        .ok_or_else(|| "installed entry has no appName".to_owned())?;
+    let id =
+        string_field(entry, &["appName"]).ok_or_else(|| text!("core-heroic-gog-entry-name"))?;
     if !valid_game_id(id) || !id.bytes().all(|byte| byte.is_ascii_digit()) {
-        return Err(format!("{id:?} isn't a GOG game id"));
+        return Err(text!("core-heroic-gog-id", id = format!("{id:?}")));
     }
     let platform = match string_field(entry, &["platform"]).map(str::to_ascii_lowercase) {
         Some(platform) if platform == "linux" => Platform::Linux,
         Some(platform) if platform == "windows" => Platform::Windows,
-        Some(platform) => return Err(format!("{platform} games can't be migrated")),
-        None => return Err("installed entry has no platform".to_owned()),
+        Some(platform) => {
+            return Err(text!("core-heroic-gog-platform", platform));
+        }
+        None => return Err(text!("core-heroic-gog-entry-platform")),
     };
     let folder = string_field(entry, &["install_path"])
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| "installed entry has no install_path".to_owned())?;
+        .ok_or_else(|| text!("core-heroic-gog-entry-path"))?;
     let mut dlc = Vec::new();
     for value in entry
         .get("installedDLCs")
@@ -434,7 +442,8 @@ fn gog_entry(
             Value::String(text) => text.parse().ok(),
             _ => None,
         };
-        let parsed = parsed.ok_or_else(|| format!("installedDLCs has {value}, not a GOG id"))?;
+        let parsed =
+            parsed.ok_or_else(|| text!("core-heroic-gog-dlc", value = value.to_string()))?;
         if !dlc.contains(&parsed) {
             dlc.push(parsed);
         }
@@ -462,6 +471,8 @@ fn gog_entry(
     }))
 }
 
+#[cfg(test)]
+mod english_text;
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -666,7 +677,9 @@ mod tests {
         let conflict = &listing.conflicts[0];
         assert_eq!(conflict.id, "7");
         assert_eq!(
-            conflict.places_text(|path| path.display().to_string()),
+            conflict
+                .places_text(|path| path.display().to_string())
+                .to_string(),
             format!(
                 "{} (native Heroic) and {} (Flatpak Heroic)",
                 one.display(),
@@ -721,6 +734,7 @@ mod tests {
         assert!(
             listing.problems[1]
                 .message
+                .to_string()
                 .starts_with("Couldn't read its GOG games"),
             "{}",
             listing.problems[1].message

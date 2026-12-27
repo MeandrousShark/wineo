@@ -1272,7 +1272,7 @@ fn busy() -> crate::Operation {
         kind: crate::OperationKind::Start,
         token: None,
         cancelled: false,
-        status: String::new(),
+        status: Default::default(),
         install_done: None,
         installing: false,
         after_hook: false,

@@ -2,6 +2,7 @@
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
+use wineo_core::hooks::Phase;
 
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
@@ -18,8 +19,9 @@ use wineo_core::import;
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 
+use crate::download_progress::{Throttle, download_line};
 use crate::flow::{artwork, posters};
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::runner_label::{self, Choice};
 use wineo_core::capabilities::Capabilities;
 
@@ -29,8 +31,8 @@ pub(super) fn prepare_game(
     paths: &Paths,
     source: &HeroicSource,
     candidate: HeroicCandidate,
-) -> Result<Prepared, String> {
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+) -> Result<Prepared, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     let (runners, names) = runner_choices(paths, &global, true)?;
     let (
         suggested,
@@ -45,7 +47,7 @@ pub(super) fn prepare_game(
         hook_paths,
         hdr,
     ) = if candidate.kind == HeroicGameKind::Windows {
-        let imported = source.inspect(&candidate.id).map_err(|e| e.to_string())?;
+        let imported = source.inspect(&candidate.id).map_err(|e| Saying::top(&e))?;
         let (suggestion, runner) = suggest(paths, &global, &runners, &names, &imported)?;
         let hook_paths = hook_paths(&imported.settings_review);
         (
@@ -72,7 +74,7 @@ pub(super) fn prepare_game(
     } else {
         let imported = source
             .inspect_native(&candidate.id)
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         let hook_paths = hook_paths(&imported.settings_review);
         (
             None,
@@ -123,11 +125,11 @@ pub(crate) fn runner_choices(
     paths: &Paths,
     global: &GlobalConfig,
     system: bool,
-) -> Result<(Runners, Vec<Choice>), String> {
-    let runners = Runners::new(paths, global).map_err(|e| e.to_string())?;
+) -> Result<(Runners, Vec<Choice>), Saying> {
+    let runners = Runners::new(paths, global).map_err(|e| Saying::top(&e))?;
     let mut choices: Vec<Choice> = runners
         .list()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Saying::top(&e))?
         .runners
         .iter()
         .map(|runner| Choice::of(paths, runner))
@@ -146,9 +148,9 @@ pub(crate) fn suggest(
     runners: &Runners,
     choices: &[Choice],
     imported: &wineo_core::heroic::HeroicImport,
-) -> Result<(RunnerSuggestion, String), String> {
-    let suggestion =
-        heroic_import::suggest_runner(paths, global, imported, None).map_err(|e| e.to_string())?;
+) -> Result<(RunnerSuggestion, String), Saying> {
+    let suggestion = heroic_import::suggest_runner(paths, global, imported, None)
+        .map_err(|e| Saying::top(&e))?;
     let runner = match &suggestion {
         RunnerSuggestion::Use(name) => name.clone(),
         RunnerSuggestion::Copy(_) => String::new(),
@@ -165,12 +167,12 @@ pub(crate) fn suggest(
     Ok((suggestion, runner))
 }
 
-pub(super) fn batch_options(paths: &Paths) -> Result<BatchOptions, String> {
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+pub(super) fn batch_options(paths: &Paths) -> Result<BatchOptions, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     let (runners, choices) = runner_choices(paths, &global, false)?;
     let runner = runners
         .newest_proton()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Saying::top(&e))?
         .map(|runner| runner.selection().to_owned())
         .unwrap_or_default();
     Ok(BatchOptions {
@@ -184,13 +186,13 @@ pub(super) fn batch_options(paths: &Paths) -> Result<BatchOptions, String> {
 pub(super) fn refresh(
     paths: &Paths,
     single: Option<(HeroicSource, HeroicCandidate)>,
-) -> Result<Refreshed, String> {
+) -> Result<Refreshed, Saying> {
     let Some((source, candidate)) = single else {
         return batch_options(paths).map(Refreshed::Batch);
     };
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     let (runners, choices) = runner_choices(paths, &global, true)?;
-    let imported = source.inspect(&candidate.id).map_err(|e| e.to_string())?;
+    let imported = source.inspect(&candidate.id).map_err(|e| Saying::top(&e))?;
     let (suggested, runner) = suggest(paths, &global, &runners, &choices, &imported)?;
     Ok(Refreshed::Single {
         runners: choices,
@@ -201,11 +203,9 @@ pub(super) fn refresh(
 
 /// The review's runner line, naming the launcher when the build isn't
 /// wineo's, like `Runner: GE-Proton-latest (Heroic)`.
-pub(super) fn runner_line(paths: &Paths, runner: &wineo_core::runner::Runner) -> String {
-    tr!(
-        "flow-heroic-review-runner",
-        runner = runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner))
-    )
+pub(super) fn runner_line(paths: &Paths, runner: &wineo_core::runner::Runner) -> Saying {
+    let runner = runner_label::labeled(runner.selection(), runner_label::launcher(paths, runner));
+    Saying::said(move || tr!("flow-heroic-review-runner", runner = runner.as_str()))
 }
 
 pub(super) fn quote_args(arguments: &[String]) -> String {
@@ -221,10 +221,10 @@ pub(super) fn plan_review(
     listing: &HeroicListing,
     selected: Option<usize>,
     draft: &Draft,
-) -> Result<Review, String> {
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+) -> Result<Review, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     if draft.desktop {
-        wineo_core::desktop::supported(paths).map_err(|e| e.to_string())?;
+        wineo_core::desktop::supported(paths).map_err(|e| Saying::top(&e))?;
     }
     if draft.batch {
         let has_windows = listing.candidates.iter().any(|candidate| {
@@ -232,7 +232,7 @@ pub(super) fn plan_review(
         });
         let runner = if has_windows {
             if draft.runner.trim().is_empty() {
-                return Err(tr!("flow-heroic-runner-needed-windows"));
+                return Err(Saying::said(|| tr!("flow-heroic-runner-needed-windows")));
             }
             Some(draft.runner.as_str())
         } else {
@@ -249,38 +249,42 @@ pub(super) fn plan_review(
                 arch: None,
             },
         )
-        .map_err(|e| format!("{e:#}"))?;
+        .map_err(|e| Saying::of(&e))?;
         library.recheck(paths, &global);
         return Ok(Review::Batch(library));
     }
     let candidate = selected
         .and_then(|index| listing.candidates.get(index))
-        .ok_or_else(|| tr!("flow-heroic-game-needed"))?;
+        .ok_or_else(|| Saying::said(|| tr!("flow-heroic-game-needed")))?;
     if draft.name.trim().is_empty() {
-        return Err(tr!("flow-heroic-name-needed"));
+        return Err(Saying::said(|| tr!("flow-heroic-name-needed")));
     }
     if let Some(problem) = wineo_core::name::problem(&draft.name) {
-        return Err(tr!("flow-heroic-name-invalid", problem = problem));
+        return Err(Saying::from(problem)
+            .framed(|problem| tr!("flow-heroic-name-invalid", problem = problem)));
     }
     if paths.environment_config(&draft.name).exists() {
-        return Err(tr!("flow-heroic-name-taken", name = draft.name.as_str()));
+        return Err({
+            let name = draft.name.clone();
+            Saying::said(move || tr!("flow-heroic-name-taken", name = name.as_str()))
+        });
     }
     let source = &listing.source;
     let mut missing_build = None;
     let game = if candidate.kind == HeroicGameKind::Native {
         let mut plan = heroic_import::plan_native(source, &candidate.id, Some(draft.name.clone()))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         plan.set_executable(PathBuf::from(&draft.executable))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         plan.set_launcher_args(&quote_args(&draft.arguments))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         plan.set_working_directory(
             (!draft.working_directory.trim().is_empty())
                 .then(|| PathBuf::from(&draft.working_directory)),
         );
         if draft.environment_dirty {
             plan.set_environment(&draft.environment)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top(&e))?;
         }
         if draft.gamemode_dirty {
             plan.set_gamemode(draft.gamemode);
@@ -292,12 +296,13 @@ pub(super) fn plan_review(
             plan.set_gamescope(draft.gamescope.resolved()?);
         }
         plan.set_desktop_enabled(draft.desktop);
-        plan.reject_invalid().map_err(|e| e.to_string())?;
-        plan.check_exe(paths, &global).map_err(|e| e.to_string())?;
+        plan.reject_invalid().map_err(|e| Saying::top(&e))?;
+        plan.check_exe(paths, &global)
+            .map_err(|e| Saying::top(&e))?;
         Game::Native(plan)
     } else {
         if draft.runner.trim().is_empty() {
-            return Err(tr!("flow-heroic-runner-needed"));
+            return Err(Saying::said(|| tr!("flow-heroic-runner-needed")));
         }
         let mut plan = heroic_import::plan_game(
             paths,
@@ -311,22 +316,22 @@ pub(super) fn plan_review(
                 ..Options::default()
             },
         )
-        .map_err(|e| format!("{e:#}"))?;
+        .map_err(|e| Saying::of(&e))?;
         let exe = plan
             .resolve_path(paths, &draft.executable)
-            .map_err(|e| e.to_string())?;
-        plan.set_executable(exe).map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
+        plan.set_executable(exe).map_err(|e| Saying::top(&e))?;
         let cwd = if draft.working_directory.trim().is_empty() {
             None
         } else {
             Some(
                 plan.resolve_path(paths, &draft.working_directory)
-                    .map_err(|e| e.to_string())?,
+                    .map_err(|e| Saying::top(&e))?,
             )
         };
         plan.set_working_directory(cwd);
         plan.set_launcher_args(&quote_args(&draft.arguments))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         if draft.environment_dirty {
             let mut entries = draft.environment.clone();
             let hdr_key = if plan.runner().is_proton() {
@@ -342,7 +347,8 @@ pub(super) fn plan_review(
             {
                 entries.push(format!("{hdr_key}={value}"));
             }
-            plan.set_environment(&entries).map_err(|e| e.to_string())?;
+            plan.set_environment(&entries)
+                .map_err(|e| Saying::top(&e))?;
         }
         if draft.gamemode_dirty {
             plan.set_gamemode(draft.gamemode);
@@ -354,19 +360,20 @@ pub(super) fn plan_review(
             plan.set_gamescope(draft.gamescope.resolved()?);
         }
         if draft.wayland_dirty {
-            plan.set_wayland(draft.wayland).map_err(|e| e.to_string())?;
+            plan.set_wayland(draft.wayland)
+                .map_err(|e| Saying::top(&e))?;
         }
         if draft.hdr_dirty {
-            plan.set_hdr(draft.hdr).map_err(|e| e.to_string())?;
+            plan.set_hdr(draft.hdr).map_err(|e| Saying::top(&e))?;
         }
         plan.set_desktop_enabled(draft.desktop);
         plan.resolve(Policy::Defaults);
         if let Some(finding) = plan.blocking().next() {
-            return Err(finding.issue.message.clone());
+            return Err(finding.issue.message.clone().into());
         }
         missing_build = plan
             .missing_build(paths, &global)
-            .map_err(|e| e.to_string())?
+            .map_err(|e| Saying::top(&e))?
             .map(|missing| (missing.component, missing.version));
         Game::Windows(plan)
     };
@@ -390,7 +397,7 @@ pub(super) fn apply_game(
     mut progress: impl FnMut(import::ImportProgress),
 ) -> anyhow::Result<Registered> {
     if token.is_canceled() {
-        anyhow::bail!(tr!("flow-heroic-import-canceled"));
+        return Err(Saying::said(|| tr!("flow-heroic-import-canceled")).into_error());
     }
     match game {
         Game::Windows(plan) => {
@@ -430,7 +437,7 @@ pub(super) fn finish_entries(
         None | Some(Currency::Current) => registered
             .finish(paths, global)
             .map(Some)
-            .map_err(|error| artwork::EntriesError::Failed(error.to_string())),
+            .map_err(|error| artwork::EntriesError::Failed(Saying::top(&error))),
         Some(Currency::Changed) => Ok(None),
         Some(Currency::LibraryUnreadable) if wineo_core::desktop::supported(paths).is_ok() => Err(
             artwork::EntriesError::LibraryUnreadable(artwork::entries_unreadable(name)),
@@ -452,21 +459,21 @@ pub(super) fn finish_batch_game(
     registered: &Registered,
     fetch: Option<&dyn Fn(Option<EnvironmentIdentity>) -> artwork::Fetched>,
     token: &Token,
-    mut status: impl FnMut(&str),
-) -> Vec<String> {
+    mut status: impl FnMut(Saying),
+) -> Vec<Saying> {
     let mut notes = Vec::new();
-    status(&tr!("flow-heroic-phase-art"));
+    status(Saying::said(|| tr!("flow-heroic-phase-art")));
     let identity = registered.identity;
     notes.extend(store_heroic_poster(paths, name, app, poster, identity));
     if let Some(fetch) = fetch {
         notes.extend(super::art_notes(fetch(identity).art, token));
     }
-    status(&tr!("flow-heroic-phase-entries"));
+    status(Saying::said(|| tr!("flow-heroic-phase-entries")));
     match finish_entries(paths, global, name, registered, identity) {
         Ok(_) => {}
         Err(artwork::EntriesError::LibraryUnreadable(sentence)) => notes.push(sentence),
         Err(artwork::EntriesError::Failed(error)) => {
-            notes.push(tr!("flows-desktop-entry-error", error = error.as_str()));
+            notes.push(error.framed(|error| tr!("flows-desktop-entry-error", error = error)));
         }
     }
     notes
@@ -489,7 +496,7 @@ pub(super) fn store_heroic_poster(
     app: &str,
     poster: Option<&BatchPoster>,
     identity: Option<EnvironmentIdentity>,
-) -> Option<String> {
+) -> Option<Saying> {
     let poster = poster.filter(|poster| decodes(paths, poster))?;
     let identity = match identity {
         Some(identity) => identity,
@@ -498,7 +505,7 @@ pub(super) fn store_heroic_poster(
         // environment, gets that error.
         None => match EnvironmentIdentity::acquire_existing(paths, name) {
             Ok(identity) => identity,
-            Err(error) => return Some(poster_failed(error)),
+            Err(error) => return Some(poster_failed(&error)),
         },
     };
     store_decoded_poster(paths, name, app, poster, identity)
@@ -513,7 +520,7 @@ pub(super) fn store_heroic_poster_for(
     app: &str,
     poster: Option<&BatchPoster>,
     identity: EnvironmentIdentity,
-) -> Option<String> {
+) -> Option<Saying> {
     let poster = poster.filter(|poster| decodes(paths, poster))?;
     store_decoded_poster(paths, name, app, poster, identity)
 }
@@ -531,7 +538,7 @@ fn store_decoded_poster(
     app: &str,
     poster: &BatchPoster,
     identity: EnvironmentIdentity,
-) -> Option<String> {
+) -> Option<Saying> {
     match heroic_import::store_poster(paths, name, app, &poster.path, identity) {
         Ok(_) => None,
         Err(wineo_core::Error::ArtEnvironmentChanged(_)) => Some(artwork::changed_message(
@@ -539,12 +546,12 @@ fn store_decoded_poster(
             identity.id().is_some(),
             artwork::NOT_STORED,
         )),
-        Err(error) => Some(poster_failed(error)),
+        Err(error) => Some(poster_failed(&error)),
     }
 }
 
-fn poster_failed(error: impl std::fmt::Display) -> String {
-    tr!("flow-heroic-poster-failed", error = error.to_string())
+fn poster_failed(error: &wineo_core::Error) -> Saying {
+    Saying::top(error).framed(|error| tr!("flow-heroic-poster-failed", error = error))
 }
 
 /// How often copy progress reaches the UI. Core reports every copied file,
@@ -566,7 +573,7 @@ impl CopyProgress {
         &mut self,
         progress: &import::ImportProgress,
         now: Instant,
-    ) -> Option<String> {
+    ) -> Option<Saying> {
         self.due(progress, now).then(|| self.phase(progress))
     }
 
@@ -591,30 +598,53 @@ impl CopyProgress {
         true
     }
 
-    fn counts(&self) -> String {
-        tr!(
-            "flow-heroic-files-of",
-            copied = grouped(self.copied),
-            total = self.total,
-            shown = grouped(self.total)
-        )
+    /// Words the count when it's drawn, so it holds the numbers.
+    fn counts(&self) -> impl Fn() -> String + Send + Sync + 'static {
+        let (copied, total) = (self.copied, self.total);
+        move || {
+            tr!(
+                "flow-heroic-files-of",
+                copied = grouped(copied),
+                total = total,
+                shown = grouped(total)
+            )
+        }
     }
 
-    fn phase(&self, progress: &import::ImportProgress) -> String {
+    fn phase(&self, progress: &import::ImportProgress) -> Saying {
         match progress {
             import::ImportProgress::Started { .. } | import::ImportProgress::Copied { .. } => {
-                tr!("flow-heroic-phase-copying", counts = self.counts())
+                let counts = self.counts();
+                Saying::said(move || tr!("flow-heroic-phase-copying", counts = counts()))
             }
             import::ImportProgress::Checking { entries } => {
-                tr!(
-                    "flow-heroic-phase-checking",
-                    count = *entries,
-                    shown = grouped(*entries)
-                )
+                let entries = *entries;
+                Saying::said(move || {
+                    tr!(
+                        "flow-heroic-phase-checking",
+                        count = entries,
+                        shown = grouped(entries)
+                    )
+                })
             }
-            import::ImportProgress::Finished { .. } => tr!("flow-heroic-phase-finishing"),
-            import::ImportProgress::Warning(warning) => warning.clone(),
+            import::ImportProgress::Finished { .. } => {
+                Saying::said(|| tr!("flow-heroic-phase-finishing"))
+            }
+            import::ImportProgress::Warning(warning) => warning.clone().into(),
         }
+    }
+}
+
+/// `import_status` around a phase, worded when it's drawn.
+pub(super) fn import_line(
+    title: &str,
+    position: Option<(usize, usize)>,
+    phase: Option<Saying>,
+) -> Saying {
+    let title = title.to_owned();
+    match phase {
+        Some(phase) => phase.framed(move |phase| import_status(&title, position, Some(&phase))),
+        None => Saying::said(move || import_status(&title, position, None)),
     }
 }
 
@@ -678,13 +708,10 @@ pub(super) fn hook_paths(review: &SettingsReview) -> Vec<(Hook, String)> {
     review
         .hooks()
         .into_iter()
-        .map(|(field, path)| {
-            // Compares core's English: it names the script by its settings
-            // field.
-            let hook = if field == "before hook" {
-                Hook::Before
-            } else {
-                Hook::After
+        .map(|(phase, path)| {
+            let hook = match phase {
+                Phase::Before => Hook::Before,
+                Phase::After => Hook::After,
             };
             (hook, path)
         })
@@ -701,17 +728,18 @@ pub(crate) fn review_warnings(warnings: &[Warning]) -> Vec<String> {
     }
 }
 
-pub(crate) fn playtime_note(playtime: &Playtime) -> Option<String> {
+pub(crate) fn playtime_saying(playtime: &Playtime) -> Option<Saying> {
+    let note = |reason: &wineo_core::text::Message, sentence: fn(String) -> String| {
+        Some(Saying::from(reason.clone()).framed(sentence))
+    };
     match playtime {
         Playtime::None | Playtime::Imported => None,
-        Playtime::Unreadable(reason) => Some(tr!(
-            "flow-heroic-playtime-unreadable",
-            reason = reason.as_str()
-        )),
-        Playtime::NotRecorded(reason) => Some(tr!(
-            "flow-heroic-playtime-not-recorded",
-            reason = reason.as_str()
-        )),
+        Playtime::Unreadable(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-unreadable", reason = reason)
+        }),
+        Playtime::NotRecorded(reason) => note(reason, |reason| {
+            tr!("flow-heroic-playtime-not-recorded", reason = reason)
+        }),
     }
 }
 
@@ -722,29 +750,34 @@ pub(crate) enum Prerequisite {
 }
 
 impl Prerequisite {
-    pub(crate) fn label(&self) -> String {
+    pub(crate) fn label(&self) -> Saying {
         match self {
-            Self::CopyRunner(copy) => tr!("flow-heroic-copying-runner", name = copy.name.as_str()),
+            Self::CopyRunner(copy) => {
+                let name = copy.name.clone();
+                Saying::said(move || tr!("flow-heroic-copying-runner", name = name.as_str()))
+            }
             Self::Download(provider, _) => {
-                tr!("flow-heroic-downloading", provider = provider.to_string())
+                let provider = provider.to_string();
+                Saying::said(move || tr!("flow-heroic-downloading", provider = provider.as_str()))
             }
         }
     }
 }
 
+/// Installs what a review found missing, for GOG's flows as well as this one.
 pub(crate) fn install_prerequisite(
     paths: &Paths,
     operation: Prerequisite,
     token: &Token,
-    report: &dyn Fn(String),
-) -> Result<String, String> {
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+    report: &dyn Fn(Saying),
+) -> Result<String, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
     match operation {
         Prerequisite::CopyRunner(copy) => {
-            let root = global.runner_root(paths).map_err(|e| e.to_string())?;
+            let root = global.runner_root(paths).map_err(|e| Saying::top(&e))?;
             let _source_guard = copy
                 .lock_source(paths, &global)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top(&e))?;
             let mut files = CopyProgress::default();
             let receipt = import::copy_runner_reviewed(
                 &copy.inspection,
@@ -753,49 +786,60 @@ pub(crate) fn install_prerequisite(
                 token,
                 |progress| {
                     if files.due(&progress, Instant::now()) {
+                        let name = copy.name.clone();
                         let line = match progress {
                             import::ImportProgress::Started { .. }
-                            | import::ImportProgress::Copied { .. } => tr!(
-                                "flow-heroic-runner-copying",
-                                name = copy.name.as_str(),
-                                counts = files.counts()
-                            ),
-                            import::ImportProgress::Checking { entries } => tr!(
-                                "flow-heroic-runner-checking",
-                                name = copy.name.as_str(),
-                                count = entries,
-                                shown = grouped(entries)
-                            ),
-                            import::ImportProgress::Finished { .. } => {
-                                tr!("flow-heroic-runner-finishing", name = copy.name.as_str())
+                            | import::ImportProgress::Copied { .. } => {
+                                let counts = files.counts();
+                                Saying::said(move || {
+                                    tr!(
+                                        "flow-heroic-runner-copying",
+                                        name = name.as_str(),
+                                        counts = counts()
+                                    )
+                                })
                             }
-                            import::ImportProgress::Warning(warning) => warning,
+                            import::ImportProgress::Checking { entries } => {
+                                Saying::said(move || {
+                                    tr!(
+                                        "flow-heroic-runner-checking",
+                                        name = name.as_str(),
+                                        count = entries,
+                                        shown = grouped(entries)
+                                    )
+                                })
+                            }
+                            import::ImportProgress::Finished { .. } => Saying::said(move || {
+                                tr!("flow-heroic-runner-finishing", name = name.as_str())
+                            }),
+                            import::ImportProgress::Warning(warning) => warning.into(),
                         };
                         report(line);
                     }
                 },
             )
-            .map_err(|e| format!("{e:#}"))?;
+            .map_err(|e| Saying::of(&e))?;
             Ok(receipt.name)
         }
         Prerequisite::Download(provider, version) => {
-            let client = Client::new().map_err(|e| e.to_string())?;
+            let client = Client::new().map_err(|e| Saying::top_of(&e))?;
             let release = match version {
                 Some(name) => client.select_pinned(provider, &name),
                 None => client.select(provider, None),
             }
-            .map_err(|e| format!("{e:#}"))?;
-            crate::download_progress::install(
-                &client,
-                paths,
-                &global,
-                &release,
-                token,
-                PROGRESS_INTERVAL,
-                report,
-            )
-            .map_err(|e| format!("{e:#}"))?;
+            .map_err(|e| Saying::of(&e))?;
+            let mut throttle = Throttle::new(PROGRESS_INTERVAL);
+            client
+                .install(paths, &global, &release, token, |progress| {
+                    if throttle.pass(&progress) {
+                        report(download_line(release.provider, progress));
+                    }
+                })
+                .map_err(|e| Saying::of(&e))?;
             Ok(release.installed_name)
         }
     }
 }
+
+#[cfg(test)]
+mod english_text;

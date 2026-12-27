@@ -1,6 +1,7 @@
 use super::*;
 use crate::launch::{StartedHook, SteamRequest};
 use crate::steam;
+use crate::text::{Message, text};
 
 const REQUEST_COMMAND: &str = "__steam_request";
 
@@ -24,6 +25,14 @@ const CLIENT_WAIT_CAP: Duration = Duration::from_secs(30 * 60);
 const SHADER_WAIT_CAP: Duration = Duration::from_secs(30 * 60);
 const CLIENT_POLL: Duration = Duration::from_millis(250);
 
+/// Without the parser's own words, like `read_spec`.
+fn read_request(input: &str) -> Result<Launch> {
+    toml::from_str(input)
+        .ok()
+        .filter(|launch: &Launch| matches!(launch.host, Host::Proxied { .. }))
+        .ok_or_else(|| Error::StartFailed(text!("core-supervisor-steam-invalid").into()))
+}
+
 pub(super) fn dispatch_request_entry() -> Option<Result<()>> {
     std::env::args_os()
         .nth(1)
@@ -31,20 +40,16 @@ pub(super) fn dispatch_request_entry() -> Option<Result<()>> {
         .then(|| {
             setsid()
                 .map_err(io::Error::from)
-                .context(|| "failed to isolate Steam request".to_owned())?;
+                .context(|| text!("core-supervisor-steam-isolate"))?;
             let mut input = String::new();
             io::stdin()
                 .read_to_string(&mut input)
-                .context(|| "failed to read Steam request".to_owned())?;
-            let launch: Launch =
-                toml::from_str(&input).map_err(|err| Error::StartFailed(err.to_string()))?;
-            if !matches!(launch.host, Host::Proxied { .. }) {
-                return Err(Error::StartFailed("invalid Steam request".to_owned()));
-            }
+                .context(|| text!("core-supervisor-steam-read"))?;
+            let launch = read_request(&input)?;
             let report = |report: String| {
                 io::stdout()
                     .write_all(report.as_bytes())
-                    .context(|| "failed to report Steam request".to_owned())
+                    .context(|| text!("core-supervisor-steam-report"))
             };
             // The launch follows the report, so `start`'s own clock covers the
             // client's boot as it did when both went out together. Nothing
@@ -294,35 +299,35 @@ fn spawn_quiet(mut command: Command) -> io::Result<Child> {
 /// When that was a silent start of the client, the launch itself follows from
 /// the helper once the client is up.
 pub(crate) fn request(launch: &Launch) -> Result<()> {
-    let exe = std::env::current_exe().context(|| "failed to locate wineo".to_owned())?;
+    let exe = std::env::current_exe().context(|| text!("core-supervisor-steam-locate"))?;
     let mut child = Command::new(exe)
         .arg(REQUEST_COMMAND)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .context(|| "failed to dispatch Steam request".to_owned())?;
-    let text = toml::to_string(launch).map_err(|err| Error::StartFailed(err.to_string()))?;
+        .context(|| text!("core-supervisor-steam-dispatch"))?;
+    let text =
+        toml::to_string(launch).map_err(|err| Error::StartFailed(Message::top_error(&err)))?;
     let mut input = child.stdin.take().expect("piped input");
     input
         .write_all(text.as_bytes())
-        .context(|| "failed to send Steam request".to_owned())?;
+        .context(|| text!("core-supervisor-steam-send"))?;
     drop(input);
     let mut line = String::new();
     BufReader::new(child.stdout.take().expect("piped output"))
         .read_line(&mut line)
-        .context(|| "failed to read Steam handoff".to_owned())?;
+        .context(|| text!("core-supervisor-steam-handoff"))?;
     // The helper may outlive its report to send a launch, so it's reaped aside.
     thread::spawn(move || child.wait());
     if line == "spawned\n" {
         Ok(())
     } else {
-        Err(Error::StartFailed(format!(
-            "failed to start Steam: {}",
-            line.strip_prefix("failed ")
-                .unwrap_or("the request exited without reporting back")
-                .trim()
-        )))
+        let message = match line.strip_prefix("failed ") {
+            Some(error) => text!("core-supervisor-steam-failed", error = error.trim()),
+            None => text!("core-supervisor-steam-no-report"),
+        };
+        Err(Error::StartFailed(message.into()))
     }
 }
 
@@ -375,7 +380,7 @@ impl Supervisor {
             unreachable!()
         };
         let candidates = steam::eligible_reapers(install, app_id, baseline)
-            .context(|| "failed to inspect Steam processes".to_owned())?;
+            .context(|| text!("core-supervisor-steam-inspect"))?;
         if candidates.len() > 1 {
             return Err(ambiguous(name));
         }
@@ -388,7 +393,7 @@ impl Supervisor {
             claim(&mut state, reaper);
         } else {
             if self.steam_stop().is_some() {
-                return Err(Error::Canceled("launch"));
+                return Err(Error::Canceled(crate::error::Work::Launch));
             }
             // Before the request, so nothing Steam logs for it is missed.
             shaders = steam::ShaderWatch::start(install, app_id);
@@ -459,7 +464,7 @@ impl Supervisor {
                         .append(true)
                         .open(&path)
                         .and_then(|mut log| writeln!(log, "error: {}", error::chain(&err)))
-                        .context(|| format!("failed to write {}", path.display()))
+                        .context(|| text!("core-files-write", path))
                     {
                         notify(Notice::Warning(log_err));
                     }
@@ -566,7 +571,7 @@ impl Supervisor {
             }
             next_scan = now + scan_interval(now - dispatched, fast_scan);
             let candidates = steam::eligible_reapers(install, app_id, baseline)
-                .context(|| "failed to inspect Steam processes".to_owned())?;
+                .context(|| text!("core-supervisor-steam-inspect"))?;
             if candidates.len() > 1 {
                 return Err(ambiguous(name));
             }
@@ -586,7 +591,9 @@ impl Supervisor {
                 next_manifest = now + Duration::from_secs(1);
             }
             if waiting.expired(now, start_limit, stall_limit) {
-                return Err(Error::StartFailed(format!("Steam didn't start {name}.")));
+                return Err(Error::StartFailed(
+                    text!("core-supervisor-steam-not-started", name).into(),
+                ));
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
         }
@@ -596,7 +603,7 @@ impl Supervisor {
             boot_id: state.boot_id.clone().expect("claimed boot"),
         };
         let Some(fd) =
-            steam::open_reaper(&reaper).context(|| "failed to watch Steam process".to_owned())?
+            steam::open_reaper(&reaper).context(|| text!("core-supervisor-steam-watch"))?
         else {
             return ended(RunStatus::Exited);
         };
@@ -604,7 +611,7 @@ impl Supervisor {
         // still alive, which costs nothing until it exits or the process ends.
         let watcher = fd
             .try_clone()
-            .context(|| "failed to watch Steam process".to_owned())?;
+            .context(|| text!("core-supervisor-steam-watch"))?;
         let exited = self.sender.clone();
         thread::spawn(move || {
             let _ = steam::wait_pidfd_exit(&watcher);
@@ -624,7 +631,7 @@ impl Supervisor {
                     }
                     forced
                 })
-                .context(|| "failed to stop Steam's game processes".to_owned())?;
+                .context(|| text!("core-supervisor-steam-stop"))?;
                 // `announced` is set only by a force of the user's, never
                 // by the timeout inside `stop_tree`.
                 return Ok(SteamEnding {
@@ -632,7 +639,7 @@ impl Supervisor {
                     forced: announced,
                 });
             }
-            if steam::reaper_exited(&fd).context(|| "failed to watch Steam process".to_owned())? {
+            if steam::reaper_exited(&fd).context(|| text!("core-supervisor-steam-watch"))? {
                 return ended(RunStatus::Exited);
             }
             heartbeat_state(runtime, state, &mut heartbeat, notify);
@@ -833,7 +840,7 @@ fn heartbeat_state(
 }
 
 fn ambiguous(name: &str) -> Error {
-    Error::StartFailed(format!("More than one Steam process matches {name}."))
+    Error::StartFailed(text!("core-supervisor-steam-ambiguous", name).into())
 }
 
 /// A launch usually lands within seconds, but Steam can spend minutes
@@ -860,6 +867,17 @@ fn test_timeout(_variable: &str, fallback: Duration) -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Like a run spec, what's in it isn't for showing.
+    #[test]
+    fn a_broken_request_never_shows_what_it_held() {
+        let broken = "target = \"SECRET\"\nargs = \"SECRET\"\n";
+        let parser = toml::from_str::<Launch>(broken).unwrap_err();
+        assert!(parser.to_string().contains("SECRET"), "{parser}");
+        let error = read_request(broken).unwrap_err();
+        assert_eq!(crate::error::chain(&error), "invalid Steam request");
+        assert!(!format!("{error:?}").contains("SECRET"), "{error:?}");
+    }
 
     #[test]
     fn a_stop_queued_behind_a_wakeup_is_not_missed() {
@@ -939,7 +957,7 @@ mod tests {
         let unreadable = now + Duration::from_secs(120);
         wait.observe(
             unreadable,
-            &steam::AppState::Unknown("rewriting".to_owned()),
+            &steam::AppState::Unknown(Text::plain("rewriting")),
             None,
         );
         assert!(!wait.expired(
@@ -963,7 +981,11 @@ mod tests {
     fn progress_recovers_after_an_unreadable_first_snapshot() {
         let now = Instant::now();
         let mut wait = StartingWait::new(now);
-        wait.observe(now, &steam::AppState::Unknown("rewriting".to_owned()), None);
+        wait.observe(
+            now,
+            &steam::AppState::Unknown(Text::plain("rewriting")),
+            None,
+        );
         let updating = now + Duration::from_secs(1);
         wait.observe(updating, &steam::AppState::Updating, None);
         wait.observe(
@@ -995,7 +1017,7 @@ mod tests {
         wait.observe(now, &steam::AppState::Updating, Some(progress(1030, 0)));
         wait.observe(
             now + Duration::from_secs(540),
-            &steam::AppState::Unknown("rewriting".to_owned()),
+            &steam::AppState::Unknown(Text::plain("rewriting")),
             None,
         );
         wait.observe(

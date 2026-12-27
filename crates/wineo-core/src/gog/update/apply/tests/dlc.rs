@@ -153,7 +153,9 @@ fn without_the_owned_ids_nothing_new_is_claimed() {
     assert!(status.dlc.is_empty());
     assert_eq!(status.warnings.len(), 1);
     assert!(
-        status.warnings[0].starts_with("Couldn't check which DLC you own"),
+        status.warnings[0]
+            .to_string()
+            .starts_with("Couldn't check which DLC you own"),
         "{:?}",
         status.warnings
     );
@@ -168,10 +170,9 @@ fn without_the_owned_ids_nothing_new_is_claimed() {
     let pending = fx.pending(true, Options::default());
     assert_eq!(pending.products().len(), 1);
     assert!(
-        pending
-            .warnings()
-            .iter()
-            .any(|warning| warning.starts_with("Couldn't check which DLC you own")),
+        pending.warnings().iter().any(|warning| warning
+            .to_string()
+            .starts_with("Couldn't check which DLC you own")),
         "{:?}",
         pending.warnings()
     );
@@ -230,7 +231,7 @@ fn a_failed_dlc_failing_again_stays_failed_and_the_game_launchable() {
     let updated = fx.update();
     assert_eq!(updated.warnings.len(), 1, "{:?}", updated.warnings);
     assert!(
-        updated.warnings[0].starts_with(&format!(
+        updated.warnings[0].to_string().starts_with(&format!(
             "Royalty ({ROYALTY}) failed and wasn't installed: "
         )),
         "{:?}",
@@ -335,7 +336,7 @@ fn newly_owned_dlc_with_no_linux_installer_is_listed_and_recorded_unavailable() 
     assert!(
         pending
             .warnings()
-            .contains(&format!("Royalty ({ROYALTY}) has no Linux installer.")),
+            .contains(&Text::plain(format!("Royalty ({ROYALTY}) has no Linux installer.")).into()),
         "{:?}",
         pending.warnings()
     );

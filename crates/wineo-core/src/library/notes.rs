@@ -17,6 +17,7 @@ use toml_edit::{DocumentMut, Item, Value};
 use super::{Guarded, edit, environment_table_mut, guard_matches, store_value};
 use crate::error::{Error, IoContext, Result};
 use crate::paths::Paths;
+use crate::text::text;
 
 /// The most characters notes can be saved with. Longer notes are refused,
 /// never cut, and notes already in the file read whole.
@@ -258,12 +259,14 @@ pub fn write_edit_file(paths: &Paths, name: &str, notes: Option<&str>) -> Result
         .recursive(true)
         .mode(0o700)
         .create(&dir)
-        .context(|| format!("failed to create {}", dir.display()))?;
+        .context(|| text!("core-files-create", path = dir))?;
     loop {
         let mut random = [0u8; 4];
         getrandom::fill(&mut random)
-            .map_err(|error| io::Error::other(format!("failed to get random bytes: {error}")))
-            .context(|| format!("failed to name a file in {}", dir.display()))?;
+            .map_err(|error| {
+                io::Error::other(text!("core-library-random", error = error.to_string()))
+            })
+            .context(|| text!("core-library-notes-name", dir))?;
         let mut suffix = String::from("-");
         for byte in random {
             let _ = write!(suffix, "{byte:02x}");
@@ -282,7 +285,7 @@ pub fn write_edit_file(paths: &Paths, name: &str, notes: Option<&str>) -> Result
             Ok(file) => file,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(error) => {
-                return Err(error).context(|| format!("failed to create {}", path.display()));
+                return Err(error).context(|| text!("core-files-create", path));
             }
         };
         let text = notes.map(|notes| format!("{notes}\n")).unwrap_or_default();
@@ -292,7 +295,7 @@ pub fn write_edit_file(paths: &Paths, name: &str, notes: Option<&str>) -> Result
         {
             drop(file);
             let _ = fs::remove_file(&path);
-            return Err(error).context(|| format!("failed to write {}", path.display()));
+            return Err(error).context(|| text!("core-files-write", path));
         }
         return Ok(path);
     }

@@ -823,7 +823,7 @@ fn a_missing_folder_or_one_without_cores_says_why() {
     let _ = page.update(Event::Next, false);
     assert_eq!(
         page.error,
-        Some(format!("{} doesn't exist.", missing.display()))
+        Some(format!("{} doesn't exist.", missing.display())).map(Into::into)
     );
     let _ = page.update(Event::Folder(folder.display().to_string()), false);
     let _ = page.update(Event::Next, false);
@@ -848,6 +848,7 @@ fn a_missing_folder_or_one_without_cores_says_why() {
             "No installed RetroArch core plays the files in {}.",
             folder.display()
         ))
+        .map(Into::into)
     );
 }
 
@@ -951,8 +952,10 @@ fn every_step_sits_inside_the_dialog_padding() {
         rom: folder.join(files[0]),
         title: "The Legend of a Very Long Game Title".to_owned(),
         name: None,
-        reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
-            .to_owned(),
+        reason: wineo_core::text::Text::plain(
+            "The emulator's arguments have an unclosed quote or a trailing backslash.".to_owned(),
+        )
+        .into(),
     };
     review.already.push(Already {
         rom: folder.join(files[1]),
@@ -961,15 +964,23 @@ fn every_step_sits_inside_the_dialog_padding() {
     });
     review.failures.push(failure.clone());
     page.review = Some(review);
-    page.report = Some(BatchReport {
+    page.report = Some(work::Report {
         done: vec!["zelda".to_owned()],
         total: 3,
         already: vec!["metroid".to_owned()],
         failures: vec![failure],
-        warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+        warnings: vec![
+            "zelda: Artwork: SteamGridDB couldn't be reached"
+                .to_owned()
+                .into(),
+        ],
         canceled: true,
     });
-    page.error = Some("No installed RetroArch core plays the files in the folder.".to_owned());
+    page.error = Some(
+        "No installed RetroArch core plays the files in the folder."
+            .to_owned()
+            .into(),
+    );
     for (width, height) in [(280.0, 240.0), (360.0, 280.0), (900.0, 720.0)] {
         let inset = iced::Rectangle::new(
             iced::Point::new(24.0, 24.0),
@@ -1388,7 +1399,7 @@ fn the_custom_page_refuses_a_windows_program_as_the_import_does() {
         assert_eq!(page.step, Step::Custom);
         assert_eq!(
             page.error,
-            Some(format!("`{exe}` is a Windows program, not a native one.")),
+            Some(format!("`{exe}` is a Windows program, not a native one.")).map(Into::into),
         );
     }
 }
@@ -1655,7 +1666,7 @@ fn pirate_walk(files: &[&str]) -> Vec<(&'static str, Vec<String>)> {
         let mut progress = Vec::new();
         for event in drive(None, task) {
             if let Event::Progress(_, message) = &event {
-                progress.push(message.clone());
+                progress.push(message.whole());
             }
             let _ = page.update(event, true);
         }
@@ -1700,11 +1711,11 @@ fn the_emulated_flow_reads_in_pirate_english_with_one_game_and_two() {
 }
 
 /// Under the pseudo-locale every step of Add emulated games shows only
-/// catalog text, besides titles, file and core names, paths, and core's
-/// English.
+/// catalog text, besides titles, file and core names, paths, and outside
+/// text.
 #[test]
 fn every_step_of_emulated_games_is_all_from_catalogs() {
-    use crate::language::sweep::Sweep;
+    use crate::language::sweep::{Sweep, core_failure};
     use wineo_core::rom_import::{Already, Failure};
     wineo_l10n::with_language("en-x-pseudo", || {
         let temp = TempDir::new().unwrap();
@@ -1750,8 +1761,9 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             "Zelda",
             "zelda",
             "metroid",
-            "The emulator's arguments have an unclosed quote or a trailing backslash.",
-            "zelda: Artwork: SteamGridDB couldn't be reached",
+            "ystrad",
+            "The Legend of a Game",
+            "the-legend-of-a-game",
         ]);
         let mut page = open(&paths, &host);
         to_folder(&mut page, Emulator::RetroArch, &folder);
@@ -1765,8 +1777,7 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             rom: folder.join(files[0]),
             title: "The Legend of a Game 0".to_owned(),
             name: None,
-            reason: "The emulator's arguments have an unclosed quote or a trailing backslash."
-                .to_owned(),
+            reason: core_failure(),
         };
         review.already.push(Already {
             rom: folder.join(files[1]),
@@ -1775,12 +1786,12 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
         });
         review.failures.push(failure.clone());
         page.review = Some(review);
-        page.report = Some(BatchReport {
+        page.report = Some(work::Report {
             done: vec!["zelda".to_owned()],
             total: 3,
             already: vec!["metroid".to_owned()],
             failures: vec![failure],
-            warnings: vec!["zelda: Artwork: SteamGridDB couldn't be reached".to_owned()],
+            warnings: vec![core_failure().into()],
             canceled: true,
         });
         let mut sweep = Sweep::default();
@@ -1790,7 +1801,7 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
             folder = shown_root.as_str()
         );
         for error in [None, Some(no_core)] {
-            page.error = error.clone();
+            page.error = error.clone().map(Into::into);
             for step in [
                 Step::Emulator,
                 Step::Other,
@@ -1813,6 +1824,20 @@ fn every_step_of_emulated_games_is_all_from_catalogs() {
                 );
             }
         }
+        // A custom emulator's games are filed under a word, not a name.
+        page.chosen = Some(Chosen::Custom {
+            exe: programs[0].clone(),
+            args: "-f -g {rom}".to_owned(),
+            extensions: vec!["sfc".to_owned()],
+            system: None,
+        });
+        page.step = Step::Review;
+        sweep.look(
+            "a custom emulator's Review",
+            page.view(crate::theme::Palette::DARK, 900.0, true),
+            size,
+            &data,
+        );
         sweep.done();
     });
 }
@@ -1827,5 +1852,37 @@ fn a_second_browse_leaves_the_first_one_open() {
         &mut page,
         |page| page.update(Event::BrowseOtherFile, false),
         |page| page.picker_sequence,
+    );
+}
+
+/// The import sends its status from a worker, and the page words it.
+#[test]
+fn an_imports_progress_is_worded_when_its_drawn() {
+    let temp = TempDir::new().unwrap();
+    let paths = paths(temp.path(), false);
+    let host = host(temp.path());
+    let folder = roms(temp.path(), &["Metroid Fusion.gba", "Zelda.gba"]);
+    let mut page = open(&paths, &host);
+    to_folder(&mut page, Emulator::Mgba, &folder);
+    let _ = page.update(Event::SelectAll, false);
+    let _ = page.update(Event::ImportSelected, false);
+    settle(&mut page);
+    let mut lines = Vec::new();
+    work::run_import(
+        &paths,
+        page.review.clone().unwrap(),
+        &Token::new(),
+        None,
+        |line| lines.push(line),
+    )
+    .unwrap();
+    assert_eq!(lines.len(), 2);
+    let generation = page.generation;
+    page.step = Step::Working;
+    let _ = page.update(Event::Progress(generation, lines.remove(0)), false);
+    crate::language::redraw_tests::redrawn(
+        &page.status,
+        "(1 of 2) Importing Metroid Fusion...",
+        &["Metroid Fusion"],
     );
 }

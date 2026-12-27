@@ -34,6 +34,8 @@ mod downloads_page;
 mod downloads_work;
 mod dropdown;
 mod ends;
+#[cfg(test)]
+mod english_text;
 mod epic_legendary;
 mod epic_library;
 mod exit_watchdog;
@@ -140,6 +142,7 @@ mod worker;
 mod zoom;
 mod zoom_control;
 
+use crate::language::Saying;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::ControlFlow;
 use std::path::PathBuf;
@@ -204,6 +207,11 @@ pub(crate) struct App {
     pad_clock: Option<Instant>,
     /// The hint bar shows, in the labels of the last pad pressed.
     pad_hint: Option<pad::Style>,
+    /// Whether a text field has focus, by the last answer since the hints
+    /// came up. None until the first.
+    pad_text_focused: Option<bool>,
+    /// Counts those checks, so only the newest one's answer is kept.
+    pad_text_asked: u64,
     /// A held direction's next repeat.
     pad_wake: wake::Wake,
     /// When a remap row waiting for a pad button gives up.
@@ -391,7 +399,7 @@ pub(crate) struct App {
     thumbnails: Arc<Mutex<art_picker::ThumbnailCache>>,
     failed_images: HashSet<ArtKey>,
     current_art: HashMap<PathBuf, ArtIdentity>,
-    error: Option<String>,
+    error: Option<Saying>,
     /// Why `library.toml` couldn't be used, as of the last read.
     library_problem: Option<wineo_core::library::Problem>,
     /// Writes of the Steam game record, which run after a scan.
@@ -420,9 +428,9 @@ pub(crate) struct App {
     pub(crate) hook_stop_identity: Option<wineo_core::process::Identity>,
     /// When the panel's polite Stop may turn into Force stop, by name.
     pub(crate) force_stop_at: Option<(String, Instant)>,
-    pub(crate) panel_note: Option<String>,
+    pub(crate) panel_note: Option<Saying>,
     pub(crate) log_view: bool,
-    log_error: Option<String>,
+    log_error: Option<Saying>,
     checkup_log_scope: Option<checkup::Scope>,
     pub(crate) log_buffer: LogBuffer,
     log_token: Option<Token>,
@@ -521,7 +529,7 @@ pub(crate) struct App {
     watchdog: exit_watchdog::Watchdog,
     /// The one window the app draws; events from any other id are dropped.
     pub(crate) main_window: Option<window::Id>,
-    feature_notice: Option<(String, Instant)>,
+    feature_notice: Option<(Saying, Instant)>,
     change_generation: u64,
     library_generation: u64,
     trash_generation: u64,
@@ -547,7 +555,7 @@ pub(crate) struct Operation {
     kind: OperationKind,
     token: Option<Token>,
     cancelled: bool,
-    status: String,
+    status: Saying,
     /// Canceled once the winetricks install phase is over. Only a start has one.
     install_done: Option<Token>,
     /// True while winetricks is installing, which is when install.log can be read.
@@ -578,24 +586,24 @@ pub(crate) enum Message {
     Stop,
     CleanUp,
     CancelStart,
-    LaunchProgress(String, String),
-    LaunchNote(String, String),
+    LaunchProgress(String, Saying),
+    LaunchNote(String, Saying),
     InstallPhase(String, bool),
     StartFinished(String, Result<wineo_core::launch::StartOutcome, PanelError>),
     /// A start that failed because the environment's CrossOver isn't usable
     /// while the other one is.
     StartNeedsSwitch(String, PanelError),
-    StopFinished(String, Result<Vec<String>, PanelError>),
+    StopFinished(String, Result<Vec<Saying>, PanelError>),
     Install,
     Uninstall(String),
-    SteamRequested(String, Result<String, PanelError>),
+    SteamRequested(String, Result<Saying, PanelError>),
     ConfirmHookStop,
     CancelHookStop,
     AfterHookPhase(String, Token),
     OpenLog,
     CloseLog,
     LogChunk(u64, String),
-    LogFinished(u64, Result<(), String>),
+    LogFinished(u64, Result<(), Saying>),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(scrollable::Viewport),
     LogFollow,
@@ -611,34 +619,36 @@ pub(crate) enum Message {
     SettingsTick,
     /// A key or mouse button press, which counts as focus while unfocused.
     Pressed,
-    Loaded(Result<Vec<Card>, String>),
-    LibraryReloaded(u64, Result<Vec<Card>, String>),
+    /// The mouse's Back button.
+    MouseBack,
+    Loaded(Result<Vec<Card>, Saying>),
+    LibraryReloaded(u64, Result<Vec<Card>, Saying>),
     /// An explicit reload's cards with `library.toml`'s problem from the
     /// same read.
     LibraryRead(
         u64,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
     /// `LibraryRead` with what's new in Steam from the same read.
     LibraryScanned(
         u64,
         Box<wineo_core::steam::Discovery>,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
     /// A write of what a scan proposed for the Steam game record finished.
-    SteamRecorded(Result<(), String>),
+    SteamRecorded(Result<(), Saying>),
     /// The banner's Import, with the app ids it showed.
     NudgeImport(Vec<String>),
     /// The banner's Dismiss, with the app ids it showed.
     NudgeDismiss(Vec<String>),
-    NudgeDismissed(Vec<String>, Result<(), String>),
+    NudgeDismissed(Vec<String>, Result<(), Saying>),
     /// An auto-import pass finished.
-    AutoImported(Result<wineo_core::steam_import::auto::Report, String>),
+    AutoImported(Result<wineo_core::steam_import::auto::Report, wineo_core::text::Message>),
     /// A retry of claims a pass couldn't take back finished, with the ids it
     /// got through.
-    ClaimsReleased(Result<Vec<String>, String>),
+    ClaimsReleased(Result<Vec<String>, Saying>),
     TrashReloaded(u64, sidebar::TrashBadge),
     Section(sidebar::Section),
     /// A sidebar row was clicked, as opposed to a keyboard shortcut.
@@ -652,7 +662,7 @@ pub(crate) enum Message {
     /// What macOS's numbered read of the switch gave.
     SystemMotionRead(u64, bool),
     TrashBadgeLoaded(sidebar::TrashBadge),
-    ArtLoaded(ArtKey, bool, Result<image::Handle, String>),
+    ArtLoaded(ArtKey, bool, Result<image::Handle, Saying>),
     /// A tilt of the art, gray or not, warped off the UI thread.
     ArtWarped(ArtKey, bool, art_cache::Tilt, Option<image::Handle>),
     Scrolled(scrollable::Viewport),
@@ -698,24 +708,24 @@ pub(crate) enum Message {
     GogUpdate(String),
     GogChecked(
         HashMap<String, u64>,
-        Result<Option<wineo_core::gog::update::Batch>, String>,
+        Result<Option<wineo_core::gog::update::Batch>, Saying>,
     ),
     /// One game checked again after an update changed it.
     GogRechecked(
         String,
         u64,
-        Result<Option<Box<wineo_core::gog::update::Status>>, String>,
+        Result<Option<Box<wineo_core::gog::update::Status>>, Saying>,
     ),
     /// Updates an Epic game, or finishes its interrupted work.
     EpicUpdate(String),
     EpicChecked(
         HashMap<String, u64>,
-        Result<Option<wineo_core::epic::update::Batch>, String>,
+        Result<Option<wineo_core::epic::update::Batch>, Saying>,
     ),
     EpicRechecked(
         String,
         u64,
-        Result<Option<Box<wineo_core::epic::update::Status>>, String>,
+        Result<Option<Box<wineo_core::epic::update::Status>>, Saying>,
     ),
     /// The Version picker in a GOG game's panel.
     Version(version_picker::Event),
@@ -729,20 +739,20 @@ pub(crate) enum Message {
     ContextSettings(String),
     CloseMenu,
     Flow(u64, flow::Event),
-    FlowReturned(u64, flow::Action, Result<Vec<Card>, String>),
+    FlowReturned(u64, flow::Action, Result<Vec<Card>, Saying>),
     /// `FlowReturned` with what's new in Steam from the same read.
     FlowRead(
         u64,
         flow::Action,
         Box<wineo_core::steam::Discovery>,
-        Result<Vec<Card>, String>,
+        Result<Vec<Card>, Saying>,
     ),
     KeepWorking,
     CancelAndClose,
     ForceCloseWork,
     Remove(String),
     RemovePrefix(bool),
-    RemoveSize(u64, Result<u64, String>),
+    RemoveSize(u64, Result<u64, Saying>),
     ConfirmRemove,
     CancelRemove,
     RemoveProgress(u64, wineo_core::trash::RemoveEvent),
@@ -752,7 +762,10 @@ pub(crate) enum Message {
     ),
     RemoveFocus(iced::event::Status, bool, bool),
     Undo,
-    UndoFinished(u64, Result<Vec<String>, String>),
+    UndoFinished(
+        u64,
+        Result<Vec<wineo_core::text::Message>, wineo_core::text::Message>,
+    ),
     /// The toast or feature notice deadline, tagged with its wakeup.
     ToastTick(u64),
     /// A click on the toast that names the one game auto-import brought in.
@@ -820,6 +833,8 @@ pub(crate) enum Message {
     /// The key a pad press stands for, and whether a text field had focus
     /// when it was pressed.
     PadKey(keyboard::Key, keyboard::Modifiers, bool),
+    /// Whether a text field has focus, for the hints, tagged with its check.
+    PadTextFocus(u64, bool),
     /// The pointer moved, which hides the controller hints.
     PointerMoved,
     /// A remap row's wait for a pad button may be over, tagged with its
@@ -831,7 +846,7 @@ pub(crate) enum Message {
     /// The runner-not-found error's button.
     SwitchRunner,
     /// What moving to the other CrossOver did.
-    RunnerSwitched(Result<runner_switch::Done, String>),
+    RunnerSwitched(Result<runner_switch::Done, Saying>),
 }
 
 /// The capability list the app runs on. Tests stay on the Linux list on
@@ -862,6 +877,8 @@ impl App {
             #[cfg(test)]
             pad_clock: None,
             pad_hint: None,
+            pad_text_focused: None,
+            pad_text_asked: 0,
             pad_wake: wake::Wake::default(),
             capture_wake: wake::Wake::default(),
             capture_pressed_off: None,
@@ -1279,6 +1296,10 @@ impl App {
             // Cards change height with their words, so the next spring
             // starts from the new slots rather than jumping from the old.
             self.snap_grid();
+            if let Some(page) = &mut self.snapshots_page {
+                page.reword();
+            }
+            self.update_settings_work_refusal();
         }
         let overridden = self.language_env.overrides();
         if let Some(form) = self
@@ -1633,13 +1654,21 @@ impl App {
             self.feature_notice = None;
         }
         self.import_toast.expire(Instant::now());
+        // The mouse's Back does what an Escape no widget took does, and only
+        // Settings asks which it was.
+        let mouse_back = matches!(message, Message::MouseBack);
+        let message = if mouse_back {
+            app_pad::back_message()
+        } else {
+            message
+        };
         let Some(message) = self.unrepeated(message) else {
             return Task::none();
         };
         if self.message_blocked(&message) {
             return Task::none();
         }
-        let task = match self.route(message) {
+        let task = match self.route(message, mouse_back) {
             ControlFlow::Break(task) => return task,
             ControlFlow::Continue(task) => task,
         };
@@ -1756,7 +1785,7 @@ impl App {
 
     /// Routes one message to its handler. `Break` skips the bookkeeping
     /// `update_message` does after a handler that ran to the end.
-    fn route(&mut self, message: Message) -> Early {
+    fn route(&mut self, message: Message, mouse_back: bool) -> Early {
         ControlFlow::Continue(match message {
             Message::SnapshotsEnvironment(name) => self.open_snapshots(Some(name)),
             Message::Snapshots(event) => self.snapshots_update(event),
@@ -1840,7 +1869,7 @@ impl App {
                 // A start clears the note, so these pile up for one launch only.
                 if self.selected.as_deref() == Some(&name) {
                     self.panel_note = Some(match self.panel_note.take() {
-                        Some(earlier) => format!("{earlier}\n{note}"),
+                        Some(earlier) => Saying::lines(vec![earlier, note]),
                         None => note,
                     });
                 }
@@ -1929,7 +1958,8 @@ impl App {
                     Task::batch([refresh, self.release_held_error(), motion])
                 }
             }
-            Message::Section(section) => self.navigate_section(section),
+            // From a key, where the sidebar's click is `SectionClicked`.
+            Message::Section(section) => self.by_key(|app| app.navigate_section(section)),
             Message::SectionClicked(section) => {
                 let task = self.navigate_section(section);
                 if section == sidebar::Section::Library
@@ -2188,6 +2218,7 @@ impl App {
             Message::Key(key, modifiers, status) if self.flow.is_some() => {
                 self.flow_key(key, modifiers, status)?
             }
+            Message::Key(..) if mouse_back && self.settings.is_some() => self.settings_escape(true),
             Message::Key(key, modifiers, status) => self.page_key(key, modifiers, status)?,
             Message::Pad(event) => self.pad_event(event),
             Message::Adapter(report) => self.adapter_report(report),
@@ -2195,13 +2226,17 @@ impl App {
             Message::PadKey(key, modifiers, text_focused) => {
                 self.pad_key(key, modifiers, text_focused)
             }
+            Message::PadTextFocus(asked, focused) => {
+                self.text_focus_answered(asked, focused);
+                Task::none()
+            }
             Message::CaptureTimeout(generation) => self.capture_timeout(generation),
             Message::PointerMoved => {
                 self.pad_hint = None;
                 Task::none()
             }
-            // `update_message` turns every repeat into a `Key` or drops it.
-            Message::KeyRepeat(..) => Task::none(),
+            // `update_message` turns these into a `Key` or drops them.
+            Message::KeyRepeat(..) | Message::MouseBack => Task::none(),
             Message::KeyWithFocus(key, modifiers, status, focused) => self.handle_key(
                 key,
                 modifiers,
@@ -2813,6 +2848,7 @@ fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
+            // The log, which is English like the rest of it.
             eprintln!("{error:#}");
             ExitCode::FAILURE
         }
@@ -2861,14 +2897,10 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
         iced::Event::Keyboard(keyboard::Event::ModifiersChanged(modifiers)) => {
             Some(Message::Modifiers(modifiers))
         }
-        // Ignored regardless of status: a text input or button that saw the
-        // click must not turn Back into a captured key that pages skip.
+        // Whatever its status: a text input or button that saw the click
+        // must not turn Back into a captured key that pages skip.
         iced::Event::Mouse(iced::mouse::Event::ButtonPressed(iced::mouse::Button::Back)) => {
-            Some(Message::Key(
-                keyboard::Key::Named(keyboard::key::Named::Escape),
-                keyboard::Modifiers::empty(),
-                iced::event::Status::Ignored,
-            ))
+            Some(Message::MouseBack)
         }
         _ => None,
     }

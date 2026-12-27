@@ -16,8 +16,8 @@ pub(in crate::flow) fn offline() -> Game {
     }
 }
 
-fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<String>, Vec<String>) {
-    (vec!["Added Epic art: poster.".to_owned()], Vec::new())
+fn no_extras(_: &Paths, _: &Plan, _: &str, _: &Token) -> (Vec<Saying>, Vec<Saying>) {
+    (vec!["Added Epic art: poster.".into()], Vec::new())
 }
 
 /// A logged-in host with a runner a new environment can use.
@@ -286,7 +286,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     let generation = page.generation;
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 37%".to_owned(),
+        "Downloading 2 of 3: 37%".into(),
     ));
     let _ = page.update(Event::Stalled(generation, 5));
     let shown = texts(&page);
@@ -299,7 +299,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     // Progress clears the stall.
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 38%".to_owned(),
+        "Downloading 2 of 3: 38%".into(),
     ));
     assert!(!texts(&page).contains(&stalled_line(5)));
     // Back waits while it works.
@@ -311,7 +311,7 @@ fn working_shows_progress_a_stall_and_cancel() {
     assert!(shown.contains(&"Force stop".to_owned()));
     let _ = page.update(Event::Progress(
         generation,
-        "Downloading 2 of 3: 39%".to_owned(),
+        "Downloading 2 of 3: 39%".into(),
     ));
     assert_eq!(
         page.status, "Canceling...",
@@ -319,7 +319,9 @@ fn working_shows_progress_a_stall_and_cancel() {
     );
     let _ = page.update(Event::Finished(
         generation,
-        Err("Install interrupted. Install it again here to finish it.".to_owned()),
+        Err("Install interrupted. Install it again here to finish it."
+            .to_owned()
+            .into()),
     ));
     assert!(!page.busy());
     let shown = texts(&page);
@@ -361,7 +363,7 @@ fn with_no_legendary_it_asks_first_and_no_cancels_the_install() {
     let _ = page.update(Event::Offer(OfferEvent::Done(
         1,
         Err(Failure::Failed(
-            "the download is no longer there".to_owned(),
+            "the download is no longer there".to_owned().into(),
         )),
     )));
     assert_eq!(page.stage, Stage::Finished);
@@ -418,7 +420,12 @@ fn an_installed_game_and_a_logged_out_one_explain_themselves() {
 #[test]
 fn lines_say_each_run_and_its_whole_percentage_once() {
     let mut lines = Lines::default();
-    let said = |said: Option<Said>| said.map(|said| format!("{said:?}"));
+    let said = |said: Option<Said>| {
+        said.map(|said| match said {
+            Said::Line(line) => format!("Line({:?})", line.whole()),
+            stalled => format!("{stalled:?}"),
+        })
+    };
     assert_eq!(
         said(lines.line(&InstallEvent::Started {
             index: 2,
@@ -521,7 +528,7 @@ fn a_review_that_no_choice_can_fix_shows_only_why() {
     assert!(fatal.fatal);
     let error = fatal.plan.as_ref().unwrap_err().clone();
     let shown = texts(&page_with(&epic, game, fatal));
-    assert!(shown.contains(&error), "{shown:?}");
+    assert!(shown.contains(&error.whole()), "{shown:?}");
     for control in ["Browse...", "Runner", "Arch"] {
         assert!(!shown.contains(&control.to_owned()), "{control}: {shown:?}");
     }
@@ -619,15 +626,16 @@ fn planning_again_reads_in_pirate_english() {
     };
     let review = review(&epic, &game, &choices());
     let mut page = page_with(&epic, game, review);
+    let _ = page.update(Event::FolderDone);
+    assert_eq!(page.status, "Checking Dlc Game with Epic...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::FolderDone);
+        assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     });
-    assert_eq!(page.status, "Havin' a look at Dlc Game with Epic...");
     assert!(epic.sweep().is_empty());
 }
 
 /// Under the pseudo-locale every stage of installing an Epic game shows
-/// only catalog text, besides titles, names, paths, and core's English.
+/// only catalog text, besides titles, names, paths, and outside text.
 #[test]
 fn every_stage_of_an_epic_install_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -642,7 +650,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             unfinished: false,
         };
         let fatal = review(&epic, &third_party, &choices());
-        let fatal_error = fatal.plan.as_ref().unwrap_err().clone();
+        assert!(fatal.plan.is_err());
         let plan = review_one.plan.clone().unwrap();
         let mut said = Vec::new();
         let done = install_with(
@@ -654,7 +662,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             no_extras,
         )
         .unwrap();
-        let lines: Vec<String> = said
+        let lines: Vec<Saying> = said
             .into_iter()
             .filter_map(|said| match said {
                 Said::Line(line) => Some(line),
@@ -672,7 +680,6 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             "wine",
             "win64",
             "win32",
-            fatal_error.as_str(),
             "/usr/bin/legendary",
             "0.20.34",
             "0.21.1",
@@ -703,7 +710,7 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
         let _ = asking.update(Event::Offer(OfferEvent::Done(
             1,
             Err(Failure::Failed(
-                "the download is no longer there".to_owned(),
+                "the download is no longer there".to_owned().into(),
             )),
         )));
         look(&mut sweep, "a failed Legendary download", &asking);
@@ -730,8 +737,9 @@ fn every_stage_of_an_epic_install_is_all_from_catalogs() {
             generation,
             Err(tr!(
                 "store-install-interrupted",
-                hint = finish_hint(&epic.paths, "offline-game")
-            )),
+                hint = finish_hint(&epic.paths, "offline-game").whole()
+            )
+            .into()),
         ));
         look(&mut sweep, "interrupted", &page);
         let mut finished = page_with(&epic, offline(), review_one.clone());
@@ -758,4 +766,90 @@ fn a_second_browse_leaves_the_first_one_open() {
         |page| page.update(Event::Browse),
         |page| page.generation,
     );
+}
+
+/// The app's part and core's are in one language, whichever is in effect
+/// when they're drawn.
+#[test]
+fn a_problem_after_an_install_is_worded_when_its_shown() {
+    use wineo_core::epic::Error;
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let error = anyhow::Error::from(Error::Python);
+    for (saying, own) in [
+        (skipped_art(&error), "Skipped Epic art: "),
+        (
+            desktop_entries_failed(&Error::Python),
+            "Couldn't update desktop entries: ",
+        ),
+    ] {
+        assert_eq!(
+            saying.whole(),
+            format!("{own}Epic needs Python 3.10 or newer to run Legendary.")
+        );
+        let text = wineo_l10n::with_catalog(PSEUDO, CATALOG, || saying.whole());
+        assert!(text.contains("NO PYTHON"), "{text}");
+        assert!(!text.contains(own), "{text}");
+    }
+}
+
+/// How to finish an install is worded when it's drawn, as its failure is.
+#[test]
+fn a_stopped_installs_hint_follows_a_change_of_language() {
+    const PSEUDO: &str = "en-x-pseudo";
+    const CATALOG: &str = "core-epic-python = NO PYTHON";
+    let epic = Epic::new();
+    let config = epic.paths.environment_config("game");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(config, "").unwrap();
+    let error = anyhow::Error::from(wineo_core::epic::Error::Python);
+    for (name, words) in [
+        (
+            "game",
+            (|| tr!("store-finish-install-library", name = "game")) as fn() -> String,
+        ),
+        ("other", || tr!("store-finish-install-again")),
+    ] {
+        let hint = || finish_hint(&epic.paths, name);
+        let english = words();
+        let stopped = unfinished(&error, hint());
+        assert_eq!(
+            stopped.whole(),
+            format!("Epic needs Python 3.10 or newer to run Legendary. {english}")
+        );
+        let canceled = interrupted(hint());
+        assert!(canceled.contains(&english), "{canceled}");
+        wineo_l10n::with_catalog(PSEUDO, CATALOG, || {
+            assert_eq!(stopped.whole(), format!("NO PYTHON {}", words()));
+            let text = canceled.whole();
+            assert!(text.contains(&words()), "{text}");
+            assert!(!text.contains(&english), "{text}");
+        });
+    }
+}
+
+#[test]
+fn a_games_progress_is_worded_when_its_drawn() {
+    use crate::language::redraw_tests::redrawn;
+    let mut lines = Lines::default();
+    let mut said = |event: InstallEvent| match lines.line(&event) {
+        Some(Said::Line(line)) => line,
+        other => panic!("{other:?}"),
+    };
+    let started = said(InstallEvent::Started {
+        index: 1,
+        total: 2,
+        title: "Vossk".to_owned(),
+    });
+    redrawn(&started, "Downloading 1 of 2: Vossk", &["Vossk"]);
+    let fetching = said(InstallEvent::Create(CreateEvent::Fetching {
+        build: "GE-Proton11-3".to_owned(),
+    }));
+    redrawn(&fetching, "Downloading GE-Proton11-3", &["GE-Proton11-3"]);
+    let percent = said(InstallEvent::Progress {
+        index: 1,
+        total: 2,
+        percent: 37.4,
+    });
+    redrawn(&percent, "Downloading 1 of 2: 37%", &[]);
 }

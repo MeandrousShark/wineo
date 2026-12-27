@@ -722,6 +722,7 @@ fn the_written_config_reads_back_with_its_emulation_tags_title_and_target() {
             emulator: "dolphin".to_owned(),
             system: Some("gamecube".to_owned()),
             rom: "~/roms/gamecube/Metroid Prime (USA).gcm".to_owned(),
+            ..Default::default()
         })
     );
     assert_eq!(config.targets.len(), 1);
@@ -1425,7 +1426,9 @@ fn a_retroarch_import_writes_its_target_and_the_quit_file() {
     assert_eq!(report.done, ["blocked"]);
     assert_eq!(report.warnings.len(), 1, "{:?}", report.warnings);
     assert!(
-        report.warnings[0].starts_with("Can't write RetroArch's quit file: "),
+        report.warnings[0]
+            .to_string()
+            .starts_with("Can't write RetroArch's quit file: "),
         "{:?}",
         report.warnings
     );
@@ -1627,4 +1630,40 @@ fn a_custom_command_is_checked_like_a_native_exe() {
     ] {
         check_custom_command(&paths, good, path_var).unwrap();
     }
+}
+
+mod english_text;
+
+#[test]
+fn a_system_or_file_that_doesnt_fit_is_worded_whole() {
+    const OWN: &str = r#"
+core-list-comma = { "; " }
+core-roms-no-system-custom = YOURS HAS NONE
+core-roms-system-other = { $name } PLAYS { $systems }, NOT { $system }
+core-roms-unreadable = NO WAY INTO { $path }: { $error }
+"#;
+    let said = |error: anyhow::Error| crate::text::said_in(OWN, Message::of(&error));
+    let dolphin = Emulating::BuiltIn {
+        emulator: Emulator::Dolphin,
+        install: Install::File("/usr/bin/dolphin-emu".into()),
+        fullscreen: false,
+    };
+    assert_eq!(
+        said(check_system(&dolphin, "nes").unwrap_err()),
+        "Dolphin PLAYS gamecube; wii, NOT nes"
+    );
+    let custom = Emulating::Custom {
+        exe: "emu".to_owned(),
+        args: String::new(),
+    };
+    assert_eq!(
+        said(check_system(&custom, "nes").unwrap_err()),
+        "YOURS HAS NONE"
+    );
+    let missing = std::fs::metadata("/no/such/file").unwrap_err();
+    let shown = missing.to_string();
+    assert_eq!(
+        crate::text::said_in(OWN, unreadable(Path::new("/r"), &missing)),
+        format!("NO WAY INTO /r: {shown}")
+    );
 }

@@ -45,6 +45,8 @@ pub(crate) const CAPTION_GAP: f32 = 12.0;
 /// The tallest `Cover` decode, and the step its height rounds up to.
 const COVER_MAX: f32 = 1440.0;
 const COVER_STEP: f32 = 240.0;
+/// The section label over the strip.
+const SECTION_ID: &str = "coverflow-section";
 
 /// One cover as drawn: its stop, where it is in the strip, how large next
 /// to the middle, and how bright.
@@ -1205,13 +1207,18 @@ impl App {
             .and_then(|_| section_of(&places, middle))
             .and_then(|header| places.headers.get(header))
         {
-            Some(place) => iced::widget::container(self.section_header(&place.header, 1.0, true))
-                .padding(iced::Padding {
-                    right: crate::grid_motion::PADDING
-                        + if self.panel_open { DOCK_WIDTH } else { 0.0 },
-                    ..iced::Padding::from([0.0, crate::grid_motion::PADDING])
-                })
-                .into(),
+            // One id for every section, so a focused label keeps its focus
+            // as the arrows bring in the next section.
+            Some(place) => iced::widget::container(self.section_toggle(
+                &place.header,
+                1.0,
+                iced::widget::Id::new(SECTION_ID),
+            ))
+            .padding(iced::Padding {
+                right: crate::grid_motion::PADDING + if self.panel_open { DOCK_WIDTH } else { 0.0 },
+                ..iced::Padding::from([0.0, crate::grid_motion::PADDING])
+            })
+            .into(),
             None => iced::widget::Space::new().into(),
         };
         iced::widget::column![

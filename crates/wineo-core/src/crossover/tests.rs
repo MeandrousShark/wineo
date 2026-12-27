@@ -226,7 +226,7 @@ fn a_missing_app_names_the_other_when_that_one_qualifies() {
             message(resolve_by(CROSSOVER_PREVIEW, skipped_preview)),
             format!(
                 "CrossOver Preview.app can't be used ({}), but `crossover` (CrossOver.app) is. Move environments to it with `wineo runners switch crossover-preview crossover`.",
-                reason.as_str()
+                reason.text()
             )
         );
     }
@@ -241,7 +241,7 @@ fn a_missing_app_names_the_other_when_that_one_qualifies() {
         } else {
             Found::Missing
         })),
-        format!("`crossover` is not a wine build: {}", text::NO_LOADER)
+        format!("`crossover` is not a wine build: {}", text::no_loader())
     );
 }
 
@@ -824,9 +824,10 @@ fn recording_program(root: &Path, name: &str) -> PathBuf {
     program
 }
 
-fn wait_for_file(path: &Path) {
+/// Waits for the whole line, since the file is there before the number is.
+fn wait_for_pid(path: &Path) {
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !path.exists() {
+    while !std::fs::read_to_string(path).is_ok_and(|text| text.ends_with('\n')) {
         assert!(Instant::now() < deadline, "{} never showed", path.display());
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -843,7 +844,7 @@ fn the_fake_leaves_programs_alone_for_end_session_by_default() {
     let runner = check_app(CROSSOVER, &app).unwrap();
     let program = recording_program(root.path(), "long.exe");
     let mut child = start_in(&runner, &bottle, &program);
-    wait_for_file(&root.path().join("long.exe.pid"));
+    wait_for_pid(&root.path().join("long.exe.pid"));
     let ended = runner
         .crossover_command(&bottle, "x=d", None, None)
         .unwrap()
@@ -872,7 +873,7 @@ fn the_fake_keeps_a_group_that_outlived_its_kills() {
     let runner = check_app(CROSSOVER, &app).unwrap();
     let program = recording_program(root.path(), "long.exe");
     let mut child = start_in(&runner, &bottle, &program);
-    wait_for_file(&root.path().join("long.exe.pid"));
+    wait_for_pid(&root.path().join("long.exe.pid"));
     let fails = [("FAKE_KILL_FAILS", "1")];
     assert_eq!(server_with(&runner, &bottle, "-k", &fails), Some(1));
     assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
@@ -908,7 +909,7 @@ fn the_fake_records_a_program_before_it_runs() {
             .stdin(Stdio::null())
             .process_group(0);
         let mut child = KillOnDrop::group(command.spawn().unwrap());
-        wait_for_file(&pid);
+        wait_for_pid(&pid);
         assert_eq!(server(&runner, &bottle, "-k0"), Some(0), "round {round}");
         assert_eq!(server(&runner, &bottle, "-k"), Some(0), "round {round}");
         wait_for(&mut child, Duration::from_secs(10));
@@ -997,7 +998,7 @@ fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
     // The anchor says its number once it ignores stops, and records only
     // when the gate goes.
     let ready = gate.with_extension("ready");
-    wait_for_file(&ready);
+    wait_for_pid(&ready);
     let anchor: i32 = std::fs::read_to_string(&ready)
         .unwrap()
         .trim()
@@ -1009,7 +1010,7 @@ fn the_fake_anchor_ignores_a_stop_before_the_program_starts() {
     )
     .unwrap();
     std::fs::remove_file(&gate).unwrap();
-    wait_for_file(&root.path().join("long.exe.pid"));
+    wait_for_pid(&root.path().join("long.exe.pid"));
     assert_eq!(server(&runner, &bottle, "-k0"), Some(0));
     assert_eq!(server(&runner, &bottle, "-k"), Some(0));
     wait_for(&mut child, Duration::from_secs(10));
@@ -1046,7 +1047,7 @@ fn the_fake_keeps_a_group_whose_anchor_died_while_a_member_runs() {
     let runner = check_app(CROSSOVER, &app).unwrap();
     let program = recording_program(root.path(), "long.exe");
     let mut child = start_in(&runner, &bottle, &program);
-    wait_for_file(&root.path().join("long.exe.pid"));
+    wait_for_pid(&root.path().join("long.exe.pid"));
     let member: u32 = std::fs::read_to_string(root.path().join("long.exe.pid"))
         .unwrap()
         .trim()

@@ -7,7 +7,7 @@ use wineo_core::cancel::Token;
 use wineo_core::validate::{Area, Fix, Level, Problem, Report};
 use wineo_core::winetricks::WinetricksEvent;
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
 use crate::removal::Change as RunningChange;
 use crate::theme::Palette;
@@ -117,10 +117,10 @@ fn groups<'a>(report: &'a Report, scope: &Scope) -> Vec<(Group, Vec<(usize, &'a 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Outcome {
     pub(crate) applied: Vec<Fix>,
-    pub(crate) failed: Vec<(Fix, String)>,
+    pub(crate) failed: Vec<(Fix, Saying)>,
     /// What a fix reported doing, like a library repair, one entry per report.
-    pub(crate) notes: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) notes: Vec<Saying>,
+    pub(crate) warnings: Vec<Saying>,
     pub(crate) canceled: bool,
     pub(crate) skipped: usize,
 }
@@ -136,22 +136,24 @@ impl Outcome {
         lines.extend(
             self.notes
                 .iter()
-                .flat_map(|note| note.lines())
-                .map(|line| (line.to_owned(), None)),
+                .flat_map(|note| {
+                    let lines = note.whole();
+                    lines.lines().map(str::to_owned).collect::<Vec<_>>()
+                })
+                .map(|line| (line, None)),
         );
         lines.extend(self.failed.iter().map(|(fix, error)| {
             (
-                tr!(
-                    "checkup-fix-failed",
-                    fix = fix_label(fix),
-                    error = error.as_str()
-                ),
+                error
+                    .within(|error| tr!("checkup-fix-failed", fix = fix_label(fix), error = error)),
                 Some(Level::Error),
             )
         }));
         lines.extend(self.warnings.iter().map(|warning| {
             (
-                tr!("checkup-warning", warning = warning.as_str()),
+                warning
+                    .worded()
+                    .within(|warning| tr!("checkup-warning", warning = warning)),
                 Some(Level::Warning),
             )
         }));
@@ -176,7 +178,7 @@ pub(crate) struct Results {
     showing: bool,
     report: Option<Report>,
     checked: Vec<Fix>,
-    error: Option<String>,
+    error: Option<Saying>,
     outcome: Option<Outcome>,
     clear_outcome_on_accept: bool,
     fixed: usize,
@@ -184,7 +186,7 @@ pub(crate) struct Results {
 }
 
 impl Results {
-    fn accept(&mut self, report: Result<Report, String>) {
+    fn accept(&mut self, report: Result<Report, Saying>) {
         self.checking = false;
         if self.clear_outcome_on_accept {
             self.outcome = None;
@@ -217,7 +219,7 @@ impl Results {
 pub(crate) struct Change {
     pub(crate) scope: Scope,
     token: Token,
-    status: String,
+    status: Saying,
     install: Option<(String, Token)>,
     problem_fixes: Vec<Fix>,
     affects_downloads: bool,
@@ -230,7 +232,7 @@ pub(crate) enum Event {
     Environment(String),
     OpenInstallLog(Scope),
     Check(Scope),
-    Checked(Scope, u64, Result<Report, String>),
+    Checked(Scope, u64, Result<Report, Saying>),
     Toggle(Scope, Fix, bool),
     Fix(Scope),
     ReviewRecovery(Scope, Fix),
@@ -238,11 +240,11 @@ pub(crate) enum Event {
     DismissRecovery(Scope),
     Back(Scope),
     Cancel,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Winetricks(u64, Arc<WinetricksEvent>),
     InstallStarted(u64, String, Token),
     InstallEnded(u64),
-    Finished(u64, Result<Outcome, String>),
+    Finished(u64, Result<Outcome, Saying>),
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -377,7 +379,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             app.change = Some(RunningChange::Checkup(Change {
                 scope,
                 token: token.clone(),
-                status: tr!("checkup-fixing"),
+                status: Saying::said(|| tr!("checkup-fixing")),
                 install: None,
                 problem_fixes,
                 affects_downloads: fixes.iter().any(|fix| {
@@ -472,8 +474,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 scope,
                 token,
                 status: match fix {
-                    Fix::DeleteTrashEntry { .. } => tr!("checkup-deleting-entry"),
-                    _ => tr!("checkup-rolling-back"),
+                    Fix::DeleteTrashEntry { .. } => Saying::said(|| tr!("checkup-deleting-entry")),
+                    _ => Saying::said(|| tr!("checkup-rolling-back")),
                 },
                 install: None,
                 problem_fixes: vec![fix.clone()],
@@ -569,8 +571,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 Event::Progress(_, status) => change.status = status,
                 Event::Winetricks(_, event) => {
                     let status = match event.as_ref() {
-                        WinetricksEvent::Stopping => Some(tr!("checkup-canceling")),
-                        WinetricksEvent::Killing => Some(tr!("checkup-force-stopping")),
+                        WinetricksEvent::Stopping => {
+                            Some(Saying::said(|| tr!("checkup-canceling")))
+                        }
+                        WinetricksEvent::Killing => {
+                            Some(Saying::said(|| tr!("checkup-force-stopping")))
+                        }
                         event => crate::panel::winetricks_status(event),
                     };
                     if let Some(status) = status {
@@ -937,7 +943,7 @@ impl App {
                     issue_rows = issue_rows.push(
                         row![
                             text(marker).color(color),
-                            text(&problem.message)
+                            text(language::message(&problem.message).whole())
                                 .width(Fill)
                                 .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         ]
@@ -1318,7 +1324,7 @@ fn summary(report: &Report) -> String {
     if report.warnings() > 0 {
         parts.push(tr!("checkup-warnings", count = report.warnings()));
     }
-    parts.join(&tr!("pages-separator"))
+    language::list(&parts)
 }
 
 #[cfg(test)]

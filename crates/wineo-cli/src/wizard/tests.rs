@@ -838,7 +838,7 @@ fn assert_ended_without_art((ran, transcript, requests): (Ran, String, usize)) {
 }
 
 fn unsettled() -> wineo_core::Error {
-    wineo_core::Error::Unsettled("it could not be confirmed".to_owned())
+    wineo_core::Error::Unsettled(wineo_core::text::Text::plain("it could not be confirmed").into())
 }
 
 #[test]

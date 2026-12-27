@@ -299,7 +299,9 @@ struct FailingKeyring;
 
 impl Keyring for FailingKeyring {
     fn get(&self) -> Result<Option<String>, KeyringError> {
-        Err(KeyringError::Failed("dismissed".into()))
+        Err(KeyringError::Failed(wineo_core::text::Text::plain(
+            "dismissed",
+        )))
     }
 
     fn set(&self, _key: &str) -> Result<(), KeyringError> {

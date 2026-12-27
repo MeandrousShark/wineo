@@ -368,7 +368,7 @@ fn a_desktop_target_whose_exe_is_gone_restores_without_a_desktop() {
     assert!(
         report.problems.iter().any(|problem| {
             problem.code == crate::validate::Code::NativeExeInvalid
-                && problem.message.contains("/nonexistent/game")
+                && problem.message.to_string().contains("/nonexistent/game")
         }),
         "{:?}",
         report.problems
@@ -754,9 +754,9 @@ fn expect_scan(paths: &Paths, expected: &[(&str, Result<(), String>)]) {
 
 #[test]
 fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
-    for (phase, intent) in [
-        (Phase::Restoring, Intent::Restore),
-        (Phase::Pruning, Intent::Prune),
+    for (phase, intent, work) in [
+        (Phase::Restoring, Intent::Restore, "restoring"),
+        (Phase::Pruning, Intent::Prune, "pruning"),
     ] {
         let f = Fixture::new();
         f.config("game", "kind = 'native'\n");
@@ -765,7 +765,7 @@ fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
         manifest.phase = phase;
         write_manifest(&f.paths, &manifest).unwrap();
         let interrupted = format!(
-            "trash entry {} has interrupted {phase:?} for game; recover with `wineo validate --fix`",
+            "{work} trash entry {} for game was interrupted; recover with `wineo validate --fix`",
             entry.id
         );
         expect_scan(
@@ -778,10 +778,8 @@ fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
         );
 
         start_marker(&f.paths, &manifest, intent).unwrap();
-        let pending = format!(
-            "trash entry {} has pending {intent:?} for game; recover with `wineo validate --fix`",
-            entry.id
-        );
+        // A marker and a manifest say the same thing in the same words.
+        let pending = interrupted.clone();
         expect_scan(
             &f.paths,
             &[("other", Ok(())), ("game", Err(pending)), ("other", Ok(()))],
@@ -807,7 +805,7 @@ fn a_shared_scan_keeps_an_early_blocker_ahead_of_a_later_corrupt_manifest() {
     fs::write(&manifest_path, "not toml").unwrap();
     let corrupt = read_manifest(&f.paths, &second.id).unwrap_err().to_string();
     let blocked = format!(
-        "trash entry {} has interrupted Removing for {}; recover with `wineo validate --fix`",
+        "removing trash entry {} for {} was interrupted; recover with `wineo validate --fix`",
         first.id, first.name
     );
     expect_scan(
@@ -1825,7 +1823,10 @@ fn changed_config_rollback(edit: impl Fn(&Path, &str)) {
     edit(&source, "kind = 'native'\n# after\n");
     let notes = recover_noting(&paths, id).unwrap();
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains(&format!("trash entry {id}")), "{notes:?}");
+    assert!(
+        notes[0].to_string().contains(&format!("trash entry {id}")),
+        "{notes:?}"
+    );
     assert_eq!(
         fs::read_to_string(&source).unwrap(),
         "kind = 'native'\n# after\n"
@@ -2635,9 +2636,13 @@ fn broken_library_does_not_block_remove_and_reports_underlying_error() {
     assert!(!f.paths.environment_config("game").exists());
     assert_eq!(fs::read_to_string(f.paths.library_file()).unwrap(), broken);
     assert_eq!(entry.warnings.len(), 1, "{:?}", entry.warnings);
-    assert!(entry.warnings[0].contains("Can't remove game from library.toml:"));
     assert!(
-        entry.warnings[0].contains("TOML parse error"),
+        entry.warnings[0]
+            .to_string()
+            .contains("Can't remove game from library.toml:")
+    );
+    assert!(
+        entry.warnings[0].to_string().contains("TOML parse error"),
         "{:?}",
         entry.warnings
     );
@@ -2656,9 +2661,14 @@ fn broken_library_restore_reports_lost_values_and_finishes() {
     assert!(!entry_dir(&f.paths, &entry.id).unwrap().exists());
     assert_eq!(fs::read_to_string(f.paths.library_file()).unwrap(), broken);
     assert_eq!(notes.len(), 1, "{notes:?}");
-    assert!(notes[0].contains("TOML parse error"), "{notes:?}");
     assert!(
-        notes[0].contains("favorite, hidden, added 2026-10-17"),
+        notes[0].to_string().contains("TOML parse error"),
+        "{notes:?}"
+    );
+    assert!(
+        notes[0]
+            .to_string()
+            .contains("favorite, hidden, added 2026-10-17"),
         "{notes:?}"
     );
 }
@@ -2853,6 +2863,7 @@ fn restore_named_into_a_broken_library(
     let warnings = restore(&f.paths, &entry.id).unwrap();
     assert!(f.paths.environment_config(name).exists());
     assert!(list(&f.paths).unwrap().is_empty());
+    let warnings = warnings.iter().map(ToString::to_string).collect();
     (entry.id, warnings)
 }
 
@@ -3009,6 +3020,7 @@ fn restore_over_a_stray(
     let entry = remove(&f.paths, "game", false).unwrap();
     crate::library::put(&f.paths, "game", Some(stray)).unwrap();
     let warnings = restore(&f.paths, &entry.id).unwrap();
+    let warnings = warnings.iter().map(ToString::to_string).collect();
     (entry.id, warnings)
 }
 

@@ -18,7 +18,7 @@ use super::bulk::{
 };
 use super::review::{edit_executable, edit_working_directory};
 use super::runner::ensure_components_available_with;
-use super::summary::{Block, link_lines, render_blocks, warnings_line};
+use super::summary::{Block, global_block, link_lines, render_blocks, warnings_line};
 use super::*;
 use crate::commands::art::fake::Fake;
 use crate::prompt::Script;
@@ -30,6 +30,10 @@ use wineo_core::heroic::{HeroicImport, HeroicIssueKind, HeroicRunnerKind, Settin
 use wineo_core::heroic_import::{Entry, Game, LibraryOptions, LibraryPlan, plan_library};
 use wineo_core::import::ExternalDependency;
 use wineo_core::runners::Runners;
+
+fn plain(english: impl Into<String>) -> wineo_core::text::Message {
+    wineo_core::text::Text::plain(english).into()
+}
 
 fn paths(home: &Path) -> Paths {
     Paths::from_lookup(|key| (key == "HOME").then(|| home.as_os_str().to_owned())).unwrap()
@@ -215,19 +219,19 @@ fn review_evidence_survives_bulk_defaults_and_reaches_output_and_log() {
         HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some("WINEPREFIX".to_owned()),
-            message: "managed by wineo".to_owned(),
+            message: plain("managed by wineo"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Unsupported,
             field: Some("wrapperOptions".to_owned()),
-            message: "not imported".to_owned(),
+            message: plain("not imported"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::NeedsAttention,
             field: Some("autoInstallDxvkNvapi".to_owned()),
-            message:
-                "Wine NVAPI requires dxvk-nvapi DLLs; enabling variables does not install them"
-                    .to_owned(),
+            message: plain(
+                "Wine NVAPI requires dxvk-nvapi DLLs; enabling variables does not install them",
+            ),
         },
     ];
     imported
@@ -235,7 +239,7 @@ fn review_evidence_survives_bulk_defaults_and_reaches_output_and_log() {
         .unsupported
         .push(wineo_core::heroic::ReviewItem {
             field: "wrapperOptions".to_owned(),
-            detail: "ignored".to_owned(),
+            detail: plain("ignored"),
         });
     let mut plan = plan_for(root.path(), imported);
     plan.resolve(Policy::Defaults);
@@ -268,7 +272,7 @@ fn resolved_layout_conflicts_do_not_reappear_as_current_errors() {
         .map(|field| HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some(field.to_owned()),
-            message: format!("{field} conflicts"),
+            message: plain(format!("{field} conflicts")),
         })
         .collect();
     let plan = plan_for(root.path(), imported);
@@ -452,12 +456,12 @@ fn game_summary_merges_eac_and_battleye_into_one_warning() {
     imported.issues.push(HeroicIssue {
         kind: HeroicIssueKind::Unsupported,
         field: Some("eacRuntime".to_owned()),
-        message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+        message: plain("Heroic-managed anti-cheat runtime is not imported"),
     });
     imported.issues.push(HeroicIssue {
         kind: HeroicIssueKind::Unsupported,
         field: Some("battlEyeRuntime".to_owned()),
-        message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+        message: plain("Heroic-managed anti-cheat runtime is not imported"),
     });
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
     show_game_summary(&mut prompt, &paths, &imported, false).unwrap();
@@ -477,22 +481,22 @@ fn review_items_are_summary_warnings_not_prompts() {
         HeroicIssue {
             kind: HeroicIssueKind::NeedsAttention,
             field: Some("targetExe".to_owned()),
-            message: "executable path was relative".to_owned(),
+            message: plain("executable path was relative"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::External,
             field: Some("external files".to_owned()),
-            message: "game files or saves remain outside the imported prefix".to_owned(),
+            message: plain("game files or saves remain outside the imported prefix"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Conflict,
             field: Some("WINEPREFIX".to_owned()),
-            message: "Heroic setting conflicts with a wineo-managed variable".to_owned(),
+            message: plain("Heroic setting conflicts with a wineo-managed variable"),
         },
         HeroicIssue {
             kind: HeroicIssueKind::Unsupported,
             field: Some("gamescope".to_owned()),
-            message: "gamescope is not imported".to_owned(),
+            message: plain("gamescope is not imported"),
         },
     ];
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
@@ -655,18 +659,17 @@ fn game_summary_shows_aligned_rows_for_a_typical_proton_game() {
             HeroicIssue {
                 kind: HeroicIssueKind::Unsupported,
                 field: Some("eacRuntime".to_owned()),
-                message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+                message: plain("Heroic-managed anti-cheat runtime is not imported"),
             },
             HeroicIssue {
                 kind: HeroicIssueKind::Unsupported,
                 field: Some("battlEyeRuntime".to_owned()),
-                message: "Heroic-managed anti-cheat runtime is not imported".to_owned(),
+                message: plain("Heroic-managed anti-cheat runtime is not imported"),
             },
             HeroicIssue {
                 kind: HeroicIssueKind::Conflict,
                 field: Some("winePrefix".to_owned()),
-                message: "prefix contains both direct and nested Proton registry markers"
-                    .to_owned(),
+                message: plain("prefix contains both direct and nested Proton registry markers"),
             },
         ],
         external_dependencies: vec![exe.clone()],
@@ -679,11 +682,11 @@ fn game_summary_shows_aligned_rows_for_a_typical_proton_game() {
     imported.settings_review.carried.extend([
         wineo_core::heroic::ReviewItem {
             field: "before hook".to_owned(),
-            detail: "/Heroic scripts/before\nreview: 'game'.sh".to_owned(),
+            detail: plain("/Heroic scripts/before\nreview: 'game'.sh"),
         },
         wineo_core::heroic::ReviewItem {
             field: "after hook".to_owned(),
-            detail: "/Heroic scripts/after.sh".to_owned(),
+            detail: plain("/Heroic scripts/after.sh"),
         },
     ]);
     let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
@@ -1086,7 +1089,7 @@ pub(super) fn pending_game_wanting(
         plan_for(root, imported),
         component,
         version.map(str::to_owned),
-        reason.to_owned(),
+        wineo_core::text::Text::plain(reason).into(),
     ))
 }
 
@@ -1712,4 +1715,201 @@ fn the_checking_line_says_game_for_one_in_every_language() {
             assert_eq!(checking_line(0), many.replace('2', "0"));
         });
     }
+}
+
+#[test]
+fn an_issue_of_heroics_is_worded_where_it_is_shown() {
+    let root = tempdir().unwrap();
+    let source = heroic_source(root.path());
+    fs::create_dir_all(source.config_dir().join("sideload_apps")).unwrap();
+    fs::write(
+        source.config_dir().join("sideload_apps/library.json"),
+        "[7]",
+    )
+    .unwrap();
+    let listing = source.list_candidates().unwrap();
+    let issue = listing.issues[0].clone();
+    assert_eq!(issue.message, "library entry is not an object");
+    let mut imported = reviewed_import(root.path());
+    imported.issues = vec![HeroicIssue {
+        kind: HeroicIssueKind::NeedsAttention,
+        ..issue
+    }];
+    let mut prompt = Prompt::new(Script::new(&[]), Vec::new());
+    wineo_l10n::with_language("en-x-pseudo", || {
+        show_game_summary(&mut prompt, &paths(root.path()), &imported, true).unwrap();
+    });
+    let printed = String::from_utf8_lossy(prompt.output()).into_owned();
+    assert!(printed.contains("games[0]: "), "{printed}");
+    assert!(!printed.contains("not an object"), "{printed}");
+}
+
+const LISTS: &str = "
+core-list-comma = { \" / \" }
+core-list-semicolon = { \" // \" }
+";
+
+/// A language picks what goes between a list's items.
+#[test]
+fn heroics_lists_are_joined_by_the_language() {
+    use wineo_core::heroic_import::Warning;
+    let root = tempdir().unwrap();
+    let global = GlobalConfig {
+        gamemode: Some(true),
+        env: BTreeMap::from([("A".to_owned(), "1".to_owned())]),
+        ..GlobalConfig::default()
+    };
+    let warnings = [Warning::Omitted(1), Warning::Dropped(1)];
+    let mut library = waiting(
+        ["dxvk-2.7", "dxvk-2.6"]
+            .into_iter()
+            .map(|version| {
+                pending_game_wanting(
+                    root.path(),
+                    Component::Dxvk,
+                    "missing",
+                    Some(version),
+                    None,
+                    Some(version),
+                )
+            })
+            .collect(),
+    );
+    let mut said = || {
+        let mut prompt = Prompt::new(Script::new(&["n"]), Vec::new());
+        resolve_pending_with(
+            &paths(root.path()),
+            &global,
+            &mut library,
+            false,
+            Some(&mut prompt),
+            |_, _| panic!("said no"),
+        )
+        .unwrap();
+        (
+            warnings_line(&warnings, false).unwrap(),
+            global_block(&global, false).lines.remove(0),
+            String::from_utf8_lossy(prompt.output()).into_owned(),
+        )
+    };
+    let (line, settings, question) = wineo_l10n::with_catalog("en-x-pseudo", LISTS, &mut said);
+    assert_eq!(line.matches(" // ").count(), 1, "{line}");
+    assert_eq!(settings.matches(" / ").count(), 1, "{settings}");
+    assert!(question.contains("dxvk-2.7 / dxvk-2.6"), "{question}");
+}
+
+/// The issue itself keeps the English, which is what's saved.
+#[test]
+fn external_files_is_named_in_the_readers_language() {
+    use wineo_core::heroic::EXTERNAL_FILES_FIELD;
+    assert_eq!(field_label(EXTERNAL_FILES_FIELD), "external files");
+    let (ours, heroics) = wineo_l10n::with_language("en-x-pseudo", || {
+        (field_label(EXTERNAL_FILES_FIELD), field_label("gamescope"))
+    });
+    assert_ne!(ours, "external files");
+    assert_eq!(heroics, "gamescope");
+}
+
+/// The line a review prints, with wineo's own label in the reader's language
+/// and Heroic's setting names as they are.
+#[test]
+fn an_issues_line_names_external_files_in_the_readers_language() {
+    use wineo_core::heroic::EXTERNAL_FILES_FIELD;
+    let message = wineo_core::text::Message::top_error(&wineo_core::Error::UnknownEnvironment(
+        "ystrad".to_owned(),
+    ));
+    let line = |field: &str| {
+        let issue = HeroicIssue {
+            kind: HeroicIssueKind::External,
+            field: Some(field.to_owned()),
+            message: message.clone(),
+        };
+        issue_line("issue", &issue)
+    };
+    assert_eq!(
+        line(EXTERNAL_FILES_FIELD),
+        "issue: external files: environment `ystrad` does not exist"
+    );
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let ours = line(EXTERNAL_FILES_FIELD);
+        let label = tr!("heroic-label-external-files");
+        assert!(ours.starts_with(&format!("issue: {label}: ")), "{ours}");
+        assert!(!ours.contains("external files"), "{ours}");
+        let heroics = line("gamescope");
+        assert!(heroics.starts_with("issue: gamescope: "), "{heroics}");
+    });
+}
+
+/// The error keeps the problem twice in English, as it always read, and a
+/// translation says it once.
+#[test]
+fn a_broken_heroic_file_repeats_its_problem_only_in_english() {
+    let root = tempfile::tempdir().unwrap();
+    let source = heroic_source(root.path());
+    let library = root.path().join("heroic/sideload_apps/library.json");
+    fs::create_dir_all(library.parent().unwrap()).unwrap();
+    fs::write(&library, "{}").unwrap();
+    let error = anyhow::Error::from(source.inspect("hades").unwrap_err());
+    let english = format!(
+        "invalid Heroic JSON {}: expected a games array: expected a games array",
+        library.display()
+    );
+    assert_eq!(format!("{error:#}"), english);
+    assert_eq!(language::error(&error).whole(), english);
+    let shown = wineo_l10n::with_language("en-x-pseudo", || language::error(&error).whole());
+    let mut args = wineo_l10n::FluentArgs::new();
+    args.set("path", library.display().to_string());
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    let problem = wineo_l10n::message_in(pseudo, "core-heroic-json-games", &args).unwrap();
+    assert_eq!(shown.matches(&problem).count(), 1, "{shown}");
+}
+
+/// English reads the same from any form, so only the shipped message can show
+/// that each kind a runner names itself has a form of its own.
+#[test]
+fn the_shipped_layout_mismatch_has_a_form_for_each_runner_kind() {
+    let root = tempfile::tempdir().unwrap();
+    let wine = fake_wine_runner(root.path(), "wine-tkg");
+    fake_proton_runner(root.path(), "GE-Proton9-20");
+    let proton = Runners::at(root.path().to_owned())
+        .resolve("GE-Proton9-20")
+        .unwrap();
+    language::register();
+    let pseudo = wineo_l10n::find("en-x-pseudo").unwrap();
+    for (runner, kind) in [(wine, "wine"), (proton, "proton")] {
+        assert_eq!(runner.kind_name(), kind);
+        let mut args = wineo_l10n::FluentArgs::new();
+        args.set("kind", runner.kind_name());
+        let shown = wineo_l10n::message_in(pseudo, "core-import-layout-mismatch", &args).unwrap();
+        assert!(!shown.contains(kind), "{shown}");
+    }
+}
+
+/// Core's names for these are English words, not a program's own.
+#[test]
+fn the_list_words_origins_and_kinds_in_the_language() {
+    let shown = || {
+        [
+            origin_word(HeroicOrigin::Native),
+            origin_word(HeroicOrigin::Explicit),
+            game_word(HeroicGameKind::Native),
+            game_word(HeroicGameKind::Browser),
+            game_word(HeroicGameKind::Unknown),
+            runner_word(HeroicRunnerKind::System),
+            runner_word(HeroicRunnerKind::Unknown),
+        ]
+    };
+    assert_eq!(
+        shown(),
+        [
+            "Native", "Explicit", "Native", "Browser", "Unknown", "System", "Unknown"
+        ]
+    );
+    for word in wineo_l10n::with_language("en-x-pseudo", shown) {
+        assert!(word.starts_with('['), "{word}");
+    }
+    assert_eq!(origin_word(HeroicOrigin::Flatpak), "Flatpak");
+    assert_eq!(game_word(HeroicGameKind::Windows), "Windows");
+    assert_eq!(runner_word(HeroicRunnerKind::Wine), "Wine");
+    assert_eq!(runner_word(HeroicRunnerKind::Proton), "Proton");
 }

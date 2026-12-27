@@ -56,6 +56,21 @@ fn verbs(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
+#[test]
+fn verbs_are_joined_however_many_there_are() {
+    let joined = |verbs: &[String]| {
+        let failed = failed_verbs("game", verbs).to_string();
+        let verbs = failed.strip_prefix("winetricks failed installing ");
+        verbs.unwrap().strip_suffix(" for game").unwrap().to_owned()
+    };
+    assert_eq!(joined(&verbs(&["a"])).to_string(), "a");
+    assert_eq!(joined(&verbs(&["a", "b"])).to_string(), "a and b");
+    assert_eq!(
+        joined(&verbs(&["a", "b", "c", "d"])).to_string(),
+        "a and b and c and d"
+    );
+}
+
 fn step(verb: &str, position: usize, total: usize) -> Step {
     Step {
         verb: verb.to_owned(),
@@ -423,7 +438,7 @@ fn token_cancel_child() {
         result
             .unwrap_err()
             .downcast_ref::<Error>()
-            .is_some_and(|err| matches!(err, Error::Canceled("winetricks")))
+            .is_some_and(|err| matches!(err, Error::Canceled(crate::error::Work::Winetricks)))
     );
     assert!(!prefix.join("partial").exists());
     assert!(
@@ -607,3 +622,5 @@ fn winetricks_on_crossover_is_refused_until_it_arrives() {
     assert_eq!(err.to_string(), not_yet);
     assert!(check_available(&Runner::fake_proton("GE-Proton")).is_ok());
 }
+
+mod english_text;

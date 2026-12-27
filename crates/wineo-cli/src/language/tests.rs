@@ -31,10 +31,19 @@ fn no_code_branches_on_display_text() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Errors are worded where they're shown, so one made into a plain string is
+/// English in every language.
+#[test]
+fn no_code_flattens_an_error() {
+    let problems = check::flattened(&[source()], include_str!("plain_errors.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn every_catalog_file_is_registered() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("locales");
-    for tag in ["en-US", "en-x-pirate", "en-x-bard"] {
+    for language in wineo_l10n::listed() {
+        let tag = language.tag;
         for file in std::fs::read_dir(root.join(tag)).unwrap() {
             let name = format!("{tag}/{}", file.unwrap().file_name().to_string_lossy());
             assert!(
@@ -88,6 +97,17 @@ fn the_gog_product_fallback_and_finish_hint_say_what_english_does() {
         assert!(!hint.contains("loadin"), "{hint}");
         assert_eq!(tr!("update-builds-default-branch"), "standard");
     });
+}
+
+#[test]
+fn a_stalled_download_counts_its_minutes() {
+    for tag in ["en-US", "en-x-pirate", "en-x-bard", "en-x-engwish"] {
+        wineo_l10n::with_language(tag, || {
+            let said = |minutes: u64| tr!("epic-stalled", minutes = minutes);
+            assert!(said(1).contains(" 1 minute. "), "{tag}: {}", said(1));
+            assert!(said(5).contains(" 5 minutes. "), "{tag}: {}", said(5));
+        });
+    }
 }
 
 /// Reads `id = value` pairs from one catalog file, with a message's later
@@ -304,4 +324,21 @@ fn shakespearean_english_reads_differently_unless_the_message_is_listed() {
         "{} of {total} messages are the same as en-US",
         same.len()
     );
+}
+
+/// The most messages, in a thousand, Engwish may leave as en-US has them. The
+/// list is the real check, and this only catches it growing.
+const MOST_SAME_ENGWISH: usize = 205;
+
+#[test]
+fn engwish_reads_differently_unless_the_message_is_listed() {
+    let listed = include_str!("same_as_english_engwish.txt");
+    let problems = check::same_as_english(CATALOGS, "en-x-engwish", listed, MOST_SAME_ENGWISH);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
+    let problems = check::faces(CATALOGS, include_str!("light_messages.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

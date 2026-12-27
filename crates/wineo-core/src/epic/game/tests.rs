@@ -261,23 +261,28 @@ fn work_refuses_while_a_game_runs_and_while_other_work_holds_the_folder() {
         .unwrap();
     let start = std::time::Instant::now();
     assert_eq!(
-        refusal(lock_for(&paths, &folder, "fowl", Work::Update)),
+        refusal(lock_for(&paths, &folder, Text::plain("fowl"), Work::Update)),
         "fowl-copy is running from this game folder. Stop it before updating fowl."
     );
     assert_eq!(
-        refusal(lock_for(&paths, &folder, "fowl", Work::Repair)),
+        refusal(lock_for(&paths, &folder, Text::plain("fowl"), Work::Repair)),
         "fowl-copy is running from this game folder. Stop it before repairing fowl."
     );
     assert_eq!(
-        refusal(lock_for(&paths, &folder, "Offline Game", Work::Install)),
+        refusal(lock_for(
+            &paths,
+            &folder,
+            Text::plain("Offline Game"),
+            Work::Install
+        )),
         "fowl-copy is running from this game folder. Stop it before installing Offline Game."
     );
     assert!(start.elapsed() < std::time::Duration::from_secs(1));
     drop(running);
 
     // Two installs of one game: the second never waits.
-    let installing = lock_for(&paths, &folder, "Offline Game", Work::Install).unwrap();
-    let error = lock_for(&paths, &folder, "Offline Game", Work::Install).unwrap_err();
+    let installing = lock_for(&paths, &folder, Text::plain("Offline Game"), Work::Install).unwrap();
+    let error = lock_for(&paths, &folder, Text::plain("Offline Game"), Work::Install).unwrap_err();
     assert!(matches!(
         error.downcast_ref(),
         Some(GameError::InUse { holders, .. }) if holders.is_empty()
@@ -287,7 +292,7 @@ fn work_refuses_while_a_game_runs_and_while_other_work_holds_the_folder() {
         "Something else is using Offline Game's game folder. Try again once it's done."
     );
     drop(installing);
-    assert!(lock_for(&paths, &folder, "Offline Game", Work::Install).is_ok());
+    assert!(lock_for(&paths, &folder, Text::plain("Offline Game"), Work::Install).is_ok());
 }
 
 #[test]
@@ -300,7 +305,15 @@ fn the_folder_lock_is_keyed_by_folder_and_reopens_for_a_supervisor() {
     let _held = lock.try_shared("fowl").unwrap().unwrap();
     assert!(reopened.try_exclusive().unwrap().is_none());
     // Another folder, and GOG's lock on this one, are separate.
-    assert!(lock_for(&paths, &root.path().join("Games/Other"), "x", Work::Update).is_ok());
+    assert!(
+        lock_for(
+            &paths,
+            &root.path().join("Games/Other"),
+            Text::plain("x"),
+            Work::Update
+        )
+        .is_ok()
+    );
     assert!(
         crate::gog::folder::lock_for_update(&paths, &folder, "x").is_ok(),
         "Epic and GOG share a folder lock"
@@ -362,7 +375,7 @@ mod launch {
         ] {
             // What a killed run leaves: its mark on disk, and its folder lock
             // gone with its process.
-            let working = lock_for(&paths, &folder, "fowl", work).unwrap();
+            let working = lock_for(&paths, &folder, Text::plain("fowl"), work).unwrap();
             let mut record = installed(&folder);
             RecordLock::exclusive(&paths, APP, NEVER)
                 .unwrap()
@@ -378,7 +391,7 @@ mod launch {
                 Some(GameError::Unfinished { work: found, .. }) if *found == work
             ));
             // The refusal held nothing, so the same work can run again.
-            let resumed = lock_for(&paths, &folder, "fowl", work).unwrap();
+            let resumed = lock_for(&paths, &folder, Text::plain("fowl"), work).unwrap();
             RecordLock::exclusive(&paths, APP, NEVER)
                 .unwrap()
                 .clear_mark(&paths, &mut record)
@@ -400,7 +413,7 @@ mod launch {
         environment(&paths, "fowl", APP);
         let mut record = installed(&folder);
         write(&paths, &record);
-        let working = lock_for(&paths, &folder, "fowl", Work::Repair).unwrap();
+        let working = lock_for(&paths, &folder, Text::plain("fowl"), Work::Repair).unwrap();
         // Before the mark is written, the work is taken for an update.
         assert_eq!(
             refusal(protect(&paths, "fowl", Some(APP), &[], NEVER)),
@@ -426,11 +439,11 @@ mod launch {
         assert_eq!(guards.len(), 1);
         assert_eq!(guards[0].lock().folder(), folder);
         assert_eq!(
-            refusal(lock_for(&paths, &folder, "fowl", Work::Update)),
+            refusal(lock_for(&paths, &folder, Text::plain("fowl"), Work::Update)),
             "fowl is running from this game folder. Stop it before updating fowl."
         );
         drop(guards);
-        assert!(lock_for(&paths, &folder, "fowl", Work::Update).is_ok());
+        assert!(lock_for(&paths, &folder, Text::plain("fowl"), Work::Update).is_ok());
     }
 
     #[test]
@@ -444,7 +457,7 @@ mod launch {
         let guards = protect(&paths, "copy", None, &[outside.clone(), exe.clone()], NEVER).unwrap();
         assert_eq!(guards.len(), 1);
         assert_eq!(
-            refusal(lock_for(&paths, &folder, "fowl", Work::Update)),
+            refusal(lock_for(&paths, &folder, Text::plain("fowl"), Work::Update)),
             "copy is running from this game folder. Stop it before updating fowl."
         );
         drop(guards);
@@ -470,7 +483,7 @@ mod launch {
             )),
             "fowl's game folder is mid-update. Finish it with wineo update fowl."
         );
-        let _working = lock_for(&paths, &folder, "fowl", Work::Update).unwrap();
+        let _working = lock_for(&paths, &folder, Text::plain("fowl"), Work::Update).unwrap();
         assert_eq!(
             refusal(precheck(&paths, "copy", None, &[exe])),
             "fowl's Epic game is being updated."
@@ -598,7 +611,7 @@ mod launch {
         let folder = root.path().join("Games/Deep");
         assert_eq!(guards[0].lock().folder(), folder);
         assert_eq!(
-            refusal(lock_for(&paths, &folder, "deep", Work::Update)),
+            refusal(lock_for(&paths, &folder, Text::plain("deep"), Work::Update)),
             "copy is running from this game folder. Stop it before updating deep."
         );
     }
@@ -620,7 +633,7 @@ mod launch {
         );
         // Nothing is held after giving up.
         let folder = root.path().join("Games/Deep");
-        assert!(lock_for(&paths, &folder, "deep", Work::Update).is_ok());
+        assert!(lock_for(&paths, &folder, Text::plain("deep"), Work::Update).is_ok());
         assert_eq!(
             protect(&paths, "copy", None, &[exe], NEVER).unwrap().len(),
             3

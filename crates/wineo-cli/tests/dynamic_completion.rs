@@ -331,6 +331,7 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
         "language=en-US",
         "language=en-x-pirate",
         "language=en-x-bard",
+        "language=en-x-engwish",
     ];
     for words in [
         vec!["wineo", "set", "--global", "language="],
@@ -345,7 +346,7 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
         "fish",
         &["wineo", "set", "--global", "language=en-x"],
     );
-    assert_eq!(names, ["language=en-x-pirate", "language=en-x-bard"]);
+    assert_eq!(names, shipped[1..]);
     for words in [
         vec!["wineo", "set", "--global", "lang"],
         vec!["wineo", "set", "hades", "language="],

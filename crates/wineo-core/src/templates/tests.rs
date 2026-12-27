@@ -426,3 +426,46 @@ fn the_gaming_template_on_crossover_drops_gamemode_too() {
     assert_eq!(fitted.gamemode, Some(true));
     assert_eq!(fitted.dxvk, None);
 }
+
+#[test]
+fn a_template_that_cant_be_used_says_why_in_any_language() {
+    const OWN: &str = r#"
+core-error-config-invalid = { $path }: { $problem }
+core-config-template-key = NOT { $key }
+core-files-read = READ { $path }
+"#;
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().to_owned();
+    let templates = Templates::at(dir.clone());
+    let file = dir.join("mine.toml");
+    fs::write(&file, "[targets.game]\nexe = 'a'\n").unwrap();
+    let said = |error: &Error| crate::text::said_in(OWN, crate::text::Message::of_error(error));
+
+    let error = templates.resolve("mine").unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        format!(
+            "invalid config {}: `targets` belongs to an environment, not a template",
+            file.display()
+        )
+    );
+    assert_eq!(said(&error), format!("{}: NOT targets", file.display()));
+
+    fs::remove_file(&file).unwrap();
+    fs::create_dir(&file).unwrap();
+    let error = templates.resolve("mine").unwrap_err();
+    assert_eq!(
+        said(&error),
+        format!("READ {}: Is a directory (os error 21)", file.display())
+    );
+    let not_a_folder = dir.join("file");
+    fs::write(&not_a_folder, "").unwrap();
+    let error = Templates::at(not_a_folder.clone()).list().unwrap_err();
+    assert_eq!(
+        said(&error),
+        format!(
+            "READ {}: Not a directory (os error 20)",
+            not_a_folder.display()
+        )
+    );
+}

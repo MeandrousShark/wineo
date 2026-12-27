@@ -36,6 +36,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use crate::art;
+use crate::text::{Message, Text, text};
 
 pub use account::{Playtime, Playtimes, active_account, active_steam_id, compat_tools, playtime};
 pub use appinfo_cache::AppInfoCache;
@@ -165,7 +166,7 @@ pub struct Libraries {
     pub entries: Vec<Library>,
     /// Set when `libraryfolders.vdf` exists but can't be read or parsed, so
     /// `entries` may be missing libraries.
-    pub problem: Option<String>,
+    pub problem: Option<Text>,
 }
 
 pub fn libraries(install: &Install) -> Libraries {
@@ -177,10 +178,14 @@ pub fn libraries(install: &Install) -> Libraries {
     match fs::read_to_string(&file) {
         Ok(text) => match library_paths(&text) {
             Ok(listed) => paths.extend(listed),
-            Err(error) => problem = Some(format!("{} can't be parsed: {error}", file.display())),
+            Err(error) => {
+                problem = Some(unparsed(&file, &error));
+            }
         },
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(error) => problem = Some(format!("{} can't be read: {error}", file.display())),
+        Err(error) => {
+            problem = Some(unreadable(&file, &error));
+        }
     }
 
     // Steam lists the root again as library 0, and symlinks can repeat one.
@@ -194,6 +199,21 @@ pub fn libraries(install: &Install) -> Libraries {
         })
         .collect();
     Libraries { entries, problem }
+}
+
+/// What reading or parsing one of Steam's files failed with.
+fn unreadable(path: &Path, error: &io::Error) -> Text {
+    let error = Message::top_error(error);
+    text!("core-steam-file-unreadable", path, error)
+}
+
+fn unparsed(path: &Path, error: &vdf::ParseError) -> Text {
+    text!("core-steam-file-unparsed", path, error = error.text())
+}
+
+/// `problem` with the file it's in.
+fn in_file(path: &Path, problem: &Text) -> Text {
+    text!("core-steam-file-problem", path, problem)
 }
 
 /// The `path` of every numbered entry under `libraryfolders`. The `apps` lists
@@ -311,7 +331,7 @@ impl Manifest {
 pub struct ManifestEntry {
     pub app_id: String,
     pub library: PathBuf,
-    pub manifest: Result<Manifest, String>,
+    pub manifest: Result<Manifest, Text>,
 }
 
 /// How far a look through one library's `steamapps` got.
@@ -344,7 +364,7 @@ pub struct Scan {
     /// What `manifests` returns.
     pub manifests: Vec<ManifestEntry>,
     /// See `Libraries::problem`.
-    pub problem: Option<String>,
+    pub problem: Option<Text>,
 }
 
 impl Scan {
@@ -432,10 +452,9 @@ fn scan_library(library: &Path, found: &mut Vec<ManifestEntry>) -> LibraryState 
         #[cfg(any(test, feature = "test-support"))]
         crate::read_log::note(&path);
         let manifest = fs::read_to_string(&path)
-            .map_err(|error| format!("{} can't be read: {error}", path.display()))
+            .map_err(|error| unreadable(&path, &error))
             .and_then(|text| {
-                parse_manifest(&text, &app_id)
-                    .map_err(|error| format!("{}: {error}", path.display()))
+                parse_manifest(&text, &app_id).map_err(|problem| in_file(&path, &problem))
             });
         if manifest.is_err() && state == LibraryState::Complete {
             state = LibraryState::BadManifest;
@@ -469,23 +488,25 @@ fn manifest_files(
     (files, listed)
 }
 
-fn parse_manifest(text: &str, app_id: &str) -> Result<Manifest, String> {
-    let document = vdf::parse(text).map_err(|error| error.to_string())?;
+fn parse_manifest(text: &str, app_id: &str) -> Result<Manifest, Text> {
+    let document = vdf::parse(text).map_err(|error| error.text())?;
     let state = document
         .object("AppState")
-        .ok_or("has no AppState section")?;
+        .ok_or_else(|| text!("core-steam-manifest-no-state"))?;
     if let Some(stated) = state.text("appid")
         && stated != app_id
     {
-        return Err(format!(
-            "says appid {stated}, but its file name says {app_id}"
-        ));
+        return Err(text!("core-steam-manifest-other-id", stated, app_id));
     }
     let state_flags = state
         .get("StateFlags")
-        .ok_or("has no StateFlags")
-        .and_then(|value| number_value("StateFlags", value).map_err(|_| "has a bad StateFlags"))
-        .and_then(|flags| u32::try_from(flags).map_err(|_| "has a StateFlags out of range"))?;
+        .ok_or_else(|| text!("core-steam-manifest-flags-missing"))
+        .and_then(|value| {
+            number_value("StateFlags", value).map_err(|_| text!("core-steam-manifest-flags-bad"))
+        })
+        .and_then(|flags| {
+            u32::try_from(flags).map_err(|_| text!("core-steam-manifest-flags-range"))
+        })?;
     Ok(Manifest {
         app_id: app_id.to_owned(),
         name: state.text("name").unwrap_or_default().to_owned(),
@@ -502,18 +523,18 @@ fn parse_manifest(text: &str, app_id: &str) -> Result<Manifest, String> {
 
 /// A missing number is 0, which is what Steam writes for "nothing yet". A
 /// number that isn't one is an error, since it could change the answer.
-fn number(object: &Object, key: &str) -> Result<u64, String> {
+fn number(object: &Object, key: &str) -> Result<u64, Text> {
     match object.get(key) {
         None => Ok(0),
         Some(value) => number_value(key, value),
     }
 }
 
-fn number_value(key: &str, value: &Value) -> Result<u64, String> {
+fn number_value(key: &str, value: &Value) -> Result<u64, Text> {
     value
         .as_text()
         .and_then(|text| text.parse().ok())
-        .ok_or_else(|| format!("{key} isn't a number"))
+        .ok_or_else(|| text!("core-steam-number", key))
 }
 
 /// Whether Steam has the game fully on disk, is working on it, or doesn't
@@ -592,7 +613,7 @@ pub enum AppState {
     Unavailable(PathBuf),
     /// Wineo can't tell. Steam isn't found, or a file can't be read or
     /// parsed. The text is the reason, for people to read.
-    Unknown(String),
+    Unknown(Text),
 }
 
 /// The state of one app in the active install. Libraries that are readable
@@ -614,11 +635,11 @@ pub(crate) fn app_snapshot(
 /// The state of one app with the manifest it came from, when there is one.
 pub fn app_details(install: Option<&Install>, app_id: &str) -> (AppState, Option<Manifest>) {
     let Some(install) = install else {
-        return (AppState::Unknown("Steam isn't found".to_owned()), None);
+        return (AppState::Unknown(text!("core-app-steam-not-found")), None);
     };
     if !valid_app_id(app_id) {
         return (
-            AppState::Unknown(format!("`{app_id}` isn't a Steam app id")),
+            AppState::Unknown(text!("core-steam-app-id-invalid", app_id)),
             None,
         );
     }
@@ -640,18 +661,12 @@ pub fn app_details(install: Option<&Install>, app_id: &str) -> (AppState, Option
             Ok(text) => text,
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
-                return (
-                    AppState::Unknown(format!("{} can't be read: {error}", path.display())),
-                    None,
-                );
+                return (AppState::Unknown(unreadable(&path, &error)), None);
             }
         };
         return match parse_manifest(&text, app_id) {
             Ok(manifest) => (manifest.app_state(), Some(manifest)),
-            Err(error) => (
-                AppState::Unknown(format!("{}: {error}", path.display())),
-                None,
-            ),
+            Err(problem) => (AppState::Unknown(in_file(&path, &problem)), None),
         };
     }
 

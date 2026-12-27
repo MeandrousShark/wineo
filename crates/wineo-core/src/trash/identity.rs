@@ -5,21 +5,22 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 use rustix::fs::{RenameFlags, renameat_with};
+
+use crate::text::{Say, Text, fail, text};
 
 use super::{Identity, matches_identity};
 
 pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
     use rustix::fs::FileType;
 
-    let Some(seen) =
-        crate::files::observe(path).with_context(|| format!("inspecting {}", path.display()))?
+    let Some(seen) = crate::files::observe(path).say(|| text!("core-trash-inspecting", path))?
     else {
         return Ok(None);
     };
     if !matches!(seen.kind, FileType::RegularFile | FileType::Directory) {
-        bail!("refusing non-regular trash payload at {}", path.display());
+        fail!("core-trash-payload-irregular", path);
     }
     Ok(Some(Identity {
         device: seen.device,
@@ -32,26 +33,23 @@ pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
 
 pub(super) fn require(path: &Path, expected: Identity) -> Result<()> {
     if !matches_identity(identity(path)?, expected) {
-        bail!(
-            "identity changed or storage unavailable at {}",
-            path.display()
-        );
+        fail!("core-trash-identity-changed", path);
     }
     Ok(())
 }
 
 pub(super) fn require_same_mount_as_parent(path: &Path) -> Result<()> {
-    let current = identity(path)?.ok_or_else(|| anyhow!("payload unavailable"))?;
-    let parent = identity(parent(path)?)?.ok_or_else(|| anyhow!("payload storage unavailable"))?;
+    let current = identity(path)?.say(|| text!("core-trash-payload-unavailable"))?;
+    let parent =
+        identity(parent(path)?)?.say(|| text!("core-trash-payload-storage-unavailable"))?;
     if current.mount != parent.mount {
-        bail!("payload root is a separate mount at {}", path.display());
+        fail!("core-trash-payload-mounted", path);
     }
     Ok(())
 }
 
 pub(super) fn parent(path: &Path) -> Result<&Path> {
-    path.parent()
-        .ok_or_else(|| anyhow!("path has no parent: {}", path.display()))
+    path.parent().say(|| text!("core-trash-no-parent", path))
 }
 
 pub(super) fn create_storage(path: &Path) -> Result<()> {
@@ -67,7 +65,7 @@ pub(super) fn create_storage(path: &Path) -> Result<()> {
     }
     let meta = fs::symlink_metadata(path)?;
     if !meta.is_dir() || meta.file_type().is_symlink() {
-        bail!("unsafe trash storage at {}", path.display());
+        fail!("core-trash-storage-unsafe", path);
     }
     Ok(())
 }
@@ -75,7 +73,7 @@ pub(super) fn create_storage(path: &Path) -> Result<()> {
 pub(super) fn sync(path: &Path) -> Result<()> {
     File::open(path)?
         .sync_all()
-        .with_context(|| format!("syncing {}", path.display()))
+        .say(|| text!("core-trash-syncing", path))
 }
 
 pub(super) fn delete_owned(path: &Path) -> Result<()> {
@@ -104,24 +102,24 @@ pub(super) fn subvolume_property(path: &Path) -> Result<Option<bool>> {
     if !is_subvolume(path)? {
         return Ok(None);
     }
-    let btrfs = crate::runner::find_on_path("btrfs")
-        .ok_or_else(|| anyhow!("Btrfs subvolume at {} needs btrfs-progs", path.display()))?;
+    let btrfs =
+        crate::runner::find_on_path("btrfs").say(|| text!("core-trash-btrfs-needed", path))?;
     let output = Command::new(btrfs)
         .args(["property", "get", "-ts"])
         .arg(path)
         .arg("ro")
         .output()?;
     if !output.status.success() {
-        bail!(
-            "cannot verify Btrfs subvolume at {}: {}",
-            path.display(),
-            String::from_utf8_lossy(&output.stderr).trim()
+        fail!(
+            "core-trash-btrfs-unverified",
+            path,
+            error = Text::plain(String::from_utf8_lossy(&output.stderr).trim())
         );
     }
     match String::from_utf8(output.stdout)?.trim() {
         "ro=true" => Ok(Some(true)),
         "ro=false" => Ok(Some(false)),
-        other => bail!("unexpected Btrfs property at {}: {other}", path.display()),
+        other => fail!("core-trash-btrfs-property", path, property = other),
     }
 }
 
@@ -157,8 +155,7 @@ fn mount_of(path: &Path, current: Identity) -> Option<u64> {
 }
 
 fn same_tree_mount(root: Identity, path: &Path) -> Result<bool> {
-    let current =
-        identity(path)?.ok_or_else(|| anyhow!("storage unavailable at {}", path.display()))?;
+    let current = identity(path)?.say(|| text!("core-trash-path-storage-unavailable", path))?;
     let mount = mount_of(path, current);
     if root.mount.is_none() || mount != root.mount {
         return Ok(false);
@@ -171,11 +168,11 @@ fn same_tree_mount(root: Identity, path: &Path) -> Result<bool> {
 /// from its parent, or a directory on another mount below it. Bind mounts of
 /// the same filesystem keep st_dev, so the mount ID is what tells them apart.
 pub(crate) fn foreign_mount(path: &Path) -> Result<Option<PathBuf>> {
-    let mut root = identity(path)?.ok_or_else(|| anyhow!("missing tree at {}", path.display()))?;
+    let mut root = identity(path)?.say(|| text!("core-trash-tree-missing", path))?;
     root.mount = mount_of(path, root);
     let parent = parent(path)?;
     let parent_identity =
-        identity(parent)?.ok_or_else(|| anyhow!("storage unavailable at {}", parent.display()))?;
+        identity(parent)?.say(|| text!("core-trash-path-storage-unavailable", path = parent))?;
     if root.mount.is_none() || mount_of(parent, parent_identity) != root.mount {
         return Ok(Some(path.to_owned()));
     }
@@ -202,38 +199,32 @@ pub(crate) fn foreign_mount(path: &Path) -> Result<Option<PathBuf>> {
 
 pub(super) fn preflight_tree(path: &Path) -> Result<()> {
     if let Some(mount) = foreign_mount(path)? {
-        bail!(
-            "nested mount at {} is not owned by this trash entry",
-            mount.display()
-        );
+        fail!("core-trash-mount-in-entry", path = mount);
     }
     Ok(())
 }
 
 pub(super) fn check_tree_mounts(path: &Path) -> Result<()> {
     if let Some(mount) = foreign_mount(path)? {
-        bail!(
-            "nested mount at {} is not owned by this environment",
-            mount.display()
-        );
+        fail!("core-trash-mount-in-environment", path = mount);
     }
     Ok(())
 }
 
 fn delete_subvolumes(path: &Path) -> Result<()> {
     if subvolume_property(path)? == Some(true) {
-        let btrfs = crate::runner::find_on_path("btrfs")
-            .ok_or_else(|| anyhow!("btrfs-progs unavailable"))?;
+        let btrfs =
+            crate::runner::find_on_path("btrfs").say(|| text!("core-trash-btrfs-unavailable"))?;
         let result = Command::new(btrfs)
             .args(["property", "set", "-ts"])
             .arg(path)
             .args(["ro", "false"])
             .output()?;
         if !result.status.success() {
-            bail!(
-                "cannot make Btrfs subvolume writable for deletion at {}: {}",
-                path.display(),
-                String::from_utf8_lossy(&result.stderr).trim()
+            fail!(
+                "core-trash-btrfs-read-only",
+                path,
+                error = Text::plain(String::from_utf8_lossy(&result.stderr).trim())
             );
         }
         sync(path)?;
@@ -245,8 +236,7 @@ fn delete_subvolumes(path: &Path) -> Result<()> {
         }
     }
     if is_subvolume(path)? {
-        fs::remove_dir_all(path)
-            .with_context(|| format!("deleting Btrfs subvolume at {}", path.display()))?;
+        fs::remove_dir_all(path).say(|| text!("core-trash-btrfs-deleting", path))?;
         sync(parent(path)?)?;
     }
     Ok(())

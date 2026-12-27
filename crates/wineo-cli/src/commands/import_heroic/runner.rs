@@ -13,7 +13,7 @@ use wineo_core::paths::Paths;
 use crate::commands::components;
 use crate::commands::import::choose_runner;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{Canceled, Input, Prompt, Reply, numbered};
 
 /// The runner picked for a game, and what copying Heroic's runner left linked
@@ -73,10 +73,10 @@ pub(crate) fn pick_runner<I: Input, W: Write>(
         }
         RunnerSuggestion::Choose { copy_blocked, .. } => {
             if let Some(reason) = copy_blocked {
-                prompt.say(tr!(
-                    "heroic-runner-not-copyable",
-                    reason = reason.to_string()
-                ))?;
+                prompt.say(
+                    language::message(&reason)
+                        .within(|reason| tr!("heroic-runner-not-copyable", reason = reason)),
+                )?;
             }
         }
     }
@@ -144,7 +144,13 @@ fn copy_heroic_runner<I: Input, W: Write>(
     );
     eprintln!("{}", tr!("import-heroic-runner-kept"));
     for line in runner_dependency_lines(&receipt.external_dependencies, false) {
-        eprintln!("{}", tr!("import-heroic-runner-dependency", line = line));
+        eprintln!(
+            "{}",
+            tr!(
+                "import-heroic-runner-dependency",
+                line = language::text(&line)
+            )
+        );
     }
     Ok(ChosenRunner {
         name: receipt.name,

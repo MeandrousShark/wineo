@@ -202,6 +202,33 @@ fn builds_lists_what_gog_offers_with_marks() {
 }
 
 #[test]
+fn builds_marks_are_in_the_language_in_effect() {
+    use crate::common::pseudo::shown;
+    let (f, api) = installed();
+    let out = f
+        .gog_command(&api)
+        .args(["update", NAME, "--builds"])
+        .env("WINEO_LANGUAGE", "en-x-pseudo")
+        .output()
+        .unwrap();
+    assert_success(&out);
+    // The pseudo-locale puts brackets of its own around the shared comma.
+    let marks = shown(|| {
+        format!(
+            "{}[, ]{}",
+            wineo_l10n::tr!("update-builds-mark-installed"),
+            wineo_l10n::tr!("update-builds-mark-latest")
+        )
+    });
+    assert!(!marks.contains("installed"), "{marks}");
+    assert!(
+        stdout(&out).contains(&marks),
+        "{marks:?} in {}",
+        stdout(&out)
+    );
+}
+
+#[test]
 fn builds_marks_the_pin_and_the_branch_followed_and_lists_only_generation_2() {
     let (f, api) = installed();
     newer(&api);

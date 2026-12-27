@@ -107,6 +107,8 @@ const USER: u64 = 1001;
 struct Gog {
     /// Owned products. None owns the game and its DLC.
     owned: Option<Vec<u64>>,
+    /// The game's title, when it isn't "Fake Game".
+    title: Option<String>,
     /// DLC listed in the game's details.
     dlc: Vec<u64>,
     /// Builds left out of build lists, as GOG drops old ones.
@@ -374,7 +376,7 @@ fn answer(content: &ContentSystem, gog: &Mutex<Gog>, request: &fake::Request) ->
         && let Ok(id) = id.parse::<u64>()
     {
         let title = |id: u64| match id {
-            GAME => "Fake Game".to_owned(),
+            GAME => gog.title.clone().unwrap_or_else(|| "Fake Game".to_owned()),
             OTHER => "Other Game".to_owned(),
             id => format!("Fake Game - DLC {id}"),
         };
@@ -842,7 +844,7 @@ fn game_local_dependencies_join_the_folder_and_others_the_store() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("NOPE"))
+            .any(|warning| warning.to_string().contains("NOPE"))
     );
     fx.install();
     assert_installed(&fx);
@@ -1059,7 +1061,7 @@ fn without_pending_a_build_no_longer_listed_is_retargeted_to_the_latest() {
     assert!(
         plan.warnings()
             .iter()
-            .any(|warning| warning.contains("200"))
+            .any(|warning| warning.to_string().contains("200"))
     );
     let info_file = format!("goggame-{GAME}.info");
     let expected: usize = plan
@@ -2103,10 +2105,12 @@ fn an_install_canceled_mid_file_is_finished_by_installing_again() {
 }
 
 mod branches;
+mod english_text;
 mod private;
 mod repair;
 mod setup;
 mod update;
+mod wording;
 
 #[test]
 fn the_track_is_chosen_apart_from_planning_with_one_builds_fetch() {

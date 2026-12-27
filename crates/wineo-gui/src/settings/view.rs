@@ -1,6 +1,6 @@
-use crate::ui::{pick_list, text_input};
+use crate::ui::text_input;
 use iced::widget::{
-    Column, Space, button, column, container, opaque, row, scrollable, stack, text, toggler,
+    Column, Space, button, column, container, opaque, row, scrollable, stack, text,
 };
 use iced::{Center, Color, Element, Fill, Length, border};
 
@@ -11,38 +11,57 @@ use wineo_core::config::{self, Arch};
 use wineo_core::key_store::KeySource;
 use wineo_core::library::{CloseWindow, Desktop, OnStart, OnStop, PadAction};
 
+use super::choice::{Menu, choice};
 use super::form::{
     self, Build, Choice, Field, GamescopeFields, Hook, HookText, List, Source, Switch,
 };
 use super::global;
 use super::key_settings::KeyStatus;
 use super::load::Scan;
+use super::press::{self, Press};
+use super::switch::switch;
 use super::{Editor, Event, Page, TargetEdit, View, tabs};
 use crate::chips::{Chips, input_style};
 use crate::fold_row::fold_row;
-use crate::language::tr;
-use crate::panel::{action_button, error_box};
+use crate::language::{Saying, tr};
+use crate::panel::error_box;
 use crate::theme::Palette;
 use crate::ui::{
-    PickListStyle, ScrollStyle, secondary_button, section as grouped_section, section_heading,
+    ScrollStyle, secondary_button, section as grouped_section, section_heading, tab_field,
 };
 use crate::{Message, WHEEL_STEP_SCALE, wheel};
 use wineo_core::paths::Paths;
 
 const LABEL_WIDTH: f32 = 180.0;
+const SWITCH_WIDTH: f32 = 64.0;
+const SOURCE_WIDTH: f32 = 80.0;
 /// A text field's padding, above and below, then left and right.
 const FIELD_PADDING: [u16; 2] = [6, 10];
 pub(super) const CONTROL_WIDTH: f32 = 260.0;
 const PAGE_WIDTH: f32 = 760.0;
 pub(super) const SCROLL_ID: &str = "settings-scroll";
+pub(super) const BACK_ID: &str = "settings-back";
+pub(super) const REVERT_ID: &str = "settings-revert";
+pub(super) const SAVE_ID: &str = "settings-save";
+pub(super) const RELOAD_ID: &str = "settings-reload";
+const NEW_ENV_ID: &str = "settings-env-new-name";
+const ADD_TARGET_ID: &str = "settings-add-target";
+const ADD_NAME_ID: &str = "settings-add-name";
 const STEAM_KEY_ID: &str = "settings-steam-key";
 const STEAMGRIDDB_KEY_ID: &str = "settings-steamgriddb-key";
 pub(super) const CHECKUP_ID: &str = "settings-open-checkup";
 const ADVANCED_CHECKUP_ID: &str = "settings-advanced-checkup";
 pub(super) const SHOW_ADVANCED_ID: &str = "settings-show-advanced";
+pub(super) const ADVANCED_SWITCH_ID: &str = "settings-advanced-settings";
 pub(super) const PREFIX_ID: &str = "settings-prefix";
 const GAME_ID_ID: &str = "settings-game-id";
 const STORE_ID: &str = "settings-store";
+pub(super) const RUNNER_ID: &str = "settings-runner";
+const DEFAULT_RUNNER_ID: &str = "settings-default-runner";
+pub(super) const DEFAULT_ARCH_ID: &str = "settings-default-arch";
+const CLOSE_ID: &str = "settings-closing-window";
+const ON_START_ID: &str = "settings-when-starts";
+const ON_STOP_ID: &str = "settings-when-stops";
 pub(super) fn advanced_switch_label() -> String {
     tr!("settings-advanced-switch")
 }
@@ -66,8 +85,13 @@ impl Page {
     pub(crate) fn view(&self, paths: &Paths, palette: Palette) -> Element<'_, Message> {
         // Global settings is a sidebar section, so the sidebar is its way out.
         let back = (!self.is_global()).then(|| {
-            secondary_button(tr!("pages-back"), palette)
-                .on_press_maybe((!self.saving).then(|| send(Event::Back)))
+            press::secondary(
+                BACK_ID,
+                tr!("pages-back"),
+                !self.saving,
+                Press::then(send(Event::Back), None),
+                palette,
+            )
         });
         let title = if self.is_global() {
             tr!("settings-global-title")
@@ -108,10 +132,13 @@ impl Page {
             View::Error(error) => {
                 let mut content = column![error_box(error, palette)].spacing(12);
                 if self.has_file() {
-                    content = content.push(
-                        secondary_button(tr!("settings-open-config"), palette)
-                            .on_press(send(Event::OpenConfig)),
-                    );
+                    content = content.push(press::secondary(
+                        "settings-open-config",
+                        tr!("settings-open-config"),
+                        true,
+                        send(Event::OpenConfig),
+                        palette,
+                    ));
                 }
                 if let Some(error) = &self.error {
                     content = content.push(text(error).size(13).color(palette.danger));
@@ -144,7 +171,12 @@ impl Page {
         if matches!(self.view, View::Form(_) | View::Global(_)) {
             page = page.push(divider(palette)).push(self.save_bar(palette));
         }
-        let base = container(page)
+        let tabs = if matches!(self.view, View::Global(_)) && !self.leave_prompt {
+            self.shown_tabs()
+        } else {
+            Vec::new()
+        };
+        let base = container(tabs::with_page(page.into(), &tabs, self.tab))
             .width(Fill)
             .height(Fill)
             .style(move |_| container::Style::default().background(palette.background));
@@ -158,18 +190,18 @@ impl Page {
         stack![base, prompt].into()
     }
     fn save_bar(&self, palette: Palette) -> Element<'_, Message> {
-        let mut bar = column![].spacing(6);
+        let mut bar: Vec<Element<'_, Message>> = Vec::new();
         if let Some(warning) = self.global_warning() {
-            bar = bar.push(text(warning).size(13).color(palette.warning));
+            bar.push(text(warning).size(13).color(palette.warning).into());
         }
         for note in &self.notes {
-            bar = bar.push(text(note).size(13).color(palette.muted));
+            bar.push(text(note).size(13).color(palette.muted).into());
         }
         if let Some(error) = &self.error {
-            bar = bar.push(refusal(error, self.error_checkup, CHECKUP_ID, palette));
+            bar.push(refusal(error, self.error_checkup, CHECKUP_ID, palette));
         }
         if let Some(problem) = self.problem().filter(|_| self.is_dirty()) {
-            bar = bar.push(text(problem).size(13).color(palette.danger));
+            bar.push(text(problem).size(13).color(palette.danger).into());
         }
         let changes = self.changes();
         let status = if self.changed_on_disk {
@@ -189,27 +221,36 @@ impl Page {
             actions = actions.push(crate::spinner::spinner(palette, 16.0));
             actions = actions.push(text(tr!("pages-saving")).size(14).color(palette.muted));
         }
-        let revert_enabled = !self.saving && (self.is_dirty() || self.changed_on_disk);
-        actions = actions.push(
-            secondary_button(tr!("pages-revert"), palette)
-                .on_press_maybe(revert_enabled.then(|| send(Event::Revert))),
-        );
+        let revert_enabled = !self.locked() && (self.is_dirty() || self.changed_on_disk);
+        actions = actions.push(press::secondary(
+            REVERT_ID,
+            tr!("pages-revert"),
+            revert_enabled,
+            Press::then(send(Event::Revert), None),
+            palette,
+        ));
         actions = actions.push(if self.changed_on_disk {
-            action_button(
+            press::accent(
+                RELOAD_ID,
                 tr!("pages-reload"),
                 palette.primary,
                 self.can_reload(),
                 send(Event::Reload),
             )
         } else {
-            action_button(
+            press::accent(
+                SAVE_ID,
                 tr!("pages-save"),
                 palette.primary,
                 self.can_save(),
-                send(Event::Save),
+                Press::then(send(Event::Save), None),
             )
         });
-        container(bar.push(actions))
+        let gap = if bar.is_empty() { 0.0 } else { 6.0 };
+        // One child however many lines there are, so the buttons keep their
+        // focus as they come and go.
+        let lines = container(stacked(bar, 6.0)).padding(iced::Padding::ZERO.bottom(gap));
+        container(column![lines, actions])
             .padding([12, 16])
             .width(Fill)
             .style(move |_| {
@@ -224,7 +265,7 @@ impl Page {
 /// An error, with Open Checkup beside it when Checkup can repair what
 /// caused it.
 fn refusal<'a>(
-    error: &'a str,
+    error: &'a Saying,
     checkup: bool,
     id: &'static str,
     palette: Palette,
@@ -233,12 +274,13 @@ fn refusal<'a>(
     if !checkup {
         return error.into();
     }
-    let open = Message::Section(crate::sidebar::Section::Checkup);
+    let checkup = crate::sidebar::Section::Checkup;
+    let open = Message::Section(checkup);
     crate::ends::ends(
         error.width(Fill),
         crate::focus_button::control(
             secondary_button(tr!("pages-open-checkup"), palette)
-                .on_press(open.clone())
+                .on_press(Message::SectionClicked(checkup))
                 .into(),
             true,
             id,
@@ -298,6 +340,8 @@ fn editor_view<'a>(
     ));
     if !info.native {
         let runner = super::runner_picker::picker(
+            RUNNER_ID,
+            page.menu.as_ref(),
             &info.runners,
             draft.runner.as_deref().unwrap_or_default(),
             page.capabilities,
@@ -337,6 +381,7 @@ fn editor_view<'a>(
     for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form::switch_state(draft.switch(*switch), info.inherited.get(*switch));
         launch = launch.push(switch_row(
+            format!("settings-{}", switch.key()),
             switch.label(),
             on,
             Some(source),
@@ -350,6 +395,7 @@ fn editor_view<'a>(
     let gamescope = caps.has(Feature::Gamescope);
     if gamescope {
         launch = launch.push(switch_row(
+            "settings-gamescope",
             tr!("settings-gamescope"),
             draft.gamescope,
             None,
@@ -360,21 +406,22 @@ fn editor_view<'a>(
         ));
     }
     if gamescope && draft.gamescope {
-        let fields =
-            gamescope_fields(
-                &draft.fields,
-                &editor.args_input,
-                locked,
-                palette,
-                |edit| match edit {
-                    FieldEdit::Text(field, value) => Event::FieldText(field, value),
-                    FieldEdit::Choice(field, choice) => Event::FieldChoice(field, choice),
-                    FieldEdit::GrabCursor(on) => Event::GrabCursor(on),
-                    FieldEdit::ArgsInput(value) => Event::ArgsInput(value),
-                    FieldEdit::ArgsAdd => Event::ArgsAdd,
-                    FieldEdit::ArgsRemove(index) => Event::ArgsRemove(index),
-                },
-            );
+        let fields = gamescope_fields(
+            "settings",
+            page.menu.as_ref(),
+            &draft.fields,
+            &editor.args_input,
+            locked,
+            palette,
+            |edit| match edit {
+                FieldEdit::Text(field, value) => Event::FieldText(field, value),
+                FieldEdit::Choice(field, choice) => Event::FieldChoice(field, choice),
+                FieldEdit::GrabCursor(on) => Event::GrabCursor(on),
+                FieldEdit::ArgsInput(value) => Event::ArgsInput(value),
+                FieldEdit::ArgsAdd => Event::ArgsAdd,
+                FieldEdit::ArgsRemove(index) => Event::ArgsRemove(index),
+            },
+        );
         launch = launch.push(indented(fields));
     }
     if gamescope || switches.iter().any(|switch| caps.has(switch.feature())) {
@@ -384,10 +431,17 @@ fn editor_view<'a>(
             palette,
         ));
     }
+    if let Some(values) = editor.emulator_section() {
+        sections = sections.push(section(
+            super::emulator::title(values),
+            super::emulator::view(editor, values, page.menu.as_ref(), locked, palette),
+            palette,
+        ));
+    }
     if !info.native && caps.has(Feature::Components) {
         sections = sections.push(section(
             tr!("settings-section-components"),
-            components(name, editor, locked, palette),
+            components(name, editor, page.menu.as_ref(), locked, palette),
             palette,
         ));
     }
@@ -422,7 +476,7 @@ fn editor_view<'a>(
     ));
     sections = sections.push(section(
         tr!("settings-section-targets"),
-        targets(name, editor, caps, locked, resolving, palette),
+        targets(name, editor, page, locked, resolving, palette),
         palette,
     ));
     if page.advanced_settings {
@@ -437,9 +491,7 @@ fn editor_view<'a>(
             palette,
         ));
     } else if !info.native {
-        // A native section has nothing to edit, so it only hides. A plain
-        // button takes no Tab focus, and the section's fields were Tab
-        // stops, so the keyboard reaches it this way.
+        // A native section has nothing to edit, so it only hides.
         let show = send(Event::ShowAdvanced);
         // Like the global switch, it waits while the leave prompt covers
         // the page.
@@ -492,6 +544,7 @@ fn proxied_editor_view<'a>(
             palette,
         ),
         caps.has(Feature::DesktopEntries).then(|| switch_row(
+            "settings-desktop",
             tr!("settings-desktop-entry"),
             proxied.desktop,
             None,
@@ -535,9 +588,13 @@ pub(super) fn global_view<'a>(
 ) -> Element<'a, Message> {
     let content = match tab {
         tabs::Tab::General => general_tab(editor, page, paths, locked, palette),
-        tabs::Tab::Appearance => {
-            super::appearance::tab(&editor.appearance, locked, palette, page.system_mode)
-        }
+        tabs::Tab::Appearance => super::appearance::tab(
+            &editor.appearance,
+            page.menu.as_ref(),
+            locked,
+            palette,
+            page.system_mode,
+        ),
         // The tab names it, so the rows' surface starts the tab without a
         // heading, as Appearance's first row does.
         tabs::Tab::Controller => grouped_section(
@@ -576,6 +633,7 @@ fn general_tab<'a>(
     let has_launch = !switches.is_empty();
     for key in switches {
         launch = launch.push(switch_row(
+            format!("settings-{}", key.key()),
             key.label(),
             draft.switch(key).unwrap_or(false),
             None,
@@ -594,6 +652,7 @@ fn general_tab<'a>(
             Kind::Logo => tr!("art-kind-logo"),
         };
         art = art.push(switch_row(
+            format!("settings-art-{}", kind.as_str()),
             label,
             draft.art_fetch.kinds().contains(&kind),
             None,
@@ -612,9 +671,9 @@ fn general_tab<'a>(
     let desktop = section(
         tr!("settings-section-desktop"),
         if caps.is_macos() {
-            dock_rows(draft.desktop, locked, palette)
+            dock_rows(draft.desktop, page.menu.as_ref(), locked, palette)
         } else {
-            desktop_rows(draft.desktop, locked, palette)
+            desktop_rows(draft.desktop, page.menu.as_ref(), locked, palette)
         },
         palette,
     );
@@ -713,14 +772,8 @@ fn advanced_tab<'a>(
     if !page.advanced_settings {
         return tab.into();
     }
-    tab.push(advanced_sections(
-        editor,
-        paths,
-        page.capabilities,
-        locked,
-        palette,
-    ))
-    .into()
+    tab.push(advanced_sections(editor, page, paths, locked, palette))
+        .into()
 }
 
 /// Show advanced settings, with its note, why it can't be turned off now,
@@ -728,8 +781,8 @@ fn advanced_tab<'a>(
 fn advanced_switch<'a>(page: &'a Page, palette: Palette) -> Element<'a, Message> {
     let on = page.advanced_settings;
     let enabled = page.advanced_switch_enabled();
-    // A bare switch like the others: no Tab stop, and a click flips it.
     let mut rows = column![switch_row(
+        ADVANCED_SWITCH_ID,
         advanced_switch_label(),
         on,
         None,
@@ -752,13 +805,16 @@ fn advanced_switch<'a>(page: &'a Page, palette: Palette) -> Element<'a, Message>
 
 fn advanced_sections<'a>(
     editor: &'a global::Editor,
+    page: &'a Page,
     paths: &Paths,
-    caps: Capabilities,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
+    let caps = page.capabilities;
     let draft = &editor.form.draft;
     let runner = super::runner_picker::picker(
+        DEFAULT_RUNNER_ID,
+        page.menu.as_ref(),
         &editor.runners,
         &draft.runner,
         caps,
@@ -769,14 +825,14 @@ fn advanced_sections<'a>(
     let arch: Element<'a, Message> = if locked {
         locked_choice(draft.arch.as_str(), palette)
     } else {
-        pick_list(global_arches(caps), Some(draft.arch), |arch| {
-            send(Event::GlobalArch(arch))
-        })
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
+        choice(
+            page.menu.as_ref(),
+            DEFAULT_ARCH_ID,
+            global_arches(caps),
+            Some(&draft.arch),
+            Event::GlobalArch,
+            palette,
+        )
     };
     let mut new_env = column![
         setting_row(tr!("settings-runner"), runner, None, palette),
@@ -788,7 +844,7 @@ fn advanced_sections<'a>(
         .filter(|field| field.feature().is_none_or(|feature| caps.has(feature)))
     {
         let placeholder = root_placeholder(field, paths);
-        new_env = new_env.push(setting_row(
+        let row = setting_row(
             field.label(),
             text_field(
                 &placeholder,
@@ -799,24 +855,25 @@ fn advanced_sections<'a>(
             ),
             None,
             palette,
-        ));
+        );
         let value = draft.field(field);
-        if value != editor.form.loaded.field(field)
+        let relative = value != editor.form.loaded.field(field)
             && !value.is_empty()
             && !std::path::Path::new(value).is_absolute()
-            && !value.starts_with("~/")
-        {
-            new_env = new_env.push(
-                text(tr!("settings-path-relative"))
-                    .size(12)
-                    .color(palette.danger),
-            );
-        }
+            && !value.starts_with("~/");
+        let problem = relative.then(|| {
+            text(tr!("settings-path-relative"))
+                .size(12)
+                .color(palette.danger)
+                .into()
+        });
+        new_env = new_env.push(with_slot(row, problem, 12.0));
     }
     let portable = paths.portable_root().is_some();
     let external = caps.has(Feature::ExternalRunners);
     if external {
         new_env = new_env.push(switch_row(
+            "settings-external-runners",
             tr!("settings-external-runners"),
             draft.external_runners == Some(true),
             None,
@@ -964,34 +1021,35 @@ impl std::fmt::Display for OnStopChoice {
 
 /// What a start does to the window and what the last stop does, where the
 /// Dock keeps a hidden window, so nothing waits on a tray.
-fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+fn dock_rows<'a>(
+    desktop: Desktop,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
     let on_start: Element<'a, Message> = if locked {
         locked_choice(&DockStartChoice(desktop.on_start).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_START_ID,
             DockStartChoice::ALL,
-            Some(DockStartChoice(desktop.on_start)),
-            |choice| send(Event::GlobalOnStart(choice.0)),
+            Some(&DockStartChoice(desktop.on_start)),
+            |choice| Event::GlobalOnStart(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_stop: Element<'a, Message> = if locked {
         locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_STOP_ID,
             OnStopChoice::ALL,
-            Some(OnStopChoice(desktop.on_stop)),
-            |choice| send(Event::GlobalOnStop(choice.0)),
+            Some(&OnStopChoice(desktop.on_stop)),
+            |choice| Event::GlobalOnStop(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     column![
         setting_row(tr!("settings-when-starts"), on_start, None, palette),
@@ -1004,52 +1062,52 @@ fn dock_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a
 /// The tray switch, what closing the window does, what a start does to it,
 /// and what the last stop does. The choices need the tray, so without it
 /// they stay in place, locked, with why.
-fn desktop_rows<'a>(desktop: Desktop, locked: bool, palette: Palette) -> Element<'a, Message> {
+fn desktop_rows<'a>(
+    desktop: Desktop,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
     let needs_tray = locked || !desktop.tray;
     let close: Element<'a, Message> = if needs_tray {
         locked_choice(&CloseChoice(desktop.close).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            CLOSE_ID,
             CloseChoice::ALL,
-            Some(CloseChoice(desktop.close)),
-            |choice| send(Event::GlobalClose(choice.0)),
+            Some(&CloseChoice(desktop.close)),
+            |choice| Event::GlobalClose(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_start: Element<'a, Message> = if needs_tray {
         locked_choice(&OnStartChoice(desktop.on_start).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_START_ID,
             OnStartChoice::ALL,
-            Some(OnStartChoice(desktop.on_start)),
-            |choice| send(Event::GlobalOnStart(choice.0)),
+            Some(&OnStartChoice(desktop.on_start)),
+            |choice| Event::GlobalOnStart(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let on_stop: Element<'a, Message> = if needs_tray {
         locked_choice(&OnStopChoice(desktop.on_stop).to_string(), palette)
     } else {
-        pick_list(
+        choice(
+            menu,
+            ON_STOP_ID,
             OnStopChoice::ALL,
-            Some(OnStopChoice(desktop.on_stop)),
-            |choice| send(Event::GlobalOnStop(choice.0)),
+            Some(&OnStopChoice(desktop.on_stop)),
+            |choice| Event::GlobalOnStop(choice.0),
+            palette,
         )
-        .on_open(send(Event::MenuOpened))
-        .on_close(send(Event::MenuClosed))
-        .width(CONTROL_WIDTH)
-        .wineo_style(palette)
-        .into()
     };
     let mut rows = column![
         switch_row(
+            "settings-tray",
             tr!("settings-tray-icon"),
             desktop.tray,
             None,
@@ -1078,6 +1136,7 @@ fn controller_rows<'a>(
     palette: Palette,
 ) -> Element<'a, Message> {
     let mut rows = column![switch_row(
+        "settings-controller",
         controller_switch(),
         input.controller,
         None,
@@ -1089,6 +1148,7 @@ fn controller_rows<'a>(
     .spacing(12);
     // Both wait for the Controller switch like the remap rows below.
     rows = rows.push(switch_row(
+        "settings-hint-bar",
         hint_bar_switch(),
         input.hint_bar,
         None,
@@ -1100,6 +1160,7 @@ fn controller_rows<'a>(
     // Hidden on macOS until someone tests the adapter there.
     if !page.capabilities.is_macos() {
         rows = rows.push(switch_row(
+            "settings-gamecube-adapter",
             gamecube_adapter_switch(),
             input.gamecube_adapter,
             None,
@@ -1110,15 +1171,19 @@ fn controller_rows<'a>(
         ));
     }
     let adapter = adapter_line(page.adapter, page.pads.is_empty());
+    // One child however many pads there are, so a remap button below keeps
+    // its place, and its focus, as they come and go.
+    let mut pads = column![].spacing(12);
     if page.pads.is_empty() && adapter.is_none() {
-        rows = rows.push(text(no_controller()).size(13).color(palette.muted));
+        pads = pads.push(text(no_controller()).size(13).color(palette.muted));
     }
     for name in &page.pads {
-        rows = rows.push(text(name.clone()).size(14).color(palette.foreground));
+        pads = pads.push(text(name).size(14).color(palette.foreground));
     }
     if let Some(line) = adapter {
-        rows = rows.push(text(line).size(13).color(palette.muted));
+        pads = pads.push(text(line).size(13).color(palette.muted));
     }
+    rows = rows.push(pads);
     let bindings = input.bindings();
     // The rows wait for a pad, so they need the switch on.
     let rows_locked = locked || !input.controller;
@@ -1157,8 +1222,12 @@ fn controller_rows<'a>(
         );
         rows = rows.push(setting_row(action_label(action), control, None, palette));
     }
-    rows = rows.push(secondary_button(reset_buttons(), palette).on_press_maybe(
-        (!rows_locked && !input.buttons.is_empty()).then(|| send(Event::ResetButtons)),
+    rows = rows.push(press::secondary(
+        "settings-reset-buttons",
+        reset_buttons(),
+        !rows_locked && !input.buttons.is_empty(),
+        send(Event::ResetButtons),
+        palette,
     ));
     rows.into()
 }
@@ -1240,6 +1309,7 @@ pub(super) fn version_line() -> String {
 fn coverflow_rows<'a>(on: bool, locked: bool, palette: Palette) -> Element<'a, Message> {
     column![
         switch_row(
+            "settings-coverflow-fullscreen",
             tr!("settings-coverflow-fullscreen"),
             on,
             None,
@@ -1265,6 +1335,7 @@ pub(super) fn retroarch_quit_note() -> String {
 fn retroarch_rows<'a>(on: bool, locked: bool, palette: Palette) -> Element<'a, Message> {
     column![
         switch_row(
+            "settings-retroarch-quit",
             tr!("settings-retroarch-quit"),
             on,
             None,
@@ -1297,6 +1368,7 @@ fn auto_import_rows<'a>(
     };
     column![
         switch_row(
+            "settings-auto-import",
             tr!("settings-auto-import"),
             on,
             None,
@@ -1315,13 +1387,15 @@ fn auto_import_rows<'a>(
 /// and Steam keys share it, so both behave the same. Nothing here ever holds
 /// a saved key; the typed one only reaches a secure input.
 pub(super) struct KeyRow<'a> {
+    /// Starts the buttons' ids.
+    id: &'static str,
     label: String,
     status: String,
     override_note: Option<String>,
-    warning: Option<String>,
-    status_error: Option<&'a str>,
-    result: Option<&'a str>,
-    error: Option<&'a str>,
+    warning: Option<Saying>,
+    status_error: Option<&'a Saying>,
+    result: Option<&'a Saying>,
+    error: Option<&'a Saying>,
     hint: Option<String>,
     /// Whether a key is saved, so only the button that applies shows. None
     /// while unknown, or when a variable's key could hide a saved one,
@@ -1358,6 +1432,7 @@ fn status_or_checking(label: Option<String>, failed: bool) -> String {
 
 /// What differs between the key rows: the copy and the events they send.
 struct KeyRowParts {
+    id: &'static str,
     label: String,
     /// Said when a variable's key overrides the saved one.
     override_note: String,
@@ -1376,6 +1451,7 @@ fn provider_row<'a, S: KeyStatus>(
     parts: KeyRowParts,
 ) -> KeyRow<'a> {
     KeyRow {
+        id: parts.id,
         label: parts.label,
         status: status_or_checking(
             settings.status.as_ref().map(|status| status.label(paths)),
@@ -1392,9 +1468,9 @@ fn provider_row<'a, S: KeyStatus>(
                 .as_ref()
                 .and_then(|status| status.warning(paths))
         }),
-        status_error: settings.status_error.as_deref(),
-        result: settings.result.as_deref(),
-        error: settings.error.as_deref(),
+        status_error: settings.status_error.as_ref(),
+        result: settings.result.as_ref(),
+        error: settings.error.as_ref(),
         hint: parts.hint,
         saved: settings
             .status
@@ -1420,6 +1496,7 @@ pub(super) fn steamgriddb_row<'a>(
         settings,
         paths,
         KeyRowParts {
+            id: STEAMGRIDDB_KEY_ID,
             label: tr!("settings-steamgriddb-key"),
             override_note: tr!("settings-key-override", variable = "WINEO_STEAMGRIDDB_KEY"),
             hint: None,
@@ -1441,6 +1518,7 @@ pub(super) fn steam_key_row<'a>(
         settings,
         paths,
         KeyRowParts {
+            id: STEAM_KEY_ID,
             label: tr!("settings-steam-key"),
             override_note: tr!(
                 "settings-key-override",
@@ -1473,12 +1551,15 @@ impl KeyRow<'_> {
     pub(super) fn texts(&self) -> Vec<String> {
         let mut texts = vec![self.label.clone(), self.status.clone()];
         texts.extend(self.override_note.clone());
-        texts.extend(self.warning.clone());
+        texts.extend(self.warning.as_ref().map(Saying::whole));
         texts.extend(
-            [self.status_error, self.result, self.error]
-                .into_iter()
-                .flatten()
-                .map(str::to_owned),
+            [
+                self.status_error.map(Saying::whole),
+                self.result.map(Saying::whole),
+                self.error.map(Saying::whole),
+            ]
+            .into_iter()
+            .flatten(),
         );
         texts.extend(self.busy_label());
         texts.extend(self.hint.clone());
@@ -1503,6 +1584,7 @@ impl KeyRow<'_> {
 pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a, Message> {
     let busy_label = row_data.busy_label();
     let KeyRow {
+        id,
         label,
         status,
         override_note,
@@ -1522,43 +1604,38 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
         remove,
         text: on_text,
     } = row_data;
-    let mut rows = column![setting_row(
+    let account = setting_row(
         label,
         text(status).color(palette.foreground).into(),
         None,
         palette,
-    )]
-    .spacing(12);
+    );
+    let mut notes: Vec<Element<'a, Message>> = Vec::new();
     if let Some(note) = override_note {
-        rows = rows.push(text(note).size(13).color(palette.muted));
+        notes.push(text(note).size(13).color(palette.muted).into());
     }
     if let Some(warning) = warning {
-        rows = rows.push(text(warning).size(13).color(palette.warning));
+        notes.push(text(warning).size(13).color(palette.warning).into());
     }
     if let Some(error) = status_error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
+        notes.push(text(error).size(13).color(palette.danger).into());
     }
     if let Some(result) = result {
-        rows = rows.push(text(result).size(13).color(palette.muted));
+        notes.push(text(result).size(13).color(palette.muted).into());
     }
     if let Some(error) = error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
+        notes.push(text(error).size(13).color(palette.danger).into());
     }
     if let Some(label) = busy_label {
-        rows = rows.push(
-            row![
-                crate::spinner::spinner(palette, 16.0),
-                text(label).size(13).color(palette.muted),
-            ]
-            .spacing(8)
-            .align_y(Center),
-        );
+        notes.push(busy_note(label, palette));
     }
     if let Some(hint) = hint {
-        rows = rows.push(text(hint).size(13).color(palette.muted));
+        notes.push(text(hint).size(13).color(palette.muted).into());
     }
+    let mut rows = column![with_notes(account, notes)].spacing(12);
     if input_open {
         let field = text_input(&placeholder, input.as_str())
+            .id(key_field_id(id))
             .secure(true)
             .on_input_maybe(
                 busy.is_none()
@@ -1569,15 +1646,21 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
             .style(move |_, status| input_style(palette, status));
         rows = rows.push(
             row![
-                field,
-                action_button(
+                tab_field(field, busy.is_none()),
+                press::accent(
+                    format!("{id}-save"),
                     tr!("pages-save"),
                     palette.primary,
                     busy.is_none() && !input.as_str().trim().is_empty(),
                     send(set),
                 ),
-                secondary_button(tr!("pages-cancel"), palette)
-                    .on_press_maybe(busy.is_none().then(|| send(cancel))),
+                press::secondary(
+                    format!("{id}-cancel"),
+                    tr!("pages-cancel"),
+                    busy.is_none(),
+                    Press::then(send(cancel), Some(format!("{id}-set").into())),
+                    palette,
+                ),
             ]
             .spacing(8)
             .align_y(Center),
@@ -1585,22 +1668,41 @@ pub(super) fn key_row<'a>(row_data: KeyRow<'a>, palette: Palette) -> Element<'a,
     } else {
         let mut buttons = row![].spacing(8).align_y(Center);
         if saved != Some(true) {
-            buttons = buttons.push(action_button(
+            buttons = buttons.push(press::accent(
+                format!("{id}-set"),
                 tr!("settings-set-key"),
                 palette.primary,
                 busy.is_none(),
-                send(open),
+                Press::then(send(open), Some(key_field_id(id).into())),
             ));
         }
         if saved != Some(false) {
-            buttons = buttons.push(
-                secondary_button(tr!("settings-remove-key"), palette)
-                    .on_press_maybe(busy.is_none().then(|| send(remove))),
-            );
+            buttons = buttons.push(press::secondary(
+                format!("{id}-remove"),
+                tr!("settings-remove-key"),
+                busy.is_none(),
+                send(remove),
+                palette,
+            ));
         }
         rows = rows.push(buttons);
     }
     rows.into()
+}
+
+fn key_field_id(id: &str) -> String {
+    format!("{id}-field")
+}
+
+/// What a key or an account is waiting on, beside a spinner.
+fn busy_note(label: String, palette: Palette) -> Element<'static, Message> {
+    row![
+        crate::spinner::spinner(palette, 16.0),
+        text(label).size(13).color(palette.muted),
+    ]
+    .spacing(8)
+    .align_y(Center)
+    .into()
 }
 
 fn gog_send(event: super::gog::Event) -> Message {
@@ -1618,12 +1720,15 @@ pub(super) fn gog_texts(settings: &super::gog::Settings) -> Vec<String> {
             settings.status_error.is_some(),
         ),
     ];
-    texts.extend(settings.warning.clone());
+    texts.extend(settings.warning.as_ref().map(Saying::whole));
     texts.extend(
-        [&settings.status_error, &settings.result, &settings.error]
-            .into_iter()
-            .flatten()
-            .cloned(),
+        [
+            settings.status_error.as_ref().map(Saying::whole),
+            settings.result.as_ref().map(Saying::whole),
+            settings.error.as_ref().map(Saying::whole),
+        ]
+        .into_iter()
+        .flatten(),
     );
     texts.extend(settings.busy.map(|busy| busy.label().to_owned()));
     if settings.input_open {
@@ -1666,11 +1771,13 @@ fn gog_install_rows<'a>(
                 move |value| send(Event::GlobalField(games, value)),
                 palette,
             ),
-            Some(
-                secondary_button(tr!("pages-browse"), palette)
-                    .on_press_maybe((!off).then(|| send(Event::BrowseGamesRoot)))
-                    .into()
-            ),
+            Some(press::secondary(
+                "settings-gog-browse",
+                tr!("pages-browse"),
+                !off,
+                send(Event::BrowseGamesRoot),
+                palette,
+            )),
             palette,
         ),
         setting_row(
@@ -1715,58 +1822,55 @@ pub(super) fn gog_row<'a>(
         settings.status.as_ref().map(super::gog::Status::label),
         settings.status_error.is_some(),
     );
-    let mut rows = column![setting_row(
+    let account = setting_row(
         tr!("settings-account"),
         text(status).color(palette.foreground).into(),
         None,
         palette,
-    )]
-    .spacing(12);
+    );
+    let mut notes: Vec<Element<'a, Message>> = Vec::new();
     if let Some(warning) = &settings.warning {
-        rows = rows.push(text(warning).size(13).color(palette.warning));
+        notes.push(text(warning).size(13).color(palette.warning).into());
     }
     if let Some(error) = &settings.status_error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
+        notes.push(text(error).size(13).color(palette.danger).into());
     }
     if let Some(result) = &settings.result {
-        rows = rows.push(text(result).size(13).color(palette.muted));
+        notes.push(text(result).size(13).color(palette.muted).into());
     }
     if let Some(error) = &settings.error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
+        notes.push(text(error).size(13).color(palette.danger).into());
     }
     if let Some(busy) = settings.busy {
-        rows = rows.push(
-            row![
-                crate::spinner::spinner(palette, 16.0),
-                text(busy.label()).size(13).color(palette.muted),
-            ]
-            .spacing(8)
-            .align_y(Center),
-        );
+        notes.push(busy_note(busy.label().to_string(), palette));
     }
+    let mut rows = column![with_notes(account, notes)].spacing(12);
     let idle = settings.busy.is_none() && !locked;
     if settings.input_open {
-        rows = rows.push(
-            text(tr!("settings-gog-login-intro"))
-                .size(13)
-                .color(palette.muted),
-        );
-        if let Some(url) = &settings.login_url {
-            rows = rows.push(
-                row![
-                    // One long word, so it has to break mid-word to fit.
-                    text(url)
-                        .size(13)
-                        .color(palette.foreground)
-                        .width(Fill)
-                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                    secondary_button(tr!("pages-copy-link"), palette)
-                        .on_press(gog_send(GogEvent::CopyLink)),
-                ]
-                .spacing(8)
-                .align_y(Center),
-            );
-        }
+        let intro = text(tr!("settings-gog-login-intro"))
+            .size(13)
+            .color(palette.muted);
+        let link = settings.login_url.as_ref().map(|url| {
+            row![
+                // One long word, so it has to break mid-word to fit.
+                text(url)
+                    .size(13)
+                    .color(palette.foreground)
+                    .width(Fill)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+                press::secondary(
+                    "settings-gog-copy-link",
+                    tr!("pages-copy-link"),
+                    true,
+                    gog_send(GogEvent::CopyLink),
+                    palette,
+                ),
+            ]
+            .spacing(8)
+            .align_y(Center)
+            .into()
+        });
+        rows = rows.push(with_slot(intro.into(), link, 12.0));
         rows = rows.push(
             text(tr!("settings-gog-login-address"))
                 .size(13)
@@ -1788,18 +1892,23 @@ pub(super) fn gog_row<'a>(
         .style(move |_, status| input_style(palette, status));
         rows = rows.push(
             row![
-                field,
-                action_button(
+                tab_field(field, idle),
+                press::accent(
+                    "settings-gog-submit",
                     tr!("pages-log-in"),
                     palette.primary,
                     idle && !settings.input.as_str().trim().is_empty(),
                     gog_send(GogEvent::Login),
                 ),
-                secondary_button(tr!("pages-cancel"), palette).on_press_maybe(
-                    settings
-                        .busy
-                        .is_none()
-                        .then(|| gog_send(GogEvent::LoginCancel))
+                press::secondary(
+                    "settings-gog-cancel",
+                    tr!("pages-cancel"),
+                    settings.busy.is_none(),
+                    Press::then(
+                        gog_send(GogEvent::LoginCancel),
+                        Some("settings-gog-log-in".into()),
+                    ),
+                    palette,
                 ),
             ]
             .spacing(8)
@@ -1808,7 +1917,8 @@ pub(super) fn gog_row<'a>(
     } else {
         let mut buttons = row![].spacing(8).align_y(Center);
         if settings.shows_login() {
-            buttons = buttons.push(action_button(
+            buttons = buttons.push(press::accent(
+                "settings-gog-log-in",
                 tr!("pages-log-in"),
                 palette.primary,
                 idle,
@@ -1816,11 +1926,13 @@ pub(super) fn gog_row<'a>(
             ));
         }
         if settings.shows_logout() {
-            buttons = buttons.push(
-                secondary_button(tr!("pages-log-out"), palette).on_press_maybe(
-                    (idle && settings.logged_in()).then(|| gog_send(GogEvent::Logout)),
-                ),
-            );
+            buttons = buttons.push(press::secondary(
+                "settings-gog-log-out",
+                tr!("pages-log-out"),
+                idle && settings.logged_in(),
+                gog_send(GogEvent::Logout),
+                palette,
+            ));
         }
         rows = rows.push(buttons);
     }
@@ -1854,6 +1966,19 @@ pub(super) fn epic_row<'a>(
             .color(palette.foreground)
             .into(),
     };
+    let mut notes: Vec<Element<'a, Message>> = Vec::new();
+    if let Some(error) = &settings.status_error {
+        notes.push(text(error).size(13).color(palette.danger).into());
+    }
+    if let Some(result) = &settings.result {
+        notes.push(text(result).size(13).color(palette.muted).into());
+    }
+    if let Some(error) = &settings.error {
+        notes.push(text(error).size(13).color(palette.danger).into());
+    }
+    if let Some(busy) = settings.busy_line() {
+        notes.push(busy_note(busy.to_string(), palette));
+    }
     let mut rows = column![
         setting_row(
             tr!("settings-account"),
@@ -1861,28 +1986,12 @@ pub(super) fn epic_row<'a>(
             None,
             palette,
         ),
-        setting_row(tr!("settings-legendary"), legendary, None, palette),
+        with_notes(
+            setting_row(tr!("settings-legendary"), legendary, None, palette),
+            notes
+        ),
     ]
     .spacing(12);
-    if let Some(error) = &settings.status_error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
-    }
-    if let Some(result) = &settings.result {
-        rows = rows.push(text(result).size(13).color(palette.muted));
-    }
-    if let Some(error) = &settings.error {
-        rows = rows.push(text(error).size(13).color(palette.danger));
-    }
-    if let Some(busy) = settings.busy_line() {
-        rows = rows.push(
-            row![
-                crate::spinner::spinner(palette, 16.0),
-                text(busy).size(13).color(palette.muted),
-            ]
-            .spacing(8)
-            .align_y(Center),
-        );
-    }
     let idle = settings.busy.is_none() && !locked;
     if let Some(offer) = &settings.offer {
         let sequence = settings.busy_sequence.unwrap_or_default();
@@ -1904,8 +2013,13 @@ pub(super) fn epic_row<'a>(
                     .color(palette.foreground)
                     .width(Fill)
                     .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
-                secondary_button(tr!("pages-copy-link"), palette)
-                    .on_press(epic_send(EpicEvent::CopyLink)),
+                press::secondary(
+                    "settings-epic-copy-link",
+                    tr!("pages-copy-link"),
+                    true,
+                    epic_send(EpicEvent::CopyLink),
+                    palette,
+                ),
             ]
             .spacing(8)
             .align_y(Center),
@@ -1932,18 +2046,23 @@ pub(super) fn epic_row<'a>(
         .style(move |_, status| input_style(palette, status));
         rows = rows.push(
             row![
-                field,
-                action_button(
+                tab_field(field, idle),
+                press::accent(
+                    "settings-epic-submit",
                     tr!("pages-log-in"),
                     palette.primary,
                     ready,
                     epic_send(EpicEvent::Login)
                 ),
-                secondary_button(tr!("pages-cancel"), palette).on_press_maybe(
-                    settings
-                        .busy
-                        .is_none()
-                        .then(|| epic_send(EpicEvent::LoginCancel))
+                press::secondary(
+                    "settings-epic-cancel",
+                    tr!("pages-cancel"),
+                    settings.busy.is_none(),
+                    Press::then(
+                        epic_send(EpicEvent::LoginCancel),
+                        Some("settings-epic-log-in".into()),
+                    ),
+                    palette,
                 ),
             ]
             .spacing(8)
@@ -1952,7 +2071,8 @@ pub(super) fn epic_row<'a>(
     } else {
         let mut buttons = row![].spacing(8).align_y(Center);
         if settings.shows_login() {
-            buttons = buttons.push(action_button(
+            buttons = buttons.push(press::accent(
+                "settings-epic-log-in",
                 tr!("pages-log-in"),
                 palette.primary,
                 idle,
@@ -1960,11 +2080,13 @@ pub(super) fn epic_row<'a>(
             ));
         }
         if settings.shows_logout() {
-            buttons = buttons.push(
-                secondary_button(tr!("pages-log-out"), palette).on_press_maybe(
-                    (idle && settings.status.is_some()).then(|| epic_send(EpicEvent::Logout)),
-                ),
-            );
+            buttons = buttons.push(press::secondary(
+                "settings-epic-log-out",
+                tr!("pages-log-out"),
+                idle && settings.status.is_some(),
+                epic_send(EpicEvent::Logout),
+                palette,
+            ));
         }
         rows = rows.push(buttons);
     }
@@ -2008,6 +2130,12 @@ fn indented(content: Element<'_, Message>) -> Element<'_, Message> {
         .into()
 }
 
+/// Starts the ids on a target's card. What follows it is never the end of
+/// what follows another's, since a target's name can have dashes too.
+fn target_id(target: &str) -> String {
+    format!("settings-target-{target}")
+}
+
 fn target_event(target: &str, edit: TargetEdit) -> Message {
     send(Event::Target(target.to_owned(), edit))
 }
@@ -2015,24 +2143,26 @@ fn target_event(target: &str, edit: TargetEdit) -> Message {
 fn targets<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     locked: bool,
     resolving: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
-    let mut rows = column![].spacing(12);
+    let mut cards = column![].spacing(12);
     if editor.form.draft.targets.is_empty() {
-        rows = rows.push(
+        cards = cards.push(
             text(tr!("settings-no-targets"))
                 .size(13)
                 .color(palette.muted),
         );
     }
     for target in editor.form.draft.targets.keys() {
-        rows = rows.push(target_card(name, editor, caps, target, locked, palette));
+        cards = cards.push(target_card(name, editor, page, target, locked, palette));
     }
-    rows = rows.push(add_target(editor, locked, resolving, palette));
-    rows.into()
+    // One child however many cards there are, so adding keeps its focus.
+    column![cards, add_target(editor, locked, resolving, palette)]
+        .spacing(12)
+        .into()
 }
 
 fn text_field<'a>(
@@ -2042,12 +2172,12 @@ fn text_field<'a>(
     on_input: impl Fn(String) -> Message + 'a,
     palette: Palette,
 ) -> Element<'a, Message> {
-    text_input(placeholder, value)
+    let input = text_input(placeholder, value)
         .on_input_maybe((!locked).then_some(on_input))
         .width(Fill)
         .padding(FIELD_PADDING)
-        .style(move |_, status| input_style(palette, status))
-        .into()
+        .style(move |_, status| input_style(palette, status));
+    tab_field(input, !locked)
 }
 
 /// The height `text_field` lays out to: its line at the app's default text
@@ -2059,10 +2189,38 @@ fn field_height() -> f32 {
     line + f32::from(FIELD_PADDING[0]) * 2.0
 }
 
+fn stacked(lines: Vec<Element<'_, Message>>, spacing: f32) -> Column<'_, Message> {
+    Column::with_children(lines).spacing(spacing)
+}
+
+/// `row` with a store or key row's `notes` under it, in one slot.
+fn with_notes<'a>(
+    row: Element<'a, Message>,
+    notes: Vec<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    let notes = (!notes.is_empty()).then(|| stacked(notes, 12.0).into());
+    with_slot(row, notes, 12.0)
+}
+
+/// `row` with `next` under it, `gap` below, as if both were rows of their
+/// own. `next` has a slot either way, so it coming or going doesn't move the
+/// rows after it and drop their focus, which iced keeps by place.
+pub(super) fn with_slot<'a>(
+    row: Element<'a, Message>,
+    next: Option<Element<'a, Message>>,
+    gap: f32,
+) -> Element<'a, Message> {
+    let next: Element<'a, Message> = match next {
+        Some(next) => container(next).padding(iced::Padding::ZERO.top(gap)).into(),
+        None => Space::new().into(),
+    };
+    column![row, next].into()
+}
+
 fn target_card<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     target: &'a str,
     locked: bool,
     palette: Palette,
@@ -2081,7 +2239,7 @@ fn target_card<'a>(
     } else {
         tr!("settings-target-header", marker = marker, target = target)
     };
-    let header = button(
+    let content = button(
         row![
             text(title)
                 .font(crate::fonts::semibold())
@@ -2091,13 +2249,18 @@ fn target_card<'a>(
         .spacing(12)
         .align_y(Center),
     )
-    .on_press(send(Event::Card(target.to_owned(), !open)))
     .padding([4, 0])
     .style(|_, _| button::Style::default());
+    let header = press::stop(
+        format!("{}-header", target_id(target)),
+        content,
+        true,
+        send(Event::Card(target.to_owned(), !open)),
+    );
     let mut card = column![header].spacing(12);
     if open {
         card = card.push(indented(target_body(
-            name, editor, caps, target, is_default, locked, palette,
+            name, editor, page, target, is_default, locked, palette,
         )));
     }
     container(card)
@@ -2114,7 +2277,7 @@ fn target_card<'a>(
 fn target_body<'a>(
     name: &'a str,
     editor: &'a Editor,
-    caps: Capabilities,
+    page: &'a Page,
     target: &'a str,
     is_default: bool,
     locked: bool,
@@ -2122,8 +2285,28 @@ fn target_body<'a>(
 ) -> Element<'a, Message> {
     let form = &editor.form;
     let info = &editor.info;
+    let caps = page.capabilities;
     let values = &form.draft.targets[target];
     let owned = || target.to_owned();
+    let owner = target_id(target);
+    let cwd = setting_row(
+        tr!("settings-cwd"),
+        text_field(
+            &tr!("settings-cwd-placeholder"),
+            &values.cwd,
+            locked,
+            move |cwd| target_event(target, TargetEdit::Cwd(cwd)),
+            palette,
+        ),
+        Some(press::secondary(
+            format!("{owner}-browse-cwd"),
+            tr!("pages-browse"),
+            !locked,
+            send(Event::BrowsePath(Some(target.to_owned()), true)),
+            palette,
+        )),
+        palette,
+    );
     let mut rows = column![
         setting_row(
             tr!("settings-exe"),
@@ -2134,18 +2317,19 @@ fn target_body<'a>(
                 move |exe| target_event(target, TargetEdit::Exe(exe)),
                 palette
             ),
-            Some(
-                secondary_button(tr!("pages-browse"), palette)
-                    .on_press_maybe(
-                        (!locked).then(|| send(Event::BrowsePath(Some(target.to_owned()), false)))
-                    )
-                    .into()
-            ),
+            Some(press::secondary(
+                format!("{owner}-browse-exe"),
+                tr!("pages-browse"),
+                !locked,
+                send(Event::BrowsePath(Some(target.to_owned()), false)),
+                palette,
+            )),
             palette,
         ),
         setting_row(
             tr!("settings-args"),
             Chips {
+                id: format!("{owner}-arguments"),
                 items: &values.args,
                 input: editor.target_args_input(target),
                 placeholder: tr!("settings-args-placeholder").into(),
@@ -2155,34 +2339,18 @@ fn target_body<'a>(
                 on_remove: Box::new(move |index| {
                     target_event(target, TargetEdit::ArgsRemove(index))
                 }),
+                keyed: chip_keyed,
                 enabled: !locked,
             }
             .view(palette),
             None,
             palette,
         ),
-        setting_row(
-            tr!("settings-cwd"),
-            text_field(
-                &tr!("settings-cwd-placeholder"),
-                &values.cwd,
-                locked,
-                move |cwd| target_event(target, TargetEdit::Cwd(cwd)),
-                palette
-            ),
-            Some(
-                secondary_button(tr!("pages-browse"), palette)
-                    .on_press_maybe(
-                        (!locked).then(|| send(Event::BrowsePath(Some(target.to_owned()), true)))
-                    )
-                    .into()
-            ),
-            palette,
-        ),
     ]
     .spacing(12);
-    if form.draft.targets.len() > 1 {
-        rows = rows.push(switch_row(
+    let default = (form.draft.targets.len() > 1).then(|| {
+        switch_row(
+            format!("{owner}-default"),
             tr!("settings-default"),
             is_default,
             None,
@@ -2190,12 +2358,14 @@ fn target_body<'a>(
             None,
             locked,
             palette,
-        ));
-    }
+        )
+    });
+    rows = rows.push(with_slot(cwd, default, 12.0));
     // A hand-written entry in a portable folder can still be turned off.
     let refusal = editor.desktop_refusal().filter(|_| !values.desktop);
     if caps.has(Feature::DesktopEntries) {
-        rows = rows.push(switch_row(
+        let entry = switch_row(
+            format!("{owner}-desktop"),
             tr!("settings-desktop-entry"),
             values.desktop,
             None,
@@ -2203,10 +2373,9 @@ fn target_body<'a>(
             None,
             locked || refusal.is_some(),
             palette,
-        ));
-        if let Some(refusal) = refusal {
-            rows = rows.push(text(refusal).size(13).color(palette.muted));
-        }
+        );
+        let refusal = refusal.map(|refusal| text(refusal).size(13).color(palette.muted).into());
+        rows = rows.push(with_slot(entry, refusal, 12.0));
     }
     rows = rows.push(setting_row(
         tr!("settings-entry-name"),
@@ -2228,6 +2397,7 @@ fn target_body<'a>(
     for switch in switches.iter().filter(|switch| caps.has(switch.feature())) {
         let (on, source) = form.target_switch(target, *switch, &info.inherited);
         rows = rows.push(switch_row(
+            format!("{owner}-{}", switch.key()),
             switch.label(),
             on,
             Some(source),
@@ -2241,6 +2411,7 @@ fn target_body<'a>(
     let gamescope = caps.has(Feature::Gamescope);
     if gamescope {
         rows = rows.push(switch_row(
+            format!("{owner}-gamescope"),
             tr!("settings-gamescope"),
             on,
             Some(source),
@@ -2253,6 +2424,8 @@ fn target_body<'a>(
     if let Some(fields) = form.target_fields(target).filter(|_| gamescope) {
         if source == Source::Here {
             rows = rows.push(indented(gamescope_fields(
+                &owner,
+                page.menu.as_ref(),
                 fields,
                 editor.target_gamescope_args_input(target),
                 locked,
@@ -2327,10 +2500,16 @@ fn inherited_fields<'a>(
                 .color(palette.muted),
         );
     }
-    rows.push(
-        secondary_button(tr!("settings-edit-here"), palette)
-            .on_press_maybe((!locked).then(|| target_event(target, TargetEdit::GamescopeHere))),
-    )
+    rows.push(press::secondary(
+        format!("{}-edit-here", target_id(target)),
+        tr!("settings-edit-here"),
+        !locked,
+        Press::then(
+            target_event(target, TargetEdit::GamescopeHere),
+            Some(field_id(&target_id(target), Field::ALL[0]).into()),
+        ),
+        palette,
+    ))
     .into()
 }
 
@@ -2349,11 +2528,16 @@ fn remove_target<'a>(
             .into()
     };
     if editor.removing.as_deref() != Some(target) {
-        return button_row(
-            secondary_button(tr!("settings-remove-target"), palette)
-                .on_press_maybe((!locked).then(|| target_event(target, TargetEdit::AskRemove)))
-                .into(),
-        );
+        return button_row(press::secondary(
+            format!("{}-remove", target_id(target)),
+            tr!("settings-remove-target"),
+            !locked,
+            Press::then(
+                target_event(target, TargetEdit::AskRemove),
+                Some(format!("{}-keep", target_id(target)).into()),
+            ),
+            palette,
+        ));
     }
     // Only what's saved has art or an entry on disk.
     let saved = editor.form.loaded.targets.get(target);
@@ -2397,8 +2581,18 @@ fn remove_target<'a>(
     );
     let actions = row![
         Space::new().width(Fill),
-        secondary_button(tr!("settings-keep-target"), palette).on_press(send(Event::KeepTarget)),
-        action_button(
+        press::secondary(
+            format!("{}-keep", target_id(target)),
+            tr!("settings-keep-target"),
+            true,
+            Press::then(
+                send(Event::KeepTarget),
+                Some(format!("{}-remove", target_id(target)).into()),
+            ),
+            palette,
+        ),
+        press::accent(
+            format!("{}-confirm", target_id(target)),
             tr!("pages-remove"),
             palette.danger,
             !locked,
@@ -2425,9 +2619,13 @@ fn add_target(
     palette: Palette,
 ) -> Element<'_, Message> {
     if !editor.add_open {
-        return secondary_button(tr!("settings-add-target"), palette)
-            .on_press(send(Event::AddOpen(true)))
-            .into();
+        return press::secondary(
+            ADD_TARGET_ID,
+            tr!("settings-add-target"),
+            true,
+            Press::then(send(Event::AddOpen(true)), Some(ADD_NAME_ID.into())),
+            palette,
+        );
     }
     let muted =
         |line: String| -> Element<'_, Message> { text(line).size(13).color(palette.muted).into() };
@@ -2437,18 +2635,22 @@ fn add_target(
             .color(palette.foreground)
     ]
     .spacing(10);
+    // One child whatever the scan finds, so what follows keeps its focus
+    // when it lands, and the held back button does as the list grows.
+    let mut found = column![].spacing(10);
+    let mut toggle = None;
     match &editor.scan {
         _ if editor.info.native => {
-            rows = rows.push(muted(tr!("settings-add-native")));
+            found = found.push(muted(tr!("settings-add-native")));
         }
         None | Some(Scan::Scanning) => {
-            rows = rows.push(muted(tr!("settings-add-scanning")));
+            found = found.push(muted(tr!("settings-add-scanning")));
         }
         Some(Scan::NoPrefix) => {
-            rows = rows.push(muted(tr!("settings-add-no-prefix")));
+            found = found.push(muted(tr!("settings-add-no-prefix")));
         }
         Some(Scan::Failed(error)) => {
-            rows = rows.push(text(error.as_str()).size(13).color(palette.danger));
+            found = found.push(text(error.whole()).size(13).color(palette.danger));
         }
         Some(Scan::Programs {
             programs,
@@ -2456,17 +2658,17 @@ fn add_target(
             unreadable,
         }) => {
             for notice in unreadable {
-                rows = rows.push(muted(notice.clone()));
+                found = found.push(muted(notice.whole()));
             }
             let mut shown: Vec<_> = programs.iter().collect();
             if editor.show_held_back {
                 shown.extend(held_back);
             }
             if shown.is_empty() {
-                rows = rows.push(muted(tr!("settings-add-nothing-found")));
+                found = found.push(muted(tr!("settings-add-nothing-found")));
             }
-            for program in shown {
-                rows = rows.push(
+            for (index, program) in shown.into_iter().enumerate() {
+                found = found.push(
                     row![
                         text(program.name.as_str())
                             .color(palette.foreground)
@@ -2475,8 +2677,12 @@ fn add_target(
                             .size(13)
                             .color(palette.muted)
                             .width(Fill),
-                        secondary_button(tr!("settings-pick"), palette).on_press_maybe(
-                            (!locked).then(|| send(Event::ProgramPicked(program.clone())))
+                        press::secondary(
+                            format!("settings-pick-{index}"),
+                            tr!("settings-pick"),
+                            !locked,
+                            send(Event::ProgramPicked(program.clone())),
+                            palette,
                         ),
                     ]
                     .spacing(12)
@@ -2489,13 +2695,17 @@ fn add_target(
                 } else {
                     tr!("settings-show-held-back", count = held_back.len())
                 };
-                rows = rows.push(
-                    secondary_button(label, palette)
-                        .on_press(send(Event::ShowHeldBack(!editor.show_held_back))),
-                );
+                toggle = Some(press::secondary(
+                    "settings-held-back",
+                    label,
+                    true,
+                    send(Event::ShowHeldBack(!editor.show_held_back)),
+                    palette,
+                ));
             }
         }
     }
+    rows = rows.push(with_slot(found.into(), toggle, 10.0));
     let new = &editor.new_target;
     let can_add = !locked && !resolving && editor.can_add_target();
     let path_hint = if editor.info.native {
@@ -2503,47 +2713,61 @@ fn add_target(
     } else {
         tr!("settings-add-path-hint")
     };
-    rows = rows.push(setting_row(
-        tr!("settings-name"),
-        text_input(&tr!("settings-add-name-placeholder"), &new.name)
-            .on_input_maybe((!locked).then_some(|name| send(Event::NewTargetName(name))))
-            .on_submit_maybe(can_add.then(|| send(Event::TargetAdd)))
-            .width(Fill)
-            .padding([6, 10])
-            .style(move |_, status| input_style(palette, status))
-            .into(),
-        None,
-        palette,
-    ));
-    if let Some(problem) = editor.form.new_target_problem(&new.name) {
-        rows = rows.push(text(problem).size(12).color(palette.danger));
-    }
-    rows = rows.push(setting_row(
-        tr!("settings-exe"),
-        text_input(&path_hint, &new.path)
-            .on_input_maybe((!locked).then_some(|path| send(Event::NewTargetPath(path))))
-            .on_submit_maybe(can_add.then(|| send(Event::TargetAdd)))
-            .width(Fill)
-            .padding([6, 10])
-            .style(move |_, status| input_style(palette, status))
-            .into(),
-        Some(
-            secondary_button(tr!("pages-browse"), palette)
-                .on_press_maybe((!locked).then(|| send(Event::BrowsePath(None, false))))
-                .into(),
+    let name = text_input(&tr!("settings-add-name-placeholder"), &new.name)
+        .id(ADD_NAME_ID)
+        .on_input_maybe((!locked).then_some(|name| send(Event::NewTargetName(name))))
+        .on_submit_maybe(can_add.then(|| send(Event::TargetAdd)))
+        .width(Fill)
+        .padding([6, 10])
+        .style(move |_, status| input_style(palette, status));
+    let problem = editor
+        .form
+        .new_target_problem(&new.name)
+        .map(|problem| text(problem).size(12).color(palette.danger).into());
+    rows = rows.push(with_slot(
+        setting_row(
+            tr!("settings-name"),
+            tab_field(name, !locked),
+            None,
+            palette,
         ),
-        palette,
+        problem,
+        10.0,
     ));
+    let path = text_input(&path_hint, &new.path)
+        .on_input_maybe((!locked).then_some(|path| send(Event::NewTargetPath(path))))
+        .on_submit_maybe(can_add.then(|| send(Event::TargetAdd)))
+        .width(Fill)
+        .padding([6, 10])
+        .style(move |_, status| input_style(palette, status));
+    let mut notes: Vec<Element<'_, Message>> = Vec::new();
     if let Some(error) = &editor.add_error {
-        rows = rows.push(text(error.as_str()).size(12).color(palette.danger));
+        notes.push(text(error.whole()).size(12).color(palette.danger).into());
     }
     if let Some(name) = editor.duplicate_target() {
-        rows = rows.push(
+        notes.push(
             text(tr!("settings-add-exe-used", name = name))
                 .size(12)
-                .color(palette.muted),
+                .color(palette.muted)
+                .into(),
         );
     }
+    rows = rows.push(with_slot(
+        setting_row(
+            tr!("settings-exe"),
+            tab_field(path, !locked),
+            Some(press::secondary(
+                "settings-add-browse",
+                tr!("pages-browse"),
+                !locked,
+                send(Event::BrowsePath(None, false)),
+                palette,
+            )),
+            palette,
+        ),
+        (!notes.is_empty()).then(|| stacked(notes, 10.0).into()),
+        10.0,
+    ));
     let checking = if resolving {
         tr!("pages-checking")
     } else {
@@ -2553,8 +2777,15 @@ fn add_target(
         row![
             text(checking).size(13).color(palette.muted),
             Space::new().width(Fill),
-            secondary_button(tr!("pages-cancel"), palette).on_press(send(Event::AddOpen(false))),
-            action_button(
+            press::secondary(
+                "settings-add-cancel",
+                tr!("pages-cancel"),
+                true,
+                Press::then(send(Event::AddOpen(false)), Some(ADD_TARGET_ID.into())),
+                palette,
+            ),
+            press::accent(
+                "settings-add-confirm",
                 tr!("settings-add"),
                 palette.primary,
                 can_add,
@@ -2575,9 +2806,14 @@ fn add_target(
         .into()
 }
 
+pub(super) fn build_id(component: Component) -> String {
+    format!("settings-build-{}", component.as_str())
+}
+
 fn components<'a>(
     name: &'a str,
     editor: &'a Editor,
+    menu: Option<&Menu>,
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
@@ -2594,24 +2830,26 @@ fn components<'a>(
                 Component::Vkd3d => &editor.info.vkd3d_builds,
             };
             let choices = form::build_choices(installed, selected.0.as_deref());
-            pick_list(choices, Some(selected), move |build| {
-                send(Event::BuildPicked(component, build))
-            })
-            .on_open(send(Event::MenuOpened))
-            .on_close(send(Event::MenuClosed))
-            .width(CONTROL_WIDTH)
-            .wineo_style(palette)
-            .into()
+            choice(
+                menu,
+                build_id(component),
+                choices,
+                Some(&selected),
+                move |build| Event::BuildPicked(component, build),
+                palette,
+            )
         };
         let refused = editor.build_refusal(name, component).is_some();
         let note: Option<Element<'_, Message>> = if refused && is_set {
             // Core refuses every save while this is set, so removing it is
             // the one thing left to do with it.
-            Some(
-                secondary_button(tr!("pages-remove"), palette)
-                    .on_press_maybe((!locked).then(|| send(Event::BuildRemoved(component))))
-                    .into(),
-            )
+            Some(press::secondary(
+                format!("{}-remove", build_id(component)),
+                tr!("pages-remove"),
+                !locked,
+                send(Event::BuildRemoved(component)),
+                palette,
+            ))
         } else {
             (component == Component::Vkd3d && !editor.form.vkd3d_enabled()).then(|| {
                 text(tr!("settings-needs-dxvk"))
@@ -2637,10 +2875,18 @@ fn components<'a>(
     rows.into()
 }
 
+/// The tags' chips, which `chips` makes their ids from.
+pub(super) const TAGS_ID: &str = "settings-tags";
+
 fn list_chips(editor: &Editor, list: List, locked: bool, palette: Palette) -> Element<'_, Message> {
     let items = editor.form.draft.list(list);
     let input = editor.list_input(list);
     Chips {
+        id: match list {
+            List::Winetricks => "settings-winetricks",
+            List::Tags => TAGS_ID,
+        }
+        .to_owned(),
         items,
         input,
         placeholder: match list {
@@ -2648,16 +2894,29 @@ fn list_chips(editor: &Editor, list: List, locked: bool, palette: Palette) -> El
             List::Tags => tr!("settings-tags-placeholder"),
         }
         .into(),
-        error: list.problem(items, input),
+        error: list.problem(items, input).map(Saying::plain),
         on_input: Box::new(move |value| send(Event::ListInput(list, value))),
         on_add: send(Event::ListAdd(list)),
         on_remove: Box::new(move |index| send(Event::ListRemove(list, index))),
+        keyed: chip_keyed,
         enabled: !locked,
     }
     .view(palette)
 }
 
+fn chip_keyed(message: Message, focus: iced::widget::Id) -> Message {
+    press::keyed(message, Some(focus))
+}
+
 const ENV_KEY_WIDTH: f32 = 220.0;
+
+/// The focus ids of a variable's name field and x.
+pub(super) fn env_name_id(index: usize) -> String {
+    format!("settings-env-{index}-name")
+}
+pub(super) fn env_remove_id(index: usize) -> String {
+    format!("settings-env-{index}-remove")
+}
 
 fn env_rows<'a>(
     env: &'a [form::EnvRow],
@@ -2679,44 +2938,64 @@ fn env_rows<'a>(
             .style(move |_, status| input_style(palette, status))
     };
     for (index, (row, problem)) in env.iter().zip(problems).enumerate() {
+        let name = field(&name_placeholder, &row.key, ENV_KEY_WIDTH.into())
+            .id(env_name_id(index))
+            .on_input_maybe((!locked).then_some(move |key| send(Event::EnvKey(index, key))));
+        let value = field(&value_placeholder, &row.value, Fill)
+            .on_input_maybe((!locked).then_some(move |value| send(Event::EnvValue(index, value))));
+        // The next variable takes this one's place, and its id.
+        let next = if index + 1 < env.len() {
+            env_remove_id(index)
+        } else {
+            NEW_ENV_ID.to_owned()
+        };
         let line = row![
-            field(&name_placeholder, &row.key, ENV_KEY_WIDTH.into())
-                .on_input_maybe((!locked).then_some(move |key| send(Event::EnvKey(index, key)))),
-            field(&value_placeholder, &row.value, Fill).on_input_maybe(
-                (!locked).then_some(move |value| send(Event::EnvValue(index, value)))
+            tab_field(name, !locked),
+            tab_field(value, !locked),
+            press::secondary(
+                env_remove_id(index),
+                "x",
+                !locked,
+                Press::then(send(Event::EnvRemove(index)), Some(next.into())),
+                palette,
             ),
-            secondary_button("x", palette)
-                .on_press_maybe((!locked).then(|| send(Event::EnvRemove(index)))),
         ]
         .spacing(8)
         .align_y(Center);
-        rows = rows.push(line);
-        if let Some(problem) = problem {
-            rows = rows.push(text(problem).size(12).color(palette.danger));
-        }
+        let problem = problem.map(|problem| text(problem).size(12).color(palette.danger).into());
+        rows = rows.push(with_slot(line.into(), problem, 8.0));
     }
     let problem = (!new.key.is_empty() || !new.value.is_empty())
         .then_some(new_problem)
         .flatten();
     let can_add = !locked && problem.is_none() && !new.key.is_empty();
-    rows = rows.push(
-        row![
-            field(&name_placeholder, &new.key, ENV_KEY_WIDTH.into())
-                .on_input_maybe((!locked).then_some(|key| send(Event::NewEnvKey(key))))
-                .on_submit_maybe(can_add.then(|| send(Event::EnvAdd))),
-            field(&value_placeholder, &new.value, Fill)
-                .on_input_maybe((!locked).then_some(|value| send(Event::NewEnvValue(value))))
-                .on_submit_maybe(can_add.then(|| send(Event::EnvAdd))),
-            secondary_button("+", palette).on_press_maybe(can_add.then(|| send(Event::EnvAdd))),
-        ]
-        .spacing(8)
-        .align_y(Center),
-    );
+    let name = field(&name_placeholder, &new.key, ENV_KEY_WIDTH.into())
+        .id(NEW_ENV_ID)
+        .on_input_maybe((!locked).then_some(|key| send(Event::NewEnvKey(key))))
+        .on_submit_maybe(can_add.then(|| send(Event::EnvAdd)));
+    let value = field(&value_placeholder, &new.value, Fill)
+        .on_input_maybe((!locked).then_some(|value| send(Event::NewEnvValue(value))))
+        .on_submit_maybe(can_add.then(|| send(Event::EnvAdd)));
+    let line = row![
+        tab_field(name, !locked),
+        tab_field(value, !locked),
+        press::secondary(
+            "settings-env-add",
+            "+",
+            can_add,
+            Press::then(send(Event::EnvAdd), Some(env_name_id(env.len()).into())),
+            palette,
+        ),
+    ]
+    .spacing(8)
+    .align_y(Center);
     // A value typed before its name isn't an error yet.
-    if let Some(problem) = problem.filter(|_| !new.key.is_empty()) {
-        rows = rows.push(text(problem).size(12).color(palette.danger));
-    }
-    rows.into()
+    let problem = problem
+        .filter(|_| !new.key.is_empty())
+        .map(|problem| text(problem).size(12).color(palette.danger).into());
+    // In a slot as the rows above are, so the typing goes on in the new
+    // variable's field when Enter adds it.
+    rows.push(with_slot(line.into(), problem, 8.0)).into()
 }
 
 /// The environment's three hooks. A target's own hooks aren't edited here,
@@ -2772,13 +3051,13 @@ fn advanced(editor: &Editor, locked: bool, palette: Palette) -> Element<'_, Mess
     };
     let unset = tr!("settings-unset");
     let field = |value: &str, id: &'static str, on_input: fn(String) -> Event| {
-        text_input(&unset, value)
+        let input = text_input(&unset, value)
             .id(id)
             .on_input_maybe((!locked).then_some(move |value| send(on_input(value))))
             .width(Fill)
             .padding([6, 10])
-            .style(move |_, status| input_style(palette, status))
-            .into()
+            .style(move |_, status| input_style(palette, status));
+        tab_field(input, !locked)
     };
     let kind = if info.native {
         tr!("settings-kind-native")
@@ -2839,7 +3118,15 @@ enum FieldEdit {
     ArgsRemove(usize),
 }
 
+fn field_id(owner: &str, field: Field) -> String {
+    format!("{owner}-gamescope-{}", field.key())
+}
+
+/// `owner` starts the controls' ids, since a target's card has these fields
+/// too. `menu` is the page's open list.
 fn gamescope_fields<'a>(
+    owner: &str,
+    menu: Option<&Menu>,
     fields: &'a GamescopeFields,
     args_input: &'a str,
     locked: bool,
@@ -2858,24 +3145,26 @@ fn gamescope_fields<'a>(
                 let options: Vec<Choice> = std::iter::once(Choice(None))
                     .chain(field.choices().into_iter().map(|value| Choice(Some(value))))
                     .collect();
-                pick_list(options, Some(fields.choice(field)), move |choice| {
-                    send(on(FieldEdit::Choice(field, choice)))
-                })
-                .on_open(send(Event::MenuOpened))
-                .on_close(send(Event::MenuClosed))
-                .width(CONTROL_WIDTH)
-                .wineo_style(palette)
-                .into()
-            }
-            Field::GrabCursor => toggler(fields.grab_cursor)
-                .on_toggle_maybe(
-                    (!locked).then_some(move |on_: bool| send(on(FieldEdit::GrabCursor(on_)))),
+                choice(
+                    menu,
+                    field_id(owner, field),
+                    options,
+                    Some(&fields.choice(field)),
+                    move |choice| on(FieldEdit::Choice(field, choice)),
+                    palette,
                 )
-                .into(),
+            }
+            Field::GrabCursor => switch(
+                field_id(owner, field),
+                fields.grab_cursor,
+                move |on_| send(on(FieldEdit::GrabCursor(on_))),
+                locked,
+            ),
             Field::Args => {
                 let add = send(on(FieldEdit::ArgsAdd));
                 let input = on.clone();
                 Chips {
+                    id: format!("{owner}-gamescope-args"),
                     items: &fields.args,
                     input: args_input,
                     placeholder: tr!("settings-gamescope-args-placeholder").into(),
@@ -2883,18 +3172,22 @@ fn gamescope_fields<'a>(
                     on_input: Box::new(move |value| send(input(FieldEdit::ArgsInput(value)))),
                     on_add: add,
                     on_remove: Box::new(move |index| send(on(FieldEdit::ArgsRemove(index)))),
+                    keyed: chip_keyed,
                     enabled: !locked,
                 }
                 .view(palette)
             }
-            _ => text_input(&unset, fields.text(field))
-                .on_input_maybe(
-                    (!locked).then_some(move |value| send(on(FieldEdit::Text(field, value)))),
-                )
-                .width(CONTROL_WIDTH)
-                .padding([6, 10])
-                .style(move |_, status| input_style(palette, status))
-                .into(),
+            _ => {
+                let input = text_input(&unset, fields.text(field))
+                    .id(field_id(owner, field))
+                    .on_input_maybe(
+                        (!locked).then_some(move |value| send(on(FieldEdit::Text(field, value)))),
+                    )
+                    .width(CONTROL_WIDTH)
+                    .padding([6, 10])
+                    .style(move |_, status| input_style(palette, status));
+                tab_field(input, !locked)
+            }
         };
         rows = rows.push(labeled(
             text(field.label())
@@ -2953,7 +3246,9 @@ fn labeled<'a>(
     line.into()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn switch_row<'a>(
+    id: impl Into<String>,
     label: impl text::IntoFragment<'a>,
     on: bool,
     source: Option<Source>,
@@ -2962,24 +3257,32 @@ fn switch_row<'a>(
     locked: bool,
     palette: Palette,
 ) -> Element<'a, Message> {
-    let mut line = row![
-        text(label).color(palette.foreground).width(LABEL_WIDTH),
-        container(toggler(on).on_toggle_maybe((!locked).then_some(toggle))).width(64),
-        text(source.map(Source::label).unwrap_or_default())
-            .size(13)
-            .color(palette.muted)
-            .width(80),
-    ]
-    .spacing(12)
-    .align_y(Center);
-    // Only an overridden row can go back to inheriting.
-    if let Some(reset) = reset {
-        line = line.push(
-            secondary_button(tr!("pages-reset"), palette)
-                .on_press_maybe((!locked).then_some(reset)),
-        );
+    let id = id.into();
+    let label = text(label).color(palette.foreground).width(LABEL_WIDTH);
+    let switch = container(switch(id.clone(), on, toggle, locked)).width(SWITCH_WIDTH);
+    let shown = text(source.map(Source::label).unwrap_or_default())
+        .size(13)
+        .color(palette.muted)
+        .width(SOURCE_WIDTH);
+    // Such a row ends at its switch, so nothing needs to fold.
+    if source.is_none() {
+        return row![label, switch, shown]
+            .spacing(12)
+            .align_y(Center)
+            .into();
     }
-    line.into()
+    // Only an overridden row can go back to inheriting.
+    let reset = reset.map(|reset| {
+        press::secondary(
+            format!("{id}-reset"),
+            tr!("pages-reset"),
+            !locked,
+            Press::then(reset, Some(id.into())),
+            palette,
+        )
+    });
+    let note = row![shown, reset].spacing(12).align_y(Center).wrap();
+    fold_row(label.into(), switch.into(), Some(note.into()), SWITCH_WIDTH)
 }
 
 fn leave_prompt(palette: Palette) -> Element<'static, Message> {
@@ -2991,9 +3294,15 @@ fn leave_prompt(palette: Palette) -> Element<'static, Message> {
                 .color(palette.foreground),
             row![
                 Space::new().width(Fill),
-                secondary_button(tr!("settings-keep-editing"), palette)
-                    .on_press(send(Event::KeepEditing)),
-                action_button(
+                press::secondary(
+                    press::KEEP_EDITING_ID,
+                    tr!("settings-keep-editing"),
+                    true,
+                    send(Event::KeepEditing),
+                    palette,
+                ),
+                press::accent(
+                    press::DISCARD_ID,
                     tr!("pages-discard"),
                     palette.danger,
                     true,

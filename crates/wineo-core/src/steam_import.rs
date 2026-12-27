@@ -6,7 +6,6 @@ use std::fs;
 use std::io::{Cursor, Read};
 use std::path::Path;
 
-use anyhow::Context;
 use image::{ImageFormat, ImageReader, Limits};
 use toml_edit::{Array, value};
 
@@ -21,6 +20,7 @@ use crate::paths::Paths;
 use crate::steam::api::{ApiError, SteamApi};
 use crate::steam::owned::{self, LoadError, Loaded, Owned, OwnedError, OwnedGame};
 use crate::steam::{self, AppState, Install, InstallState};
+use crate::text::{Message, Say, fail, text};
 
 pub mod auto;
 
@@ -45,9 +45,6 @@ impl OwnedGames<'_> {
     }
 }
 
-/// The line listings show when there is no Steam Web API key.
-pub const NO_KEY_HINT: &str = "Add a Steam Web API key to see uninstalled games.";
-
 /// What a frontend knows about the owned games, loaded once by whatever wants
 /// uninstalled games. The CLI and the desktop app share it, so both look for
 /// the key and fall back the same way.
@@ -58,7 +55,7 @@ pub enum OwnedData {
     /// There is no Steam Web API key.
     NoKey,
     /// The key couldn't be looked up, like a dismissed keyring prompt.
-    KeyFailed(String),
+    KeyFailed(Message),
     Failed(LoadError),
     Loaded(Owned),
 }
@@ -100,12 +97,12 @@ impl OwnedData {
         let key = match steam::key::find_key(paths, lookup, keyring) {
             Ok(Some(key)) => key,
             Ok(None) => return Ok(Self::NoKey),
-            Err(error) => return Ok(Self::KeyFailed(error.to_string())),
+            Err(error) => return Ok(Self::KeyFailed(Message::top_error(&error))),
         };
         let Some(install) = steam::active_for(paths, global) else {
             return Ok(Self::Unloaded);
         };
-        let steam_id = steam::active_steam_id(&install).map_err(anyhow::Error::msg)?;
+        let steam_id = steam::active_steam_id(&install)?;
         let api = match api() {
             Ok(api) => api,
             Err(error) => return Ok(Self::Failed(LoadError(OwnedError::Api(error)))),
@@ -133,12 +130,11 @@ impl OwnedData {
     }
 
     /// What is wrong with the list, for listings that go on without it or
-    /// with an old one. A missing key isn't a problem here; see
-    /// `NO_KEY_HINT`.
-    pub fn problem(&self) -> Option<String> {
+    /// with an old one. A missing key isn't a problem here.
+    pub fn problem(&self) -> Option<Message> {
         match self {
-            Self::KeyFailed(reason) => Some(format!("Couldn't get owned games: {reason}")),
-            Self::Failed(error) => Some(error.to_string()),
+            Self::KeyFailed(reason) => Some(text!("core-steam-owned-failed", reason).into()),
+            Self::Failed(error) => Some(Message::top_error(error)),
             Self::Loaded(Owned {
                 warning: Some(warning),
                 ..
@@ -158,7 +154,7 @@ pub enum EntryState {
     Uninstalling,
     /// Owned, with nothing on disk.
     NotInstalled,
-    Unreadable(String),
+    Unreadable(Message),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -217,7 +213,7 @@ pub struct Applied {
     /// held. Art fetched afterwards is stored only while it is still current.
     pub identity: Option<EnvironmentIdentity>,
     pub art: Vec<Kind>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 #[derive(Debug)]
@@ -280,7 +276,7 @@ pub fn listing(
                 app_id: item.app_id,
                 title: None,
                 size_on_disk: None,
-                state: EntryState::Unreadable(error),
+                state: EntryState::Unreadable(error.into()),
                 install_progress: None,
                 imported_as,
             }),
@@ -349,7 +345,7 @@ pub fn plan(
     }
     let game = resolve(&install, owned, app_id)?;
     if game.tool {
-        anyhow::bail!("Steam lists {app_id} as a tool.");
+        fail!("core-steam-import-tool", app_id);
     }
     let name = name
         .map(str::to_owned)
@@ -398,7 +394,7 @@ fn resolve(install: &Install, owned: OwnedGames<'_>, app_id: &str) -> anyhow::Re
         .into_iter()
         .find(|item| item.app_id == app_id);
     if let Some(item) = found {
-        let manifest = item.manifest.map_err(anyhow::Error::msg)?;
+        let manifest = item.manifest?;
         let state = manifest.state();
         if state != InstallState::NotInstalled {
             return Ok(Game {
@@ -413,9 +409,9 @@ fn resolve(install: &Install, owned: OwnedGames<'_>, app_id: &str) -> anyhow::Re
         // saying unless the owned list settles it.
         match steam::app_state(Some(install), app_id) {
             AppState::Unavailable(path) => {
-                anyhow::bail!("Steam's library at {} isn't available.", path.display())
+                fail!("core-launch-steam-library", path)
             }
-            AppState::Unknown(reason) => anyhow::bail!("{reason}."),
+            AppState::Unknown(reason) => fail!("core-steam-state-unknown", reason),
             _ => {}
         }
     }
@@ -427,10 +423,10 @@ fn resolve(install: &Install, owned: OwnedGames<'_>, app_id: &str) -> anyhow::Re
                 size_on_disk: 0,
                 state: InstallState::NotInstalled,
             }),
-            None => anyhow::bail!("App {app_id} isn't installed or owned."),
+            None => fail!("core-steam-import-not-owned", app_id),
         },
-        OwnedGames::Failed(error) => anyhow::bail!("{error}"),
-        OwnedGames::Unloaded => anyhow::bail!("Steam lists {app_id} as not installed."),
+        OwnedGames::Failed(error) => Err(error.text().into()),
+        OwnedGames::Unloaded => fail!("core-steam-import-not-installed", app_id),
     }
 }
 
@@ -483,11 +479,14 @@ pub fn apply(
     });
     let identity = EnvironmentIdentity::created(paths, &plan.name, stamped);
     if let Err(error) = crate::library::finish_import(paths, &plan.app_id) {
-        warnings.push(format!(
-            "Can't update library.toml: {}. {} may be offered as a new game if it's removed.",
-            crate::library_lifecycle::cause(&error),
-            plan.name
-        ));
+        warnings.push(
+            text!(
+                "core-steam-import-record",
+                error = crate::library_lifecycle::cause(&error),
+                name = plan.name
+            )
+            .into(),
+        );
     }
     for (kind, source) in steam::art_files(&install, &plan.app_id) {
         if cancel.is_canceled() {
@@ -500,7 +499,10 @@ pub fn apply(
         };
         match stored {
             Ok(()) => art.push(kind),
-            Err(error) => warnings.push(format!("Could not import {} art: {error:#}.", kind)),
+            Err(error) => {
+                let (kind, error) = (kind.as_str(), Message::of(&error));
+                warnings.push(text!("core-steam-import-art", kind, error).into());
+            }
         }
     }
     Ok(ApplyOutcome::Imported(Applied {
@@ -516,7 +518,7 @@ pub fn apply(
 pub struct Failure {
     pub app_id: String,
     pub name: String,
-    pub reason: String,
+    pub reason: Message,
 }
 
 /// One game asked for in a batch.
@@ -570,7 +572,7 @@ pub fn plan_batch(
             }
             Ok(PlanOutcome::Ready(plan)) => batch.failures.push(Failure {
                 app_id: game.app_id,
-                reason: crate::Error::EnvironmentExists(plan.name.clone()).to_string(),
+                reason: Message::top_error(&crate::Error::EnvironmentExists(plan.name.clone())),
                 name: plan.name,
             }),
             Ok(PlanOutcome::AlreadyImported(existing)) => {
@@ -586,7 +588,7 @@ pub fn plan_batch(
                 batch.failures.push(Failure {
                     app_id: game.app_id,
                     name,
-                    reason: format!("{error:#}"),
+                    reason: Message::of(&error),
                 });
             }
         }
@@ -610,7 +612,7 @@ pub struct BatchReport {
     pub total: usize,
     pub already: Vec<String>,
     pub failures: Vec<Failure>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     pub canceled: bool,
 }
 
@@ -665,7 +667,7 @@ pub fn apply_batch(
             Err(error) => report.failures.push(Failure {
                 app_id: plan.app_id,
                 name: plan.name,
-                reason: format!("{error:#}"),
+                reason: Message::of(&error),
             }),
         }
     }
@@ -677,13 +679,13 @@ pub fn apply_batch(
 
 fn check_portable(paths: &Paths) -> anyhow::Result<()> {
     if paths.portable_root().is_some() {
-        anyhow::bail!("Steam games can't be imported into a portable folder.");
+        fail!("core-steam-import-portable");
     }
     Ok(())
 }
 
 fn active_install(paths: &Paths, global: &GlobalConfig) -> anyhow::Result<Install> {
-    steam::active_for(paths, global).ok_or_else(|| anyhow::anyhow!("Steam wasn't found."))
+    steam::active_for(paths, global).say(|| text!("core-steam-import-no-steam"))
 }
 
 fn imported_games(paths: &Paths) -> crate::Result<Vec<(String, String)>> {
@@ -716,21 +718,21 @@ fn store_cached_art(
 ) -> anyhow::Result<()> {
     let mut bytes = Vec::new();
     fs::File::open(source)
-        .with_context(|| format!("failed to read {}", source.display()))?
+        .say(|| text!("core-files-read", path = source))?
         .take(art::MAX_BYTES + 1)
         .read_to_end(&mut bytes)
-        .with_context(|| format!("failed to read {}", source.display()))?;
+        .say(|| text!("core-files-read", path = source))?;
     if bytes.len() as u64 > art::MAX_BYTES {
-        anyhow::bail!("{} is too large", source.display());
+        fail!("core-steam-art-too-large", path = source);
     }
     let format = art::detect(&bytes)
         .filter(|format| kind.accepts(*format))
-        .ok_or_else(|| anyhow::anyhow!("{} isn't a valid image", source.display()))?;
+        .say(|| text!("core-steam-art-invalid", path = source))?;
     let image_format = match format {
         art::Format::Png => ImageFormat::Png,
         art::Format::Jpeg => ImageFormat::Jpeg,
         art::Format::Webp => ImageFormat::WebP,
-        _ => anyhow::bail!("{} isn't a valid image", source.display()),
+        _ => fail!("core-steam-art-invalid", path = source),
     };
     let mut reader = ImageReader::with_format(Cursor::new(&bytes), image_format);
     let mut limits = Limits::default();
@@ -740,7 +742,7 @@ fn store_cached_art(
     reader.limits(limits);
     reader
         .decode()
-        .with_context(|| format!("{} isn't a valid image", source.display()))?;
+        .say(|| text!("core-steam-art-invalid", path = source))?;
     let original = format!(
         "steam-{}-{}",
         source

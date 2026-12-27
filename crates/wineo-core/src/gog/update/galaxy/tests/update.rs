@@ -703,6 +703,7 @@ fn a_check_whose_dlc_file_list_cant_be_had_warns_and_invents_no_update() {
     assert_eq!(status.warnings.len(), 1, "{:?}", status.warnings);
     assert!(
         status.warnings[0]
+            .to_string()
             .starts_with("Couldn't tell which DLC of Fake Game an update would install"),
         "{:?}",
         status.warnings

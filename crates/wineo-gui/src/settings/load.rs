@@ -6,6 +6,7 @@ use std::fmt;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use wineo_core::target_path::ExeProblem;
 
 use iced::Task;
 use wineo_core::components::{Builds, Component};
@@ -26,7 +27,7 @@ use super::appearance::{ToSave, is_new};
 use super::form::{Edits, Inherited, Values};
 use super::global;
 use crate::Message;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::panel::PanelError;
 use crate::task;
 use crate::theme::{self, Appearance, Custom, PresetKind};
@@ -67,7 +68,7 @@ pub(crate) struct Loaded {
     pub(crate) vkd3d_builds: Vec<String>,
     pub(crate) heroic_id: Option<String>,
     /// Set when the global config can't be read, so the page shows defaults.
-    pub(crate) global_warning: Option<String>,
+    pub(crate) global_warning: Option<Saying>,
     /// Core refuses desktop entries in a portable folder.
     pub(crate) portable: bool,
     /// Each target with an art dir, and where it is, which removing the
@@ -80,7 +81,7 @@ pub(crate) struct Loaded {
 pub(crate) enum Content {
     Form(Box<Loaded>),
     Global(Box<GlobalLoaded>),
-    Error(String),
+    Error(Saying),
 }
 
 #[derive(Debug, Clone)]
@@ -161,7 +162,7 @@ pub(crate) fn snapshot(paths: &Paths, name: &str) -> Snapshot {
     let texts = Texts::read(paths, name);
     let content = match content(paths, name) {
         Ok(loaded) => Content::Form(Box::new(loaded)),
-        Err(error) => Content::Error(format!("{error:#}")),
+        Err(error) => Content::Error(Saying::of(&error)),
     };
     Snapshot { texts, content }
 }
@@ -188,7 +189,7 @@ pub(crate) fn snapshot_global(paths: &Paths) -> Snapshot {
                 steam_found: steam::active_for(paths, &config).is_some(),
             }))
         }
-        Err(error) => Content::Error(format!("{error:#}")),
+        Err(error) => Content::Error(Saying::top(&error)),
     };
     Snapshot { texts, content }
 }
@@ -218,10 +219,10 @@ fn content(paths: &Paths, name: &str) -> anyhow::Result<Loaded> {
         Ok(global) => (global, None),
         Err(_) => (
             GlobalConfig::default(),
-            Some(tr!(
-                "settings-global-unreadable",
-                path = paths.global_config().display().to_string()
-            )),
+            Some({
+                let path = paths.global_config().display().to_string();
+                Saying::said(move || tr!("settings-global-unreadable", path = path.as_str()))
+            }),
         ),
     };
     let inherited = Inherited {
@@ -295,11 +296,11 @@ pub(crate) enum Scan {
         programs: Vec<ProgramChoice>,
         /// Held back as noise, like uninstallers, the way `setup` does.
         held_back: Vec<ProgramChoice>,
-        unreadable: Vec<String>,
+        unreadable: Vec<Saying>,
     },
     /// The prefix doesn't exist yet, so only a typed path works.
     NoPrefix,
-    Failed(String),
+    Failed(Saying),
 }
 
 /// The environment's wine prefix, which is `pfx/` inside a Proton one, once
@@ -337,11 +338,14 @@ pub(crate) fn scan(paths: &Paths, name: &str) -> Scan {
                 .unreadable
                 .iter()
                 .map(|(shortcut, reason)| {
-                    tr!(
-                        "settings-shortcut-skipped",
-                        shortcut = shortcut.to_string(),
-                        reason = reason.to_string()
-                    )
+                    let shortcut = shortcut.to_string();
+                    Saying::from(reason.text()).framed(move |reason| {
+                        tr!(
+                            "settings-shortcut-skipped",
+                            shortcut = shortcut.as_str(),
+                            reason = reason
+                        )
+                    })
                 })
                 .collect(),
         },
@@ -350,50 +354,47 @@ pub(crate) fn scan(paths: &Paths, name: &str) -> Scan {
 }
 
 /// Resolves a typed target path after enforcing the GUI's stable path rule.
-pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<String, String> {
+pub(crate) fn resolve_exe(paths: &Paths, name: &str, typed: &str) -> Result<String, Saying> {
     let typed = target_path::clean_path(typed);
     if typed.is_empty() {
-        return Err(crate::words::target_path_empty());
+        return Err(Saying::said(crate::words::target_path_empty));
     }
     let bare = !typed.contains('/') && !typed.starts_with('~');
     let windows = winpath::is_windows_path(&typed);
     let relative =
         !bare && !windows && !Path::new(&typed).is_absolute() && !typed.starts_with("~/");
     if relative && paths.portable_root().is_none() {
-        return Err(tr!("settings-path-relative"));
+        return Err(Saying::said(|| tr!("settings-path-relative")));
     }
     let typed = if relative {
         paths
             .config_path(&typed)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Saying::top(&error))?
             .display()
             .to_string()
     } else {
         typed
     };
-    let environment = Environment::load(paths, name).map_err(|error| error.to_string())?;
+    let environment = Environment::load(paths, name).map_err(|error| Saying::top(&error))?;
     if let Kind::Proxied(_) = environment.config.kind {
-        return Err(environment.config.no_prefix(name).to_string());
+        return Err(Saying::top(&environment.config.no_prefix(name)));
     }
     if let Kind::Native = environment.config.kind {
         // A fallback to defaults isn't reported here, since the checkup
         // already lists it as `global_config_invalid`.
         let global = GlobalConfig::load_or_default(paths)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Saying::top(&error))?
             .config;
         let mut env = global.env;
         env.extend(environment.config.env);
         return target_path::native_exe(paths, name, &env, &typed)
-            .map_err(crate::words::target_path_error);
+            .map_err(|problem| crate::words::target_path_error(&problem));
     }
     target_path::resolve_exe(paths, wine_prefix(paths, &environment).as_deref(), &typed).map_err(
-        |error| {
-            // Compares core's English.
-            if error.ends_with(" does not exist") {
-                format!("{error}.")
-            } else {
-                crate::words::target_path_error(error)
-            }
+        |problem| match &problem {
+            // The one that isn't a sentence of its own.
+            ExeProblem::Missing(_) => Saying::Stopped(Box::new(problem.message().into())),
+            _ => crate::words::target_path_error(&problem),
         },
     )
 }
@@ -475,12 +476,12 @@ pub(crate) fn component_refusal(
 ) -> Option<String> {
     let current = current.filter(|current| current.proton)?;
     Some(
-        Error::ComponentOnProton {
+        language::top(&Error::ComponentOnProton {
             component: component.as_str(),
             environment: name.to_owned(),
             runner: current.name.clone(),
-        }
-        .to_string(),
+        })
+        .whole(),
     )
 }
 
@@ -492,8 +493,8 @@ pub(crate) fn kind_mismatch() -> String {
 /// already happened.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Report {
-    pub(crate) lines: Vec<String>,
-    pub(crate) failed: Option<String>,
+    pub(crate) lines: Vec<Saying>,
+    pub(crate) failed: Option<Saying>,
     /// `failed` is `library.toml` refusing a write that Checkup can repair.
     pub(crate) checkup: bool,
     /// Each custom theme the save created, by its temporary id and its real
@@ -501,47 +502,53 @@ pub(crate) struct Report {
     pub(crate) created: Vec<(String, String)>,
 }
 
-pub(crate) fn desktop_line(change: &wineo_core::desktop::Change) -> String {
+pub(crate) fn desktop_line(change: &wineo_core::desktop::Change) -> Saying {
     use wineo_core::desktop::Change;
     match change {
+        Change::Skipped { target, reason } => {
+            let target = target.clone();
+            Saying::from(reason.clone()).framed(move |reason| {
+                tr!(
+                    "settings-desktop-skipped",
+                    target = target.as_str(),
+                    reason = reason
+                )
+            })
+        }
+        Change::Warning(warning) => warning_line(warning),
         Change::Wrote { target, icon: true } => {
-            tr!("settings-desktop-added", target = target.as_str())
+            let target = target.clone();
+            Saying::said(move || tr!("settings-desktop-added", target = target.as_str()))
         }
         Change::Wrote {
             target,
             icon: false,
         } => {
-            tr!("settings-desktop-added-no-icon", target = target.as_str())
+            let target = target.clone();
+            Saying::said(move || tr!("settings-desktop-added-no-icon", target = target.as_str()))
         }
-        Change::Updated { target } => tr!("settings-desktop-updated", target = target.as_str()),
-        Change::Removed { target } => tr!("settings-desktop-removed", target = target.as_str()),
+        Change::Updated { target } => {
+            let target = target.clone();
+            Saying::said(move || tr!("settings-desktop-updated", target = target.as_str()))
+        }
+        Change::Removed { target } => {
+            let target = target.clone();
+            Saying::said(move || tr!("settings-desktop-removed", target = target.as_str()))
+        }
         Change::IconArtUnreadable { target } => {
-            tr!("settings-desktop-icon-unreadable", target = target.as_str())
+            let target = target.clone();
+            Saying::said(move || tr!("settings-desktop-icon-unreadable", target = target.as_str()))
         }
-        Change::Skipped { target, reason } => tr!(
-            "settings-desktop-skipped",
-            target = target.as_str(),
-            reason = reason.to_string()
-        ),
-        Change::Warning(warning) => tr!(
-            "settings-warning",
-            warning = wineo_core::error::one_line(warning)
-        ),
     }
 }
 
-pub(crate) fn report(name: &str, applied: Applied) -> Report {
-    let mut lines: Vec<String> = applied
-        .warnings
-        .iter()
-        .map(|warning| {
-            tr!(
-                "settings-warning",
-                warning = wineo_core::error::one_line(warning)
-            )
-        })
-        .collect();
-    lines.extend(applied.components.iter().map(|change| match change {
+fn warning_line(warning: &wineo_core::text::Message) -> Saying {
+    Saying::from(warning.clone().one_line())
+        .framed(|warning| tr!("settings-warning", warning = warning))
+}
+
+fn component_line(change: Change) -> Saying {
+    Saying::said(move || match &change {
         Change::Installed { component, build } => tr!(
             "settings-component-installed",
             component = super::form::component_label(*component),
@@ -562,13 +569,24 @@ pub(crate) fn report(name: &str, applied: Applied) -> Report {
             component = super::form::component_label(*component),
             build = build.as_str()
         ),
-    }));
+    })
+}
+
+pub(crate) fn report(name: impl Into<Saying>, applied: Applied) -> Report {
+    let mut lines: Vec<Saying> = applied.warnings.iter().map(warning_line).collect();
+    lines.extend(applied.components.iter().cloned().map(component_line));
     lines.extend(applied.desktop.iter().map(desktop_line));
     if let Some(runner) = &applied.changed_runner {
-        lines.push(tr!("settings-runner-changed", runner = runner.as_str()));
+        let runner = runner.clone();
+        lines.push(Saying::said(move || {
+            tr!("settings-runner-changed", runner = runner.as_str())
+        }));
     }
     if applied.running {
-        lines.push(tr!("settings-running", name = name));
+        let name = name.into();
+        lines.push(Saying::said(move || {
+            tr!("settings-running", name = name.whole())
+        }));
     }
     Report {
         lines,
@@ -580,7 +598,7 @@ pub(crate) fn report(name: &str, applied: Applied) -> Report {
     }
 }
 
-pub(crate) fn save(paths: &Paths, name: &str, edits: &Edits) -> Result<Report, String> {
+pub(crate) fn save(paths: &Paths, name: &str, edits: &Edits) -> Result<Report, Saying> {
     let pairs: Vec<(&str, &str)> = edits
         .pairs
         .iter()
@@ -588,15 +606,15 @@ pub(crate) fn save(paths: &Paths, name: &str, edits: &Edits) -> Result<Report, S
         .collect();
     let unset: Vec<&str> = edits.unset.iter().map(String::as_str).collect();
     match settings::apply(paths, ConfigFile::Environment(name), &pairs, &unset) {
-        Ok(applied) => Ok(report(name, applied)),
+        Ok(applied) => Ok(report(Saying::plain(name), applied)),
         Err(error) => Err(match error.downcast_ref::<CheckError>() {
-            Some(CheckError::RunnerKindMismatch { .. }) => kind_mismatch(),
+            Some(CheckError::RunnerKindMismatch { .. }) => Saying::said(kind_mismatch),
             None => PanelError::from_error(&error).text,
         }),
     }
 }
 
-pub(crate) fn save_global(paths: &Paths, edits: &Edits) -> Result<Report, String> {
+pub(crate) fn save_global(paths: &Paths, edits: &Edits) -> Result<Report, Saying> {
     let pairs: Vec<(&str, &str)> = edits
         .pairs
         .iter()
@@ -604,7 +622,7 @@ pub(crate) fn save_global(paths: &Paths, edits: &Edits) -> Result<Report, String
         .collect();
     let unset: Vec<&str> = edits.unset.iter().map(String::as_str).collect();
     settings::apply(paths, ConfigFile::Global, &pairs, &unset)
-        .map(|applied| report(&tr!("settings-global-name"), applied))
+        .map(|applied| report(Saying::said(|| tr!("settings-global-name")), applied))
         .map_err(|error| PanelError::from_error(&error).text)
 }
 
@@ -619,7 +637,7 @@ pub(crate) fn save_global_page(
     edits: &Edits,
     library_edits: impl Into<LibraryEdits>,
     appearance: Option<&ToSave>,
-) -> Result<Report, String> {
+) -> Result<Report, Saying> {
     let LibraryEdits {
         auto_import,
         desktop,
@@ -686,7 +704,7 @@ pub(crate) fn save_global_page(
             .into_iter()
             .any(|id| is_new(id))
         {
-            report.failed = Some(tr!("settings-theme-not-saved"));
+            report.failed = Some(Saying::said(|| tr!("settings-theme-not-saved")));
             return Ok(report);
         }
         if let Err(error) = library::set_appearance(paths, &appearance) {
@@ -764,7 +782,7 @@ fn save_themes(
     Ok(())
 }
 
-fn theme_error(error: Error) -> String {
+fn theme_error(error: Error) -> Saying {
     PanelError::from_error(&error.into()).text
 }
 
@@ -879,24 +897,38 @@ pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
 
 /// Runs an opener and says which one failed, since each platform has its
 /// own. Waited on, so the child is reaped rather than left a zombie.
-fn run_opener(mut opener: std::process::Command) -> Result<(), String> {
+fn run_opener(mut opener: std::process::Command) -> Result<(), Saying> {
     let program = opener.get_program().to_string_lossy().into_owned();
     let status = opener.status().map_err(|error| {
-        tr!(
-            "settings-open-failed",
-            program = program.as_str(),
-            error = error.to_string()
-        )
+        let program = program.clone();
+        Saying::top(&error).framed(move |error| {
+            tr!(
+                "settings-open-failed",
+                program = program.as_str(),
+                error = error
+            )
+        })
     })?;
     if status.success() {
-        Ok(())
-    } else {
-        Err(tr!(
-            "settings-open-status",
-            program = program.as_str(),
-            status = status.to_string()
-        ))
+        return Ok(());
     }
+    let code = status.code();
+    // The number and the signal's own name, like `9 (SIGKILL)`.
+    let status = status.to_string();
+    let signal = status.strip_prefix("signal: ").unwrap_or(&status);
+    let signal = signal.trim_end_matches(" (core dumped)").to_owned();
+    Err(Saying::said(move || match code {
+        Some(code) => tr!(
+            "settings-open-exited",
+            program = program.as_str(),
+            code = code
+        ),
+        None => tr!(
+            "settings-open-killed",
+            program = program.as_str(),
+            signal = signal.as_str()
+        ),
+    }))
 }
 
 pub(crate) fn scan_task(
@@ -941,12 +973,21 @@ mod tests {
     use std::process::Command;
 
     use super::run_opener;
+    use crate::language::redraw_tests::redrawn;
 
     #[test]
     fn a_failed_opener_is_named_by_the_program_that_ran() {
         assert_eq!(run_opener(Command::new("true")), Ok(()));
         let failed = run_opener(Command::new("false")).unwrap_err();
         assert!(failed.starts_with("false failed: "), "{failed}");
+        redrawn(&failed, "false failed: exit status: 1", &["false"]);
+        let mut killed = Command::new("sh");
+        killed.args(["-c", "kill -9 $$"]);
+        redrawn(
+            &run_opener(killed).unwrap_err(),
+            "sh failed: signal: 9 (SIGKILL)",
+            &["sh", "SIGKILL"],
+        );
         let missing = run_opener(Command::new("/nonexistent/open")).unwrap_err();
         assert!(
             missing.starts_with("Failed to run /nonexistent/open: "),

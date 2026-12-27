@@ -3,8 +3,6 @@
 use std::fs;
 use std::path::PathBuf;
 
-use anyhow::Context;
-
 use crate::config::GlobalConfig;
 use crate::download;
 use crate::heroic::{HeroicImport, HeroicRunnerKind};
@@ -12,6 +10,7 @@ use crate::import::{self, RunnerCopyInspection, RunnerProvenance};
 use crate::paths::Paths;
 use crate::runner::Runner;
 use crate::runners::Runners;
+use crate::text::{Message, Say, fail, text};
 
 /// Heroic's own runner tree, checked and ready to copy into wineo.
 #[derive(Debug, Clone)]
@@ -51,7 +50,7 @@ pub enum RunnerSuggestion {
     /// why Heroic's own copy can't be used, when it has one.
     Choose {
         proton: bool,
-        copy_blocked: Option<String>,
+        copy_blocked: Option<Message>,
     },
 }
 
@@ -62,23 +61,21 @@ pub fn inspect_copyable_runner(imported: &HeroicImport) -> anyhow::Result<Runner
         .runner
         .source
         .as_deref()
-        .context("Heroic did not provide a runner source")?;
+        .say(|| text!("core-heroic-runner-no-source"))?;
     let reviewed = import::inspect_runner_copy(source)?;
     let compatible = match imported.runner.kind {
         HeroicRunnerKind::Proton => reviewed.supports_proton,
         HeroicRunnerKind::Wine | HeroicRunnerKind::System => reviewed.supports_wine,
         HeroicRunnerKind::Unknown => false,
     };
-    anyhow::ensure!(
-        compatible,
-        "{} is not a compatible {} build",
-        source.display(),
-        if imported.runner.kind == HeroicRunnerKind::Proton {
+    if !compatible {
+        let kind = if imported.runner.kind == HeroicRunnerKind::Proton {
             "Proton"
         } else {
             "Wine"
-        }
-    );
+        };
+        fail!("core-heroic-runner-incompatible", path = source, kind);
+    }
     Ok(reviewed)
 }
 
@@ -139,7 +136,7 @@ pub fn suggest_runner(
 ) -> crate::Result<RunnerSuggestion> {
     let proton = imported.runner.kind == HeroicRunnerKind::Proton;
     let runners = Runners::new(paths, global)?;
-    let copy_offer = |copy_blocked: &mut Option<String>| {
+    let copy_offer = |copy_blocked: &mut Option<Message>| {
         let source = imported.runner.source.as_deref()?;
         match inspect_copyable_runner(imported) {
             Ok(inspection) => Some(RunnerCopy {
@@ -148,7 +145,7 @@ pub fn suggest_runner(
                 source: source.to_owned(),
             }),
             Err(error) => {
-                *copy_blocked = Some(format!("{error:#}"));
+                *copy_blocked = Some(Message::of(&error));
                 None
             }
         }

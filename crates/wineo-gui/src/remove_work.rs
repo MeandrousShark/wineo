@@ -1,5 +1,4 @@
 use std::collections::HashSet;
-use std::fmt;
 use std::fs;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -8,35 +7,35 @@ use iced::Task;
 use iced::futures::channel::mpsc::unbounded;
 use wineo_core::cancel::Token;
 use wineo_core::paths::Paths;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{self, Entry, RemoveEvent};
 
 use crate::Message;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::task;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum RemoveError {
     Canceled,
-    Failed(String),
+    Failed(CoreMessage),
+    /// It failed once its trash entry was there to recover.
+    Unfinished(CoreMessage),
 }
 
-impl From<String> for RemoveError {
-    fn from(error: String) -> Self {
-        Self::Failed(error)
-    }
-}
-
+#[cfg(test)]
 impl From<&str> for RemoveError {
     fn from(error: &str) -> Self {
-        Self::Failed(error.to_owned())
+        Self::Failed(wineo_core::text::Text::plain(error).into())
     }
 }
 
-impl fmt::Display for RemoveError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+impl RemoveError {
+    /// What the dialog for removing `name` shows.
+    pub(crate) fn shown(&self, name: &str) -> String {
         match self {
-            Self::Canceled => formatter.write_str("removing environment canceled"),
-            Self::Failed(error) => formatter.write_str(error),
+            Self::Canceled => String::new(),
+            Self::Failed(error) => pending_error(name, false, error),
+            Self::Unfinished(error) => pending_error(name, true, error),
         }
     }
 }
@@ -105,36 +104,42 @@ async fn remove_worker(
                         return Err(RemoveError::Canceled);
                     }
 
-                    let message = error.to_string();
+                    let message = CoreMessage::top(&error);
                     let pending_created = trash::pending_entries(&paths).is_ok_and(|entries| {
                         has_new_pending_entry(&name, previous_ids.as_ref(), &entries)
                     });
-                    Err(RemoveError::Failed(pending_error(
-                        &name,
-                        pending_created,
-                        message,
-                    )))
+                    Err(if pending_created {
+                        RemoveError::Unfinished(message)
+                    } else {
+                        RemoveError::Failed(message)
+                    })
                 }
             }
         },
-        |error| RemoveError::Failed(error.to_string()),
+        |error| RemoveError::Failed(task::unfinished(error)),
     )
     .await
 }
 
-async fn restore_worker(paths: Paths, id: String) -> Result<Vec<String>, String> {
-    task::join_string(move || crate::trash_work::restore_entry(&paths, &id)).await
+pub(crate) async fn restore_worker(
+    paths: Paths,
+    id: String,
+) -> Result<Vec<CoreMessage>, CoreMessage> {
+    task::join(
+        move || crate::trash_work::restore_entry(&paths, &id),
+        task::unfinished,
+    )
+    .await
 }
 
-fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
+fn measure_size(root: &Path, token: &Token) -> Result<u64, Saying> {
     if token.is_canceled() {
-        return Err("measurement canceled".to_owned());
+        return Err(Saying::said(|| tr!("remove-measuring-canceled")));
     }
 
-    let resolved_root = fs::canonicalize(root)
-        .map_err(|error| format!("failed to read {}: {error}", root.display()))?;
-    let root_metadata = fs::symlink_metadata(&resolved_root)
-        .map_err(|error| format!("failed to read {}: {error}", resolved_root.display()))?;
+    let resolved_root = fs::canonicalize(root).map_err(|error| unreadable(root, error))?;
+    let root_metadata =
+        fs::symlink_metadata(&resolved_root).map_err(|error| unreadable(&resolved_root, error))?;
 
     let root_device = root_metadata.dev();
     let mut size = 0_u64;
@@ -148,20 +153,18 @@ fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
 
     while let Some(path) = pending.pop() {
         if token.is_canceled() {
-            return Err("measurement canceled".to_owned());
+            return Err(Saying::said(|| tr!("remove-measuring-canceled")));
         }
 
-        let entries = fs::read_dir(&path)
-            .map_err(|error| format!("failed to read {}: {error}", path.display()))?;
+        let entries = fs::read_dir(&path).map_err(|error| unreadable(&path, error))?;
         for entry in entries {
             if token.is_canceled() {
-                return Err("measurement canceled".to_owned());
+                return Err(Saying::said(|| tr!("remove-measuring-canceled")));
             }
-            let entry =
-                entry.map_err(|error| format!("failed to read {}: {error}", path.display()))?;
+            let entry = entry.map_err(|error| unreadable(&path, error))?;
             let entry_path = entry.path();
             let metadata = fs::symlink_metadata(&entry_path)
-                .map_err(|error| format!("failed to read {}: {error}", entry_path.display()))?;
+                .map_err(|error| unreadable(&entry_path, error))?;
             if metadata.file_type().is_symlink() || metadata.dev() != root_device {
                 continue;
             }
@@ -176,6 +179,13 @@ fn measure_size(root: &Path, token: &Token) -> Result<u64, String> {
     Ok(size)
 }
 
+/// The system's words stay as they are.
+fn unreadable(path: &Path, error: std::io::Error) -> Saying {
+    let path = path.display().to_string();
+    Saying::top(&error)
+        .framed(move |error| tr!("remove-unreadable", path = path.as_str(), error = error))
+}
+
 fn has_new_pending_entry(
     name: &str,
     previous_ids: Option<&HashSet<String>>,
@@ -188,19 +198,24 @@ fn has_new_pending_entry(
     })
 }
 
-fn pending_error(name: &str, pending_created: bool, error: String) -> String {
+fn pending_error(name: &str, pending_created: bool, error: &CoreMessage) -> String {
+    let error = language::message(error);
     if pending_created {
-        tr!("remove-unfinished", name = name, error = error)
+        error.within(|error| tr!("remove-unfinished", name = name, error = error))
     } else {
-        error
+        error.whole()
     }
 }
 
+#[cfg(test)]
+mod english_text;
 #[cfg(test)]
 mod tests {
     use std::ffi::OsString;
     use std::os::unix::fs::symlink;
     use std::sync::mpsc;
+
+    use wineo_core::text::Text;
 
     use super::*;
 
@@ -282,11 +297,16 @@ mod tests {
             id: "older-id".to_owned(),
             name: "game".to_owned(),
             finished: false,
+            pruning: false,
         }];
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
         assert_eq!(
-            pending_error("game", pending_created, "unrelated failure".to_owned()),
+            pending_error(
+                "game",
+                pending_created,
+                &Text::plain("unrelated failure").into()
+            ),
             "unrelated failure"
         );
     }
@@ -298,11 +318,12 @@ mod tests {
             id: "new-id".to_owned(),
             name: "game".to_owned(),
             finished: false,
+            pruning: false,
         }];
 
         let pending_created = has_new_pending_entry("game", Some(&previous_ids), &pending);
         assert_eq!(
-            pending_error("game", pending_created, "interrupted".to_owned()),
+            pending_error("game", pending_created, &Text::plain("interrupted").into()),
             "Removing game didn't finish. Recover it from Trash.\ninterrupted"
         );
     }
@@ -310,7 +331,7 @@ mod tests {
     #[test]
     fn pending_error_wraps_core_text_in_pirate_english() {
         let wrapped = wineo_l10n::with_language("en-x-pirate", || {
-            pending_error("game", true, "interrupted".to_owned())
+            pending_error("game", true, &Text::plain("interrupted").into())
         });
         assert_eq!(
             wrapped,
@@ -324,10 +345,11 @@ mod tests {
             id: "another-attempt-id".into(),
             name: "game".into(),
             finished: false,
+            pruning: false,
         }];
         let pending_created = has_new_pending_entry("game", None, &pending);
         assert_eq!(
-            pending_error("game", pending_created, "lock failure".into()),
+            pending_error("game", pending_created, &Text::plain("lock failure").into()),
             "lock failure"
         );
     }
@@ -406,7 +428,8 @@ mod tests {
         write_config(&paths, "game", replacement);
         let error = runtime()
             .block_on(restore_worker(paths.clone(), entry.id.clone()))
-            .unwrap_err();
+            .unwrap_err()
+            .to_string();
         assert!(error.contains("already exists"), "{error}");
         assert_eq!(
             fs::read_to_string(paths.environment_config("game")).unwrap(),
@@ -453,6 +476,7 @@ mod tests {
         let notes = runtime()
             .block_on(restore_worker(paths.clone(), entry.id))
             .unwrap();
+        let notes: Vec<String> = notes.iter().map(ToString::to_string).collect();
         let state = crate::wineo_dirs::home_state_dir(std::path::Path::new("~"));
         assert_eq!(notes.len(), 1, "{notes:?}");
         assert!(

@@ -33,56 +33,56 @@ pub fn stderr_enabled() -> bool {
 }
 
 /// A bold section title styled for stdout.
-pub fn title(text: impl fmt::Display) -> String {
+pub fn title(text: impl fmt::Display + AsRef<str>) -> String {
     title_with_color(text, stdout_enabled())
 }
 
 /// A yellow warning styled for stdout.
-pub fn warning(text: impl fmt::Display) -> String {
+pub fn warning(text: impl fmt::Display + AsRef<str>) -> String {
     warning_with_color(text, stdout_enabled())
 }
 
 /// A yellow warning styled for stderr.
-pub fn warning_stderr(text: impl fmt::Display) -> String {
+pub fn warning_stderr(text: impl fmt::Display + AsRef<str>) -> String {
     warning_with_color(text, stderr_enabled())
 }
 
 /// A red error styled for stdout.
-pub fn error(text: impl fmt::Display) -> String {
+pub fn error(text: impl fmt::Display + AsRef<str>) -> String {
     error_with_color(text, stdout_enabled())
 }
 
 /// A red error styled for stderr.
-pub fn error_stderr(text: impl fmt::Display) -> String {
+pub fn error_stderr(text: impl fmt::Display + AsRef<str>) -> String {
     error_with_color(text, stderr_enabled())
 }
 
 /// Dimmed secondary detail styled for stderr.
-pub fn dim_stderr(text: impl fmt::Display) -> String {
+pub fn dim_stderr(text: impl fmt::Display + AsRef<str>) -> String {
     dim_with_color(text, stderr_enabled())
 }
 
 /// A title styled according to an explicit color setting.
-pub fn title_with_color(text: impl fmt::Display, enabled: bool) -> String {
+pub fn title_with_color(text: impl fmt::Display + AsRef<str>, enabled: bool) -> String {
     paint(TITLE, text, enabled)
 }
 
 /// A warning styled according to an explicit color setting.
-pub fn warning_with_color(text: impl fmt::Display, enabled: bool) -> String {
+pub fn warning_with_color(text: impl fmt::Display + AsRef<str>, enabled: bool) -> String {
     paint(WARNING, text, enabled)
 }
 
 /// An error styled according to an explicit color setting.
-pub fn error_with_color(text: impl fmt::Display, enabled: bool) -> String {
+pub fn error_with_color(text: impl fmt::Display + AsRef<str>, enabled: bool) -> String {
     paint(ERROR, text, enabled)
 }
 
 /// Dimmed detail styled according to an explicit color setting.
-pub fn dim_with_color(text: impl fmt::Display, enabled: bool) -> String {
+pub fn dim_with_color(text: impl fmt::Display + AsRef<str>, enabled: bool) -> String {
     paint(DIM, text, enabled)
 }
 
-fn paint(style: Style, text: impl fmt::Display, enabled: bool) -> String {
+fn paint(style: Style, text: impl fmt::Display + AsRef<str>, enabled: bool) -> String {
     if enabled {
         format!("{}{text}{}", style.render(), style.render_reset())
     } else {

@@ -7,8 +7,21 @@ use wineo_core::paths::Paths;
 use wineo_core::settings::{self, ConfigFile};
 
 use crate::commands::{components, desktop};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
+
+/// What follows `set --help`, as man pages get it.
+pub(crate) const AFTER_HELP: &str = "Emulator settings use the emulator's own names:
+  wineo set NAME emulation.options.Dolphin.Core.DSPHLE=False
+  wineo set NAME emulation.options.video_smooth=true";
+
+/// `AFTER_HELP` in the active language.
+pub(crate) fn after_help() -> String {
+    let heading = tr!("set-help-emulator");
+    let dolphin = tr!("set-help-emulator-dolphin");
+    let retroarch = tr!("set-help-emulator-retroarch");
+    format!("{heading}\n  {dolphin}\n  {retroarch}")
+}
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -96,7 +109,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         ConfigFile::Global => "",
     };
     for warning in &applied.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     for change in &applied.components {
         eprintln!("{}", components::describe(change, name));

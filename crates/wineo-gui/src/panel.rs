@@ -11,6 +11,7 @@ use wineo_core::error::Error;
 use wineo_core::gog::update::galaxy::present::Wording;
 use wineo_core::hooks::Phase;
 use wineo_core::launch::LaunchEvent;
+use wineo_core::library::PadAction;
 use wineo_core::operation::Operation as CoreOperation;
 use wineo_core::runtime::State;
 use wineo_core::steam_install;
@@ -18,7 +19,7 @@ use wineo_core::winetricks::WinetricksEvent;
 
 use crate::artwork;
 use crate::focus_button;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::logview::{self, LogView};
 use crate::prefix_facts::{Facts, Live};
@@ -29,6 +30,12 @@ use crate::{App, Message, Operation, OperationKind, worker};
 
 const PANEL_WIDTH: f32 = 420.0;
 const PANEL_ACTION_WIDTH: f32 = 82.0;
+/// The header's space on either side, and between its title and the star,
+/// which the star's controller badge may use.
+pub(crate) const HEADER_MARGIN: f32 = 16.0;
+pub(crate) const STAR_GAP: f32 = 12.0;
+/// Between the close button and the panel's edges.
+pub(crate) const CLOSE_MARGIN: f32 = 12.0;
 const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
@@ -63,7 +70,7 @@ pub(crate) async fn force_stop_due(at: Instant) -> Message {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct PanelError {
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     pub(crate) cleanup: bool,
     pub(crate) output: Option<String>,
 }
@@ -72,7 +79,7 @@ impl PanelError {
     pub(crate) fn from_error(error: &anyhow::Error) -> Self {
         match error.downcast_ref::<Error>() {
             Some(Error::LostRun(_)) => Self {
-                text: format!("{error:#}"),
+                text: Saying::of(error),
                 cleanup: true,
                 output: None,
             },
@@ -81,19 +88,31 @@ impl PanelError {
                 holder_label,
                 ..
             }) => Self {
-                text: holder.map_or_else(
-                    || tr!("panel-busy-holder", holder = *holder_label),
-                    |holder| match holder {
+                text: match *holder {
+                    None => Saying::from(holder_label.clone())
+                        .framed(|holder| tr!("panel-busy-holder", holder = holder)),
+                    Some(holder) => Saying::said(move || match holder {
                         CoreOperation::Hook(Phase::Before) => tr!("panel-busy-before-hook"),
                         CoreOperation::Hook(Phase::After) => tr!("panel-busy-after-hook"),
-                        _ => tr!("panel-busy-with", operation = holder.as_str()),
-                    },
-                ),
+                        CoreOperation::Create => tr!("panel-busy-with-create"),
+                        CoreOperation::Remove => tr!("panel-busy-with-remove"),
+                        CoreOperation::Winetricks => tr!("panel-busy-with-winetricks"),
+                        CoreOperation::Configure => tr!("panel-busy-with-configure"),
+                        CoreOperation::Launch => tr!("panel-busy-with-launch"),
+                        CoreOperation::Install => tr!("panel-busy-with-install"),
+                        CoreOperation::Cleanup => tr!("panel-busy-with-cleanup"),
+                        CoreOperation::Snapshot => tr!("panel-busy-with-snapshot"),
+                        CoreOperation::Copy => tr!("panel-busy-with-copy"),
+                        CoreOperation::Trash => tr!("panel-busy-with-trash"),
+                        CoreOperation::Migrate => tr!("panel-busy-with-migrate"),
+                        CoreOperation::Update => tr!("panel-busy-with-update"),
+                    }),
+                },
                 cleanup: false,
                 output: None,
             },
             _ => Self {
-                text: format!("{error:#}"),
+                text: Saying::of(error),
                 cleanup: false,
                 output: None,
             },
@@ -188,33 +207,40 @@ impl LogBuffer {
     }
 }
 
-/// The panel's status line for a launch's progress. Made on the launch's
-/// own thread, in the language showing then.
-pub(crate) fn event_status(event: &LaunchEvent) -> Option<String> {
+/// The panel's status line for a launch's progress.
+pub(crate) fn event_status(event: &LaunchEvent) -> Option<Saying> {
     match event {
         LaunchEvent::Winetricks(event) => winetricks_status(event),
-        LaunchEvent::BuildingPrefix { .. } => Some(tr!("status-building-prefix")),
-        LaunchEvent::AskingEpic => Some(tr!("status-asking-epic")),
-        LaunchEvent::Starting | LaunchEvent::Started => Some(tr!("status-starting")),
-        LaunchEvent::AfterHook(_) => Some(tr!("status-after-hook")),
+        LaunchEvent::BuildingPrefix { .. } => Some(Saying::said(|| tr!("status-building-prefix"))),
+        LaunchEvent::AskingEpic => Some(Saying::said(|| tr!("status-asking-epic"))),
+        LaunchEvent::Starting | LaunchEvent::Started => {
+            Some(Saying::said(|| tr!("status-starting")))
+        }
+        LaunchEvent::AfterHook(_) => Some(Saying::said(|| tr!("status-after-hook"))),
         _ => None,
     }
 }
 
 /// `verb` is winetricks' own name for what it installs, never translated.
-pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<String> {
+pub(crate) fn winetricks_status(event: &WinetricksEvent) -> Option<Saying> {
     match event {
-        WinetricksEvent::Progress(step) => Some(match step.total {
-            1 => tr!("status-installing-verb", verb = step.verb.as_str()),
-            total => tr!(
-                "status-installing-step",
-                verb = step.verb.as_str(),
-                position = step.position,
-                total = total
-            ),
-        }),
+        WinetricksEvent::Progress(step) => {
+            let step = step.clone();
+            Some(Saying::said(move || match step.total {
+                1 => tr!("status-installing-verb", verb = step.verb.as_str()),
+                total => tr!(
+                    "status-installing-step",
+                    verb = step.verb.as_str(),
+                    position = step.position,
+                    total = total
+                ),
+            }))
+        }
         WinetricksEvent::Installing(verbs) => {
-            Some(tr!("status-installing-verb", verb = verbs.join(", ")))
+            let verbs = verbs.clone();
+            Some(Saying::said(move || {
+                tr!("status-installing-verb", verb = language::list(&verbs))
+            }))
         }
         _ => None,
     }
@@ -322,6 +348,11 @@ impl App {
             _ => self.chosen_target(card),
         }
     }
+    /// Whether other work keeps `card` from starting, as the panel draws it:
+    /// from the stored facts, which a launch reads again live.
+    pub(crate) fn drawn_operation_busy(&self, card: &Card) -> bool {
+        self.operation.is_some() || self.tool_blocks_launch_with(&self.facts, &card.name)
+    }
     /// The panel's log shows: open, and in a panel that isn't hidden by a
     /// coverflow card.
     pub(crate) fn panel_log_visible(&self) -> bool {
@@ -382,11 +413,11 @@ impl App {
             .iter()
             .any(|card| card.name == name && (card.hidden || card.refused.is_some()))
         {
-            return self.tray_blocked(name, crate::tray::play_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::play_blocked));
         }
         match self.startable(&name) {
             Some(target) => self.begin_start(name, target),
-            None => self.tray_blocked(name, crate::tray::play_blocked()),
+            None => self.tray_blocked(name, Saying::said(crate::tray::play_blocked)),
         }
     }
     /// The target a start of `name` would use, when Play would start it
@@ -417,7 +448,7 @@ impl App {
             kind: OperationKind::Start,
             token: Some(token.clone()),
             cancelled: false,
-            status: tr!("status-starting"),
+            status: Saying::said(|| tr!("status-starting")),
             install_done: Some(install_done.clone()),
             installing: false,
             after_hook: false,
@@ -535,7 +566,7 @@ impl App {
             let name = card.name.clone();
             if let Some(operation) = &mut self.operation {
                 operation.cancelled = true;
-                operation.status = tr!("status-force-stopping");
+                operation.status = Saying::said(|| tr!("status-force-stopping"));
             }
             self.force_stop_at = None;
             return worker::stop(self.paths.clone(), name, true);
@@ -597,7 +628,7 @@ impl App {
                     && !self.tool_prefix_busy(&card.name)
             });
         if !plain {
-            return self.tray_blocked(name, crate::tray::stop_blocked());
+            return self.tray_blocked(name, Saying::said(crate::tray::stop_blocked));
         }
         self.tray.stopping = Some(name.clone());
         self.begin_stop(name)
@@ -608,7 +639,7 @@ impl App {
             kind: OperationKind::Stop,
             token: None,
             cancelled: false,
-            status: tr!("status-stopping"),
+            status: Saying::said(|| tr!("status-stopping")),
             install_done: None,
             installing: false,
             after_hook: false,
@@ -665,7 +696,7 @@ impl App {
                 kind: OperationKind::Stop,
                 token: None,
                 cancelled: false,
-                status: tr!("status-stopping"),
+                status: Saying::said(|| tr!("status-stopping")),
                 install_done: None,
                 installing: false,
                 after_hook: false,
@@ -849,6 +880,21 @@ impl App {
             .filter_map(|(art, kind)| art.map(|art| ((art.clone(), kind), dimmed)))
             .collect()
     }
+    /// One of the panel's buttons that a controller can press, with its
+    /// badge once the panel has stopped sliding.
+    fn with_badge<'a>(
+        &self,
+        button: Element<'a, Message>,
+        action: PadAction,
+    ) -> Element<'a, Message> {
+        let hint = self
+            .panel_motion
+            .interactive()
+            .then(|| self.panel_hint(action))
+            .flatten();
+        crate::pad::badge::badge(button, action, hint, self.palette)
+    }
+
     pub(crate) fn panel<'a>(&'a self, card: &'a Card) -> Element<'a, Message> {
         let palette = self.palette;
         let hero_height = 220;
@@ -931,12 +977,12 @@ impl App {
             );
         }
         banner_layers = banner_layers.push(
-            container(close)
+            container(self.with_badge(close.into(), PadAction::Back))
                 .width(Fill)
                 .height(hero_height)
                 .align_right(Fill)
                 .align_top(Fill)
-                .padding(12),
+                .padding(CLOSE_MARGIN),
         );
         let mut body = column![banner_layers].spacing(0).width(Fill);
         let mut heading = column![ui::page_title(&card.display_title, palette)].spacing(4);
@@ -945,13 +991,16 @@ impl App {
         }
         let heading = crate::ends::ends(
             heading.width(Fill),
-            self.favorite_star(card),
-            8.0,
+            self.with_badge(self.favorite_star(card), PadAction::Favorite),
+            STAR_GAP,
             crate::ends::MIN_LEFT,
         );
-        body = body.push(container(heading).width(Fill).padding([12, 16]));
-        let operation_busy =
-            self.operation.is_some() || self.tool_blocks_launch_with(&self.facts, &card.name);
+        body = body.push(
+            container(heading)
+                .width(Fill)
+                .padding([12.0, HEADER_MARGIN]),
+        );
+        let operation_busy = self.drawn_operation_busy(card);
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
         if card.error.is_none() {
@@ -990,7 +1039,7 @@ impl App {
                     PANEL_PLAY_ID,
                 )
             };
-            actions = actions.push(play);
+            actions = actions.push(self.with_badge(play, PadAction::Confirm));
             if card.targets.len() > 1 {
                 target_picker = Some(
                     row![
@@ -1113,7 +1162,11 @@ impl App {
                     palette,
                 ));
                 if let Some(reason) = &status.reason {
-                    inner = inner.push(text(reason).size(13).color(palette.muted));
+                    inner = inner.push(
+                        text(language::message(reason).whole())
+                            .size(13)
+                            .color(palette.muted),
+                    );
                 }
             }
             if crate::version_picker::has_version(card) {
@@ -1136,13 +1189,17 @@ impl App {
                 ));
                 if let Some(reason) = &status.reason {
                     inner = inner.push(
-                        text(reason.note_for(Wording::App))
+                        text(language::message(&reason.note_for(Wording::App)).whole())
                             .size(13)
                             .color(palette.muted),
                     );
                 } else if let Some(note) = status.pin_note_for(Wording::App) {
                     // Nothing newer, but the pin stays visible.
-                    inner = inner.push(text(note).size(13).color(palette.muted));
+                    inner = inner.push(
+                        text(language::message(&note).whole())
+                            .size(13)
+                            .color(palette.muted),
+                    );
                 }
             }
             inner = inner.push(detail_row(
@@ -1166,7 +1223,7 @@ impl App {
             if !card.tags.is_empty() {
                 inner = inner.push(detail_row(
                     &tr!("panel-tags"),
-                    &card.tags.join(", "),
+                    &language::list(&card.tags),
                     palette,
                 ));
             }
@@ -1458,7 +1515,7 @@ fn detail_row(label: &str, value: &str, palette: Palette) -> Element<'static, Me
     .into()
 }
 
-pub(crate) fn error_box<'a>(error: &'a str, palette: Palette) -> Element<'a, Message> {
+pub(crate) fn error_box<'a>(error: &'a Saying, palette: Palette) -> Element<'a, Message> {
     container(text(error).size(14).color(palette.danger))
         .width(Fill)
         .padding(8)
@@ -1681,22 +1738,23 @@ mod tests {
         let lost = anyhow::Error::new(Error::LostRun("game".into()));
         assert!(PanelError::from_error(&lost).cleanup);
         let busy = anyhow::Error::new(Error::Busy {
-            subject: "game".into(),
+            subject: wineo_core::error::Subject::Environment("game".into()),
             holder: Some(Operation::Create),
-            holder_label: "create",
+            holder_label: wineo_core::text::Text::plain("create"),
         });
         let mapped = PanelError::from_error(&busy);
         assert_eq!(mapped.text, "Environment is busy with create");
         assert!(!mapped.cleanup);
-        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&busy));
-        assert_eq!(pirate.text, "The environment be busy with create");
+        let pirate = wineo_l10n::with_language("en-x-pirate", || mapped.text.whole());
+        assert_eq!(pirate, "The environment be busy with create");
         let hook = anyhow::Error::new(Error::Busy {
-            subject: "game".into(),
+            subject: wineo_core::error::Subject::Environment("game".into()),
             holder: Some(Operation::Hook(Phase::After)),
-            holder_label: "running its after hook",
+            holder_label: wineo_core::text::Text::plain("running its after hook"),
         });
-        let pirate = wineo_l10n::with_language("en-x-pirate", || PanelError::from_error(&hook));
-        assert_eq!(pirate.text, "The environment be busy firin' its after hook");
+        let mapped = PanelError::from_error(&hook);
+        let pirate = wineo_l10n::with_language("en-x-pirate", || mapped.text.whole());
+        assert_eq!(pirate, "The environment be busy firin' its after hook");
     }
 
     #[test]
@@ -1714,7 +1772,7 @@ mod tests {
             assert!(stop_enabled(&busy, false));
             assert!(!stop_enabled(&busy, true));
             let error = anyhow::Error::new(Error::Busy {
-                subject: "game".into(),
+                subject: wineo_core::error::Subject::Environment("game".into()),
                 holder: Some(Operation::Hook(phase)),
                 holder_label: Operation::Hook(phase).describe(),
             })

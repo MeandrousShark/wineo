@@ -841,6 +841,7 @@ fn emulation_fields_set_and_keep_formatting() {
             emulator: "eden".to_owned(),
             system: Some("wii".to_owned()),
             rom: "/roms/b.rvz".to_owned(),
+            ..Default::default()
         }
     );
 }
@@ -983,4 +984,139 @@ fn global_retroarch_quit_with_game_sets_and_unsets_without_losing_comments() {
         ),
         Err(EditError::UnknownKey(_))
     ));
+}
+
+// -- the words for what was given --
+
+#[test]
+fn a_value_of_the_wrong_type_is_named_by_its_type() {
+    for (value, found) in [
+        ("'a'", "string"),
+        ("5", "integer"),
+        ("1.5", "float"),
+        ("true", "boolean"),
+        ("1979-05-27", "datetime"),
+        ("[]", "array"),
+        ("{ a = 1 }", "inline table"),
+    ] {
+        // As toml_edit names it, which is what these sentences always said.
+        assert_eq!(value.parse::<Value>().unwrap().type_name(), found);
+        let refused = |raw: &str| {
+            let err = set(&mut parse(""), Scope::Environment, "tags", raw).unwrap_err();
+            err.to_string()
+        };
+        if found != "array" {
+            let whole = refused(value);
+            let said = format!("expected an array of strings, got a {found}");
+            assert!(whole.ends_with(&said), "{whole}");
+        }
+        if found != "string" {
+            let item = refused(&format!("[{value}]"));
+            let said = format!("array items must be strings, got a {found}");
+            assert!(item.ends_with(&said), "{item}");
+        }
+    }
+}
+
+#[test]
+fn an_unknown_gamescope_choice_is_named_by_its_field() {
+    for field in ["filter", "scaler", "window"] {
+        let key = format!("gamescope.{field}");
+        let err = set(&mut parse(""), Scope::Environment, &key, "nope").unwrap_err();
+        let said = format!("unknown {field} `nope`");
+        assert!(err.to_string().ends_with(&said), "{err}");
+    }
+}
+
+#[test]
+fn a_games_emulator_settings_set_and_unset_keeping_the_file() {
+    let original = "kind = \"native\"\n\n[emulation]\nemulator = 'dolphin'\nrom = '/r.rvz'\nvsync = true # tears\n\n# mine\n[emulation.options]\n\"Graphics.Settings.Z\" = 'last'  # z\n\"Dolphin.Core.A\" = \"1\"\n\n[targets.a]\nexe = \"/bin/true\"\n";
+    let mut doc = parse(original);
+    let mut edit = |key: &str, raw: &str| set(&mut doc, Scope::Environment, key, raw).unwrap();
+    // The same values are a no-op that keeps their quotes.
+    edit("emulation.vsync", "true");
+    edit("emulation.options.Graphics.Settings.Z", "last");
+    edit("emulation.options.Dolphin.Core.A", "1");
+    assert_eq!(doc.to_string(), original);
+
+    let mut edit = |key: &str, raw: &str| set(&mut doc, Scope::Environment, key, raw).unwrap();
+    edit("emulation.vsync", "false");
+    edit("emulation.resolution", "4");
+    edit("emulation.renderer", "vulkan");
+    edit("emulation.aspect_ratio", "16:9");
+    edit("emulation.options.Dolphin.Core.A", "2");
+    edit("emulation.options.Graphics.Settings.B", "a = b");
+    assert_eq!(
+        doc.to_string(),
+        "kind = \"native\"\n\n[emulation]\nemulator = 'dolphin'\nrom = '/r.rvz'\nvsync = false # tears\nresolution = 4\nrenderer = \"vulkan\"\naspect_ratio = \"16:9\"\n\n# mine\n[emulation.options]\n\"Graphics.Settings.Z\" = 'last'  # z\n\"Dolphin.Core.A\" = \"2\"\n\"Graphics.Settings.B\" = \"a = b\"\n\n[targets.a]\nexe = \"/bin/true\"\n"
+    );
+
+    let mut gone = |key: &str| unset(&mut doc, Scope::Environment, key).unwrap();
+    for key in ["resolution", "renderer", "aspect_ratio", "vsync"] {
+        let key = format!("emulation.{key}");
+        assert!(gone(&key), "{key}");
+        assert!(!gone(&key), "{key}");
+    }
+    assert!(gone("emulation.options.Graphics.Settings.B"));
+    assert!(gone("emulation.options.Dolphin.Core.A"));
+    assert!(!gone("emulation.options.Dolphin.Core.A"));
+    // The last one takes the empty table with it.
+    assert!(gone("emulation.options.Graphics.Settings.Z"));
+    assert!(!gone("emulation.options"));
+    assert_eq!(
+        doc.to_string(),
+        "kind = \"native\"\n\n[emulation]\nemulator = 'dolphin'\nrom = '/r.rvz'\n\n[targets.a]\nexe = \"/bin/true\"\n"
+    );
+    let mut doc = parse(original);
+    assert!(unset(&mut doc, Scope::Environment, "emulation.options").unwrap());
+    assert!(!doc.to_string().contains("options"), "{doc}");
+    assert!(doc.to_string().contains("[emulation]"), "{doc}");
+}
+
+#[test]
+fn a_games_emulator_settings_take_only_their_own_type() {
+    let original = "kind = \"native\"\n[emulation]\nemulator = 'dolphin'\nrom = '/r.rvz'\n";
+    let mut doc = parse(original);
+    for (key, raw, expected) in [
+        (
+            "emulation.resolution",
+            "4x",
+            "invalid value for `emulation.resolution`: expected a non-negative integer, got `4x`",
+        ),
+        (
+            "emulation.resolution",
+            "4\n",
+            "invalid value for `emulation.resolution`: expected a non-negative integer, got `4\\n`",
+        ),
+        (
+            "emulation.vsync",
+            "on",
+            "invalid value for `emulation.vsync`: expected `true` or `false`, got `on`",
+        ),
+        (
+            "emulation.vsync",
+            "on\n",
+            "invalid value for `emulation.vsync`: expected `true` or `false`, got `on\\n`",
+        ),
+        (
+            "emulation.options.video_x",
+            "a\0",
+            "invalid value for `emulation.options.video_x`: value contains a NUL byte",
+        ),
+    ] {
+        let err = set(&mut doc, Scope::Environment, key, raw).unwrap_err();
+        assert_eq!(err.to_string(), expected);
+    }
+    assert!(matches!(
+        set(&mut doc, Scope::Environment, "emulation.options", "{}"),
+        Err(EditError::UnknownKey(_))
+    ));
+    assert_eq!(doc.to_string(), original);
+    let set = [("emulation.options.a\nb", "1"), ("emulation.rom", "/r")];
+    assert_eq!(
+        check_new_emulation(&DocumentMut::new(), &set)
+            .unwrap_err()
+            .to_string(),
+        "emulation.options.a\\nb needs emulation.emulator in the same set."
+    );
 }

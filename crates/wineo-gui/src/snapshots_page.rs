@@ -15,7 +15,7 @@ use wineo_core::snapshot::{
     self, CreateInspection, RestoreInspection, SnapshotEvent, SnapshotInfo,
 };
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::logview::{self, LogView};
 use crate::task;
 use crate::theme::Palette;
@@ -54,12 +54,12 @@ pub(crate) enum Event {
     Confirm,
     Dismiss,
     Cancel,
-    EnvironmentsLoaded(u64, Result<Vec<Choice>, String>),
-    Loaded(u64, Result<Loaded, String>),
-    Progress(u64, String),
+    EnvironmentsLoaded(u64, Result<Vec<Choice>, Saying>),
+    Loaded(u64, Result<Loaded, Saying>),
+    Progress(u64, Saying),
     Finishing(u64),
-    Reviewed(u64, Result<Review, String>),
-    Finished(u64, Result<Outcome, String>),
+    Reviewed(u64, Result<Review, Saying>),
+    Finished(u64, Result<Outcome, Saying>),
 }
 
 impl Event {
@@ -90,7 +90,7 @@ impl Event {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Choice {
     name: String,
-    problem: Option<String>,
+    problem: Option<Saying>,
 }
 
 impl std::fmt::Display for Choice {
@@ -105,7 +105,7 @@ impl std::fmt::Display for Choice {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Loaded {
-    snapshots: Result<Vec<SnapshotInfo>, String>,
+    snapshots: Result<Vec<SnapshotInfo>, Saying>,
     recovery: Recovery,
 }
 
@@ -113,7 +113,7 @@ pub(crate) struct Loaded {
 enum Recovery {
     None,
     Ready,
-    Invalid(String),
+    Invalid(Saying),
 }
 
 #[derive(Debug, Clone)]
@@ -146,7 +146,7 @@ pub(crate) enum Action {
 pub(crate) struct Page {
     paths: Paths,
     choices: Vec<Choice>,
-    choices_error: Option<String>,
+    choices_error: Option<Saying>,
     selected: Option<String>,
     loaded: Option<Loaded>,
     label: String,
@@ -154,9 +154,11 @@ pub(crate) struct Page {
     review_report: String,
     review_log: LogView,
     show_config: bool,
-    status: Option<String>,
-    error: Option<String>,
-    result: Option<String>,
+    status: Option<Saying>,
+    error: Option<Saying>,
+    result: Option<Saying>,
+    /// What `result_log` holds, in the language it was drawn in.
+    result_report: String,
     result_log: LogView,
     /// The result is a restore's, which offers a checkup.
     restored: bool,
@@ -198,6 +200,7 @@ impl Page {
             label: String::new(),
             review: None,
             review_report: String::new(),
+            result_report: String::new(),
             review_log: LogView::default(),
             show_config: false,
             status: None,
@@ -234,7 +237,7 @@ impl Page {
             && let Some(token) = &self.token
         {
             token.cancel();
-            self.status = Some(tr!("snapshots-canceling"));
+            self.status = Some(Saying::said(|| tr!("snapshots-canceling")));
         }
     }
 
@@ -386,7 +389,7 @@ impl Page {
             }
             Event::Finishing(generation) if generation == self.generation && self.working => {
                 self.finishing = true;
-                self.status = Some(tr!("snapshots-finishing"));
+                self.status = Some(Saying::said(|| tr!("snapshots-finishing")));
                 Task::none()
             }
             Event::Reviewed(generation, result)
@@ -409,7 +412,9 @@ impl Page {
                 self.clear_review();
                 match result {
                     Ok(outcome) => {
-                        let result = match &outcome {
+                        let done = outcome.clone();
+                        let paths = self.paths.clone();
+                        let result = Saying::said(move || match &done {
                             Outcome::Created(label) => {
                                 tr!("snapshots-created", label = label.as_str())
                             }
@@ -420,7 +425,7 @@ impl Page {
                                 Some(path) => tr!(
                                     "snapshots-restored-keep-prefix",
                                     label = label.as_str(),
-                                    path = self.paths.contract_text(&path.display().to_string())
+                                    path = paths.contract_text(&path.display().to_string())
                                 ),
                                 None => tr!("snapshots-restored", label = label.as_str()),
                             },
@@ -429,7 +434,7 @@ impl Page {
                             }
                             Outcome::Recovered => tr!("snapshots-recovered"),
                             Outcome::Failed => unreachable!(),
-                        };
+                        });
                         self.set_result(result);
                         self.restored = matches!(outcome, Outcome::Restored { .. });
                         self.error = None;
@@ -476,11 +481,11 @@ impl Page {
         )
     }
 
-    fn begin_work(&mut self, status: impl Into<String>, cancellable: bool) -> (u64, Token) {
+    fn begin_work(&mut self, status: Saying, cancellable: bool) -> (u64, Token) {
         self.generation = self.generation.wrapping_add(1);
         self.working = true;
         self.finishing = !cancellable;
-        self.status = Some(status.into());
+        self.status = Some(status);
         self.error = None;
         self.result = None;
         self.result_log = LogView::default();
@@ -521,17 +526,29 @@ impl Page {
         let _ = self.review_log.resync(&self.review_report);
     }
 
-    fn set_result(&mut self, result: String) {
+    fn set_result(&mut self, result: Saying) {
         self.restored = false;
-        self.result = Some(result.clone());
+        self.result = Some(result);
+        self.refresh_result_report();
+    }
+
+    fn refresh_result_report(&mut self) {
+        self.result_report = self.result.as_ref().map(Saying::whole).unwrap_or_default();
         self.result_log = LogView::default();
-        let _ = self.result_log.resync(&result);
+        let _ = self.result_log.resync(&self.result_report);
+    }
+
+    /// Writes the reports again after a switch of language, since a log view
+    /// keeps the text it was given.
+    pub(crate) fn reword(&mut self) {
+        self.refresh_review_report();
+        self.refresh_result_report();
     }
 
     fn report_text(&self, kind: ReportKind) -> &str {
         match kind {
             ReportKind::Review => &self.review_report,
-            ReportKind::Result => self.result.as_deref().unwrap_or_default(),
+            ReportKind::Result => &self.result_report,
         }
     }
 
@@ -548,17 +565,18 @@ impl Page {
         };
         let label = self.label.clone();
         if !name::is_valid(&label) {
-            self.error = Some(tr!("snapshots-invalid-label"));
+            self.error = Some(Saying::said(|| tr!("snapshots-invalid-label")));
             return Task::none();
         }
         self.clear_review();
-        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
+        let (generation, token) = self.begin_work(Saying::said(|| tr!("snapshots-waiting")), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Review, String> {
-                let global = GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
-                wait_idle(&paths, &global, &name, &token).map_err(|error| error.to_string())?;
+            move || -> Result<Review, Saying> {
+                let global = GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
+                wait_idle(&paths, &global, &name, &token)
+                    .map_err(|error| Saying::top_of(&error))?;
                 let review = snapshot::inspect_create_with(
                     &paths,
                     &global,
@@ -572,7 +590,7 @@ impl Page {
                         ));
                     },
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top_of(&error))?;
                 Ok(Review::Create(review))
             },
             move |result| Event::Reviewed(generation, result),
@@ -585,13 +603,14 @@ impl Page {
             return Task::none();
         };
         self.clear_review();
-        let (generation, token) = self.begin_work(tr!("snapshots-waiting"), true);
+        let (generation, token) = self.begin_work(Saying::said(|| tr!("snapshots-waiting")), true);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Review, String> {
-                let global = GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
-                wait_idle(&paths, &global, &name, &token).map_err(|error| error.to_string())?;
+            move || -> Result<Review, Saying> {
+                let global = GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
+                wait_idle(&paths, &global, &name, &token)
+                    .map_err(|error| Saying::top_of(&error))?;
                 let review = snapshot::inspect_restore_with(
                     &paths,
                     &global,
@@ -605,7 +624,7 @@ impl Page {
                         ));
                     },
                 )
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top_of(&error))?;
                 Ok(Review::Restore(Box::new(review)))
             },
             move |result| Event::Reviewed(generation, result),
@@ -622,28 +641,30 @@ impl Page {
         };
         let cancellable = matches!(review, Review::Create(_) | Review::Restore(_));
         let status = match &review {
-            Review::Create(_) | Review::Restore(_) => tr!("snapshots-checking-reviewed"),
-            Review::Delete(_) => tr!("snapshots-deleting"),
-            Review::Recover => tr!("snapshots-rolling-back"),
+            Review::Create(_) | Review::Restore(_) => {
+                Saying::said(|| tr!("snapshots-checking-reviewed"))
+            }
+            Review::Delete(_) => Saying::said(|| tr!("snapshots-deleting")),
+            Review::Recover => Saying::said(|| tr!("snapshots-rolling-back")),
         };
         let (generation, token) = self.begin_work(status, cancellable);
         let paths = self.paths.clone();
         let (sender, receiver) = unbounded();
         let work = task::blocking(
-            move || -> Result<Outcome, String> {
+            move || -> Result<Outcome, Saying> {
                 let result = match review {
                     Review::Create(review) => {
                         let global =
-                            GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
+                            GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
                         snapshot::create_reviewed_with(&paths, &global, &review, &token, |event| {
                             let _ = sender.unbounded_send(event_message(generation, event));
                         })
                         .map(|info| Outcome::Created(info.label))
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| Saying::top_of(&error))
                     }
                     Review::Restore(review) => {
                         let global =
-                            GlobalConfig::load(&paths).map_err(|error| error.to_string())?;
+                            GlobalConfig::load(&paths).map_err(|error| Saying::top(&error))?;
                         snapshot::restore_reviewed_with(&paths, &global, &review, &token, |event| {
                             let _ = sender.unbounded_send(event_message(generation, event));
                         })
@@ -651,16 +672,16 @@ impl Page {
                             label: review.label,
                             retained_old_prefix: outcome.retained_old_prefix,
                         })
-                        .map_err(|error| error.to_string())
+                        .map_err(|error| Saying::top_of(&error))
                     }
                     Review::Delete(label) => snapshot::delete(&paths, &name, &label)
                         .map(|()| Outcome::Deleted(label))
-                        .map_err(|error| error.to_string()),
+                        .map_err(|error| Saying::top_of(&error)),
                     Review::Recover => snapshot::recover(&paths, &name)
                         .map(|()| Outcome::Recovered)
-                        .map_err(|error| error.to_string()),
+                        .map_err(|error| Saying::top_of(&error)),
                 };
-                result.map_err(|error| paths.contract_text(&error))
+                result.map_err(|error| error.contracted(&paths))
             },
             move |result| Event::Finished(generation, result),
         );
@@ -721,8 +742,10 @@ impl Page {
                     }
                     Recovery::Invalid(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-marker-error", error = error.as_str()))
-                                .color(palette.danger),
+                            text(
+                                error.within(|error| tr!("snapshots-marker-error", error = error)),
+                            )
+                            .color(palette.danger),
                         )
                     }
                     Recovery::None => {}
@@ -774,7 +797,7 @@ impl Page {
                     }
                     Err(error) => {
                         snapshot_rows = snapshot_rows.push(
-                            text(tr!("snapshots-list-failed", error = error.as_str()))
+                            text(error.within(|error| tr!("snapshots-list-failed", error = error)))
                                 .color(palette.danger),
                         )
                     }
@@ -842,12 +865,12 @@ impl Page {
                     .on_press_maybe(enabled.then_some(Event::Refresh)),
             );
         }
-        if let Some(result) = &self.result {
+        if self.result.is_some() {
             feedback = feedback
                 .push(section_heading(tr!("snapshots-result"), palette).color(palette.success));
             feedback = feedback.push(report_panel(
                 &self.result_log,
-                result,
+                &self.result_report,
                 ReportKind::Result,
                 palette,
                 72.0,
@@ -868,8 +891,8 @@ impl Page {
     }
 }
 
-fn read_choices(paths: &Paths) -> Result<Vec<Choice>, String> {
-    let names = environment::names(paths).map_err(|error| error.to_string())?;
+fn read_choices(paths: &Paths) -> Result<Vec<Choice>, Saying> {
+    let names = environment::names(paths).map_err(|error| Saying::top(&error))?;
     let mut choices = Vec::new();
     for name in names {
         match Environment::load(paths, &name) {
@@ -880,24 +903,24 @@ fn read_choices(paths: &Paths) -> Result<Vec<Choice>, String> {
             Ok(_) => {}
             Err(error) => choices.push(Choice {
                 name,
-                problem: Some(paths.contract_text(&error.to_string())),
+                problem: Some(Saying::top(&error).contracted(paths)),
             }),
         }
     }
     Ok(choices)
 }
 
-fn read_selected(paths: &Paths, name: &str) -> Result<Loaded, String> {
+fn read_selected(paths: &Paths, name: &str) -> Result<Loaded, Saying> {
     let recovery = match fs::symlink_metadata(paths.restore_marker(name)) {
         Ok(_) => match snapshot::inspect_recovery(paths, name) {
             Ok(()) => Recovery::Ready,
-            Err(error) => Recovery::Invalid(paths.contract_text(&error.to_string())),
+            Err(error) => Recovery::Invalid(Saying::top_of(&error).contracted(paths)),
         },
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Recovery::None,
-        Err(error) => Recovery::Invalid(paths.contract_text(&error.to_string())),
+        Err(error) => Recovery::Invalid(Saying::top(&error).contracted(paths)),
     };
     let snapshots =
-        snapshot::list(paths, name).map_err(|error| paths.contract_text(&error.to_string()));
+        snapshot::list(paths, name).map_err(|error| Saying::top_of(&error).contracted(paths));
     Ok(Loaded {
         snapshots,
         recovery,
@@ -918,20 +941,22 @@ fn wait_idle(
     Ok(())
 }
 
-fn progress_status(progress: &ImportProgress) -> String {
+fn progress_status(progress: &ImportProgress) -> Saying {
     match progress {
         ImportProgress::Checking { entries } => {
-            tr!("snapshots-progress-checking", count = *entries)
+            let entries = *entries;
+            Saying::said(move || tr!("snapshots-progress-checking", count = entries))
         }
-        ImportProgress::Started { entries } => tr!("snapshots-progress-started", count = *entries),
+        ImportProgress::Started { entries } => {
+            let entries = *entries;
+            Saying::said(move || tr!("snapshots-progress-started", count = entries))
+        }
         ImportProgress::Copied { path } => {
-            tr!(
-                "snapshots-progress-copied",
-                path = path.display().to_string()
-            )
+            let path = path.display().to_string();
+            Saying::said(move || tr!("snapshots-progress-copied", path = path.as_str()))
         }
-        ImportProgress::Finished { .. } => tr!("snapshots-progress-finished"),
-        ImportProgress::Warning(warning) => warning.clone(),
+        ImportProgress::Finished { .. } => Saying::said(|| tr!("snapshots-progress-finished")),
+        ImportProgress::Warning(warning) => warning.clone().into(),
     }
 }
 
@@ -944,10 +969,10 @@ fn event_message(generation: u64, event: SnapshotEvent) -> Event {
     }
 }
 
-fn layout_label(layout: ImportLayout) -> &'static str {
+fn layout_label(layout: ImportLayout) -> String {
     match layout {
-        ImportLayout::Wine => "Wine",
-        ImportLayout::Proton => "Proton compatdata",
+        ImportLayout::Wine => tr!("snapshots-layout-wine"),
+        ImportLayout::Proton => tr!("snapshots-layout-proton"),
     }
 }
 
@@ -1201,7 +1226,7 @@ mod tests {
             .iter()
             .any(|text| text == "Check for problems")
         };
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Created("before".into())),
@@ -1209,7 +1234,7 @@ mod tests {
         assert!(page.result.is_some());
         assert!(!offered(&page), "a created snapshot");
 
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Restored {
@@ -1219,7 +1244,7 @@ mod tests {
         ));
         assert!(offered(&page), "a restore");
 
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finished(
             generation,
             Ok(Outcome::Deleted("before".into())),
@@ -1230,7 +1255,7 @@ mod tests {
     #[test]
     fn cancel_does_not_interrupt_finishing_work() {
         let (mut page, _) = Page::new(test_paths());
-        let (generation, token) = page.begin_work("working", true);
+        let (generation, token) = page.begin_work("working".into(), true);
         let _ = page.update(Event::Finishing(generation));
         page.cancel();
         assert!(page.finishing());
@@ -1263,7 +1288,7 @@ mod tests {
     fn selection_cannot_replace_active_worker() {
         let (mut page, _) = Page::new(test_paths());
         page.selected = Some("first".into());
-        let (generation, _) = page.begin_work("working", true);
+        let (generation, _) = page.begin_work("working".into(), true);
         let _ = page.select("second".into());
         assert_eq!(page.selected_name(), Some("first"));
         assert_eq!(page.generation, generation);
@@ -1278,6 +1303,31 @@ mod tests {
 mod language_tests {
     use super::*;
 
+    /// The logs hold text, so a switch writes them again.
+    #[test]
+    fn a_switch_of_language_words_the_result_again() {
+        use crate::language::sweep::Sweep;
+        let mut app = crate::tests::app();
+        let (mut page, _) = Page::new(app.paths.clone());
+        let (generation, _) = page.begin_work("working".into(), true);
+        let _ = page.update(Event::Finished(
+            generation,
+            Ok(Outcome::Deleted("ystrad".into())),
+        ));
+        let english = page.result_report.clone();
+        assert!(english.contains("ystrad"), "{english}");
+        app.snapshots_page = Some(page);
+        app.appearance.language = Some("en-x-pirate".into());
+        let shown = wineo_l10n::with_language("en-x-pseudo", || {
+            app.sync_language();
+            app.snapshots_page.as_ref().unwrap().result_report.clone()
+        });
+        assert_ne!(shown, english);
+        let mut sweep = Sweep::default();
+        sweep.labels("the result", &[shown], &["ystrad"]);
+        sweep.done();
+    }
+
     #[test]
     fn a_snapshot_choice_reads_from_a_catalog_under_pseudo() {
         use crate::language::sweep::Sweep;
@@ -1286,7 +1336,7 @@ mod language_tests {
             let choices = [None, Some("broken".to_owned())].map(|problem| {
                 Choice {
                     name: "before-boss".into(),
-                    problem,
+                    problem: problem.map(Into::into),
                 }
                 .to_string()
             });
@@ -1303,6 +1353,33 @@ mod language_tests {
         wineo_l10n::with_language("en-x-pirate", || {
             assert_eq!(line(1), "Havin' a look at 1 entry...");
             assert_eq!(line(5), "Havin' a look at 5 entries...");
+        });
+    }
+
+    #[test]
+    fn a_layout_is_named_by_the_catalog() {
+        assert_eq!(layout_label(ImportLayout::Wine), "Wine");
+        assert_eq!(layout_label(ImportLayout::Proton), "Proton compatdata");
+        wineo_l10n::with_language("en-x-pseudo", || {
+            assert_eq!(layout_label(ImportLayout::Wine), "[Ŵîñé]");
+            assert_ne!(layout_label(ImportLayout::Proton), "Proton compatdata");
+        });
+    }
+
+    #[test]
+    fn progress_is_worded_when_its_drawn() {
+        const CATALOG: &str = "core-list-items = WARNED OF { $items }";
+        let made = [
+            ImportProgress::Copied { path: "/p".into() },
+            ImportProgress::Warning(wineo_core::text::listed(&["a".into()]).into()),
+        ]
+        .map(|progress| progress_status(&progress));
+        assert_eq!(made[0], "Copying /p...");
+        wineo_l10n::with_language("en-x-pirate", || {
+            assert_eq!(made[0], "Copyin' /p...");
+        });
+        wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+            assert_eq!(made[1], "WARNED OF a");
         });
     }
 
@@ -1385,7 +1462,8 @@ mod language_tests {
                 Ok(Outcome::Recovered),
                 Err("disk full".into()),
             ] {
-                let (generation, _) = page.begin_work(tr!("snapshots-finishing"), true);
+                let (generation, _) =
+                    page.begin_work(Saying::said(|| tr!("snapshots-finishing")), true);
                 let _ = page.update(Event::Progress(
                     generation,
                     progress_status(&ImportProgress::Checking { entries: 3 }),

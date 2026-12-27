@@ -850,3 +850,39 @@ fn the_help_command_and_a_missing_subcommands_help_speak_pirate_english() {
         "{text}"
     );
 }
+
+#[test]
+fn y_and_n_answer_in_engwish() {
+    for (answer, kept) in [("y", false), ("yes", false), ("n", true), ("no", true)] {
+        let f = Fixture::new();
+        f.install_runner("wine-tkg");
+        let mut command = unpinned(&f);
+        command
+            .env("WINEO_LANGUAGE", "en-x-engwish")
+            .args(["runners", "remove", "wine-tkg"]);
+        let mut pty = Pty::spawn(command);
+        pty.expect(")? [y/N]: ");
+        pty.send(answer);
+        let (status, output) = pty.finish();
+        assert_eq!(status.success(), !kept, "{answer}: {output}");
+        assert_eq!(runner_kept(&f), kept, "{answer}: {output}");
+    }
+}
+
+#[test]
+fn help_speaks_engwish() {
+    let f = Fixture::new();
+    write_language(&f.config_dir(), "en-x-engwish");
+    let result = run(unpinned(&f), &["help", "rm"]);
+    assert_success(&result);
+    common::pseudo::register();
+    let about = wineo_l10n::message_in(
+        wineo_l10n::find("en-x-engwish").unwrap(),
+        "help-rm",
+        &wineo_l10n::FluentArgs::new(),
+    )
+    .unwrap();
+    let text = stdout(&result);
+    assert!(text.contains(&about), "{about}: {text}");
+    assert!(!text.contains("Remove an environment"), "{text}");
+}

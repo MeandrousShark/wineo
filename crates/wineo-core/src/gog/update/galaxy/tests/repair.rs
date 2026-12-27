@@ -699,7 +699,7 @@ fn an_interrupted_reinstall_is_finished_as_a_reinstall() {
 /// The installed game rewritten as an offline installer left it: the
 /// installer track with versions and GOG's codes, and no Galaxy record or
 /// support files.
-fn as_installer_game(fx: &Fixture) {
+pub(super) fn as_installer_game(fx: &Fixture) {
     let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
     let mut state = lock.read().unwrap().unwrap();
     let committed = state.committed.as_mut().unwrap();
@@ -1042,10 +1042,9 @@ fn installing_a_game_beside_an_unreadable_record_warns_and_removes_nothing() {
         .join(&plan.manifest_for_tests().setup.redist[0].manifest);
     let installed = fx.apply(&plan).unwrap();
     assert!(
-        installed
-            .warnings
-            .iter()
-            .any(|warning| warning.starts_with("Couldn't clean up GOG's redistributables")),
+        installed.warnings.iter().any(|warning| warning
+            .to_string()
+            .starts_with("Couldn't clean up GOG's redistributables")),
         "{:?}",
         installed.warnings
     );

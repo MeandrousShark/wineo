@@ -265,7 +265,7 @@ fn the_summary_counts_configs_not_keys() {
     write(&paths.environment_config("tool"), ENV);
     assert_eq!(count_configs(&paths), 1);
     assert_eq!(
-        summary(1).unwrap(),
+        summary(1).unwrap().to_string(),
         "1 config uses deprecated keys; see wineo validate"
     );
     write(&paths.global_config(), "test_old_stop_timeout = 3\n");
@@ -281,7 +281,7 @@ fn the_summary_counts_configs_not_keys() {
     write(&paths.environment_config("broken"), "nope = ");
     assert_eq!(count_configs(&paths), 4);
     assert_eq!(
-        summary(4).unwrap(),
+        summary(4).unwrap().to_string(),
         "4 configs use deprecated keys; see wineo validate"
     );
 }

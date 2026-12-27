@@ -53,6 +53,10 @@ pub(crate) fn live_min_size() -> iced::Size {
     MIN_SIZE
 }
 
+fn unfocus() -> Task<Message> {
+    iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
+}
+
 impl App {
     pub(crate) fn scale_factor(&self, window: window::Id) -> f32 {
         if self.main_window == Some(window) {
@@ -95,7 +99,16 @@ impl App {
         // below covers that write.
         let drag = self.end_zoom_drag();
         let resize = self.end_column_drag();
-        Task::batch([drag, resize, self.close_decision()])
+        let decision = self.close_decision();
+        // Typing or Enter mustn't reach Settings behind the prompt.
+        let cover = match &mut self.settings {
+            Some(page) if self.close_prompt => {
+                page.close_menu();
+                unfocus()
+            }
+            _ => Task::none(),
+        };
+        Task::batch([drag, resize, decision, cover])
     }
 
     fn close_decision(&mut self) -> Task<Message> {
@@ -122,9 +135,7 @@ impl App {
             self.close_prompt = true;
             // Typing mustn't land in the notes behind the prompt.
             if self.notes.is_some() {
-                iced::advanced::widget::operate(
-                    iced::advanced::widget::operation::focusable::unfocus(),
-                )
+                unfocus()
             } else {
                 Task::none()
             }

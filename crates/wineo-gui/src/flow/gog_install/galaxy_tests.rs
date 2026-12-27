@@ -56,7 +56,7 @@ fn install(
     world: &Galaxy,
     plan: &Plan,
     token: &Token,
-    say: impl FnMut(String),
+    say: impl FnMut(Saying),
 ) -> Result<Done, Failure> {
     install_with(
         &world.paths,
@@ -108,7 +108,11 @@ fn the_review_lets_you_pick_the_track_when_both_are_possible() {
         panic!("expected Galaxy");
     };
     assert_eq!(
-        galaxy.review_rows(&world.paths, Wording::App),
+        galaxy
+            .review_rows(&world.paths, Wording::App)
+            .into_iter()
+            .map(|(label, value)| (label, value.to_string()))
+            .collect::<Vec<_>>(),
         [
             (GalaxyLabel::Version, "1.2.76".to_owned()),
             (GalaxyLabel::Setup, "MSVC2017".to_owned()),
@@ -186,7 +190,7 @@ fn a_galaxy_install_reports_progress_and_finishes_like_an_installer() {
         "{said:?}"
     );
     assert!(
-        said.contains(&"Adding GOG playtime and art for Papers, Please...".to_owned()),
+        said.contains(&"Adding GOG playtime and art for Papers, Please...".into()),
         "{said:?}"
     );
     assert_eq!(done.environment, NAME);
@@ -324,7 +328,7 @@ fn interrupted(world: &Galaxy) {
     assert!(failure.message.starts_with("Install interrupted."));
 }
 
-fn resumed(world: &Galaxy, token: &Token) -> Result<Prepared, String> {
+fn resumed(world: &Galaxy, token: &Token) -> Result<Prepared, Saying> {
     prepare_known(
         &world.paths,
         &world.keyring,
@@ -382,6 +386,32 @@ fn a_planning_failure_ends_with_how_to_finish_once_only_with_a_journal() {
     let error = resumed(&world, &Token::new()).unwrap().plan.unwrap_err();
     assert!(error.ends_with(&hint), "{error}");
     assert_eq!(error.matches(&hint).count(), 1, "{error}");
+}
+
+#[test]
+fn an_interrupted_install_tried_in_another_folder_gives_one_direction() {
+    let world = Galaxy::new();
+    // Planned before the other install began, for the check under the locks.
+    let elsewhere = Choices {
+        dir: world
+            .folder()
+            .with_file_name("Elsewhere")
+            .display()
+            .to_string(),
+        ..choices(&world)
+    };
+    let late = prepared(&world, &elsewhere, None).plan.unwrap();
+    interrupted(&world);
+    // As if it had stopped before the config was written.
+    std::fs::remove_file(world.paths.environment_config(NAME)).unwrap();
+    let message = format!(
+        "{NAME}'s install in {} didn't finish. Install it again there to finish it.",
+        std::fs::canonicalize(world.folder()).unwrap().display()
+    );
+    let error = prepared(&world, &elsewhere, None).plan.unwrap_err();
+    assert_eq!(error, message);
+    let failure = install(&world, &late, &Token::new(), |_| {}).unwrap_err();
+    assert_eq!(failure.message, message);
 }
 
 #[test]
@@ -554,4 +584,80 @@ fn the_tracks_offered_belong_to_the_platform_they_were_learned_for() {
     land(&mut page, windows);
     assert!(page.tracks_offered());
     fits(&page);
+}
+
+/// What the worker sends is worded by each draw, so it follows a change of
+/// language: the progress, and a failed step's label and reason.
+#[test]
+fn progress_and_a_failed_step_are_worded_when_theyre_drawn() {
+    let world = Galaxy::new();
+    world.runtime_exits("1");
+    let prepared = prepared(&world, &choices(&world), None);
+    let plan = prepared.plan.clone().unwrap();
+    let mut said = Vec::new();
+    let failure = install(&world, &plan, &Token::new(), |line| said.push(line)).unwrap_err();
+    let english = |start: &str| {
+        said.iter()
+            .find(|line| line.starts_with(start))
+            .unwrap_or_else(|| panic!("no {start:?} in {said:?}"))
+            .clone()
+    };
+    let lines = [english("Downloading: "), english("Running setup 1 of 1")];
+    assert!(failure.message.contains("MSVC2017 failed (exit code 1)"));
+
+    let mut page = page(&world, prepared);
+    let _ = page.update(Event::Install);
+    let generation = page.generation;
+    wineo_l10n::with_language("en-x-pseudo", || {
+        for line in lines {
+            let _ = page.update(Event::Progress(generation, line));
+            let shown = page.status.whole();
+            assert!(shown.starts_with('['), "{shown}");
+            for english in ["Downloading", "Running"] {
+                assert!(!shown.contains(english), "{shown}");
+            }
+        }
+        let shown = failure.message.whole();
+        assert!(shown.contains("MSVC2017"), "{shown}");
+        for english in ["Setting up", "failed", "exit code"] {
+            assert!(!shown.contains(english), "{english:?} in {shown}");
+        }
+    });
+}
+
+/// An installer's own label is core's words when GOG gives no name for it.
+#[test]
+fn an_installers_label_is_worded_when_its_drawn() {
+    // Core's label for a game GOG gives no name.
+    let name = || wineo_core::gog::update::DlcStatus {
+        id: 9,
+        title: None,
+        name: None,
+        installed: None,
+        available: None,
+        state: wineo_core::gog::update::DlcState::Unknown,
+    };
+    let labels = std::collections::HashMap::from([(9, name().label("Game"))]);
+    let event = |product| WindowsEvent::Installing {
+        product,
+        interactive: false,
+    };
+    let known = event_line(event(9), &labels).unwrap();
+    let unknown = event_line(event(10), &labels).unwrap();
+    assert_eq!(known, "Running DLC (9)'s installer");
+    let error = wineo_core::Error::EnvironmentExists("game".to_owned());
+    let warned = event_line(
+        WindowsEvent::Watched(Watched::Notice(Notice::Warning(error))),
+        &labels,
+    )
+    .unwrap();
+    assert!(warned.contains("already exists"), "{warned}");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || {
+        [known.whole(), unknown.whole(), warned.whole()]
+    });
+    for shown in shown {
+        for english in ["Running", "DLC", "installer", "already exists"] {
+            assert!(!shown.contains(english), "{english:?} in {shown}");
+        }
+    }
 }

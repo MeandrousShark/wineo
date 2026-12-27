@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::thread::{self, JoinHandle};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM, SIGUSR1};
 use signal_hook::iterator::exfiltrator::raw::WithRawSiginfo;
 use signal_hook::iterator::{Handle, SignalsInfo};
@@ -27,7 +27,7 @@ pub fn copy_progress() -> impl FnMut(ImportProgress) {
     let mut copied = 0_u64;
     move |event| {
         if let ImportProgress::Warning(warning) = &event {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(warning));
         }
         if let ImportProgress::Copied { .. } = event {
             copied += 1;

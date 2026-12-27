@@ -16,6 +16,7 @@ use crate::cancel::Token;
 use crate::error::IoContext;
 use crate::files::{self, write_unique};
 use crate::paths::Paths;
+use crate::text::{Message, Text, text};
 
 /// How long a fetched list is used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -72,7 +73,7 @@ pub struct Owned {
     pub games: Vec<Game>,
     /// `Couldn't refresh owned Epic games: REASON` when an old list stands
     /// in, or a note that the new list couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -131,9 +132,13 @@ pub(crate) fn load_at(
                 account,
                 games,
             };
-            let warning = write_cache(&path, &cache)
-                .err()
-                .map(|reason| format!("Couldn't save owned Epic games: {reason}"));
+            let warning = write_cache(&path, &cache).err().map(|error| {
+                text!(
+                    "core-epic-owned-unsaved",
+                    error = Message::top_error(&error)
+                )
+                .into()
+            });
             Ok(Owned {
                 account: cache.account,
                 games: cache.games,
@@ -151,7 +156,9 @@ pub(crate) fn load_at(
                 Some(cache) => Ok(Owned {
                     account,
                     games: cache.games,
-                    warning: Some(format!("Couldn't refresh owned Epic games: {error}")),
+                    warning: Some(
+                        text!("core-epic-owned-old", error = Message::top_error(&error)).into(),
+                    ),
                 }),
                 None => Err(Error::Owned(Box::new(error))),
             }
@@ -185,7 +192,7 @@ fn fresh(fetched_at: i64, now: i64) -> bool {
 /// Deletes the cached list. Returns whether there was one.
 pub fn remove_cache(paths: &Paths) -> crate::Result<bool> {
     let path = paths.epic_owned_cache();
-    files::remove_if_present(&path).context(|| format!("failed to remove {}", path.display()))
+    files::remove_if_present(&path).context(|| text!("core-files-remove", path))
 }
 
 /// A cache that is missing or unreadable is the same as none.
@@ -193,16 +200,19 @@ fn read_cache(path: &Path) -> Option<Cache> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-fn write_cache(path: &Path, cache: &Cache) -> Result<(), String> {
-    let text = serde_json::to_string(cache).map_err(|error| error.to_string())?;
-    write_unique(path, text.as_bytes()).map_err(|error| error.to_string())
+fn write_cache(path: &Path, cache: &Cache) -> std::io::Result<()> {
+    let text = serde_json::to_string(cache)?;
+    write_unique(path, text.as_bytes())
 }
 
 /// Reads `list --json -T`. A field wineo reads that is missing or of the
 /// wrong type is an error naming it.
 pub(crate) fn parse_list(stdout: &str) -> Result<Vec<Game>, Error> {
-    let value: Value = serde_json::from_str(stdout).map_err(|_| problem("it isn't JSON"))?;
-    let games = value.as_array().ok_or_else(|| problem("it isn't a list"))?;
+    let value: Value =
+        serde_json::from_str(stdout).map_err(|_| problem(text!("core-epic-output-not-json")))?;
+    let games = value
+        .as_array()
+        .ok_or_else(|| problem(text!("core-epic-output-not-list")))?;
     games
         .iter()
         .enumerate()
@@ -216,7 +226,7 @@ fn parse_game(game: &Value, at: &str) -> Result<Game, Error> {
     let dlc = game
         .get("dlcs")
         .and_then(Value::as_array)
-        .ok_or_else(|| mistyped(&at, "dlcs", "a list"))?
+        .ok_or_else(|| mistyped(&at, "dlcs", "list"))?
         .iter()
         .enumerate()
         .map(|(index, dlc)| {
@@ -233,7 +243,7 @@ fn parse_game(game: &Value, at: &str) -> Result<Game, Error> {
         Some(metadata) => Some(
             metadata
                 .as_object()
-                .ok_or_else(|| mistyped(&at, "metadata", "an object"))?,
+                .ok_or_else(|| mistyped(&at, "metadata", "object"))?,
         ),
     };
     let attributes = match metadata {
@@ -243,7 +253,7 @@ fn parse_game(game: &Value, at: &str) -> Result<Game, Error> {
             Some(attributes) => Some(
                 attributes
                     .as_object()
-                    .ok_or_else(|| mistyped(&at, "metadata.customAttributes", "an object"))?,
+                    .ok_or_else(|| mistyped(&at, "metadata.customAttributes", "object"))?,
             ),
         },
     };
@@ -285,7 +295,7 @@ fn images(metadata: &serde_json::Map<String, Value>, at: &str) -> Result<Vec<Ima
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(images) => images
             .as_array()
-            .ok_or_else(|| mistyped(at, "metadata.keyImages", "a list"))?,
+            .ok_or_else(|| mistyped(at, "metadata.keyImages", "list"))?,
     };
     Ok(images
         .iter()
@@ -310,7 +320,7 @@ fn windows_version(entry: &Value, at: &str) -> Result<Option<String>, Error> {
     let assets = entry
         .get("asset_infos")
         .and_then(Value::as_object)
-        .ok_or_else(|| mistyped(at, "asset_infos", "an object"))?;
+        .ok_or_else(|| mistyped(at, "asset_infos", "object"))?;
     let Some(windows) = assets.get("Windows") else {
         return Ok(None);
     };
@@ -330,14 +340,15 @@ fn text(entry: &Value, at: &str, field: &str) -> Result<String, Error> {
         .ok_or_else(|| mistyped(at, field, "text"))
 }
 
-fn mistyped(at: &str, field: &str, kind: &str) -> Error {
-    problem(&format!("{at}: `{field}` is missing or isn't {kind}"))
+/// `at` is where in the list it is, like `[0] (App)`.
+fn mistyped(at: &str, field: &str, kind: &'static str) -> Error {
+    problem(text!("core-epic-output-field-at", at, field, kind))
 }
 
-fn problem(problem: &str) -> Error {
+fn problem(problem: Text) -> Error {
     Error::Output {
         command: COMMAND.to_owned(),
-        problem: problem.to_owned(),
+        problem,
     }
 }
 

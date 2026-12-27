@@ -6,6 +6,8 @@
 //! it through the plan's setters, and applies it. The plan never writes
 //! anything and never prints, so a GUI can build and rebuild one freely.
 
+use crate::text::Message;
+
 mod apply;
 mod library;
 mod native;
@@ -37,10 +39,10 @@ pub enum SkipReason {
     LauncherArgs,
     /// Something in Heroic's settings can't be imported. Holds the message of
     /// the first setting that blocks it.
-    Blocked(String),
+    Blocked(Message),
     /// Heroic's settings for the game, or its prefix, couldn't be read. Holds
     /// why.
-    Unreadable(String),
+    Unreadable(Message),
     /// A Proton game with a Wine runner chosen, or the other way around.
     NeedsRunner { proton: bool },
     /// The environment name the game would get is already in use.
@@ -48,5 +50,5 @@ pub enum SkipReason {
     /// A build it needs isn't installed and wasn't downloaded, or the builds it
     /// needs couldn't be found for another reason. Holds the message, hint
     /// included.
-    Unavailable(String),
+    Unavailable(Message),
 }

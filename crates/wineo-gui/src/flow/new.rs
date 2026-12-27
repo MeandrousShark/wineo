@@ -34,7 +34,7 @@ use super::artwork::{
 };
 use super::{Action, frame};
 use crate::focus_button::ListRows;
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::logview::{self, LogView};
 use crate::picker;
 use crate::runner_label::{self, Choice};
@@ -202,7 +202,7 @@ pub(crate) struct Review {
     runner: Option<Runner>,
     /// The runner as the review shows it, worked out on the worker since
     /// naming its launcher reads the disk.
-    runner_row: Option<String>,
+    runner_row: Option<Saying>,
     template: Option<Template>,
     arch: Arch,
     prefix: Option<PathBuf>,
@@ -226,8 +226,8 @@ struct Summary {
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Problem {
     /// A required field the user hasn't touched yet, said quietly.
-    Untouched(String),
-    Error(String),
+    Untouched(Saying),
+    Error(Saying),
 }
 
 /// Why Create is off.
@@ -255,7 +255,7 @@ pub(crate) struct Report {
     cleanup_resolved: bool,
     /// Whether to ask which installed program to use.
     offer_programs: bool,
-    notes: Vec<String>,
+    notes: Vec<Saying>,
     programs: Vec<(String, String)>,
     art_error: Option<FetchError>,
     /// What creation handed back, which the art step and every Retry use.
@@ -366,15 +366,15 @@ pub(crate) enum Event {
     Desktop(bool),
     Browse,
     BrowsePrefix,
-    PrefixPicked(u64, Result<Option<PathBuf>, String>),
-    Picked(u64, Result<Option<PathBuf>, String>),
+    PrefixPicked(u64, Result<Option<PathBuf>, Saying>),
+    Picked(u64, Result<Option<PathBuf>, Saying>),
     /// The draft stayed put after the edit with this check number.
     Settled(u64),
     /// A check's result, with the draft it checked.
-    Checked(u64, Box<Draft>, Result<Box<Review>, String>),
+    Checked(u64, Box<Draft>, Result<Box<Review>, Saying>),
     Create,
     Download(Provider),
-    Downloaded(u64, Result<String, String>),
+    Downloaded(u64, Result<String, Saying>),
     Cancel,
     Force,
     OpenSettings,
@@ -386,7 +386,7 @@ pub(crate) enum Event {
     AddTarget,
     SkipTarget,
     CleanUp,
-    Cleaned(u64, Result<bool, String>),
+    Cleaned(u64, Result<bool, Saying>),
     RetryArt,
     /// Finished's way back after a creation that didn't register.
     BackToDetails,
@@ -396,19 +396,19 @@ pub(crate) enum Event {
     ChooseArt,
     ArtFetched(
         u64,
-        (Result<Vec<String>, FetchError>, Option<EnvironmentIdentity>),
+        (Result<Vec<Saying>, FetchError>, Option<EnvironmentIdentity>),
     ),
     /// The identity is the one to carry on with after the add's own write.
     TargetAdded(
         u64,
-        Result<Vec<String>, String>,
+        Result<Vec<Saying>, Saying>,
         Option<EnvironmentIdentity>,
     ),
-    Options(Result<Options, String>),
+    Options(Result<Options, Saying>),
     /// The answer to using other launchers' builds.
     Offer(bool),
-    Offered(u64, Result<Options, String>),
-    Progress(u64, String),
+    Offered(u64, Result<Options, Saying>),
+    Progress(u64, Saying),
     LogChunk(u64, String),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(iced::widget::scrollable::Viewport),
@@ -449,8 +449,8 @@ pub(crate) struct Page {
     /// From an edit until the check of the draft as it is lands.
     checking: bool,
     report: Option<Report>,
-    error: Option<String>,
-    status: String,
+    error: Option<Saying>,
+    status: Saying,
     log: String,
     log_view: LogView,
     target_path: String,
@@ -504,7 +504,7 @@ impl Page {
             checking: false,
             report: None,
             error: None,
-            status: String::new(),
+            status: Saying::default(),
             log: String::new(),
             log_view: LogView::default(),
             target_path: String::new(),
@@ -622,10 +622,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping");
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("new-canceling");
+                self.status = Saying::said(|| tr!("new-canceling"));
             }
         }
     }
@@ -819,7 +819,7 @@ impl Page {
     /// What `validate` finds, said quietly for a blank field the user hasn't
     /// touched yet.
     fn problem(&self) -> Option<Problem> {
-        let reason = |touched: bool, reason: String| {
+        let reason = |touched: bool, reason: Saying| {
             if touched {
                 Problem::Error(reason)
             } else {
@@ -832,16 +832,19 @@ impl Page {
             .as_deref()
             .is_none_or(|name| name.trim().is_empty());
         if draft.title.trim().is_empty() && no_override {
-            return Some(reason(self.name_touched, tr!("new-enter-name")));
+            return Some(reason(
+                self.name_touched,
+                Saying::said(|| tr!("new-enter-name")),
+            ));
         }
         if let Err(error) = self.validate_name() {
             return Some(Problem::Error(error));
         }
         if draft.source != Source::Empty && draft.path.trim().is_empty() {
             let field = if draft.source == Source::Installer {
-                tr!("new-choose-installer")
+                Saying::said(|| tr!("new-choose-installer"))
             } else {
-                tr!("new-choose-program")
+                Saying::said(|| tr!("new-choose-program"))
             };
             return Some(reason(self.path_touched, field));
         }
@@ -884,37 +887,40 @@ impl Page {
         self.draft.kind == Kind::Windows && self.additional_wine_options
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn validate(&self) -> Result<(), Saying> {
         self.validate_name()?;
         if self.draft.source != Source::Empty && self.draft.path.trim().is_empty() {
-            return Err(tr!("new-choose-executable"));
+            return Err(Saying::said(|| tr!("new-choose-executable")));
         }
         if self.draft.kind == Kind::Native && self.draft.source == Source::Installer {
-            return Err(tr!("new-native-installer"));
+            return Err(Saying::said(|| tr!("new-native-installer")));
         }
         Ok(())
     }
 
-    fn validate_name(&self) -> Result<(), String> {
+    fn validate_name(&self) -> Result<(), Saying> {
         let name = self.draft.environment_name();
         if name.is_empty() {
-            return Err(tr!("new-name-no-letters"));
+            return Err(Saying::said(|| tr!("new-name-no-letters")));
         }
         if let Some(problem) = name::problem(&name) {
-            return Err(problem);
+            return Err(problem.into());
         }
         if name.len() > name::TITLE_MAX {
-            return Err(tr!("new-name-too-long"));
+            return Err(Saying::said(|| tr!("new-name-too-long")));
         }
         if self.paths.environment_config(&name).exists() {
-            return Err(tr!("new-name-taken", name = name.as_str()));
+            return Err({
+                let name = name.clone();
+                Saying::said(move || tr!("new-name-taken", name = name.as_str()))
+            });
         }
         // The Name is written as the title and core refuses a bad one at
         // create, so catch it here, where the field can still be fixed.
         if let Some(title) = self.draft.target_title()
             && let Some(problem) = title_problem(&title)
         {
-            return Err(problem);
+            return Err(problem.into());
         }
         Ok(())
     }
@@ -942,7 +948,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.stage = Stage::Working;
-        self.status = tr!("new-creating");
+        self.status = Saying::said(|| tr!("new-creating"));
         self.log.clear();
         self.log_view = LogView::default();
         let (sender, receiver) = unbounded();
@@ -966,7 +972,7 @@ impl Page {
                 .await
                 .unwrap_or_else(|error| {
                     let mut report = Report::new();
-                    report.notes.push(error.to_string());
+                    report.notes.push(Saying::top(&error));
                     report
                 })
             },
@@ -1009,12 +1015,13 @@ impl Page {
         self.token = Some(token.clone());
         self.downloading = Some(provider);
         self.stage = Stage::Working;
-        self.status = tr!("new-finding-release", provider = provider.to_string());
+        let named = provider.to_string();
+        self.status = Saying::said(move || tr!("new-finding-release", provider = named.as_str()));
         let (sender, receiver) = unbounded();
         let work = task::blocking(
             move || {
-                let client = Client::new().map_err(|e| e.to_string())?;
-                let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
+                let client = Client::new().map_err(|e| Saying::top_of(&e))?;
+                let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
                 let release = match prerequisite {
                     Prerequisite::Component {
                         version: Some(version),
@@ -1022,15 +1029,11 @@ impl Page {
                     } => client.select_pinned(provider, &version),
                     _ => client.select(provider, None),
                 }
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top_of(&e))?;
                 let name = release.installed_name.clone();
                 let _ = sender.unbounded_send(Event::Progress(
                     generation,
-                    tr!(
-                        "new-downloading-release",
-                        tag = release.tag.as_str(),
-                        verification = release.verification().to_string()
-                    ),
+                    downloading_line(release.tag.clone(), release.verification().into()),
                 ));
                 crate::download_progress::install(
                     &client,
@@ -1043,8 +1046,8 @@ impl Page {
                         let _ = sender.unbounded_send(Event::Progress(generation, line));
                     },
                 )
-                .map_err(|e| e.to_string())?;
-                Ok::<_, String>(name)
+                .map_err(|e| Saying::top_of(&e))?;
+                Ok::<_, Saying>(name)
             },
             move |result| Event::Downloaded(generation, result),
         );
@@ -1086,7 +1089,7 @@ impl Page {
         self.token = None;
         self.fetching = true;
         self.stage = Stage::Working;
-        self.status = tr!("flows-fetching-art");
+        self.status = Saying::said(|| tr!("flows-fetching-art"));
         let paths = self.paths.clone();
         let name = self.draft.environment_name();
         let title = self.draft.target_title().unwrap_or_else(|| name.clone());
@@ -1111,7 +1114,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flows-skipping-art");
+            self.status = Saying::said(|| tr!("flows-skipping-art"));
         }
     }
 
@@ -1149,7 +1152,7 @@ impl Page {
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         self.stage = Stage::Working;
-        self.status = tr!("new-adding-target");
+        self.status = Saying::said(|| tr!("new-adding-target"));
         task::blocking_value(
             move || {
                 let mut identity = identity;
@@ -1173,7 +1176,7 @@ impl Page {
         title: Option<String>,
         desktop: bool,
         identity: &mut Option<EnvironmentIdentity>,
-    ) -> Result<Vec<String>, String> {
+    ) -> Result<Vec<Saying>, Saying> {
         // A target is never added to a replacement, and the flow keeps what
         // it held, so its art step reads "changed" too.
         if let Some(held) = *identity
@@ -1181,27 +1184,28 @@ impl Page {
         {
             return Err(changed_message(name, held.id().is_some(), TARGET_NOT_ADDED));
         }
-        let environment = Environment::load(paths, name).map_err(|e| e.to_string())?;
-        let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+        let environment = Environment::load(paths, name).map_err(|e| Saying::top(&e))?;
+        let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
         if let Some(wine) = environment.config.wine() {
             let runner = Runners::new(paths, &global)
                 .and_then(|runners| runners.resolve(&wine.runner))
-                .map_err(|e| e.to_string())?;
-            let prefix = environment.prefix(paths).map_err(|e| e.to_string())?;
-            desktop::check(paths, &runner.wine_prefix(&prefix), &exe).map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top(&e))?;
+            let prefix = environment.prefix(paths).map_err(|e| Saying::top(&e))?;
+            desktop::check(paths, &runner.wine_prefix(&prefix), &exe)
+                .map_err(|e| Saying::top(&e))?;
         } else {
             launch::check_native_exe(paths, &global, name, &Default::default(), &exe)
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top(&e))?;
         }
         let mut batch = Batch::new(environment.config.targets);
         batch
             .add(name, target_spec(exe, title, desktop))
-            .map_err(|e| e.to_string())?;
+            .map_err(|e| Saying::top(&e))?;
         batch.set_default(Some(name));
-        match targets::write(paths, name, &batch).map_err(|e| e.to_string())? {
+        match targets::write(paths, name, &batch).map_err(|e| Saying::top(&e))? {
             Written::Saved => {}
             Written::Changed(_) => {
-                return Err(tr!("flows-targets-changed"));
+                return Err(Saying::said(|| tr!("flows-targets-changed")));
             }
         }
         // Gone since the write, it keeps the one it had, which then reads
@@ -1209,20 +1213,26 @@ impl Page {
         if let Some(retaken) = identity.and_then(|held| held.after_own_write(paths, name)) {
             *identity = Some(retaken);
         }
-        let environment = Environment::load(paths, name).map_err(|e| e.to_string())?;
-        let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
+        let environment = Environment::load(paths, name).map_err(|e| Saying::top(&e))?;
+        let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
         let note = if let Some(wine) = environment.config.wine() {
             let runner = Runners::new(paths, &global)
                 .and_then(|runners| runners.resolve(&wine.runner))
-                .map_err(|e| e.to_string())?;
-            let prefix = environment.prefix(paths).map_err(|e| e.to_string())?;
+                .map_err(|e| Saying::top(&e))?;
+            let prefix = environment.prefix(paths).map_err(|e| Saying::top(&e))?;
             desktop::reconcile(paths, &global, &environment, Some(&runner), &prefix)
                 .err()
-                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
+                .map(|error| {
+                    Saying::top(&error)
+                        .framed(|error| tr!("flows-desktop-entry-error", error = error))
+                })
         } else {
             desktop::reconcile_native(paths, &global, &environment)
                 .err()
-                .map(|error| tr!("flows-desktop-entry-error", error = error.to_string()))
+                .map(|error| {
+                    Saying::top(&error)
+                        .framed(|error| tr!("flows-desktop-entry-error", error = error))
+                })
         };
         Ok(note.into_iter().collect())
     }
@@ -1341,7 +1351,7 @@ impl Page {
                     match Templates::new(&self.paths).resolve(&self.draft.template) {
                         Ok(template) => Some(template),
                         Err(error) => {
-                            self.error = Some(error.to_string());
+                            self.error = Some(Saying::top(&error));
                             None
                         }
                     }
@@ -1443,8 +1453,11 @@ impl Page {
             Event::Progress(generation, line)
                 if generation == self.generation && self.stage == Stage::Working =>
             {
-                self.status.clone_from(&line);
-                if self.append_log(&format!("{line}\n")) {
+                // The log is a transcript, like the tools page's: a line stays
+                // as it was worded, whatever the language does later.
+                let logged = format!("{}\n", line.whole());
+                self.status = line;
+                if self.append_log(&logged) {
                     return snap_log();
                 }
             }
@@ -1548,7 +1561,7 @@ impl Page {
                         }
                         Err(_) if skipped => {
                             report.art_error = None;
-                            report.notes.push(tr!("flows-art-skipped"));
+                            report.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                         }
                         Err(error) => report.art_error = Some(error),
                     }
@@ -1565,18 +1578,18 @@ impl Page {
                 let paths = self.paths.clone();
                 let name = self.draft.environment_name();
                 self.stage = Stage::Working;
-                self.status = tr!("new-cleaning-up");
+                self.status = Saying::said(|| tr!("new-cleaning-up"));
                 return task::blocking(
                     move || {
-                        let global = GlobalConfig::load(&paths).map_err(|e| e.to_string())?;
+                        let global = GlobalConfig::load(&paths).map_err(|e| Saying::top(&e))?;
                         let outcome = installer::clean_up(
                             &paths,
                             &global,
                             &name,
                             installer::clean_up_timeout(&global),
                         )
-                        .map_err(|e| e.to_string())?;
-                        Ok::<_, String>(!matches!(
+                        .map_err(|e| Saying::top(&e))?;
+                        Ok::<_, Saying>(!matches!(
                             outcome,
                             Some(installer::Cleaned::Unresolved | installer::Cleaned::Untracked)
                         ))
@@ -1591,7 +1604,7 @@ impl Page {
                     Ok(true) => {
                         if let Some(report) = &mut self.report {
                             report.cleanup_resolved = true;
-                            report.notes.push(tr!("new-cleaned-up"));
+                            report.notes.push(Saying::said(|| tr!("new-cleaned-up")));
                         }
                         if self.draft.source == Source::Installer {
                             self.stage = Stage::Target;
@@ -1600,7 +1613,7 @@ impl Page {
                         }
                     }
                     Ok(false) => {
-                        self.error = Some(tr!("new-cleanup-unresolved"));
+                        self.error = Some(Saying::said(|| tr!("new-cleanup-unresolved")));
                         return self.finish();
                     }
                     Err(error) => {
@@ -1613,7 +1626,7 @@ impl Page {
                 if let Some(report) = &mut self.report
                     && report.art_error.take().is_some()
                 {
-                    report.notes.push(tr!("flows-art-skipped"));
+                    report.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                 }
             }
             Event::RetryArt
@@ -2054,7 +2067,7 @@ impl Page {
         } else {
             self.error
                 .as_ref()
-                .map(|error| (cut(error.clone()), palette.danger))
+                .map(|error| (cut(error.whole()), palette.danger))
         };
         if let Some((reason, color)) = reason {
             strip = strip.push(wrapped(reason).size(12).color(color));
@@ -2283,6 +2296,19 @@ impl Page {
     }
 }
 
+/// Which release is on its way, and how it gets checked.
+fn downloading_line(tag: String, verification: Saying) -> Saying {
+    Saying::made(move || {
+        verification.worded().inside(|verification| {
+            tr!(
+                "new-downloading-release",
+                tag = tag.as_str(),
+                verification = verification
+            )
+        })
+    })
+}
+
 /// Ctrl+Enter on the choice page opens the row that has focus, if one does.
 fn open_focused_start() -> Task<Event> {
     use iced::advanced::widget::{operate, operation::focusable::find_focused};
@@ -2385,7 +2411,7 @@ fn summary_groups(
     if draft.kind == Kind::Windows {
         let mut runtime = Vec::new();
         if let Some(row) = &review.runner_row {
-            runtime.push((tr!("new-field-runner"), row.clone()));
+            runtime.push((tr!("new-field-runner"), row.whole()));
         } else if let Some(Prerequisite::Runner(name)) = &review.prerequisite {
             runtime.push((
                 tr!("new-field-runner"),
@@ -2422,7 +2448,8 @@ fn consequences(review: &Review) -> Vec<String> {
 
 /// The template keys a runner leaves out, as the effects list names them.
 fn dropped_list(keys: &[&str]) -> String {
-    keys.iter()
+    let keys: Vec<&str> = keys
+        .iter()
         .map(|key| match *key {
             "dxvk" => "DXVK",
             "vkd3d" => "vkd3d-proton",
@@ -2433,8 +2460,8 @@ fn dropped_list(keys: &[&str]) -> String {
             "gamescope" => "Gamescope",
             other => other,
         })
-        .collect::<Vec<_>>()
-        .join(", ")
+        .collect();
+    language::list(&keys)
 }
 
 /// `consequences`, shorter, for the strip beside Create.
@@ -2461,8 +2488,8 @@ fn pinned_consequences(review: &Review) -> Vec<String> {
 fn hold_text(hold: Hold, palette: Palette) -> (String, iced::Color) {
     match hold {
         Hold::Checking => (tr!("new-checking"), palette.muted),
-        Hold::Problem(Problem::Untouched(reason)) => (reason, palette.muted),
-        Hold::Problem(Problem::Error(error)) => (error, palette.danger),
+        Hold::Problem(Problem::Untouched(reason)) => (reason.whole(), palette.muted),
+        Hold::Problem(Problem::Error(error)) => (error.whole(), palette.danger),
         Hold::Missing(reason) => (reason, palette.warning),
     }
 }
@@ -2546,18 +2573,18 @@ impl std::fmt::Display for Pick {
 }
 
 #[cfg(test)]
-fn read_options(paths: &Paths) -> Result<Options, String> {
+fn read_options(paths: &Paths) -> Result<Options, Saying> {
     read_options_on(paths, Capabilities::LINUX)
 }
 
-fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options, String> {
-    let global = GlobalConfig::load(paths).map_err(|e| e.to_string())?;
-    let available = Runners::new(paths, &global).map_err(|e| e.to_string())?;
+fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|e| Saying::top(&e))?;
+    let available = Runners::new(paths, &global).map_err(|e| Saying::top(&e))?;
     let mut runners = vec![
         Choice::plain(global.defaults.runner.clone()),
         Choice::plain(Runner::SYSTEM),
     ];
-    let listing = available.list().map_err(|e| e.to_string())?;
+    let listing = available.list().map_err(|e| Saying::top(&e))?;
     runners.extend(
         listing
             .runners
@@ -2585,13 +2612,13 @@ fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options,
     }
     let templates = Templates::new(paths)
         .list()
-        .map_err(|e| e.to_string())?
+        .map_err(|e| Saying::top(&e))?
         .into_iter()
         .map(|entry| entry.name)
         .collect();
     Ok(Options {
         fetch_kinds: !global.art.fetch.kinds().is_empty(),
-        prefix_root: global.prefix_root(paths).map_err(|e| e.to_string())?,
+        prefix_root: global.prefix_root(paths).map_err(|e| Saying::top(&e))?,
         offer: runner_label::offer(paths, &global, capabilities),
         runner: global.defaults.runner,
         templates,
@@ -2606,11 +2633,11 @@ fn read_options_on(paths: &Paths, capabilities: Capabilities) -> Result<Options,
 }
 
 #[cfg(test)]
-fn answer_offer(paths: &Paths, on: bool) -> Result<Options, String> {
+fn answer_offer(paths: &Paths, on: bool) -> Result<Options, Saying> {
     answer_offer_on(paths, on, Capabilities::LINUX)
 }
 
-fn answer_offer_on(paths: &Paths, on: bool, capabilities: Capabilities) -> Result<Options, String> {
+fn answer_offer_on(paths: &Paths, on: bool, capabilities: Capabilities) -> Result<Options, Saying> {
     runner_label::answer(paths, on)?;
     read_options_on(paths, capabilities)
 }
@@ -2709,16 +2736,16 @@ fn template_effects_on(
     if !template.winetricks.is_empty() && capabilities.has(Feature::Winetricks) {
         effects.push(tr!(
             "new-sets-winetricks",
-            list = template.winetricks.join(", ")
+            list = language::list(&template.winetricks)
         ));
     }
     if !template.tags.is_empty() {
-        effects.push(tr!("new-sets-tags", list = template.tags.join(", ")));
+        effects.push(tr!("new-sets-tags", list = language::list(&template.tags)));
     }
     if !template.env.is_empty() {
         effects.push(tr!(
             "new-sets-env",
-            list = template.env.keys().cloned().collect::<Vec<_>>().join(", ")
+            list = language::list(&template.env.keys().collect::<Vec<_>>())
         ));
     }
     effects
@@ -2728,17 +2755,20 @@ fn snap_log() -> Task<Event> {
     logview::snap_to_end(LOG_ID)
 }
 
-fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, Saying> {
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let name = draft.environment_name();
     let name = name.as_str();
     if paths.environment_config(name).exists() {
-        return Err(tr!("new-name-taken", name = name));
+        return Err({
+            let name = name.to_owned();
+            Saying::said(move || tr!("new-name-taken", name = name.as_str()))
+        });
     }
     if draft.kind == Kind::Native {
         if draft.source == Source::Executable {
             launch::check_native_exe(paths, &global, name, &Default::default(), &draft.path)
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top(&error))?;
         }
         return Ok(Review {
             runner: None,
@@ -2753,10 +2783,10 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         });
     }
     if draft.source == Source::Installer {
-        launch::check_program_path(paths, &draft.path).map_err(|error| error.to_string())?;
+        launch::check_program_path(paths, &draft.path).map_err(|error| Saying::top(&error))?;
         let lower = draft.path.to_ascii_lowercase();
         if !lower.ends_with(".exe") && !lower.ends_with(".msi") {
-            return Err(tr!("new-not-exe-or-msi"));
+            return Err(Saying::said(|| tr!("new-not-exe-or-msi")));
         }
     }
     let template = if draft.template.is_empty() {
@@ -2765,16 +2795,16 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         Some(
             Templates::new(paths)
                 .resolve(&draft.template)
-                .map_err(|error| error.to_string())?,
+                .map_err(|error| Saying::top(&error))?,
         )
     };
-    let runners = Runners::new(paths, &global).map_err(|error| error.to_string())?;
+    let runners = Runners::new(paths, &global).map_err(|error| Saying::top(&error))?;
     let runner_name = if !draft.runner.is_empty() {
         draft.runner.clone()
     } else if let Some(template) = &template {
         template
             .runner_name(&runners, &global.defaults.runner)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Saying::top(&error))?
             .unwrap_or_else(|| global.defaults.runner.clone())
     } else {
         global.defaults.runner.clone()
@@ -2783,19 +2813,23 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     // offered for it installs a Proton build, so it's treated as Proton for
     // the architecture, the prefix layout, and the omitted components. That
     // keeps the Review from changing after a download except for the runner.
-    // The alias reason is core's own English, which it writes the same in
-    // every language.
     let runner = match runners.resolve(&runner_name) {
         Ok(runner) => Some(runner),
         Err(error)
             if matches!(
                 &error,
                 CoreError::UnknownRunner { .. } | CoreError::ProgramNotFound("wine" | "wineserver")
-            ) || matches!(&error, CoreError::RunnerAlias { reason, .. } if reason.starts_with("no compatible stable release")) =>
+            ) || matches!(
+                &error,
+                CoreError::RunnerAlias {
+                    not_installed: true,
+                    ..
+                }
+            ) =>
         {
             None
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(Saying::top(&error)),
     };
     let proton = runner.as_ref().is_none_or(Runner::is_proton);
     let crossover = runner.as_ref().is_some_and(Runner::is_crossover);
@@ -2808,7 +2842,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             .unwrap_or(global.defaults.arch)
     };
     if let Some(runner) = &runner {
-        create::check_arch(runner, Some(arch)).map_err(|error| error.to_string())?;
+        create::check_arch(runner, Some(arch)).map_err(|error| Saying::top(&error))?;
     }
     let prefix = NewEnvironment {
         name: name.to_owned(),
@@ -2820,12 +2854,12 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
         title: None,
     }
     .prefix_dir(paths, &global)
-    .map_err(|error| error.to_string())?;
+    .map_err(|error| Saying::top(&error))?;
     // Core's plan makes the same checks at Create.
     if let Some(runner) = runner.as_ref().filter(|_| crossover) {
         wineo_core::prefix::check_new(runner, &prefix)
             .and_then(|()| wineo_core::environment::check_prefix_for(paths, name, &prefix, true))
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| Saying::top(&error))?;
     }
     let actual = match &runner {
         Some(runner) => runner.wine_prefix(&prefix),
@@ -2838,24 +2872,27 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
             Some(
                 paths
                     .absolute(&draft.path)
-                    .map_err(|error| error.to_string())?,
+                    .map_err(|error| Saying::top(&error))?,
             )
         };
         if !installer.as_ref().is_some_and(|path| path.is_file()) {
-            return Err(tr!("new-installer-not-found", path = draft.path.as_str()));
+            return Err({
+                let path = draft.path.clone();
+                Saying::said(move || tr!("new-installer-not-found", path = path.as_str()))
+            });
         }
     }
     let adopted = wineo_core::prefix::is_prefix(&actual);
     if prefix.exists() && !adopted {
         let occupied = fs::read_dir(&prefix)
-            .map_err(|error| error.to_string())?
+            .map_err(|error| Saying::top(&error))?
             .next()
             .is_some();
         if occupied {
-            return Err(tr!(
-                "new-prefix-occupied",
-                path = prefix.display().to_string()
-            ));
+            return Err({
+                let path = prefix.display().to_string();
+                Saying::said(move || tr!("new-prefix-occupied", path = path.as_str()))
+            });
         }
     }
     let dropped = template.as_ref().and_then(|template| {
@@ -2889,7 +2926,7 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
                         provider: component_provider(component)?,
                         version: Some(name),
                     }),
-                    Err(error) => return Err(error.to_string()),
+                    Err(error) => return Err(Saying::top(&error)),
                 }
             }
             None => None,
@@ -2910,11 +2947,14 @@ fn prepare(paths: &Paths, draft: &Draft) -> Result<Review, String> {
     })
 }
 
-fn component_provider(component: &str) -> Result<Provider, String> {
+fn component_provider(component: &str) -> Result<Provider, Saying> {
     match component {
         "dxvk" => Ok(Provider::Dxvk),
         "vkd3d" => Ok(Provider::Vkd3d),
-        _ => Err(tr!("new-no-provider", component = component)),
+        _ => Err({
+            let component = component.to_owned();
+            Saying::said(move || tr!("new-no-provider", component = component.as_str()))
+        }),
     }
 }
 
@@ -2953,7 +2993,7 @@ fn perform(
     draft: Draft,
     review: Review,
     token: Token,
-    mut progress: impl FnMut(String),
+    mut progress: impl FnMut(Saying),
     mut log_output: impl FnMut(String),
 ) -> Report {
     let mut report = Report::new();
@@ -2963,7 +3003,7 @@ fn perform(
         let global = match GlobalConfig::load(paths) {
             Ok(global) => global,
             Err(error) => {
-                report.notes.push(error.to_string());
+                report.notes.push(Saying::top(&error));
                 return report;
             }
         };
@@ -2975,23 +3015,25 @@ fn perform(
             exe,
             draft.target_title().as_deref(),
             draft.desktop,
-            |warning| report.notes.push(warning),
+            |warning| report.notes.push(warning.into()),
         ) {
             Ok((environment, identity)) => {
                 report.registered = true;
                 report.identity = identity;
                 report.playable = exe.is_some();
-                progress(tr!("new-native-registered"));
+                progress(Saying::said(|| tr!("new-native-registered")));
                 if let Err(error) = desktop::reconcile_native(paths, &global, &environment) {
-                    report.notes.push(error.to_string());
+                    report.notes.push(Saying::top(&error));
                 }
             }
-            Err(error) => report.notes.push(error.to_string()),
+            Err(error) => report.notes.push(Saying::top(&error)),
         }
         return report;
     }
     let Some(runner) = review.runner.clone() else {
-        report.notes.push(tr!("new-missing-runner"));
+        report
+            .notes
+            .push(Saying::said(|| tr!("new-missing-runner")));
         return report;
     };
     let request = create_request(&draft, review, runner.clone());
@@ -3015,7 +3057,7 @@ fn perform(
         Ok(created) => created,
         Err(error) => {
             report.registered = paths.environment_config(name).is_file();
-            report.notes.push(error.to_string());
+            report.notes.push(Saying::top_of(&error));
             return report;
         }
     };
@@ -3026,9 +3068,9 @@ fn perform(
             return report;
         }
         Stepped::NotPrepared(error) => {
-            report
-                .notes
-                .push(tr!("new-installer-not-started", error = error.to_string()));
+            report.notes.push(
+                Saying::top(&error).framed(|error| tr!("new-installer-not-started", error = error)),
+            );
             return report;
         }
         Stepped::Ran { outcome, resolved } => (outcome, resolved),
@@ -3037,23 +3079,26 @@ fn perform(
     let next = create::after_install(&outcome, resolved);
     match outcome {
         Ok(Outcome::Finished { exit_code: Some(0) }) => {
-            report.notes.push(tr!("new-installed"));
+            report.notes.push(Saying::said(|| tr!("new-installed")));
         }
         Ok(Outcome::Finished {
             exit_code: Some(code),
-        }) => report.notes.push(tr!("new-installer-code", code = code)),
-        Ok(Outcome::Finished { exit_code: None }) => {
-            report.notes.push(tr!("new-installer-unknown"))
-        }
+        }) => report
+            .notes
+            .push(Saying::said(move || tr!("new-installer-code", code = code))),
+        Ok(Outcome::Finished { exit_code: None }) => report
+            .notes
+            .push(Saying::said(|| tr!("new-installer-unknown"))),
         // After a cancel the code only reflects how it was stopped.
-        Ok(Outcome::Canceled { .. }) => report.notes.push(tr!("new-installer-canceled")),
-        Ok(Outcome::Unresolved { error, .. }) => report.notes.push(tr!(
-            "new-installer-still-running",
-            error = error.to_string()
-        )),
+        Ok(Outcome::Canceled { .. }) => report
+            .notes
+            .push(Saying::said(|| tr!("new-installer-canceled"))),
+        Ok(Outcome::Unresolved { error, .. }) => report.notes.push(
+            Saying::top(&error).framed(|error| tr!("new-installer-still-running", error = error)),
+        ),
         Err(error) => report
             .notes
-            .push(tr!("new-installer-failed", error = error.to_string())),
+            .push(Saying::top(&error).framed(|error| tr!("new-installer-failed", error = error))),
     }
     if next == AfterInstall::Unresolved {
         report.cleanup_resolved = false;
@@ -3068,9 +3113,9 @@ fn perform(
                     .map(|program| (program.name, program.exe))
                     .collect()
             }
-            Err(error) => report
-                .notes
-                .push(tr!("new-program-scan-failed", error = error.to_string())),
+            Err(error) => report.notes.push(
+                Saying::top(&error).framed(|error| tr!("new-program-scan-failed", error = error)),
+            ),
         }
     }
     report
@@ -3087,45 +3132,53 @@ struct Hooks<'a, P, L> {
     log_offset: usize,
 }
 
-impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
+impl<P: FnMut(Saying), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
     /// A note for the report.
-    type Stop = String;
+    type Stop = Saying;
 
     fn event(&mut self, event: CreateEvent) {
         let progress = &mut self.progress;
         match event {
-            CreateEvent::Warning(warning) => self.report.notes.push(warning),
-            CreateEvent::BuildingPrefix { dir, .. } => progress(tr!(
-                "flows-building-prefix",
-                path = dir.display().to_string()
-            )),
-            CreateEvent::Saved => progress(tr!("new-registered")),
+            CreateEvent::Warning(warning) => self.report.notes.push(warning.into()),
+            CreateEvent::BuildingPrefix { dir, .. } => {
+                let path = dir.display().to_string();
+                progress(Saying::said(move || {
+                    tr!("flows-building-prefix", path = path.as_str())
+                }))
+            }
+            CreateEvent::Saved => progress(Saying::said(|| tr!("new-registered"))),
             CreateEvent::TemplateComponentsOmitted { runner } => {
                 progress(if wineo_core::crossover::names_crossover(&runner) {
-                    tr!("new-settings-omitted", runner = runner)
+                    Saying::said(move || tr!("new-settings-omitted", runner = runner.as_str()))
                 } else {
-                    tr!("new-components-omitted")
+                    Saying::said(|| tr!("new-components-omitted"))
                 })
             }
             CreateEvent::Components(changes) => {
-                progress(tr!("new-component-changes", count = changes.len()))
+                let count = changes.len();
+                progress(Saying::said(move || {
+                    tr!("new-component-changes", count = count)
+                }))
             }
             CreateEvent::Desktop(changes) => {
-                progress(tr!("new-desktop-changes", count = changes.len()))
+                let count = changes.len();
+                progress(Saying::said(move || {
+                    tr!("new-desktop-changes", count = count)
+                }))
             }
-            CreateEvent::Registered { .. } => progress(tr!("new-target-checked")),
+            CreateEvent::Registered { .. } => progress(Saying::said(|| tr!("new-target-checked"))),
             // Only store installs download builds for their template.
             CreateEvent::Fetching { .. } => {}
         }
     }
 
-    fn created(&mut self, created: &create::Created) -> Result<(), String> {
+    fn created(&mut self, created: &create::Created) -> Result<(), Saying> {
         let report = &mut *self.report;
         report.registered = true;
         report.identity = created.identity;
         report.playable = created.target == TargetOutcome::Added;
         if created.target == TargetOutcome::ExeNotFound {
-            report.notes.push(tr!("new-exe-not-found"));
+            report.notes.push(Saying::said(|| tr!("new-exe-not-found")));
         }
         if let Err(error) = desktop::reconcile(
             self.paths,
@@ -3134,18 +3187,18 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
             Some(&created.runner),
             &created.prefix,
         ) {
-            report
-                .notes
-                .push(tr!("flows-desktop-entry-error", error = error.to_string()));
+            report.notes.push(
+                Saying::top(&error).framed(|error| tr!("flows-desktop-entry-error", error = error)),
+            );
         }
         Ok(())
     }
 
-    fn ready(&mut self, _launch: &launch::Launch) -> Result<(), String> {
+    fn ready(&mut self, _launch: &launch::Launch) -> Result<(), Saying> {
         if let Some(parent) = self.log.parent() {
-            fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+            fs::create_dir_all(parent).map_err(|error| Saying::top(&error))?;
         }
-        (self.progress)(tr!("new-running-installer"));
+        (self.progress)(Saying::said(|| tr!("new-running-installer")));
         Ok(())
     }
 
@@ -3153,11 +3206,15 @@ impl<P: FnMut(String), L: FnMut(String)> create::Hooks for Hooks<'_, P, L> {
         pump_log(self.log, &mut self.log_offset, &mut self.log_output);
         let progress = &mut self.progress;
         match watched {
-            Watched::Notice(Notice::Stopping) => progress(tr!("flows-canceling-installer")),
-            Watched::Notice(Notice::Killing) => progress(tr!("flows-force-stopping-installer")),
-            Watched::Notice(Notice::Warning(error)) => {
-                progress(tr!("flows-installer-warning", error = error.to_string()))
+            Watched::Notice(Notice::Stopping) => {
+                progress(Saying::said(|| tr!("flows-canceling-installer")))
             }
+            Watched::Notice(Notice::Killing) => {
+                progress(Saying::said(|| tr!("flows-force-stopping-installer")))
+            }
+            Watched::Notice(Notice::Warning(error)) => progress(
+                Saying::top(&error).framed(|error| tr!("flows-installer-warning", error = error)),
+            ),
             Watched::Notice(Notice::Heartbeat) | Watched::Exited(_) => {}
         }
     }

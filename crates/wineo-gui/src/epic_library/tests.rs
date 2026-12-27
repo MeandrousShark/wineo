@@ -147,7 +147,11 @@ fn the_background_check_asks_only_when_logged_in_and_marks_cards() {
     checked_since(&mut app, &asked, Ok(Some(batch)));
     assert!(app.epic_update_action("offline-game"));
     // A failure only goes to the terminal.
-    checked_since(&mut app, &HashMap::new(), Err("no network".to_owned()));
+    checked_since(
+        &mut app,
+        &HashMap::new(),
+        Err("no network".to_owned().into()),
+    );
     assert!(app.error.is_none());
     assert!(epic.sweep().is_empty());
 
@@ -483,7 +487,6 @@ fn an_epic_games_panel_and_menu_are_all_from_catalogs() {
         available.reason = wineo_core::epic::update::status_of("vossk", &record, &owned).reason;
         assert!(available.reason.is_some());
         let mut sweep = Sweep::default();
-        sweep.core_composed(available.reason.clone());
         app.epic_updates.insert("vossk", available);
         let data = ["vossk", "vrakt", "Offline Game"];
         for index in 0..app.cards.len() {

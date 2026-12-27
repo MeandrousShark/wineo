@@ -95,6 +95,8 @@ install-unknown
 platform-native
 platform-windows
 platform-emulated
+prefix-layout-wine
+prefix-layout-proton
 
 # pages.ftl
 pages-open-checkup
@@ -115,6 +117,8 @@ snapshots-report-link
 snapshots-report-restore
 snapshots-report-current-config
 snapshots-report-saved-config
+snapshots-layout-wine
+snapshots-layout-proton
 tools-winetricks
 tools-environment
 tools-declared
@@ -145,6 +149,16 @@ art-humor
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland
+settings-emulator-resolution
+settings-emulator-renderer
+settings-emulator-aspect-ratio
+settings-emulator-vsync
+settings-emulator-native
+settings-emulator-times
+settings-emulator-vulkan
+settings-emulator-opengl
+settings-emulator-option-name-dolphin
+settings-emulator-option-name-retroarch
 settings-gamescope-width
 settings-gamescope-height
 settings-gamescope-output-width

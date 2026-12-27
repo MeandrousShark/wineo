@@ -206,14 +206,20 @@ pub(crate) struct Hint {
 }
 
 /// What the bar says for each bound action. On a section's header or card
-/// there's no game to favorite or mark. With a game's panel open, Layout
-/// and Full screen are left out to keep the bar short beside it. A Page
-/// half that is unbound is left out and the other shows.
+/// there's no game to mark, and none to favorite unless a panel is open on
+/// one. With a game's panel open, Layout and Full screen are left out to
+/// keep the bar short beside it. A Page half that is unbound is left out
+/// and the other shows.
 pub(crate) fn hints(bindings: &Bindings, panel_open: bool, on_header: bool) -> Vec<Hint> {
     HINTED
         .into_iter()
         .filter(|actions| {
-            !(on_header && matches!(actions, [PadAction::Favorite | PadAction::Mark]))
+            !(on_header
+                && match actions {
+                    [PadAction::Favorite] => !panel_open,
+                    [PadAction::Mark] => true,
+                    _ => false,
+                })
         })
         .filter(|actions| {
             !(panel_open && matches!(actions, [PadAction::Layout | PadAction::Fullscreen]))

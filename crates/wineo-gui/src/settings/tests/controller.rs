@@ -70,7 +70,7 @@ fn the_tab_lists_the_pads_or_says_none_was_found() {
         "{texts:?}"
     );
 
-    page.pads = vec!["Xbox Wireless Controller".to_owned()];
+    page.pads = vec!["Xbox Wireless Controller".into()];
     let texts = page_texts(&page, &paths);
     assert!(texts.iter().any(|text| text == "Xbox Wireless Controller"));
     assert!(!texts.iter().any(|text| *text == view::no_controller()));
@@ -81,7 +81,7 @@ fn the_app_keeps_the_pads_and_the_saved_switch_current() {
     let (_root, paths) = setup();
     let mut app = App::boot(paths.clone()).0;
     let xbox = PadInfo {
-        name: "Xbox Wireless Controller".to_owned(),
+        name: "Xbox Wireless Controller".into(),
         vendor: Some(0x045e),
         product: Some(0x0b13),
     };
@@ -299,7 +299,7 @@ fn a_saving_page_and_an_environment_page_ignore_the_gamecube_event() {
     write(&paths, GAME);
     let mut env = page(&paths);
     // A handled edit clears the notes, so they show the event was dropped.
-    env.notes = vec!["Installed DXVK 2.4".to_owned()];
+    env.notes = vec!["Installed DXVK 2.4".to_owned().into()];
     let _ = env.update(&paths, Event::GlobalGamecubeAdapter(true));
     assert!(!env.is_dirty());
     assert_eq!(env.notes, ["Installed DXVK 2.4"]);
@@ -311,8 +311,8 @@ fn the_gamecube_event_does_nothing_while_the_draft_controller_switch_is_off() {
     let mut page = controller_tab(&paths);
     let _ = page.update(&paths, Event::GlobalController(false));
     // A handled edit clears these, so they show the event was dropped.
-    page.notes = vec!["Installed DXVK 2.4".to_owned()];
-    page.error = Some("earlier".to_owned());
+    page.notes = vec!["Installed DXVK 2.4".to_owned().into()];
+    page.error = Some("earlier".to_owned().into());
     let _ = page.update(&paths, Event::GlobalGamecubeAdapter(true));
     assert!(!gamecube(&page));
     assert_eq!(page.notes, ["Installed DXVK 2.4"]);
@@ -362,7 +362,7 @@ fn the_adapter_has_a_line_while_wineo_isnt_holding_it() {
         page.adapter = state;
         assert_eq!(shown(&page), std::slice::from_ref(&line), "{state:?}");
         // After any pads, never in place of them.
-        page.pads = vec!["Xbox Wireless Controller".to_owned()];
+        page.pads = vec!["Xbox Wireless Controller".into()];
         assert_eq!(shown(&page), ["Xbox Wireless Controller".to_owned(), line]);
         page.pads.clear();
     }
@@ -373,14 +373,14 @@ fn the_adapter_has_a_line_while_wineo_isnt_holding_it() {
     }
     // Held, its pads show instead.
     page.adapter = State::Held;
-    page.pads = vec!["GameCube controller (port 1)".to_owned()];
+    page.pads = vec!["GameCube controller (port 1)".into()];
     assert_eq!(shown(&page), ["GameCube controller (port 1)"]);
     // Held with every port empty: the plain line, not "No controller found.",
     // so the list doesn't flip as the window gains and loses focus.
     page.pads.clear();
     assert_eq!(shown(&page), ["GameCube adapter"]);
     // Any pad counts, not only the adapter's own.
-    page.pads = vec!["Xbox Wireless Controller".to_owned()];
+    page.pads = vec!["Xbox Wireless Controller".into()];
     assert_eq!(shown(&page), ["Xbox Wireless Controller"]);
 }
 
@@ -527,8 +527,8 @@ fn the_hint_event_does_nothing_while_the_draft_controller_switch_is_off() {
     let mut page = controller_tab(&paths);
     let _ = page.update(&paths, Event::GlobalController(false));
     // A handled edit clears these, so they show the event was dropped.
-    page.notes = vec!["Installed DXVK 2.4".to_owned()];
-    page.error = Some("earlier".to_owned());
+    page.notes = vec!["Installed DXVK 2.4".to_owned().into()];
+    page.error = Some("earlier".to_owned().into());
     let _ = page.update(&paths, Event::GlobalHintBar(false));
     assert!(hint_bar(&page));
     assert_eq!(page.notes, ["Installed DXVK 2.4"]);
@@ -552,7 +552,7 @@ fn a_saving_page_and_an_environment_page_ignore_the_hint_event() {
 
     write(&paths, GAME);
     let mut env = page(&paths);
-    env.notes = vec!["Installed DXVK 2.4".to_owned()];
+    env.notes = vec!["Installed DXVK 2.4".to_owned().into()];
     let _ = env.update(&paths, Event::GlobalHintBar(false));
     assert!(!env.is_dirty());
     assert_eq!(env.notes, ["Installed DXVK 2.4"]);

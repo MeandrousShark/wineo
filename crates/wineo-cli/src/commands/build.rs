@@ -7,7 +7,7 @@ use wineo_core::paths::Paths;
 use wineo_core::runner::{Family, Runner};
 
 use super::{components, desktop, winetricks};
-use crate::language::tr;
+use crate::language::{self, tr};
 
 pub fn creating_note(paths: &Paths, name: &str, runner: &Runner, dir: &Path) -> String {
     let dir = paths
@@ -40,9 +40,9 @@ pub fn print_event(paths: &Paths, name: &str, event: LaunchEvent) {
             eprintln!("{}", tr!("run-no-wayland", name = name));
         }
         LaunchEvent::Warning(warning) => {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(&warning));
         }
-        LaunchEvent::Notice(notice) => eprintln!("{notice}"),
+        LaunchEvent::Notice(notice) => eprintln!("{}", language::message(&notice).whole()),
         LaunchEvent::AskingEpic
         | LaunchEvent::Starting
         | LaunchEvent::Started

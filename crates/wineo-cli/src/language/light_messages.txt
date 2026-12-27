@@ -1,0 +1,6 @@
+# Messages with a word like "trash" or "key" that a translation may still be
+# light about, since nothing is lost and no secret is told, each with why.
+
+progress-none-is-not-a-value: the word is in a command to type
+snapshot-recovered: everything is back
+trash-empty: nothing is in it

@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use crate::text::{Text, text};
+
 /// Steam's files nest a few levels at most. The cap keeps a hostile file from
 /// exhausting the stack.
 const MAX_DEPTH: usize = 64;
@@ -76,16 +78,23 @@ impl Object {
 pub struct ParseError {
     pub line: usize,
     pub column: usize,
-    pub message: String,
+    pub message: Text,
+}
+
+impl ParseError {
+    pub(crate) fn text(&self) -> Text {
+        text!(
+            "core-steam-vdf-at",
+            line = self.line,
+            column = self.column,
+            problem = self.message
+        )
+    }
 }
 
 impl fmt::Display for ParseError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "line {}, column {}: {}",
-            self.line, self.column, self.message
-        )
+        self.text().fmt(f)
     }
 }
 
@@ -118,7 +127,7 @@ impl Parser<'_> {
             match self.peek() {
                 None => {
                     return match open {
-                        Some(open) => Err(self.error_at(open, "this `{` is never closed")),
+                        Some(open) => Err(self.error_at(open, text!("core-steam-vdf-block-open"))),
                         None => Ok(object),
                     };
                 }
@@ -126,7 +135,7 @@ impl Parser<'_> {
                     self.bump();
                     return Ok(object);
                 }
-                Some('}') => return Err(self.error("unexpected `}`")),
+                Some('}') => return Err(self.error(text!("core-steam-vdf-unexpected-close"))),
                 Some(_) => {}
             }
 
@@ -136,14 +145,14 @@ impl Parser<'_> {
                 Some('{') => {
                     if depth == MAX_DEPTH {
                         return Err(
-                            self.error(format!("blocks nested deeper than {MAX_DEPTH} levels"))
+                            self.error(text!("core-steam-vdf-too-deep", levels = MAX_DEPTH))
                         );
                     }
                     let brace = self.pos;
                     self.bump();
                     Value::Object(self.object(depth + 1, Some(brace))?)
                 }
-                None | Some('}') => return Err(self.error(format!("`{key}` has no value"))),
+                None | Some('}') => return Err(self.error(text!("core-steam-vdf-no-value", key))),
                 Some(_) => Value::Text(self.text_token()?),
             };
             conditions.extend(self.tags()?);
@@ -157,7 +166,7 @@ impl Parser<'_> {
     fn key(&mut self) -> Result<String, ParseError> {
         match self.peek() {
             Some('"') => self.quoted(),
-            Some('{') => Err(self.error("expected a key before `{`")),
+            Some('{') => Err(self.error(text!("core-steam-vdf-key-expected"))),
             _ => self.unquoted(),
         }
     }
@@ -175,10 +184,10 @@ impl Parser<'_> {
         let mut out = String::new();
         loop {
             match self.bump() {
-                None => return Err(self.error_at(start, "this text has no closing `\"`")),
+                None => return Err(self.error_at(start, text!("core-steam-vdf-quote-open"))),
                 Some('"') => return Ok(out),
                 Some('\\') => match self.bump() {
-                    None => return Err(self.error_at(start, "this text has no closing `\"`")),
+                    None => return Err(self.error_at(start, text!("core-steam-vdf-quote-open"))),
                     Some('n') => out.push('\n'),
                     Some('t') => out.push('\t'),
                     Some('r') => out.push('\r'),
@@ -203,7 +212,7 @@ impl Parser<'_> {
             self.bump();
         }
         if self.pos == start {
-            return Err(self.error("expected a key or a value"));
+            return Err(self.error(text!("core-steam-vdf-key-or-value-expected")));
         }
         Ok(self.text[start..self.pos].to_owned())
     }
@@ -246,7 +255,7 @@ impl Parser<'_> {
             match self.bump() {
                 Some(']') => return Ok(self.text[content..self.pos - 1].to_owned()),
                 None | Some('\n') => {
-                    return Err(self.error_at(start, "this `[` tag has no closing `]`"));
+                    return Err(self.error_at(start, text!("core-steam-vdf-tag-open")));
                 }
                 Some(_) => {}
             }
@@ -267,11 +276,11 @@ impl Parser<'_> {
         Some(character)
     }
 
-    fn error(&self, message: impl Into<String>) -> ParseError {
+    fn error(&self, message: Text) -> ParseError {
         self.error_at(self.pos, message)
     }
 
-    fn error_at(&self, offset: usize, message: impl Into<String>) -> ParseError {
+    fn error_at(&self, offset: usize, message: Text) -> ParseError {
         let before = &self.text[..offset];
         let line = before.matches('\n').count() + 1;
         let column = before
@@ -282,7 +291,7 @@ impl Parser<'_> {
         ParseError {
             line,
             column,
-            message: message.into(),
+            message,
         }
     }
 }
@@ -488,7 +497,10 @@ mod tests {
         for (input, line, column, message) in cases {
             let error = parse(input).unwrap_err();
             assert_eq!((error.line, error.column), (line, column), "{input:?}");
-            assert!(error.message.contains(message), "{input:?}: {error}");
+            assert!(
+                error.message.to_string().contains(message),
+                "{input:?}: {error}"
+            );
             assert!(
                 error
                     .to_string()
@@ -502,7 +514,7 @@ mod tests {
         let nest = |depth: usize| format!("{}{}", "\"k\" {".repeat(depth), "}".repeat(depth));
         assert!(parse(&nest(MAX_DEPTH)).is_ok());
         let error = parse(&nest(MAX_DEPTH + 1)).unwrap_err();
-        assert!(error.message.contains("levels"), "{error}");
+        assert!(error.message.to_string().contains("levels"), "{error}");
     }
 
     #[test]

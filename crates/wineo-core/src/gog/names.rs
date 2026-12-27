@@ -11,6 +11,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use super::migrate::id_text;
+use crate::text::{Text, text};
 
 /// Bigger than any real `goggame-*.info`; a larger file isn't one.
 const MAX_INFO_BYTES: u64 = 64 * 1024;
@@ -89,14 +90,29 @@ pub(crate) fn read_info(path: &Path, id: u64) -> Option<Value> {
     Some(root)
 }
 
+/// The name a DLC's label uses. A blank one is no name.
+fn shown_name(name: Option<&str>) -> Option<&str> {
+    name.map(str::trim).filter(|name| !name.is_empty())
+}
+
 /// A DLC as `NAME (ID)`. A name that starts with the base game's title and a
 /// separator (`RimWorld - Royalty`) drops it, unless nothing would be left.
 /// With no name the label is `DLC (ID)`.
-pub fn dlc_label(base_title: &str, id: u64, name: Option<&str>) -> String {
-    let name = name.map(str::trim).filter(|name| !name.is_empty());
-    let Some(name) = name else {
-        return format!("DLC ({id})");
-    };
+pub fn dlc_label(base_title: &str, id: u64, name: Option<&str>) -> Text {
+    match short_name(base_title, name) {
+        Some(short) => text!("core-gog-dlc-named", name = short, id),
+        None => text!("core-gog-dlc-unnamed", id),
+    }
+}
+
+/// Whether `dlc_label` starts with "DLC" already: with no name, or with a
+/// name that is only that word.
+pub(super) fn label_says_dlc(base_title: &str, name: Option<&str>) -> bool {
+    short_name(base_title, name).is_none_or(|short| short == "DLC" || short.starts_with("DLC ("))
+}
+
+fn short_name<'a>(base_title: &str, name: Option<&'a str>) -> Option<&'a str> {
+    let name = shown_name(name)?;
     let short = if base_title.is_empty() {
         name
     } else {
@@ -107,7 +123,7 @@ pub fn dlc_label(base_title: &str, id: u64, name: Option<&str>) -> String {
             .filter(|rest| !rest.is_empty())
             .unwrap_or(name)
     };
-    format!("{short} ({id})")
+    Some(short)
 }
 
 #[cfg(test)]

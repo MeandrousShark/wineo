@@ -11,11 +11,12 @@ use rustix::process::Signal;
 use serde::{Deserialize, Serialize};
 
 use crate::cancel::Token;
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::operation::Guard;
 use crate::paths::{PORTABLE_VAR, Paths};
 use crate::process::{self, Identity};
 use crate::runner::Runner;
+use crate::text::{Text, text};
 
 const VARIABLES: [&str; 11] = [
     "WINEO_LAUNCHER",
@@ -137,7 +138,7 @@ impl Output {
             Output::File(file) => {
                 let stderr = file
                     .try_clone()
-                    .context(|| "failed to clone hook output".to_owned())?;
+                    .context(|| text!("core-supervisor-hook-output"))?;
                 command.stdout(file).stderr(stderr);
             }
         }
@@ -243,14 +244,14 @@ pub fn run(
     output: Output,
 ) -> Result<Outcome> {
     if token.is_canceled() {
-        return Err(Error::Canceled("hook"));
+        return Err(Error::Canceled(Work::Hook));
     }
     guard.record_hook(context.hook.phase(), None)?;
     let mut command = command(paths, context, text);
     output.apply(&mut command)?;
     let child = command
         .spawn()
-        .context(|| "failed to start hook".to_owned())?;
+        .context(|| text!("core-launch-hook-start"))?;
     process::quiet_core_dumps(&child);
     let mut spawned = Spawned {
         child,
@@ -261,9 +262,9 @@ pub fn run(
     let running = Identity {
         group,
         boot_id: process::boot_id()
-            .ok_or_else(|| Error::Unsettled("could not read hook boot identity".to_owned()))?,
+            .ok_or_else(|| Error::Unsettled(text!("core-launch-hook-boot-id").into()))?,
         leader_start: process::start_time(group)
-            .ok_or_else(|| Error::Unsettled("could not read hook process identity".to_owned()))?,
+            .ok_or_else(|| Error::Unsettled(text!("core-launch-hook-identity").into()))?,
     };
     guard.record_hook(context.hook.phase(), Some(&running))?;
     let stopped = wait_for_exit_requested(
@@ -277,7 +278,7 @@ pub fn run(
     let status = spawned
         .child
         .wait()
-        .context(|| "failed to wait for hook".to_owned())?;
+        .context(|| text!("core-launch-hook-wait"))?;
     spawned.finished = true;
     guard.record_hook(context.hook.phase(), None)?;
     Ok(if stopped {
@@ -305,7 +306,6 @@ fn wait_for_exit(
 }
 
 const REQUEST_POLL: Duration = Duration::from_millis(20);
-const UNCONFIRMED: &str = "the hook's processes could not be confirmed stopped";
 
 /// The unreaped child pins its group number until the whole group settles,
 /// so stopping it needs no `/proc` identity check.
@@ -328,18 +328,22 @@ fn wait_for_exit_requested(
         |step| step.map_or_else(&mut request, |_| Ok(())),
         group_members,
     )
-    .context(|| "failed to stop the hook process group".to_owned())?
+    .context(|| text!("core-launch-hook-stop"))?
     // `Spawned` kills and reaps the group as `run` returns an error.
     .map_err(|(err, ended)| {
         *gave_up = true;
-        process::failed_stop(err, ended == process::Ended::Stopped, UNCONFIRMED)
+        process::failed_stop(err, ended == process::Ended::Stopped, |error| {
+            text!("core-launch-hook-unconfirmed-after", error)
+        })
     })?;
     match ended {
         process::Ended::Exited => Ok(false),
         process::Ended::Stopped => Ok(true),
         // The leader is still unreaped here, so `Spawned` can kill the group
         // again safely as `run` returns this.
-        process::Ended::Unconfirmed => Err(Error::Unsettled(UNCONFIRMED.to_owned())),
+        process::Ended::Unconfirmed => Err(Error::Unsettled(
+            text!("core-launch-hook-unconfirmed").into(),
+        )),
     }
 }
 
@@ -399,7 +403,7 @@ pub fn spawn_started(
     output.apply(&mut command)?;
     let child = command
         .spawn()
-        .context(|| "failed to start the started hook".to_owned())?;
+        .context(|| text!("core-launch-started-start"))?;
     process::quiet_core_dumps(&child);
     let mut running = Running {
         child,
@@ -412,7 +416,7 @@ pub fn spawn_started(
     running.identity = Identity::of(running.child.id());
     if running.identity.is_none() {
         return Err(Error::Unsettled(
-            "could not read the started hook's process identity, so it was stopped".to_owned(),
+            text!("core-launch-started-identity").into(),
         ));
     }
     Ok(running)
@@ -480,7 +484,7 @@ impl Running {
                         if killed_at.is_some_and(|at: std::time::Instant| {
                             at.elapsed() >= process::CLEANUP_BOUND
                         }) {
-                            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+                            return Err(Error::Unsettled(started_unconfirmed().into()));
                         }
                         if !token.is_forced() && force() {
                             token.force();
@@ -491,7 +495,7 @@ impl Running {
             },
             self.members,
         )
-        .context(|| "failed to stop the started hook's process group".to_owned())?;
+        .context(|| text!("core-launch-started-stop"))?;
         let ended = match ended {
             Ok(ended) => ended,
             // The drop kills the group once more and reaps what it can.
@@ -503,28 +507,33 @@ impl Running {
         let status = self
             .child
             .wait()
-            .context(|| "failed to wait for the started hook".to_owned())?;
+            .context(|| text!("core-launch-started-wait"))?;
         self.finished = true;
         if ended == process::Ended::Unconfirmed {
-            return Err(Error::Unsettled(STARTED_UNCONFIRMED.to_owned()));
+            return Err(Error::Unsettled(started_unconfirmed().into()));
         }
         if exited_first && !status.success() {
-            return Err(Error::StartFailed(format!(
-                "the started hook exited with code {}.",
-                crate::runtime::exit_code(status)
-            )));
+            return Err(Error::StartFailed(
+                text!(
+                    "core-launch-started-failed",
+                    code = crate::runtime::exit_code(status)
+                )
+                .into(),
+            ));
         }
         Ok(())
     }
 }
 
-pub(crate) const STARTED_UNCONFIRMED: &str =
-    "the started hook's processes could not be confirmed stopped";
+pub(crate) fn started_unconfirmed() -> Text {
+    text!("core-launch-started-unconfirmed")
+}
 
 /// What the drop says when a member outlived its kills. Dropping has no
 /// channel to return it on, like `launch/orchestration.rs`'s warnings.
-pub(crate) const STARTED_OUTLIVED: &str =
-    "the started hook's processes were still running after wineo stopped them";
+pub(crate) fn started_outlived() -> Text {
+    text!("core-launch-started-outlived")
+}
 
 /// Ends a started hook that was never reaped, within `bound`. True when it
 /// ran out of time with a member still alive. A stop that gave up already
@@ -553,7 +562,7 @@ fn end_started_and_warn(
     out: &mut impl Write,
 ) {
     if end_started(child, gave_up, bound, members) {
-        let _ = writeln!(out, "warning: {STARTED_OUTLIVED}.");
+        let _ = writeln!(out, "warning: {}.", started_outlived());
     }
 }
 

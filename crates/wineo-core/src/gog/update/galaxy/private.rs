@@ -9,7 +9,7 @@
 //! saved for the game and branch. It reaches `wineo-gog` only as a request
 //! parameter.
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use wineo_gog::{Builds, Secret};
 
 use super::build;
@@ -18,6 +18,7 @@ use super::install::GalaxyError;
 use super::record::Follow;
 use crate::gog::account::{AccountError, CallError, Session};
 use crate::key_store::Saved;
+use crate::text::{Message, fail, text};
 
 /// Which password a builds request carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -169,7 +170,7 @@ impl Fetched {
         who: &Game,
         branch: &str,
         read_only: bool,
-    ) -> Result<Option<String>> {
+    ) -> Result<Option<Message>> {
         if self.lists(branch) {
             return Ok(self.accept(session, who, branch, read_only));
         }
@@ -191,10 +192,12 @@ impl Fetched {
                     if matches!(error, AccountError::LoggedOut | AccountError::Switched) {
                         return Err(error.into());
                     }
-                    return Err(anyhow!(
-                        "{} Couldn't remove its saved password: {error}",
-                        refused()
-                    ));
+                    fail!(
+                        "core-gog-galaxy-password-refused-kept",
+                        title = who.title,
+                        branch,
+                        error = Message::top_error(&error)
+                    );
                 }
                 Err(refused().into())
             }
@@ -224,22 +227,26 @@ impl Fetched {
         who: &Game,
         branch: &str,
         read_only: bool,
-    ) -> Option<String> {
+    ) -> Option<Message> {
         let password = self
             .password
             .as_ref()
             .filter(|_| self.sent == Sent::Entered && !read_only)?;
         match session.save_branch_password(who.gog_id, branch, password) {
             // Like the login, a password with no keyring to hold it says so.
-            Ok(Saved::File(path)) => Some(format!(
-                "No keyring, so the password for branch {branch} is stored in plain text in {}.",
-                path.display()
-            )),
+            Ok(Saved::File(path)) => {
+                Some(text!("core-gog-galaxy-password-plain-text", branch, path).into())
+            }
             Ok(Saved::Keyring) => None,
-            Err(error) => Some(format!(
-                "Couldn't save the password for branch {branch} of {}: {error}. It will be asked for again.",
-                who.title
-            )),
+            Err(error) => Some(
+                text!(
+                    "core-gog-galaxy-password-unsaved",
+                    branch,
+                    title = who.title,
+                    error = Message::top_error(&error)
+                )
+                .into(),
+            ),
         }
     }
 }

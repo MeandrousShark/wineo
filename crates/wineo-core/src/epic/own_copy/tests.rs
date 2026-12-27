@@ -301,7 +301,9 @@ fn older_copies_go_only_when_nothing_runs_from_them() {
     assert!(dir.join("legendary-0.20.0").exists());
     assert!(dir.join("legendary-9.9.9").exists());
 
-    drop(busy);
+    // Closing it isn't enough: a program another test is just starting has a
+    // copy of the file for a moment, and with it the lock.
+    flock(&busy, FlockOperation::Unlock).unwrap();
     assert_eq!(
         remove_older(&setup.paths, "9.9.9").unwrap(),
         [dir.join("legendary-0.20.0")]
@@ -370,7 +372,7 @@ fn a_symlink_at_the_destination_is_an_error_and_left_alone() {
 #[test]
 fn the_question_names_the_pinned_version_and_its_size_in_whole_megabytes() {
     assert_eq!(
-        question(),
+        question().to_string(),
         "Epic needs Legendary 0.21.1 (3 MB, from its GitHub releases). Download it?"
     );
 }

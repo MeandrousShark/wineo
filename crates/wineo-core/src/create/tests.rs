@@ -1,4 +1,5 @@
 use crate::test_script::write_script;
+use crate::text::Text;
 use std::ffi::OsString;
 use std::fs;
 
@@ -124,7 +125,10 @@ fn broken_library_does_not_block_wine_creation() {
     .unwrap();
     assert!(paths.environment_config(&created.environment.name).exists());
     assert!(warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -1047,7 +1051,7 @@ fn after_install_offers_programs_once_wine_has_settled_whatever_the_exit_code() 
     let unresolved = || Outcome::Unresolved {
         exit_code: Some(0),
         canceled: false,
-        error: Error::Unsettled("still running".to_owned()),
+        error: Error::Unsettled(Text::plain("still running").into()),
     };
     for (outcome, resolved, next) in [
         (
@@ -1082,7 +1086,7 @@ fn after_install_offers_programs_once_wine_has_settled_whatever_the_exit_code() 
         ),
         (Ok(unresolved()), false, AfterInstall::Unresolved),
         (
-            Err(Error::Unsettled("no wine".to_owned())),
+            Err(Error::Unsettled(Text::plain("no wine").into())),
             true,
             AfterInstall::NotRun,
         ),

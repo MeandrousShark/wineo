@@ -4,6 +4,8 @@
 //! packages; a Galaxy game is updated, repaired, or moved file by file.
 
 use std::process::ExitCode;
+use wineo_core::text::Worded;
+use wineo_core::text::{Message, Text};
 
 use wineo_core::gog::account::{AccountError, Session};
 use wineo_core::gog::api::Secret;
@@ -22,12 +24,12 @@ use crate::cancel;
 use crate::commands::galaxy;
 use crate::commands::gog_support::{
     Account, Reporter, ask_password, ask_wizard, logged_out_message, needs_password, offers_wizard,
-    password_from_stdin, usage_error, warn, with_finish_hint,
+    password_from_stdin, usage_error, warn, warn_core, with_finish_hint,
 };
 use crate::commands::setup::watched_message;
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Ask, Canceled, Reply, terminal};
 use crate::style;
 
@@ -91,7 +93,7 @@ impl Ready {
         }
     }
 
-    fn warnings(&self) -> &[String] {
+    fn warnings(&self) -> &[Message] {
         match self {
             Self::Installer(pending) => pending.warnings(),
             Self::Galaxy(plan) => plan.warnings(),
@@ -99,7 +101,7 @@ impl Ready {
         }
     }
 
-    fn finished(&self) -> String {
+    fn finished(&self) -> Text {
         match self {
             Self::Installer(pending) => pending.finished(),
             Self::Galaxy(plan) => plan.finished(),
@@ -111,9 +113,9 @@ impl Ready {
 /// What planning an update found.
 #[allow(clippy::large_enum_variant)]
 enum Planned {
-    UpToDate(Vec<String>),
+    UpToDate(Vec<Message>),
     /// A pinned game, with what to say instead of updating it.
-    Pinned(String, Vec<String>),
+    Pinned(Message, Vec<Message>),
     Ready(Ready),
 }
 
@@ -250,7 +252,8 @@ fn plan(
             )
         {
             // Logging in comes first, and says so.
-            return anyhow::anyhow!(logged_out_message());
+            let error = anyhow::anyhow!(logged_out_message());
+            return with_finish_hint(paths, error, name, None, false);
         }
         let error = if matches!(
             error.downcast_ref::<SetupError>(),
@@ -272,14 +275,12 @@ fn plan(
         {
             // A Galaxy game GOG has no Galaxy build of is left to its
             // installers, as the check says.
-            anyhow::anyhow!(
-                "{}",
-                update::Reason::Galaxy {
-                    name: name.to_owned(),
-                    branch: None,
-                }
-                .note()
-            )
+            update::Reason::Galaxy {
+                name: name.to_owned(),
+                branch: None,
+            }
+            .note()
+            .into()
         } else {
             error
         };
@@ -336,7 +337,7 @@ fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
     let ready = match planned {
         Planned::UpToDate(warnings) => {
             for warning in &warnings {
-                warn(warning);
+                warn_core(warning);
             }
             println!("{}", tr!("update-up-to-date"));
             return Ok(ExitCode::SUCCESS);
@@ -344,9 +345,9 @@ fn one(paths: &Paths, args: &Args, name: &str) -> anyhow::Result<ExitCode> {
         // Nothing to change, and the way to unpin.
         Planned::Pinned(message, warnings) => {
             for warning in &warnings {
-                warn(warning);
+                warn_core(warning);
             }
-            println!("{message}");
+            println!("{}", language::message(&message).whole());
             return Ok(ExitCode::SUCCESS);
         }
         Planned::Ready(ready) => ready,
@@ -418,7 +419,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         None if epic_games => {
             for name in wineo_core::environment::names(paths)? {
                 if let Ok(Some(_)) = update::recorded_gog_id(paths, &name) {
-                    gog_logged_out.push((name, logged_out_message()));
+                    gog_logged_out.push((name, logged_out_message().into()));
                 }
             }
             update::Batch::default()
@@ -429,7 +430,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     // A game that couldn't even be checked is a failure like one that can't
     // be planned, unless it has a journal: finishing one needs no check, and
     // may not need GOG at all.
-    let mut failures: Vec<(String, String)> = gog_logged_out;
+    let mut failures: Vec<(String, Worded)> = gog_logged_out;
     let mut journaled: Vec<(String, wineo_core::gog::folder::Journal)> = Vec::new();
     for error in &batch.errors {
         match error
@@ -438,7 +439,10 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .and_then(|name| update::journal_of(paths, name).map(|journal| (name, journal)))
         {
             Some((name, journal)) => journaled.push((name.to_owned(), journal)),
-            None => failures.push((error.subject(), error.message.clone())),
+            None => failures.push((
+                language::text(&error.subject()),
+                language::message(&error.message),
+            )),
         }
     }
     let mut names = Vec::new();
@@ -461,13 +465,18 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         } else if let Some(reason @ update::Reason::Password(_)) = &status.reason {
             // Unlike a game that can't be compared for good, this one has a
             // way forward, so it counts as a failure the rest don't wait on.
-            failures.push((status.environment.clone(), reason.note()));
-        } else if let Some(reason) = &status.reason {
-            skipped.push(tr!(
-                "update-skipped",
-                name = status.environment.as_str(),
-                reason = reason.note()
+            failures.push((
+                status.environment.clone(),
+                language::message(&reason.note()),
             ));
+        } else if let Some(reason) = &status.reason {
+            skipped.push(language::message(&reason.note()).within(|reason| {
+                tr!(
+                    "update-skipped",
+                    name = status.environment.as_str(),
+                    reason = reason
+                )
+            }));
         }
     }
     for (name, journal) in journaled {
@@ -508,7 +517,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             Ok(Planned::Ready(item)) => ready.push(item),
             Ok(Planned::UpToDate(_) | Planned::Pinned(..)) => {}
             Err(error) if stopped(&error).is_some() => return Err(error),
-            Err(error) => failures.push((name.clone(), format!("{error:#}"))),
+            Err(error) => failures.push((name.clone(), language::error(&error))),
         }
     }
     drop(planning);
@@ -524,7 +533,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         println!("{line}");
     }
     for warning in &epic.warnings {
-        warn(warning);
+        warn_core(warning);
     }
     // A game being updated says its warnings in its review.
     for status in &batch.statuses {
@@ -533,11 +542,13 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .any(|item| item.environment() == status.environment)
         {
             for warning in &status.warnings {
-                warn(tr!(
-                    "update-game-warning",
-                    name = status.environment.as_str(),
-                    warning = warning.as_str()
-                ));
+                warn(language::message(warning).within(|warning| {
+                    tr!(
+                        "update-game-warning",
+                        name = status.environment.as_str(),
+                        warning = warning
+                    )
+                }));
             }
         }
     }
@@ -554,14 +565,10 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     }
     if args.dry_run {
         for (name, reason) in &failures {
-            eprintln!(
-                "{}",
-                tr!(
-                    "update-would-fail",
-                    name = name.as_str(),
-                    reason = reason.as_str()
-                )
-            );
+            let line = reason
+                .clone()
+                .within(|reason| tr!("update-would-fail", name = name.as_str(), reason = reason));
+            eprintln!("{line}");
         }
         println!("{}", tr!("update-dry-run"));
         return Ok(failure_code(&failures));
@@ -591,7 +598,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((item.environment().to_owned(), format!("{error:#}"))),
+            Err(error) => failures.push((item.environment().to_owned(), language::error(&error))),
         }
     }
     for plan in &epic.ready {
@@ -612,18 +619,14 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((plan.environment().to_owned(), format!("{error:#}"))),
+            Err(error) => failures.push((plan.environment().to_owned(), language::error(&error))),
         }
     }
     for (name, reason) in &failures {
-        eprintln!(
-            "{}",
-            tr!(
-                "update-failed",
-                name = name.as_str(),
-                reason = reason.as_str()
-            )
-        );
+        let line = reason
+            .clone()
+            .within(|reason| tr!("update-failed", name = name.as_str(), reason = reason));
+        eprintln!("{line}");
     }
     if total > 0 {
         println!(
@@ -641,14 +644,14 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             tr!(
                 "update-failed-summary",
                 count = failures.len(),
-                names = names.join(", ")
+                names = language::list(&names)
             )
         );
     }
     Ok(failure_code(&failures))
 }
 
-fn failure_code(failures: &[(String, String)]) -> ExitCode {
+fn failure_code(failures: &[(String, Worded)]) -> ExitCode {
     if failures.is_empty() {
         ExitCode::SUCCESS
     } else {
@@ -683,12 +686,12 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
         .map(|(label, value)| {
             let label = match label {
                 ReviewLabel::Folder => tr!("update-review-folder"),
-                ReviewLabel::Product(label) => label,
+                ReviewLabel::Product(label) => language::text(&label),
                 ReviewLabel::Owner => tr!("update-review-owner"),
                 ReviewLabel::Download => tr!("update-review-download"),
                 ReviewLabel::Unpacked => tr!("update-review-unpacked"),
             };
-            (label, value)
+            (label, language::text(&value))
         })
         .collect();
     // A game moving off Galaxy says so, right after the folder.
@@ -705,7 +708,7 @@ fn review_lines(paths: &Paths, ready: &Ready) -> Vec<String> {
             ),
         );
     }
-    let mut lines = vec![format!("{} {}", pending.action(), pending.environment())];
+    let mut lines = vec![language::text(&pending.heading())];
     lines.extend(table::aligned_rows(rows));
     lines
 }
@@ -722,7 +725,7 @@ fn print_review(paths: &Paths, ready: &Ready) {
         println!("{line}");
     }
     for warning in ready.warnings() {
-        warn(warning);
+        warn_core(warning);
     }
 }
 
@@ -790,7 +793,7 @@ fn apply_raw(
                 &cancellation.token,
                 |step| {
                     if let Some(line) = progress.line(&step) {
-                        eprintln!("{line}");
+                        eprintln!("{}", language::text(&line));
                     }
                     #[cfg(debug_assertions)]
                     galaxy::pause_for_test(plan.environment(), &step, &cancellation.token);
@@ -832,8 +835,8 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
         return anyhow::anyhow!(tr!(
             "update-setup-stopped",
             title = title.as_str(),
-            label = label.as_str(),
-            detail = detail.to_string(),
+            label = language::text(label),
+            detail = language::message(detail).whole(),
             name = name
         ));
     }
@@ -844,14 +847,14 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
             if recovery {
                 anyhow::anyhow!(tr!(
                     "update-installer-not-started-finish",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string(),
                     name = name
                 ))
             } else {
                 anyhow::anyhow!(tr!(
                     "update-installer-not-started",
-                    label = label.as_str(),
+                    label = language::text(label),
                     code = code.to_string()
                 ))
             }
@@ -862,10 +865,16 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
 
 /// Says what an update changed, and the files of yours it touched.
 fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
-    println!("{}.", ready.finished());
+    println!(
+        "{}",
+        tr!(
+            "update-finished",
+            finished = language::text(&ready.finished())
+        )
+    );
     let rows = match ready {
-        Ready::Installer(pending) => pending.changes(updated),
-        Ready::Galaxy(plan) => galaxy::changes(paths, plan, updated),
+        Ready::Installer(pending) => galaxy::worded(pending.changes(updated)),
+        Ready::Galaxy(plan) => galaxy::changes(plan, updated),
         Ready::Follow(_) => Vec::new(),
     };
     for line in table::aligned_rows(rows) {
@@ -921,7 +930,7 @@ fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
     }
     // The plan's warnings came first, and the review already showed them.
     for warning in updated.warnings.iter().skip(ready.warnings().len()) {
-        warn(warning);
+        warn_core(warning);
     }
 }
 
@@ -932,7 +941,7 @@ mod tests {
     fn not_started() -> anyhow::Error {
         SetupError::NotStarted {
             product: 1,
-            label: "Disco".to_owned(),
+            label: Text::plain("Disco"),
             code: 3,
             wizard: true,
         }
@@ -942,7 +951,7 @@ mod tests {
     fn canceled() -> anyhow::Error {
         SetupError::Canceled {
             product: 1,
-            label: "Disco".to_owned(),
+            label: Text::plain("Disco"),
         }
         .into()
     }

@@ -209,10 +209,11 @@ impl<Message> Widget<Message, iced::Theme, iced::Renderer> for FoldRow<'_, Messa
                             line: 0,
                         });
                     } else {
-                        // Under the control.
+                        // Under the control, or as far left of there as
+                        // it needs, so what it holds isn't squeezed.
                         places.push(Place {
                             index: 2,
-                            x: beside,
+                            x: beside.min(room - note_natural).max(0.0),
                             line: 1,
                         });
                     }

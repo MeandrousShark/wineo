@@ -8,13 +8,14 @@ use iced::{Center, Element, Fill, border};
 use wineo_core::themes::ROLES;
 
 use super::appearance::{Edit, Form, name_taken_note, send, swatch_palette};
+use super::press;
 use crate::Message;
 use crate::chips::input_style;
 use crate::focus_button;
 use crate::language::tr;
 use crate::panel::action_button;
 use crate::theme::{Custom, Palette, Shown};
-use crate::ui::{secondary_button, section as grouped, section_heading};
+use crate::ui::{secondary_button, section as grouped, section_heading, tab_field};
 
 pub(crate) const COPY_ID: &str = "appearance-copy";
 pub(crate) const RENAME_ID: &str = "appearance-rename";
@@ -68,6 +69,7 @@ pub(super) fn section(
         COPY_ID,
         enabled,
         Edit::Copy(slot),
+        None,
         palette
     )]
     .spacing(8)
@@ -79,6 +81,7 @@ pub(super) fn section(
                 RENAME_ID,
                 enabled,
                 Edit::RenameOpen(custom.id.clone()),
+                Some(NAME_ID),
                 palette,
             ))
             .push(control(
@@ -86,6 +89,7 @@ pub(super) fn section(
                 DELETE_ID,
                 enabled,
                 Edit::AskDelete(custom.id.clone()),
+                Some(KEEP_ID),
                 palette,
             ));
     }
@@ -114,7 +118,19 @@ pub(super) fn section(
             .as_ref()
             .filter(|rename| rename.id == custom.id)
         {
-            body = body.push(rename_row(&rename.text, rename.taken, enabled, palette));
+            // A name another theme has leaves the field open.
+            let next = if form.name_taken(rename.text.trim(), Some(&rename.id)) {
+                NAME_ID
+            } else {
+                RENAME_ID
+            };
+            body = body.push(rename_row(
+                &rename.text,
+                rename.taken,
+                next,
+                enabled,
+                palette,
+            ));
         }
         if form.deleting.as_deref() == Some(custom.id.as_str()) {
             body = body.push(delete_card(custom, enabled, palette));
@@ -138,11 +154,13 @@ pub(super) fn section(
     .into()
 }
 
+/// A button that a key press moves focus from to `next`, if there is one.
 fn control(
     label: String,
     id: &'static str,
     enabled: bool,
     edit: Edit,
+    next: Option<&'static str>,
     palette: Palette,
 ) -> Element<'static, Message> {
     let message = send(edit);
@@ -152,7 +170,10 @@ fn control(
             .into(),
         enabled,
         id,
-        message,
+        match next {
+            Some(next) => press::keyed(message, Some(next.into())),
+            None => message,
+        },
     )
 }
 
@@ -219,7 +240,7 @@ fn color_field(
     let mut line = row![
         role_label(role, palette),
         chip(swatches.role(role), palette),
-        input
+        tab_field(input, enabled)
     ]
     .spacing(12)
     .align_y(Center);
@@ -232,6 +253,7 @@ fn color_field(
 fn rename_row(
     name: &str,
     taken: bool,
+    next: &'static str,
     enabled: bool,
     palette: Palette,
 ) -> Element<'static, Message> {
@@ -243,11 +265,11 @@ fn rename_row(
         .padding([6, 10])
         .style(move |_, status| input_style(palette, status));
     if enabled && filled {
-        input = input.on_submit(send(Edit::RenameApply));
+        input = input.on_submit(press::keyed(send(Edit::RenameApply), Some(next.into())));
     }
     let apply = send(Edit::RenameApply);
     let line = row![
-        input,
+        tab_field(input, enabled),
         focus_button::control(
             action_button(
                 tr!("settings-theme-rename"),
@@ -257,13 +279,14 @@ fn rename_row(
             ),
             enabled && filled,
             RENAME_APPLY_ID,
-            apply,
+            press::keyed(apply, Some(next.into())),
         ),
         control(
             tr!("pages-cancel"),
             RENAME_CANCEL_ID,
             enabled,
             Edit::RenameCancel,
+            Some(RENAME_ID),
             palette
         ),
     ]
@@ -285,6 +308,7 @@ fn delete_card(custom: &Custom, enabled: bool, palette: Palette) -> Element<'sta
             KEEP_ID,
             enabled,
             Edit::KeepTheme,
+            Some(DELETE_ID),
             palette
         ),
         focus_button::control(

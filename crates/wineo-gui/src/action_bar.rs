@@ -16,7 +16,7 @@ use crate::grid::{
     ACTION_MENU_HEADER_HEIGHT, ACTION_MENU_MARGIN, ACTION_MENU_PADDING, ACTION_MENU_SPACING,
     ACTION_MENU_WIDTH, menu_position,
 };
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::library::Card;
 use crate::library_actions::Flag;
 use crate::library_menu::{check_box, icon, menu_row, mixed_box};
@@ -110,7 +110,9 @@ pub(crate) fn problem(draft: &str) -> Option<String> {
     if draft.is_empty() {
         return None;
     }
-    wineo_core::config::validate_tags(&[draft.to_owned()]).err()
+    wineo_core::config::validate_tags(&[draft.to_owned()])
+        .err()
+        .map(|text| language::text(&text))
 }
 
 impl App {

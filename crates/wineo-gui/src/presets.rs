@@ -12,7 +12,7 @@ use wineo_core::library::{self, GroupBy, Library, Preset, ViewLayout};
 use wineo_core::paths::Paths;
 
 use crate::grid::{ACTION_MENU_PADDING, ACTION_MENU_WIDTH, context_menu_style};
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::library_menu::menu_row;
 use crate::order::{Filters, Query};
 use crate::sort_control::Field;
@@ -104,17 +104,18 @@ pub(crate) enum Write {
 }
 
 impl Write {
-    /// The notice when this write fails with `error`, from core, in
-    /// English.
-    fn failed(&self, error: impl std::fmt::Display) -> String {
-        let error = error.to_string();
-        match self {
-            Self::Create(name, _) | Self::Save(name, _) => {
+    /// The notice when this write fails with `error`.
+    fn failed(&self, error: Saying) -> Saying {
+        let write = self.clone();
+        error.framed(move |error| match &write {
+            Write::Create(name, _) | Write::Save(name, _) => {
                 tr!("preset-save-failed", name = name.as_str(), error = error)
             }
-            Self::Rename(old, _) => tr!("preset-rename-failed", name = old.as_str(), error = error),
-            Self::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
-        }
+            Write::Rename(old, _) => {
+                tr!("preset-rename-failed", name = old.as_str(), error = error)
+            }
+            Write::Delete(name) => tr!("preset-delete-failed", name = name.as_str(), error = error),
+        })
     }
 
     /// Whether it writes the name typed in the field.
@@ -126,7 +127,7 @@ impl Write {
 /// A write that didn't land, as the popup shows it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Failure {
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     /// `library.toml` refused it in a way Checkup can repair, so the popup
     /// offers Open Checkup.
     pub(crate) checkup: bool,
@@ -289,9 +290,7 @@ pub(crate) fn write(
     };
     let presets = watch.refresh_library_presets(paths);
     let result = result.map(|_| ()).map_err(|error| Failure {
-        text: write.failed(wineo_core::error::one_line(
-            crate::sort_control::error_text(paths, &error),
-        )),
+        text: write.failed(crate::sort_control::error_text(paths, &error).one_line()),
         checkup: repairable(&error),
         taken: matches!(error, Error::PresetNameTaken(_)),
         typed: write.typed(),
@@ -538,7 +537,7 @@ impl App {
             source: problem.message().into(),
         };
         self.presets.failure = Some(Failure {
-            text: write.failed(wineo_core::error::one_line(error.to_string())),
+            text: write.failed(Saying::top(&error).one_line()),
             checkup: repairable(&error),
             taken: false,
             typed: write.typed(),
@@ -850,7 +849,7 @@ impl App {
         if !draft.is_empty()
             && let Err(problem) = library::normalize_preset_name(draft)
         {
-            items.push(danger_line(problem, palette));
+            items.push(danger_line(language::text(&problem), palette));
         }
         if let Some(taken) = taken {
             items.push(danger_line(tr!("preset-name-taken", name = taken), palette));
@@ -960,7 +959,7 @@ impl App {
             !(failure.taken
                 && matches!(edit, Some(Edit::Save(draft)) if self.save_taken(draft).is_some()))
         }) {
-            items.push(danger_line(failure.text.clone(), palette));
+            items.push(danger_line(failure.text.whole(), palette));
             if failure.checkup {
                 let open = preset_message(Event::OpenCheckup);
                 items.push(focus_button::control(

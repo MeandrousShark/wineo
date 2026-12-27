@@ -1,0 +1,23 @@
+# Engwish messages that read exactly like en-US: they hold only names, words a
+# person types, words the spelling rules leave plain, or words with no r or l to
+# respell. Grouped by file.
+
+# shared.ftl
+size-bytes
+size-kib
+size-mib
+size-gib
+size-tib
+size-pib
+duration-under-minute
+duration-minutes
+duration-hours
+duration-hours-minutes
+ago-seconds
+ago-minutes
+ago-hours
+ago-days
+day-today
+day-date
+answer-yes
+answer-no

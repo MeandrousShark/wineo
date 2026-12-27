@@ -10,6 +10,7 @@ use wineo_gog::{Build, Builds, Depot, DepotFile, DepotItem, DepotManifest, Repos
 use super::record::{ChunkEntry, DirEntry, FileEntry, LinkEntry, Manifest, SetupInfo};
 use crate::config::Arch;
 use crate::gog::package;
+use crate::text::{Text, text};
 
 /// The MD5 of nothing, an empty file's.
 const EMPTY_MD5: &str = "d41d8cd98f00b204e9800998ecf8427e";
@@ -172,13 +173,30 @@ impl Spellings {
 }
 
 /// A failure to make one tree of a build's files.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LayoutError {
-    #[error("{path} can't go inside {parent}, which the build ships as a file or link.")]
     Layers { path: String, parent: String },
-    #[error("The build's link {path} points outside the game folder.")]
     LinkOutside { path: String },
 }
+
+impl LayoutError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Layers { path, parent } => {
+                text!("core-gog-galaxy-layout-layers", path, parent)
+            }
+            Self::LinkOutside { path } => text!("core-gog-galaxy-layout-link", path),
+        }
+    }
+}
+
+impl std::fmt::Display for LayoutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for LayoutError {}
 
 /// The manifest of a build's files: each source's items in order, a later
 /// one winning a path an earlier one has (matched case-insensitively), with
@@ -318,13 +336,8 @@ fn check_links(links: &[LinkEntry]) -> Result<(), LayoutError> {
         .iter()
         .map(|link| (link.path.as_str(), link.target.as_str()))
         .collect();
-    package::check_link_targets(&map).map_err(|error| {
-        // The resolver names the link it was checking.
-        let path = links
-            .iter()
-            .find(|link| error.to_string().contains(&link.path))
-            .map_or_else(String::new, |link| link.path.clone());
-        LayoutError::LinkOutside { path }
+    package::check_link_targets(&map).map_err(|bad| LayoutError::LinkOutside {
+        path: bad.path.to_owned(),
     })
 }
 

@@ -408,6 +408,21 @@ fn an_interrupted_update_finishes_offline_when_logged_out() {
 }
 
 #[test]
+fn an_interrupted_update_that_needs_a_login_says_how_to_finish_after_it() {
+    let (f, api, folder) = world();
+    interrupted_while_publishing(&f, &api, &folder);
+    assert_success(&f.gog(&api, &["import", "gog", "--logout"]));
+    fs::remove_dir_all(f.paths().gog_download_cache()).unwrap();
+    let out = f.gog(&api, &["update", "rimworld", "--yes"]);
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(
+        stderr(&out),
+        "error: Log in to GOG first: wineo import gog --login. Finish it with: wineo update rimworld\n"
+    );
+    assert!(journal_left(&f, &folder));
+}
+
+#[test]
 fn a_recovery_review_names_each_dlc_from_the_folder_or_by_id() {
     let (f, api, folder) = world();
     interrupted_while_publishing(&f, &api, &folder);

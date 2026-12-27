@@ -2,10 +2,6 @@
 # allows, one site per line: `file: method "literal": why`. Everything else
 # that compares text the terminal shows becomes a value first.
 
-# Core's English, which stays English in every language.
-commands/gog_support.rs: starts_with "DLC (": core's English, the label core gives an unnamed DLC
-commands/import.rs: contains "#arch": core's English, an import error naming the #arch marker
-
 # Command, flag, and key names typed on the command line, ids, file names,
 # and values other programs write.
 commands/galaxy.rs: == "download": a WINEO_TEST_UPDATE_PAUSE step name, a debug-build test hook

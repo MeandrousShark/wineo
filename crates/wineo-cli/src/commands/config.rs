@@ -2,8 +2,8 @@ use std::fs;
 use std::io;
 use std::process::ExitCode;
 
-use crate::language::tr;
-use anyhow::{Context, bail};
+use crate::language::{Told, tr};
+use anyhow::bail;
 use wineo_core::environment::Environment;
 use wineo_core::name;
 use wineo_core::paths::Paths;
@@ -47,8 +47,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             );
         }
         Err(err) => {
-            return Err(err)
-                .with_context(|| tr!("notes-file-unreadable", path = file.display().to_string()));
+            return Err(err).told({
+                let path = file.display().to_string();
+                move || tr!("notes-file-unreadable", path = path.as_str())
+            });
         }
     }
     Ok(ExitCode::SUCCESS)

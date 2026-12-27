@@ -1,5 +1,6 @@
 //! Adding, scanning and editing the environment's targets.
 
+use crate::language::Saying;
 use wineo_core::paths::Paths;
 
 use crate::settings::load::{self, ProgramChoice, Scan};
@@ -74,7 +75,7 @@ impl Page {
         &mut self,
         generation: u64,
         sequence: u64,
-        result: Result<String, String>,
+        result: Result<String, Saying>,
     ) -> Step {
         if generation != self.generation || sequence != self.resolve_sequence {
             return Step::none();

@@ -1,3 +1,4 @@
+use crate::text::Text;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::fs;
@@ -134,7 +135,7 @@ fn lookup_tries_the_variable_then_the_keyring_then_the_file() {
     let err = find_key(
         &paths,
         vars(&[]),
-        &FakeKeyring::failing(KeyringError::Failed("locked".into())),
+        &FakeKeyring::failing(KeyringError::Failed(Text::plain("locked"))),
     )
     .unwrap_err();
     assert!(matches!(err, Error::Keyring(_)), "{err}");
@@ -167,7 +168,7 @@ fn saving_prefers_the_keyring_and_drops_a_stale_file() {
 
     let err = save_key(
         &paths,
-        &FakeKeyring::failing(KeyringError::Failed("denied".into())),
+        &FakeKeyring::failing(KeyringError::Failed(Text::plain("denied"))),
         "new",
     )
     .unwrap_err();
@@ -231,7 +232,7 @@ struct Answer {
 
 impl Transport for Answer {
     fn get(&self, url: &str) -> anyhow::Result<Box<dyn Read>> {
-        bail!("unexpected unauthenticated request to {url}")
+        anyhow::bail!("unexpected unauthenticated request to {url}")
     }
 
     fn request(&self, url: &str, bearer: Option<&str>) -> anyhow::Result<Response> {
@@ -612,7 +613,7 @@ fn canceled_before_the_first_chunk_does_not_read_the_body() {
         .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
     assert_eq!(read_count.get(), 0);
 }
@@ -692,7 +693,7 @@ fn cancellation_during_the_eof_read_is_reported() {
         .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
 }
 
@@ -734,7 +735,7 @@ fn downloads_report_progress_and_cancel_between_chunks() {
     assert_eq!(canceled_progress, [(5, None)]);
     assert!(matches!(
         error.downcast_ref::<crate::error::Error>(),
-        Some(crate::error::Error::Canceled("download"))
+        Some(crate::error::Error::Canceled(crate::error::Work::Download))
     ));
 }
 
@@ -1055,4 +1056,22 @@ fn icons_and_grids_still_prefer_the_biggest_regardless_of_size() {
     ];
     assert_eq!(ranked(Kind::Icon, images.clone(), "en"), [2, 3, 1]);
     assert_eq!(ranked(Kind::Grid, images, "en"), [2, 3, 1]);
+}
+
+mod english_text;
+
+#[test]
+fn an_image_download_failure_is_worded_and_says_why_once() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-art-download-status = STATUS { $status }
+core-art-download-read = { $url } BROKE: { $error }";
+    let status = anyhow::Error::from(DownloadStatus(404));
+    assert_eq!(said_in(OWN, Message::of(&status)), "STATUS 404");
+    let read = anyhow::Error::from(DownloadRead {
+        url: "https://x".into(),
+        error: io::Error::other("cut off"),
+    });
+    assert_eq!(format!("{read:#}"), "failed to download https://x: cut off");
+    assert_eq!(said_in(OWN, Message::of(&read)), "https://x BROKE: cut off");
 }

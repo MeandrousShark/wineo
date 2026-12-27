@@ -468,15 +468,13 @@ fn staged_pages(root: &std::path::Path) -> Vec<(&'static str, Page)> {
     pages.push(("batch review", batch));
 
     let results = || {
+        use crate::language::sweep::core_failure;
         vec![
             (
                 "grand-theft-auto-iv-the-complete-edition".to_owned(),
-                Ok(vec!["Desktop entry: the menu folder couldn't be written".to_owned()]),
+                Ok(vec![core_failure().into()]),
             ),
-            (
-                "noon".to_owned(),
-                Err("Heroic no longer lists the install folder for this game, so it can't be imported".to_owned()),
-            ),
+            ("noon".to_owned(), Err(core_failure().into())),
         ]
     };
     let mut working = page("working");
@@ -665,15 +663,15 @@ fn short_dialogs_pin_every_steps_actions_below_the_scroll() {
         ("batch review", |_| {}, true),
         ("working", |_| {}, true),
         ("finished", |_| {}, true),
-        ("single details", |page| page.status = BUSY.to_owned(), true),
-        ("batch details", |page| page.status = BUSY.to_owned(), true),
-        ("single review", |page| page.status = BUSY.to_owned(), true),
-        ("batch review", |page| page.status = BUSY.to_owned(), true),
+        ("single details", |page| page.status = BUSY.into(), true),
+        ("batch details", |page| page.status = BUSY.into(), true),
+        ("single review", |page| page.status = BUSY.into(), true),
+        ("batch review", |page| page.status = BUSY.into(), true),
         (
             "working",
             |page| {
                 page.token.as_ref().unwrap().cancel();
-                page.status = "Cancel requested...".to_owned();
+                page.status = "Cancel requested...".into();
             },
             true,
         ),
@@ -681,7 +679,7 @@ fn short_dialogs_pin_every_steps_actions_below_the_scroll() {
     ];
     let artwork_retry: Tweak = |page| {
         page.registered = Some(registered());
-        page.error = Some("Artwork failed: the server said no.".to_owned());
+        page.error = Some("Artwork failed: the server said no.".to_owned().into());
         page.token = None;
     };
     let registered_done: Tweak = |page| page.registered = Some(registered());
@@ -860,7 +858,10 @@ fn toggling_and_select_all_skip_ineligible_games() {
             .unwrap()
             .contains("Already imported as ostrel")
     );
-    assert!(page.ineligible(STORE).is_some());
+    let store = page.ineligible(STORE).unwrap();
+    assert!(store.contains("sideloaded games"), "{store}");
+    let shown = wineo_l10n::with_language("en-x-pseudo", || store.whole());
+    assert!(!shown.contains("sideloaded"), "{shown}");
     let _ = page.update(Event::Toggle(OLD));
     let _ = page.update(Event::Toggle(STORE));
     assert!(page.grid.chosen.is_empty());
@@ -969,7 +970,7 @@ fn a_finished_plan_opens_review_with_a_scroll_to_the_top() {
 
     let stale = page.update(Event::Planned(
         page.generation.wrapping_sub(1),
-        Err("old".to_owned()),
+        Err("old".to_owned().into()),
     ));
     assert_eq!(stale.units(), 0);
 }
@@ -1068,7 +1069,9 @@ fn skip_reasons_read_as_sentences() {
         "needs a Proton runner"
     );
     assert_eq!(
-        skip_reason(&SkipReason::Blocked("its prefix doesn't exist".to_owned())),
+        skip_reason(&SkipReason::Blocked(
+            wineo_core::text::Text::plain("its prefix doesn't exist".to_owned()).into()
+        )),
         "its prefix doesn't exist"
     );
 }
@@ -1092,11 +1095,11 @@ fn hook_review_labels_marker_and_display_paths_are_safe() {
         carried: vec![
             wineo_core::heroic::ReviewItem {
                 field: "before hook".to_owned(),
-                detail: "/scripts/before\nreview 'game'.sh".to_owned(),
+                detail: wineo_core::text::Text::plain("/scripts/before\nreview 'game'.sh").into(),
             },
             wineo_core::heroic::ReviewItem {
                 field: "after hook".to_owned(),
-                detail: "/scripts/after $game.sh".to_owned(),
+                detail: wineo_core::text::Text::plain("/scripts/after $game.sh").into(),
             },
         ],
         ..SettingsReview::default()
@@ -2485,11 +2488,11 @@ fn a_second_back_dismisses_the_discard_prompt_and_keeps_the_draft() {
 #[test]
 fn a_canceled_batch_art_fetch_says_so_plainly() {
     let token = Token::new();
-    let notes = vec!["No logo artwork found for Hades".to_owned()];
+    let notes = vec![Saying::from("No logo artwork found for Hades")];
     assert_eq!(art_notes(Ok(notes.clone()), &token), notes);
     assert_eq!(
         art_notes(
-            Err(artwork::FetchError::Other("offline".to_owned())),
+            Err(artwork::FetchError::Other("offline".to_owned().into())),
             &token
         ),
         ["Artwork: offline"]
@@ -2497,7 +2500,9 @@ fn a_canceled_batch_art_fetch_says_so_plainly() {
     token.cancel();
     assert_eq!(
         art_notes(
-            Err(artwork::FetchError::Other("artwork canceled".to_owned())),
+            Err(artwork::FetchError::Other(
+                "artwork canceled".to_owned().into()
+            )),
             &token
         ),
         ["Artwork canceled"]
@@ -2755,9 +2760,12 @@ fn an_unreadable_library_before_the_entries_says_so_and_writes_none() {
     }
     assert_eq!(entry_count(&page.paths), 0);
     assert!(
-        page.notes.contains(&format!(
-            "library.toml can't be read. The desktop entries for `{name}` weren't updated."
-        )),
+        page.notes.contains(
+            &format!(
+                "library.toml can't be read. The desktop entries for `{name}` weren't updated."
+            )
+            .into()
+        ),
         "{:?}",
         page.notes
     );
@@ -2778,6 +2786,7 @@ fn an_unreadable_library_for_the_art_says_so_and_offers_retry() {
             "library.toml can't be read. Artwork for `{name}` wasn't stored. \
              The environment is registered. Retry or skip artwork."
         ))
+        .map(Into::into)
     );
     assert!(shown(&page).contains(&"Retry artwork".to_owned()));
 }
@@ -2797,7 +2806,7 @@ fn a_change_on_the_fingerprint_fallback_offers_only_skip_in_heroic() {
     drive_all(&mut page, task);
     assert_eq!(
         page.error,
-        Some(format!("`{name}` changed. Artwork wasn't stored."))
+        Some(format!("`{name}` changed. Artwork wasn't stored.")).map(Into::into)
     );
     assert!(!shown(&page).contains(&"Retry artwork".to_owned()));
 }
@@ -3048,17 +3057,18 @@ fn inspecting_a_chosen_game_reads_in_pirate_english() {
     let root = tempdir().unwrap();
     let mut page = grid_page(root.path());
     let _ = page.update(Event::Toggle(DUSK));
-    wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::ImportSelected);
-    });
+    let _ = page.update(Event::ImportSelected);
     let title = page.listing.as_ref().unwrap().candidates[DUSK]
         .title
         .clone();
-    assert_eq!(page.status, format!("Pokin' around {title}..."));
+    assert_eq!(page.status, format!("Inspecting {title}..."));
+    wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(page.status, format!("Pokin' around {title}..."));
+    });
 }
 
 /// Under the pseudo-locale every step of Haul in from Heroic shows only
-/// catalog text, besides titles, names, paths, and core's English.
+/// catalog text, besides titles, names, paths, and outside text.
 #[test]
 fn every_step_of_the_heroic_import_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
@@ -3080,12 +3090,9 @@ fn every_step_of_the_heroic_import_is_all_from_catalogs() {
             "ostrel",
             "skarn",
             shown.as_str(),
-            "Desktop entry: the menu folder couldn't be written",
-            "Heroic no longer lists the install folder for this game, so it can't be imported",
+            "ystrad",
             // The variables field's example, in the form it takes.
             "KEY=VALUE",
-            // Core's reason for leaving a store's game out.
-            "only manually added sideloaded games can be imported",
         ];
         let mut sweep = Sweep::default();
         for (label, mut page) in staged_pages(root.path()) {
@@ -3129,4 +3136,131 @@ fn a_second_browse_leaves_the_first_one_open() {
             |page| page.picker_sequence,
         );
     }
+}
+
+#[test]
+fn ctrl_enter_on_a_chip_submits_once_and_removes_nothing() {
+    use crate::focus_button::press_key;
+    use iced::keyboard::{Key, Modifiers};
+    let root = tempdir().unwrap();
+    let mut page = grid_page(root.path());
+    open_single(&mut page, DUSK);
+    page.draft.arguments = vec!["-a".to_owned(), "-a".to_owned()];
+    let mut app = crate::tests::app();
+    app.flow = Some(crate::flow::Page::Heroic(Box::new(page)));
+    let size = iced::Size::new(1200.0, 800.0);
+    // Add is on only with something typed, which the submit then asks about.
+    for (id, typed) in [
+        ("heroic-arguments-add", "-b"),
+        ("heroic-arguments-remove-0", ""),
+    ] {
+        let Some(crate::flow::Page::Heroic(page)) = &mut app.flow else {
+            unreachable!()
+        };
+        page.draft.argument_input = typed.to_owned();
+        page.error = None;
+        let generation = page.generation;
+        let mut laid = crate::layout_probe::lay_out(app.view(), size);
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus::<()>(id.into()),
+        ));
+        assert_eq!(laid.focused(), [id.into()]);
+        let key = Key::Named(Named::Enter);
+        let (published, status) = press_key(&mut laid, key.clone(), Modifiers::COMMAND);
+        assert!(published.is_empty(), "{id}");
+        drop(laid);
+        // The submit's own work isn't run.
+        let _ = app.update(crate::Message::Key(key, Modifiers::COMMAND, status));
+        let page = heroic_page(&app);
+        assert_eq!(page.error.is_some(), !typed.is_empty(), "{id}");
+        let started = u64::from(typed.is_empty());
+        assert_eq!(page.generation, generation + started, "{id}");
+        assert_eq!(page.draft.arguments, ["-a", "-a"], "{id}");
+    }
+}
+
+#[test]
+fn progress_lines_follow_the_language_they_are_drawn_in() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    let tree = root.path().join("GE-Wine");
+    fs::create_dir_all(tree.join("bin")).unwrap();
+    for name in ["wine", "wineserver"] {
+        write_script(tree.join("bin").join(name), "#!/bin/sh\n");
+    }
+    let operation = Prerequisite::CopyRunner(heroic_import::RunnerCopy {
+        inspection: import::inspect_runner_copy(&tree).unwrap(),
+        name: "GE-Wine".to_owned(),
+        source: tree,
+    });
+    let lines = std::cell::RefCell::new(Vec::new());
+    install_prerequisite(&paths, operation, &Token::new(), &|line| {
+        lines.borrow_mut().push(line);
+    })
+    .unwrap();
+    let mut lines = lines.into_inner();
+    lines.push(import_line(
+        "Hades",
+        Some((1, 2)),
+        CopyProgress::default().record(
+            &import::ImportProgress::Checking { entries: 3 },
+            Instant::now(),
+        ),
+    ));
+    assert_eq!(
+        *lines.last().unwrap(),
+        "(1 of 2) Importing Hades: checking prefix (3 files)"
+    );
+    let english: Vec<String> = lines.iter().map(Saying::whole).collect();
+    assert!(
+        english.iter().any(|line| line.contains("GE-Wine")),
+        "{english:?}"
+    );
+    let shown = wineo_l10n::with_language("en-x-pseudo", || {
+        lines.iter().map(Saying::whole).collect::<Vec<_>>()
+    });
+    for (english, shown) in english.iter().zip(&shown) {
+        assert_ne!(english, shown);
+        for word in ["opying", "hecking", "mporting", "files"] {
+            assert!(!shown.contains(word), "{shown}");
+        }
+    }
+}
+
+/// A review's error is made on a worker, and drawn after a language switch.
+#[test]
+fn a_bad_names_reason_follows_the_language() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    let (source, _) = native_fixture(root.path());
+    let global = GlobalConfig::load(&paths).unwrap();
+    let listing = heroic_import::listing(&paths, &global, &source).unwrap();
+    let draft = Draft {
+        name: "a/b".to_owned(),
+        ..Draft::default()
+    };
+    let error = plan_review(&paths, &listing, Some(0), &draft).unwrap_err();
+    assert_eq!(error.whole(), "Invalid environment name: `/` not allowed");
+    const CATALOG: &str = "core-config-name-characters = NOT { $characters }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || error.whole());
+    assert!(shown.contains("NOT `/`"), "{shown}");
+    assert!(!shown.contains("Invalid"), "{shown}");
+}
+
+#[test]
+fn a_batch_games_art_failure_follows_the_language() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    fs::create_dir_all(paths.global_config().parent().unwrap()).unwrap();
+    fs::write(paths.global_config(), "").unwrap();
+    // Nothing named this exists, so the fetch ends before any search.
+    let fetched = artwork::fetch_default_over(&paths, "game", "Game", None, &Token::new(), &|| {
+        panic!("connected")
+    });
+    let notes = art_notes(fetched.art, &Token::new());
+    assert_eq!(notes, ["Artwork: environment `game` does not exist"]);
+    const CATALOG: &str = "core-error-environment-unknown = NO { $name }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || notes[0].whole());
+    assert!(shown.contains("NO game"), "{shown}");
+    assert!(!shown.contains("Artwork"), "{shown}");
 }

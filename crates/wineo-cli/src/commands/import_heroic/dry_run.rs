@@ -8,7 +8,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steamgriddb::{Api, Game as ArtGame};
 
 use super::{Access, ArtChoice};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::style;
 
 #[cfg(test)]
@@ -48,7 +48,8 @@ pub(super) fn art(
             "{}",
             style::warning_stderr(tr!(
                 "warning-line",
-                message = tr!("art-fetch-failed", error = format!("{error:#}"))
+                message =
+                    language::error(&error).within(|error| tr!("art-fetch-failed", error = error))
             ))
         );
     }
@@ -71,11 +72,11 @@ pub(super) fn library(
 ) -> anyhow::Result<bool> {
     let backfills = library.backfills();
     if !backfills.is_empty() {
-        let names = backfills
+        let names: Vec<_> = backfills
             .iter()
             .map(|backfill| backfill.environment.as_str())
-            .collect::<Vec<_>>()
-            .join(", ");
+            .collect();
+        let names = language::list(&names);
         println!(
             "{}",
             tr!(
@@ -149,11 +150,11 @@ pub(super) fn library(
         if let Err(error) = checked {
             println!(
                 "{}",
-                tr!(
+                language::error(&error).within(|error| tr!(
                     "import-would-fail",
                     name = name,
-                    error = format!("{error:#}")
-                )
+                    error = error
+                ))
             );
             failed = true;
             continue;

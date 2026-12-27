@@ -17,13 +17,14 @@ use rustix::io::Errno;
 use serde::{Deserialize, Serialize};
 
 use crate::config::Launcher;
-use crate::error::{Error, IoContext, Result, chain};
+use crate::error::{Before, Error, IoContext, Result};
 use crate::files::{self, write_atomic};
 use crate::launch::{Host, Overrides};
 use crate::operation::Operation;
 use crate::paths::Paths;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Killed, Runner};
+use crate::text::{Message, Text, text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -363,13 +364,13 @@ pub enum LostRunCleanup {
     NotLost,
     /// What the run started had already exited. `warning` is set if its
     /// session could not be logged.
-    Gone { warning: Option<String> },
+    Gone { warning: Option<Message> },
     /// What the run left behind was killed. `warning` is set if its session
     /// could not be logged.
-    Killed { warning: Option<String> },
+    Killed { warning: Option<Message> },
     /// Ownership or cleanup could not be confirmed, so the state is kept.
     /// `warning` is the error behind it, when there is one.
-    Unresolved { warning: Option<String> },
+    Unresolved { warning: Option<Message> },
 }
 
 /// What cleaning up after a lost run did with its started hook. It is apart
@@ -396,13 +397,13 @@ pub enum HookCleanup {
 }
 
 impl HookCleanup {
-    pub fn warning(&self) -> Option<String> {
+    pub fn warning(&self) -> Option<Message> {
         match self {
-            Self::Unverified { group } => Some(format!(
-                "the started hook of the lost run (process group {group}) could not be confirmed as wineo's, so it was left alone"
-            )),
-            Self::Outlived => Some(crate::hooks::STARTED_OUTLIVED.to_owned()),
-            Self::Unconfirmed => Some(crate::hooks::STARTED_UNCONFIRMED.to_owned()),
+            Self::Unverified { group } => {
+                Some(text!("core-launch-started-unverified", group).into())
+            }
+            Self::Outlived => Some(crate::hooks::started_outlived().into()),
+            Self::Unconfirmed => Some(crate::hooks::started_unconfirmed().into()),
             Self::None | Self::Gone | Self::Killed => None,
         }
     }
@@ -572,7 +573,7 @@ impl Runtime {
         }
         let path = self.lock_path();
         let pid = std::process::id();
-        let failed = || format!("failed to write {}", path.display());
+        let failed = || text!("core-files-write", path);
         // The old pid goes before the start time beside it changes, and the
         // new one comes after, so neither is ever read with the other's.
         file.set_len(0).context(failed)?;
@@ -672,20 +673,22 @@ impl Runtime {
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 return Ok((String::new(), (0, 0)));
             }
-            Err(err) => return Err(err).context(|| format!("failed to read {}", path.display())),
+            Err(err) => {
+                return Err(err).context(|| text!("core-files-read", path));
+            }
         };
         let mut text = String::new();
         file.read_to_string(&mut text)
             .and_then(|_| written(&file))
             .map(|written| (text, written))
-            .context(|| format!("failed to read {}", path.display()))
+            .context(|| text!("core-files-read", path))
     }
 
     fn read_start(&self) -> Result<String> {
         let path = self.start_path();
         files::read_to_string_optional(&path)
             .map(Option::unwrap_or_default)
-            .context(|| format!("failed to read {}", path.display()))
+            .context(|| text!("core-files-read", path))
     }
 
     pub fn status(&self) -> Result<Status> {
@@ -733,8 +736,8 @@ impl Runtime {
 
     pub fn read_state(&self) -> Result<Option<RunState>> {
         let path = self.state_path();
-        let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+        let Some(text) =
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Ok(None);
         };
@@ -756,8 +759,8 @@ impl Runtime {
     /// without having confirmed that everything it started has stopped.
     pub fn read_operation(&self) -> Result<Option<OperationState>> {
         let path = self.operation_path();
-        let Some(text) = files::read_to_string_optional(&path)
-            .context(|| format!("failed to read {}", path.display()))?
+        let Some(text) =
+            files::read_to_string_optional(&path).context(|| text!("core-files-read", path))?
         else {
             return Ok(None);
         };
@@ -778,7 +781,7 @@ impl Runtime {
         let path = self.operation_path();
         files::remove_if_present(&path)
             .map(drop)
-            .context(|| format!("failed to remove {}", path.display()))
+            .context(|| text!("core-files-remove", path))
     }
 
     /// Refuses work that needs the prefix to itself: a run going on, a run
@@ -788,7 +791,7 @@ impl Runtime {
         if self.is_running()? {
             return Err(Error::Running {
                 name: name.to_owned(),
-                action: "first",
+                before: Before::Anything,
             });
         }
         match self.status() {
@@ -849,7 +852,7 @@ impl Runtime {
             Err(err) => {
                 return Ok(LostRun {
                     run: LostRunCleanup::Unresolved {
-                        warning: Some(chain(&err)),
+                        warning: Some(Message::of_error(&err)),
                     },
                     hook: HookCleanup::None,
                 });
@@ -866,7 +869,7 @@ impl Runtime {
             Err(err) => {
                 return Ok(LostRun {
                     run: LostRunCleanup::Unresolved {
-                        warning: Some(chain(&err)),
+                        warning: Some(Message::of_error(&err)),
                     },
                     hook: HookCleanup::None,
                 });
@@ -880,7 +883,7 @@ impl Runtime {
         if cleanup.is_err()
             && let Some(warning) = hook.warning()
         {
-            self.log_warning(&warning);
+            self.log_warning(&warning.to_string());
         }
         Ok(LostRun {
             run: cleanup?,
@@ -908,7 +911,7 @@ impl Runtime {
         stats_log: &Path,
         wait_group: impl Fn(&crate::process::Identity, runner::Graces) -> Result<()> + Send + 'static,
     ) -> Result<LostRunCleanup> {
-        let unresolved = |warning: Option<String>| Ok(LostRunCleanup::Unresolved { warning });
+        let unresolved = |warning: Option<Message>| Ok(LostRunCleanup::Unresolved { warning });
         if matches!(run.kind(), RunKind::Proxied(_)) {
             // Steam playtime comes from Steam, so wineo records no sessions
             // for Steam games, lost or not (docs/stats.md, "Steam playtime").
@@ -941,7 +944,7 @@ impl Runtime {
             GroupOwnership::Owned => {
                 match identity.signal_if_owned(rustix::process::Signal::KILL) {
                     Ok(ownership) => ownership,
-                    Err(err) => return unresolved(Some(chain(&err))),
+                    Err(err) => return unresolved(Some(Message::of_error(&err))),
                 }
             }
         };
@@ -960,7 +963,7 @@ impl Runtime {
             match runner.kill(prefix, run.group) {
                 Ok(Killed::Untracked) => return unresolved(None),
                 Ok(Killed::Done | Killed::Gone) => {}
-                Err(err) => return unresolved(Some(chain(&err))),
+                Err(err) => return unresolved(Some(Message::of_error(&err))),
             }
         }
         // A lost group's leader is dead or dying, so a member still exiting
@@ -975,7 +978,7 @@ impl Runtime {
                 wait_group(&identity, graces)
             })
         {
-            return unresolved(Some(chain(&err)));
+            return unresolved(Some(Message::of_error(&err)));
         }
         // The state write is what makes this idempotent: it stops any retry
         // from seeing the run as lost again, so it must go first and its
@@ -995,7 +998,7 @@ impl Runtime {
             ),
         )
         .err()
-        .map(|err| chain(&err));
+        .map(|err| Message::of_error(&err));
         Ok(if group == GroupOwnership::Gone && !left_running {
             LostRunCleanup::Gone { warning }
         } else {
@@ -1004,11 +1007,8 @@ impl Runtime {
     }
 
     /// What to tell someone when a lost run could not be cleaned up.
-    pub fn unresolved_run_message(&self, name: &str) -> String {
-        format!(
-            "wineo could not confirm ownership of {name}'s last run. Verify its processes have stopped, then remove {} to clear this block",
-            self.state_path().display()
-        )
+    pub fn unresolved_run_message(&self, name: &str) -> Text {
+        text!("core-launch-run-unresolved", name, path = self.state_path())
     }
 
     /// Adds a warning to the latest run's log, as the supervisor words its
@@ -1034,32 +1034,32 @@ impl Runtime {
 
     /// Moves the latest log aside and opens a fresh one for a new run.
     pub fn rotate_log(&self) -> Result<File> {
-        fs::create_dir_all(&self.dir)
-            .context(|| format!("failed to create {}", self.dir.display()))?;
+        fs::create_dir_all(&self.dir).context(|| text!("core-files-create", path = self.dir))?;
         let (log, previous) = (self.log_path(), self.previous_log_path());
         match fs::rename(&log, &previous) {
             Ok(()) => {}
             Err(err) if err.kind() == io::ErrorKind::NotFound => {}
-            Err(err) => return Err(err).context(|| format!("failed to rotate {}", log.display())),
+            Err(err) => {
+                return Err(err).context(|| text!("core-files-rotate", path = log));
+            }
         }
         OpenOptions::new()
             .create(true)
             .append(true)
             .open(&log)
-            .context(|| format!("failed to open {}", log.display()))
+            .context(|| text!("core-files-open", path = log))
     }
 
     fn open_lock(&self) -> Result<File> {
         let path = self.lock_path();
-        fs::create_dir_all(&self.dir)
-            .context(|| format!("failed to create {}", self.dir.display()))?;
+        fs::create_dir_all(&self.dir).context(|| text!("core-files-create", path = self.dir))?;
         OpenOptions::new()
             .create(true)
             .truncate(false)
             .read(true)
             .write(true)
             .open(&path)
-            .context(|| format!("failed to open {}", path.display()))
+            .context(|| text!("core-files-open", path))
     }
 
     /// Returns false if another open file holds a conflicting lock.
@@ -1068,7 +1068,7 @@ impl Runtime {
             Ok(()) => Ok(true),
             Err(Errno::WOULDBLOCK) => Ok(false),
             Err(err) => Err(io::Error::from(err))
-                .context(|| format!("failed to lock {}", self.lock_path().display())),
+                .context(|| text!("core-files-lock", path = self.lock_path())),
         }
     }
 
@@ -1230,13 +1230,16 @@ fn wait_settled_bounded(
     });
     match settled.recv_timeout(timeout) {
         Ok(result) => result,
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Unsettled(format!(
-            "cleanup did not settle within {} ms",
-            timeout.as_millis()
-        ))),
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Error::Unsettled(
-            "cleanup settlement check stopped unexpectedly".to_owned(),
+        Err(mpsc::RecvTimeoutError::Timeout) => Err(Error::Unsettled(
+            text!(
+                "core-launch-cleanup-slow",
+                limit = timeout.as_millis().to_string()
+            )
+            .into(),
         )),
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            Err(Error::Unsettled(text!("core-launch-cleanup-check").into()))
+        }
     }
 }
 

@@ -1328,8 +1328,10 @@ fn steam_install_changes_swap_the_card_between_color_and_grayscale() {
     assert_eq!(app.images.shown(&key, true), Some(&gray));
     assert!(!app.images.contains(&key, false));
 
-    card.steam.as_mut().unwrap().install =
-        wineo_core::steam::AppState::Unknown("Missing Steam".to_owned()).into();
+    card.steam.as_mut().unwrap().install = wineo_core::steam::AppState::Unknown(
+        wineo_core::text::Text::plain("Missing Steam".to_owned()),
+    )
+    .into();
     app.merge(vec![card]);
     assert_eq!(app.images.shown(&key, false), Some(&gray));
     let _ = app.load_visible_art();
@@ -1583,7 +1585,10 @@ fn uninstall_is_offered_only_for_installed_steam_games() {
         steam_card("queued", AppState::InstallQueued),
         steam_card("installing", AppState::Installing(Some(5))),
         steam_card("uninstalling", AppState::Uninstalling),
-        steam_card("missing", AppState::Unknown("Steam isn't found".into())),
+        steam_card(
+            "missing",
+            AppState::Unknown(wineo_core::text::Text::plain("Steam isn't found")),
+        ),
         broken,
         wine,
         native,
@@ -1666,6 +1671,9 @@ fn steam_requests_use_the_install_path_and_its_notes() {
         request("game", Action::Install).unwrap(),
         "Steam is already installing game."
     );
+    let note = request("game", Action::Install).unwrap();
+    let shown = wineo_l10n::with_language("en-x-pseudo", || note.whole());
+    assert!(!shown.contains("already"), "{shown}");
 }
 
 #[test]
@@ -2096,7 +2104,7 @@ fn mouse_button(button: iced::mouse::Button) -> iced::Event {
 
 fn back_key(status: iced::event::Status) -> Message {
     event_message(mouse_button(iced::mouse::Button::Back), status)
-        .expect("Back should map to a key message")
+        .expect("Back should have a message")
 }
 
 /// Delivers a mouse Back press to a page that handles keys directly.
@@ -2104,26 +2112,22 @@ pub(crate) fn press_back(app: &mut App, status: iced::event::Status) {
     let _ = app.update(back_key(status));
 }
 
-/// Delivers a mouse Back press on the library, where the Key message
+/// Delivers a mouse Back press on the library, where its Escape
 /// continues as KeyWithFocus once the search focus is known.
 fn press_back_in_library(app: &mut App, status: iced::event::Status) {
-    let Message::Key(key, modifiers, status) = back_key(status) else {
-        panic!("Back should map to a key message");
+    let _ = app.update(back_key(status));
+    let Message::Key(key, modifiers, status) = app_pad::back_message() else {
+        panic!("Back should be handled as a key");
     };
-    let _ = app.update(Message::Key(key.clone(), modifiers, status));
     let _ = app.update(Message::KeyWithFocus(key, modifiers, status, false));
 }
 
 #[test]
-fn mouse_back_maps_to_uncaptured_escape_and_forward_does_nothing() {
+fn mouse_back_has_its_own_message_and_forward_does_nothing() {
     for status in [iced::event::Status::Ignored, iced::event::Status::Captured] {
         assert!(matches!(
             event_message(mouse_button(iced::mouse::Button::Back), status),
-            Some(Message::Key(
-                keyboard::Key::Named(keyboard::key::Named::Escape),
-                modifiers,
-                iced::event::Status::Ignored,
-            )) if modifiers.is_empty()
+            Some(Message::MouseBack)
         ));
         for button in [
             iced::mouse::Button::Forward,
@@ -2722,7 +2726,7 @@ fn gui_cancel_interrupts_a_real_before_hook() {
         .expect("before hook should be canceled");
     assert!(matches!(
         error.downcast_ref::<wineo_core::Error>(),
-        Some(wineo_core::Error::Canceled("launch"))
+        Some(wineo_core::Error::Canceled(wineo_core::error::Work::Launch))
     ));
     assert!(locks.busy_with("game").unwrap().is_none());
 }
@@ -2751,7 +2755,7 @@ fn after_cleanup_preserves_canceled_launch_error_suppression() {
     let _ = app.update(Message::CancelStart);
     let _ = app.update(Message::AfterHookPhase("game".into(), Token::new()));
     assert!(app.operation.as_ref().unwrap().cancelled);
-    let error = anyhow::Error::new(wineo_core::Error::Canceled("launch"));
+    let error = anyhow::Error::new(wineo_core::Error::Canceled(wineo_core::error::Work::Launch));
     let _ = app.update(Message::StartFinished(
         "game".into(),
         Err(PanelError::from_error(&error)),
@@ -2798,7 +2802,7 @@ fn cancel_then_force_stops_the_same_token() {
     assert!(token.is_forced());
 }
 
-fn installing_start(name: &str, installing: bool) -> Operation {
+pub(crate) fn installing_start(name: &str, installing: bool) -> Operation {
     Operation {
         name: name.into(),
         kind: OperationKind::Start,

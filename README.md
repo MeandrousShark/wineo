@@ -61,9 +61,8 @@ For Debian 12 and later, install the `.deb` from the latest
 repository yet, so repeat this to update:
 
 ```sh
-version=1.14.0
-curl -LO https://github.com/MeandrousShark/wineo/releases/download/v$version/wineo_${version}_amd64.deb
-sudo apt install ./wineo_${version}_amd64.deb
+curl -fLO https://github.com/MeandrousShark/wineo/releases/latest/download/wineo_latest_amd64.deb &&
+  sudo apt install ./wineo_latest_amd64.deb
 ```
 
 ### Fedora
@@ -131,17 +130,21 @@ Each [release](https://github.com/MeandrousShark/wineo/releases) has a
 `.deb`, an `.rpm`, and a `wineo-X.Y.Z-x86_64-linux.tar.gz`, built for x86_64
 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36, and
 later). The tarball needs no root. Its `install.sh` puts everything under
-`~/.local`, including the menu entry, completions, and man pages:
+`~/.local`, including the menu entry, completions, and man pages. Repeat this
+to update:
 
 ```sh
-version=1.14.0
-curl -LO https://github.com/MeandrousShark/wineo/releases/download/v$version/wineo-$version-x86_64-linux.tar.gz
-tar -xzf wineo-$version-x86_64-linux.tar.gz
-wineo-$version-x86_64-linux/install.sh
+dir=$(mktemp -d) &&
+  curl -fL -o "$dir/wineo.tar.gz" https://github.com/MeandrousShark/wineo/releases/latest/download/wineo-latest-x86_64-linux.tar.gz &&
+  tar -xzf "$dir/wineo.tar.gz" -C "$dir" --strip-components=1 &&
+  "$dir/install.sh"
 ```
 
-To remove it, run `install.sh --uninstall`. Give `install.sh` a folder to
-install somewhere else.
+To remove it, run the same commands with `--uninstall` after `install.sh`. Give
+`install.sh` a folder to install somewhere else.
+
+Each release has the same files under their version too, for keeping one or
+pinning it. `SHA256SUMS` covers both names.
 
 On Ubuntu or Debian, install these packages with `sudo apt install`. The
 desktop app uses all of them, and the terminal program needs
@@ -187,8 +190,11 @@ ca-certificates
 
 ### macOS
 
-There are no Mac downloads yet. [Build it from source](docs/macos.md#build-it)
-on an Apple Silicon Mac, and install CrossOver to run Windows programs.
+On an Apple Silicon Mac, get the `.dmg` from the newest
+[release](https://github.com/MeandrousShark/wineo/releases) that has one, open
+it, and drag wineo to Applications. Install CrossOver to run Windows programs.
+[macOS](docs/macos.md#install) also covers the `wineo` command and
+[building from source](docs/macos.md#build-it).
 
 ### From source
 
@@ -206,7 +212,7 @@ install -Dm755 -t ~/.local/bin target/release/wineo target/release/wineo-gui
 
 ### After installing
 
-This part is for Linux; [macOS](docs/macos.md#build-it) has its own steps.
+This part is for Linux; [macOS](docs/macos.md#install) has its own steps.
 
 The tarball and source installs put `wineo` in `~/.local/bin`, so make
 sure that's on your `PATH`. The source install doesn't add the desktop app
@@ -278,8 +284,9 @@ wineo manpages ~/.local/share/man/man1
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
 - **Languages.** The app and the terminal speak English, English (Pirate),
-  and English (Shakespearean), picked in Settings, with
-  `wineo set --global language=`, or from the system's locale. See [Languages](docs/languages.md).
+  English (Shakespearean), and English (Engwish), picked in Settings, with
+  `wineo set --global language=`, or from the system's locale. See
+  [Languages](docs/languages.md).
 - **Scripting friendly.** `--json` output for `status` and `list`, and live
   shell completion for environment and target names.
 

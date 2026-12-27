@@ -12,6 +12,7 @@ use tokio::sync::{mpsc, watch};
 
 use super::{Axis, PadEvent, PadId, PadInfo, Raw, STICK_PRESS, STICK_RELEASE, Stick};
 use crate::keys::Direction;
+use crate::language::{Saying, tr};
 
 pub(crate) mod usb;
 
@@ -108,7 +109,7 @@ pub(crate) fn parse(report: &[u8]) -> Option<[Option<PortReport>; PORTS]> {
 /// The pad a port's controller is.
 pub(crate) fn port_info(port: usize) -> PadInfo {
     PadInfo {
-        name: format!("GameCube controller (port {})", port + 1),
+        name: Saying::said(move || tr!("settings-gamecube-controller", port = port + 1)),
         vendor: Some(VENDOR),
         product: Some(PRODUCT),
     }

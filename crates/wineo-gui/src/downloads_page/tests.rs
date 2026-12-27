@@ -330,7 +330,10 @@ fn delete_error_after_move_stays_visible_after_refresh_removes_the_build() {
     fs::create_dir_all(&staged).unwrap();
     fs::rename(&build_dir, staged.join("build")).unwrap();
     let error = format!("failed to delete {}", staged.display());
-    send(Event::Deleted(generation, Err(error.clone())), &mut app);
+    send(
+        Event::Deleted(generation, Err(error.clone().into())),
+        &mut app,
+    );
     load(&mut app);
 
     assert!(
@@ -499,7 +502,7 @@ fn downloads_shortcut_shares_overlay_gating_and_settings_keeps_comma() {
     }
 }
 
-struct Fake(BTreeMap<String, Vec<u8>>);
+pub(crate) struct Fake(BTreeMap<String, Vec<u8>>);
 impl Transport for Fake {
     fn get(&self, url: &str) -> anyhow::Result<Box<dyn Read>> {
         Ok(Box::new(Cursor::new(
@@ -651,7 +654,7 @@ fn unsupported_first_page_is_skipped_and_provider_changes_ignore_stale_catalogs(
     assert!(!app.downloads_page.listing);
 }
 
-fn install_fixture() -> (Client<Fake>, Release) {
+pub(crate) fn install_fixture() -> (Client<Fake>, Release) {
     let mut tar = tar::Builder::new(Vec::new());
     for arch in ["x64", "x32"] {
         let bytes = b"fake dll";
@@ -1019,7 +1022,7 @@ fn lists_and_the_work_line_follow_the_language() {
     assert_eq!(join(&names(3)), "a, b, and c");
     let mut build = Build::new(Kind::Dxvk, "dxvk-2.5");
     assert_eq!(build.uses_label(), "unused");
-    build.users = names(2);
+    build.users = names(2).into_iter().map(Into::into).collect();
     assert_eq!(build.uses_label(), "used by a, b");
     assert_eq!(Change::Delete(build.clone()).work(), "deleting dxvk-2.5");
 
@@ -1045,7 +1048,7 @@ fn a_build_keeps_one_id_in_every_language() {
 }
 
 /// Under the pseudo-locale the page shows only catalog text, besides build
-/// names, environment names, and core's English: listed, choosing a
+/// names, environment names, and outside text: listed, choosing a
 /// release, reviewing a delete, downloading, and failed reads.
 #[test]
 fn the_downloads_page_is_all_from_catalogs() {
@@ -1059,7 +1062,13 @@ fn the_downloads_page_is_all_from_catalogs() {
             .collect();
         let look = |sweep: &mut Sweep, place: &str, app: &App, data: &[&str]| {
             let providers = providers.iter().map(String::as_str);
-            let data: Vec<&str> = data.iter().copied().chain(providers).collect();
+            // The fixture's template and the alias it names.
+            let data: Vec<&str> = data
+                .iter()
+                .copied()
+                .chain(providers)
+                .chain(["gaming", "(latest)"])
+                .collect();
             sweep.look(place, app.view(), app.window_size, &data);
         };
         let (root, mut app) = fixture();
@@ -1070,7 +1079,7 @@ fn the_downloads_page_is_all_from_catalogs() {
         runner(&app.paths, "wine-tkg", false);
         component(&app.paths, Component::Dxvk, "2.5.3");
         component(&app.paths, Component::Vkd3d, "2.13");
-        fs::create_dir_all(app.paths.default_runner_root().join("broken")).unwrap();
+        fs::create_dir_all(app.paths.default_runner_root().join("qorvel")).unwrap();
         crate::runner_label::fake_steam_build(root.path(), "GE-Proton11-3");
         let global = app.paths.global_config();
         fs::create_dir_all(global.parent().unwrap()).unwrap();
@@ -1081,8 +1090,7 @@ fn the_downloads_page_is_all_from_catalogs() {
             "runner = 'GE-Proton-Latest'\ndxvk = 'latest'\n",
         );
         load(&mut app);
-        let skipped = app.downloads_page.snapshot().unwrap().skipped.clone();
-        let mut data = vec![
+        let data = [
             "GE-Proton9-20",
             "GE-Proton-Latest",
             "GE-Proton11-3",
@@ -1090,15 +1098,11 @@ fn the_downloads_page_is_all_from_catalogs() {
             "2.5.3",
             "2.13",
             "hades",
-            "gaming",
-            "latest",
-            "proton",
+            // The folder with no build in it.
+            "qorvel",
+            // The template's runner, too.
+            "(proton)",
         ];
-        // Core's reasons for skipping a folder stay English.
-        data.extend(skipped.iter().map(|line| {
-            line.split_once(": ")
-                .map_or(line.as_str(), |(_, reason)| reason)
-        }));
         look(&mut sweep, "builds", &app, &data);
         let unused = build(&app, Kind::Runner, "wine-tkg");
         review(&mut app, &unused);
@@ -1164,4 +1168,24 @@ fn the_downloads_page_is_all_from_catalogs() {
         );
         sweep.done();
     });
+}
+
+/// The notice stays on the page after the work, so it's worded as it's drawn,
+/// its names listed the language's way.
+#[test]
+fn what_an_update_did_follows_the_language() {
+    let applied = Applied {
+        installed: vec!["dxvk-2.6".into(), "GE-Proton11-3".into()],
+        already: vec!["vkd3d-2.12".into()],
+        errors: Vec::new(),
+        canceled: true,
+    };
+    let english =
+        "Installed dxvk-2.6 and GE-Proton11-3. Already installed: vkd3d-2.12. Update canceled.";
+    crate::language::redraw_tests::redrawn(
+        &applied.notice().unwrap(),
+        english,
+        &["dxvk-2.6", "GE-Proton11-3", "vkd3d-2.12"],
+    );
+    assert!(Applied::default().notice().is_none());
 }

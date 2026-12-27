@@ -19,6 +19,7 @@ use crate::name;
 use crate::paths::Paths;
 use crate::runner::{Family, Runner};
 use crate::runners::Runners;
+use crate::text::text;
 
 /// Shipped templates, used when no file of the same name is installed. `latest`
 /// and `proton` are what let one exist at all: naming a version nobody has
@@ -220,7 +221,7 @@ impl Templates {
 
     fn io_error(&self, source: io::Error) -> Error {
         Error::Io {
-            context: format!("failed to read {}", self.dir.display()),
+            context: text!("core-files-read", path = self.dir),
             source,
         }
     }
@@ -233,7 +234,7 @@ impl Templates {
         }
         let path = self.dir.join(format!("{name}.toml"));
         let read = files::read_to_string_optional(&path).map_err(|err| Error::Io {
-            context: format!("failed to read {}", path.display()),
+            context: text!("core-files-read", path),
             source: err,
         })?;
         if let Some(text) = read {
@@ -300,7 +301,7 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<Template> {
         if table.contains_key(key) {
             return Err(Error::ConfigInvalid {
                 path: path.to_owned(),
-                message: format!("`{key}` belongs to an environment, not a template"),
+                message: text!("core-config-template-key", key).into(),
             });
         }
     }
@@ -312,11 +313,11 @@ pub(crate) fn parse(path: &Path, text: &str) -> Result<Template> {
     template.deprecated = deprecated;
     config::validate_tags(&template.tags).map_err(|message| Error::ConfigInvalid {
         path: path.to_owned(),
-        message,
+        message: message.into(),
     })?;
     config::validate_winetricks(&template.winetricks).map_err(|message| Error::ConfigInvalid {
         path: path.to_owned(),
-        message,
+        message: message.into(),
     })?;
     Ok(template)
 }

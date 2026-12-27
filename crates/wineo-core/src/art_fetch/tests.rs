@@ -540,7 +540,7 @@ fn canceled_use_image_leaves_prior_art_untouched() {
     .unwrap_err();
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
     assert_eq!(fs::read(old).unwrap(), b"prior artwork");
 }
@@ -588,7 +588,7 @@ fn cancellation_while_waiting_for_the_art_lock_preserves_art_and_record() {
 
     assert!(matches!(
         err.downcast_ref::<Error>(),
-        Some(Error::Canceled("download"))
+        Some(Error::Canceled(crate::error::Work::Download))
     ));
     assert_eq!(fs::read(art_dir.join("grid.png")).unwrap(), old_art);
     assert_eq!(fs::read(art_dir.join(art::ART_FILE)).unwrap(), old_config);

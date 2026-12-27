@@ -47,7 +47,7 @@ fn problem(code: Code, fix: Option<Fix>) -> Problem {
         area: code.area(),
         level: code.level(),
         code,
-        message: "the CLI's problem message".into(),
+        message: wineo_core::text::Text::plain("the CLI's problem message").into(),
         fix,
     }
 }
@@ -220,7 +220,7 @@ fn results_count_problem_rows_for_shared_fixes_and_use_cli_zero_copy() {
         Event::Finished(
             generation,
             Ok(Outcome {
-                failed: vec![(download(), "busy".into())],
+                failed: vec![(download(), wineo_core::text::Text::plain("busy").into())],
                 ..Outcome::default()
             }),
         ),
@@ -338,9 +338,9 @@ fn completion_rechecks_and_reloads_both_with_persistent_partial_results() {
     );
     let outcome = Outcome {
         applied: vec![download()],
-        failed: vec![(other_fix(), "busy".into())],
+        failed: vec![(other_fix(), wineo_core::text::Text::plain("busy").into())],
         notes: Vec::new(),
-        warnings: vec!["left something behind".into()],
+        warnings: vec![wineo_core::text::Text::plain("left something behind").into()],
         canceled: true,
         skipped: 1,
     };
@@ -877,6 +877,41 @@ fn a_library_repair_shows_its_report_under_the_fixed_line() {
     assert_eq!(std::fs::read_to_string(backup).unwrap(), broken);
 }
 
+#[test]
+fn a_library_repairs_report_follows_the_language() {
+    const OWN: &str = r#"
+core-library-repair = { $sentences }|{ $backup }
+core-library-repair-one = ONE
+core-library-repair-incomplete = NOT ALL
+core-list-sentences = { "/" }
+"#;
+    let (_root, app) = fixture();
+    std::fs::write(
+        app.paths.library_file(),
+        "[environments.game]\nfavorite = true\nfavorite true\n",
+    )
+    .unwrap();
+    let outcome =
+        crate::checkup_work::run_fixes(&[Fix::RepairLibrary], &Token::new(), |fix, token| {
+            wineo_core::validate::apply(
+                &app.paths,
+                fix,
+                token,
+                wineo_core::winetricks::EnsureOutput::Stderr,
+                |_| {},
+                |_, _| unreachable!("a repair downloads nothing"),
+            )
+        });
+    let [note] = outcome.notes.as_slice() else {
+        panic!("{:?}", outcome.notes);
+    };
+    let said = wineo_l10n::with_catalog("en-x-pseudo", OWN, || note.whole());
+    assert!(
+        said.starts_with("ONE/NOT ALL|library.toml.broken-"),
+        "{said}"
+    );
+}
+
 fn grouped(app: &App) -> Vec<(String, Vec<Code>)> {
     let report = crate::checkup_work::check_report(&app.paths, &Scope::Global).unwrap();
     groups(&report, &Scope::Global)
@@ -1021,7 +1056,7 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
         Fix::RemoveStrayLibraryEntries,
     ];
     for fix in &fixes {
-        assert_eq!(fix_label(fix), fix.label());
+        assert_eq!(fix_label(fix), fix.label().to_string());
     }
     wineo_l10n::with_language("en-x-pirate", || {
         assert_eq!(
@@ -1034,7 +1069,9 @@ fn every_fix_reads_as_core_says_it_in_english_and_follows_the_language() {
         );
         // The core label the JSON carries doesn't change with the language.
         assert_eq!(
-            Fix::DeleteTrashEntry { id: "id".into() }.label(),
+            Fix::DeleteTrashEntry { id: "id".into() }
+                .label()
+                .to_string(),
             "Delete unreadable trash entry id"
         );
     });
@@ -1069,7 +1106,7 @@ fn counts_take_their_singular_and_the_pirate_forms() {
 }
 
 /// Under the pseudo-locale Checkup shows only catalog text, besides names,
-/// paths, and core's English, on the page and in the panel: checking,
+/// paths, and outside text, on the page and in the panel: checking,
 /// problems with their fixes, a fix running and done, a recovery to
 /// confirm, a failed check, and nothing wrong.
 #[test]
@@ -1106,7 +1143,7 @@ fn checkup_is_all_from_catalogs() {
             "the CLI's problem message",
             "travar",
             "left something behind",
-            "storage is unavailable",
+            "ystrad",
             global_file.as_str(),
             template_file.as_str(),
         ];
@@ -1142,9 +1179,12 @@ fn checkup_is_all_from_catalogs() {
         let generation = app.change_generation;
         let outcome = Outcome {
             applied: vec![fetch.clone()],
-            failed: vec![(stray_fix.clone(), "travar".into())],
+            failed: vec![(
+                stray_fix.clone(),
+                wineo_core::text::Text::plain("travar").into(),
+            )],
             notes: Vec::new(),
-            warnings: vec!["left something behind".into()],
+            warnings: vec![wineo_core::text::Text::plain("left something behind").into()],
             canceled: true,
             skipped: 1,
         };
@@ -1169,7 +1209,7 @@ fn checkup_is_all_from_catalogs() {
             Event::Checked(
                 Scope::Global,
                 generation,
-                Err("storage is unavailable".into()),
+                Err(crate::language::sweep::core_failure().into()),
             ),
         );
         look(&mut sweep, "the page after a failed check", &mut app, &data);
@@ -1203,4 +1243,39 @@ fn checkup_is_all_from_catalogs() {
         look(&mut sweep, "the panel recovering", &mut app, &data);
         sweep.done();
     });
+}
+
+/// A fix's status comes from its worker as a sentence, and stays one through
+/// the page's own events, so the page and the panel draw it in the language
+/// showing.
+#[test]
+fn a_fixs_progress_follows_the_language_through_its_events() {
+    use crate::language::redraw_tests::redrawn;
+    use crate::language::{Saying, tr};
+    let (_root, mut app) = fixture();
+    let generation = start(&mut app);
+    let status = |app: &App| app.checkup_change().unwrap().status.clone();
+    send(
+        &mut app,
+        Event::Progress(
+            generation,
+            Saying::said(|| tr!("flows-copied", count = 250_u64)),
+        ),
+    );
+    let sent = status(&app);
+    assert_ne!(
+        wineo_l10n::with_language("en-x-pirate", || sent.whole()),
+        sent.whole()
+    );
+    for (event, english) in [
+        (
+            WinetricksEvent::Installing(vec!["corefonts".into()]),
+            "Installing corefonts...",
+        ),
+        (WinetricksEvent::Stopping, "Canceling..."),
+        (WinetricksEvent::Killing, "Force stopping..."),
+    ] {
+        send(&mut app, Event::Winetricks(generation, Arc::new(event)));
+        redrawn(&status(&app), english, &["corefonts"]);
+    }
 }

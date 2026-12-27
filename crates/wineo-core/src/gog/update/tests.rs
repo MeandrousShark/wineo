@@ -11,6 +11,7 @@ use crate::gog::folder::{Journal, JournalKind, Target, set_failpoint};
 use crate::gog::migrate::MigrateError;
 use crate::gog::test_support::{FakeKeyring, Scripted, client_at, setup, tokens};
 use crate::steam::api::fixture::reply;
+use crate::text::said_in;
 
 const RIMWORLD: u64 = 1094900565;
 const ROYALTY: u64 = 1233017772;
@@ -247,11 +248,11 @@ fn dlc_state(status: &Status, id: u64) -> DlcState {
     status.dlc.iter().find(|dlc| dlc.id == id).unwrap().state
 }
 
-fn cant_compare(status: &Status) -> &str {
+fn cant_compare(status: &Status) -> String {
     assert_eq!(status.state, UpdateState::CantCompare);
     assert!(!status.applicable);
     match status.reason.as_ref().unwrap() {
-        Reason::CantCompare(why) => why,
+        Reason::CantCompare(why) => why.to_string(),
         other => panic!("expected a reason to give, got {other:?}"),
     }
 }
@@ -499,6 +500,35 @@ fn an_unknown_installed_base_version_cant_be_compared() {
     assert_eq!(
         cant_compare(&status),
         "The installed version of RimWorld isn't known."
+    );
+    let Some(Reason::CantCompare(why)) = status.reason else {
+        panic!("expected a reason");
+    };
+    assert_eq!(
+        said_in(
+            "core-gog-installed-version-unknown = { $label } HAS NO VERSION",
+            why
+        ),
+        "RimWorld HAS NO VERSION"
+    );
+}
+
+#[test]
+fn a_dlc_gog_gives_no_details_for_is_refused_in_words() {
+    let label = names::dlc_label("RimWorld", ROYALTY, Some("Royalty"));
+    let why = dlc_offer(Platform::Linux, &label, "en", None)
+        .err()
+        .unwrap();
+    assert_eq!(
+        why.to_string(),
+        "GOG lists no details for Royalty (1233017772)."
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-product-unlisted = NOTHING ABOUT { $label }\ncore-gog-dlc-named = { $id } { $name }",
+            why
+        ),
+        "NOTHING ABOUT 1233017772 Royalty"
     );
 }
 
@@ -1088,6 +1118,7 @@ fn a_batch_reports_an_owner_whose_config_cant_be_parsed() {
     assert!(
         batch.errors[0]
             .message
+            .to_string()
             .starts_with("rimworld can't be checked: its config can't be read ("),
         "{:?}",
         batch.errors[0]
@@ -1119,7 +1150,9 @@ fn old_details_stand_in_with_their_warning() {
     assert_eq!(status.state, UpdateState::UpToDate);
     assert_eq!(status.warnings.len(), 1);
     assert!(
-        status.warnings[0].starts_with("Couldn't refresh GOG product details: "),
+        status.warnings[0]
+            .to_string()
+            .starts_with("Couldn't refresh GOG product details: "),
         "{:?}",
         status.warnings
     );
@@ -1188,6 +1221,7 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
     assert!(
         batch.errors[0]
             .message
+            .to_string()
             .contains(&file.display().to_string()),
         "{:?}",
         batch.errors[0]
@@ -1197,6 +1231,7 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
     assert!(
         batch.errors[1]
             .message
+            .to_string()
             .starts_with("Couldn't get GOG product details: ")
     );
     // The same answers `check` gives for them.
@@ -1208,7 +1243,10 @@ fn a_batch_checks_every_owned_game_and_keeps_going_past_a_bad_one() {
         assert_eq!(error.id, Some(id));
         assert_eq!(error.message, fx.check(name).unwrap_err().to_string());
         // With an unreadable state file about, any of them could be theirs.
-        assert!(error.message.contains("can't be checked"), "{error:?}");
+        assert!(
+            error.message.to_string().contains("can't be checked"),
+            "{error:?}"
+        );
     }
     assert_eq!(fx.state(&rimworld), rimworld);
     assert_eq!(fx.state(&disco), disco);
@@ -1254,7 +1292,12 @@ fn a_batch_reports_a_lost_state_once() {
     let elsewhere = &batch.errors[1];
     assert_eq!(elsewhere.environment.as_deref(), Some("elsewhere"));
     assert_eq!(elsewhere.id, Some(9));
-    assert!(elsewhere.message.contains("GOG state is missing"));
+    assert!(
+        elsewhere
+            .message
+            .to_string()
+            .contains("GOG state is missing")
+    );
     assert_eq!(
         elsewhere.message,
         fx.check("elsewhere").unwrap_err().to_string()
@@ -1320,7 +1363,7 @@ fn a_dlc_gog_doesn_t_list_is_labeled_by_the_folder_s_name() {
     let labels: Vec<String> = status
         .dlc
         .iter()
-        .map(|dlc| dlc.label(&status.title))
+        .map(|dlc| dlc.label(&status.title).to_string())
         .collect();
     assert_eq!(
         labels,
@@ -1338,7 +1381,10 @@ fn a_blank_gog_title_falls_back_to_the_folder_s_name() {
         available: None,
         state: DlcState::Unknown,
     };
-    assert_eq!(dlc.label("RimWorld"), format!("Royalty ({ROYALTY})"));
+    assert_eq!(
+        dlc.label("RimWorld").to_string(),
+        format!("Royalty ({ROYALTY})")
+    );
 }
 
 #[test]

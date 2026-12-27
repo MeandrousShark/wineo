@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 
-use anyhow::Context;
 use iced::Task;
 use iced::futures::channel::mpsc::{UnboundedSender, unbounded};
 use wineo_core::cancel::Token;
@@ -22,14 +21,14 @@ use wineo_core::steam_install::{self, Action};
 use wineo_core::winetricks::WinetricksEvent;
 
 use crate::Message;
-use crate::language::tr;
+use crate::language::{Saying, Told, tr};
 use crate::panel::{PanelError, event_status};
 use crate::task;
 
 /// The panel's note when the after hook a stop asked about had already
 /// ended.
-pub(crate) fn after_hook_ended_note() -> String {
-    tr!("panel-after-hook-ended")
+pub(crate) fn after_hook_ended_note() -> Saying {
+    Saying::said(|| tr!("panel-after-hook-ended"))
 }
 
 /// Which of an environment's logs the panel follows.
@@ -61,8 +60,8 @@ pub(crate) fn start(
             task::join(
                 move || {
                     let work = || -> anyhow::Result<_> {
-                        let exe =
-                            std::env::current_exe().context("failed to find wineo-gui binary")?;
+                        let exe = std::env::current_exe()
+                            .told(|| Saying::said(|| tr!("panel-program-not-found")))?;
                         let log = Runtime::new(&paths, &name).install_log_path();
                         if let Some(parent) = log.parent() {
                             std::fs::create_dir_all(parent)?;
@@ -70,13 +69,12 @@ pub(crate) fn start(
                         let capture = hook_capture(&paths, &name, &target)?;
                         let hook_output = match &capture {
                             Some(capture) => wineo_core::hooks::Output::File(
-                                capture
-                                    .try_clone()
-                                    .context("failed to capture hook output")?,
+                                capture.try_clone().told(hook_output_lost)?,
                             ),
                             None => wineo_core::hooks::Output::Inherit,
                         };
                         let mut after_output_start = None;
+                        let mut undoing = false;
                         let result = launch::start(
                             &paths,
                             &name,
@@ -94,6 +92,9 @@ pub(crate) fn start(
                                         progress_name.clone(),
                                         status,
                                     ));
+                                }
+                                if let Some(line) = after_hook_warning(&event, &mut undoing) {
+                                    eprintln!("{line}");
                                 }
                                 if let Some(note) = launch_note(&event) {
                                     let _ = sender.unbounded_send(Message::LaunchNote(
@@ -172,14 +173,29 @@ fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) 
     (panel, switch)
 }
 
-/// What the panel says about a launch event that doesn't stop the launch.
-fn launch_note(event: &launch::LaunchEvent) -> Option<String> {
+/// The log's line, in English, for the after hook of a launch being undone
+/// that failed itself. The panel says it too, but only for the game that's
+/// still picked. Core gives it once it has said the hook is running, which
+/// `undoing` keeps between events.
+fn after_hook_warning(event: &launch::LaunchEvent, undoing: &mut bool) -> Option<String> {
     match event {
-        launch::LaunchEvent::NoWaylandSession => Some(tr!("panel-no-wayland")),
-        launch::LaunchEvent::Warning(warning) => {
-            Some(tr!("toast-warning", warning = warning.as_str()))
+        launch::LaunchEvent::AfterHook(_) => {
+            *undoing = true;
+            None
         }
-        launch::LaunchEvent::Notice(notice) => Some(notice.clone()),
+        launch::LaunchEvent::Warning(warning) if *undoing => Some(format!("warning: {warning}")),
+        _ => None,
+    }
+}
+
+/// What the panel says about a launch event that doesn't stop the launch.
+fn launch_note(event: &launch::LaunchEvent) -> Option<Saying> {
+    match event {
+        launch::LaunchEvent::NoWaylandSession => Some(Saying::said(|| tr!("panel-no-wayland"))),
+        launch::LaunchEvent::Warning(warning) => Some(
+            Saying::from(warning.clone()).framed(|warning| tr!("toast-warning", warning = warning)),
+        ),
+        launch::LaunchEvent::Notice(notice) => Some(notice.clone().into()),
         _ => None,
     }
 }
@@ -193,7 +209,7 @@ pub(crate) fn stop(paths: Paths, name: String, force: bool) -> Task<Message> {
                 anyhow::Error::from,
             )
             .await
-            .map(|outcome| outcome.messages().to_vec())
+            .map(stop_messages)
             .map_err(|error| PanelError::from_error(&error))
         },
         move |result| Message::StopFinished(finish_name, result),
@@ -221,13 +237,23 @@ pub(crate) fn steam_request_now(
     paths: &Paths,
     name: &str,
     action: Action,
-) -> anyhow::Result<String> {
+) -> anyhow::Result<Saying> {
     let global = GlobalConfig::load(paths)?;
     let outcome = steam_install::request(paths, &global, name, action)?;
-    Ok(outcome.note().unwrap_or_else(|| match action {
-        Action::Install => tr!("panel-asked-steam-install", name = name),
-        Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
-    }))
+    let name = name.to_owned();
+    Ok(outcome.note().map_or_else(
+        || {
+            Saying::made(move || {
+                let name = name.as_str();
+                match action {
+                    Action::Install => tr!("panel-asked-steam-install", name = name),
+                    Action::Uninstall => tr!("panel-asked-steam-uninstall", name = name),
+                }
+                .into()
+            })
+        },
+        Saying::from,
+    ))
 }
 
 pub(crate) fn stop_after(
@@ -253,11 +279,15 @@ pub(crate) fn stop_after(
     )
 }
 
-fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<String> {
+fn after_stop_messages(outcome: launch::StopOutcome) -> Vec<Saying> {
     match outcome {
         launch::StopOutcome::NotRunning { .. } => vec![after_hook_ended_note()],
-        outcome => outcome.messages().to_vec(),
+        outcome => stop_messages(outcome),
     }
+}
+
+fn stop_messages(outcome: launch::StopOutcome) -> Vec<Saying> {
+    outcome.messages().iter().cloned().map(Into::into).collect()
 }
 
 const HOOK_CAPTURE_LIMIT: usize = 64 * 1024;
@@ -442,6 +472,10 @@ impl Drop for HookCapture {
     }
 }
 
+fn hook_output_lost() -> Saying {
+    Saying::said(|| tr!("panel-hook-output-lost"))
+}
+
 fn hook_capture(paths: &Paths, name: &str, target: &str) -> anyhow::Result<Option<HookCapture>> {
     let Ok(environment) = wineo_core::environment::Environment::load(paths, name) else {
         return Ok(None);
@@ -449,7 +483,7 @@ fn hook_capture(paths: &Paths, name: &str, target: &str) -> anyhow::Result<Optio
     let hooks = launch::hooks(&environment, environment.config.targets.get(target))
         .filter(|hooks| hooks.before.is_some() || hooks.after.is_some());
     hooks
-        .map(|_| HookCapture::new().context("failed to capture hook output"))
+        .map(|_| HookCapture::new().told(hook_output_lost))
         .transpose()
 }
 
@@ -559,8 +593,10 @@ pub(crate) fn log(
                         LogSource::Output => runtime.log_path(),
                         LogSource::Install(_) => runtime.install_log_path(),
                     };
-                    let file = File::open(&path)
-                        .with_context(|| format!("failed to open {}", path.display()))?;
+                    let file = File::open(&path).told(|| {
+                        let path = path.display().to_string();
+                        Saying::said(move || tr!("panel-log-unopened", path = path.as_str()))
+                    })?;
                     // Only output.log is capped and cleared by a supervisor, so
                     // only it has a reset counter to honor.
                     let session =
@@ -586,7 +622,7 @@ pub(crate) fn log(
                 anyhow::Error::from,
             )
             .await
-            .map_err(|error| error.to_string())
+            .map_err(|error| Saying::top_of(&error))
         },
         move |result| Message::LogFinished(generation, result),
     );

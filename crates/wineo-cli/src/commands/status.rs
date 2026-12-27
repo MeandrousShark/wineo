@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use wineo_core::config::GlobalConfig;
+use wineo_core::emulator::{Key, one_line};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, EnvironmentReport, KindReport, OverviewFilter};
@@ -13,7 +14,7 @@ use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, label_line};
 use super::{json, library_state};
 use wineo_core::time::{LocalZone, Zone, absolute};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::words::{self, day_label, duration_hm, relative};
 
 #[derive(clap::Args)]
@@ -36,10 +37,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 // like the other commands' warning.
                 eprintln!(
                     "{}",
-                    tr!(
-                        "warning-line",
-                        message = wineo_core::config::default_settings_warning(&err)
-                    )
+                    language::warning_line(&wineo_core::config::default_settings_warning(&err))
                 );
                 GlobalConfig::default()
             });
@@ -47,7 +45,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             let (report, warnings) =
                 EnvironmentReport::load_with_warnings(paths, &global, &environment, &library);
             for warning in warnings {
-                eprintln!("{warning}");
+                eprintln!("{}", language::message(&warning).whole());
             }
             let report = report?;
             if args.json {
@@ -152,7 +150,10 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line(&tr!("status-prefix"), prefix));
     }
     if !report.tags.is_empty() {
-        lines.push(label_line(&tr!("status-tags"), &report.tags.join(", ")));
+        lines.push(label_line(
+            &tr!("status-tags"),
+            &language::list(&report.tags),
+        ));
     }
     if let Some(progress) = report.progress {
         lines.push(label_line(&tr!("status-progress"), progress.as_str()));
@@ -161,7 +162,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         lines.push(label_line(&tr!("status-notes"), &notes));
     }
     if !report.winetricks.is_empty() {
-        let verbs = report
+        let verbs: Vec<_> = report
             .winetricks
             .iter()
             .map(|verb| {
@@ -171,9 +172,8 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
                     verb.clone()
                 }
             })
-            .collect::<Vec<_>>()
-            .join(", ");
-        lines.push(label_line("winetricks", &verbs));
+            .collect();
+        lines.push(label_line("winetricks", &language::list(&verbs)));
     }
     if report.gamemode {
         lines.push(label_line("gamemode", &tr!("status-on")));
@@ -197,7 +197,7 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
         .filter_map(|(phase, command)| command.as_ref().map(|_| phase))
         .collect();
         if !phases.is_empty() {
-            lines.push(label_line(&tr!("status-hooks"), &phases.join(", ")));
+            lines.push(label_line(&tr!("status-hooks"), &language::list(&phases)));
         }
     }
     if let Some(gameid) = &report.gameid {
@@ -208,13 +208,31 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     }
     for (label, component) in [("dxvk", &report.dxvk), ("vkd3d", &report.vkd3d)] {
         if let Some(component) = component {
-            lines.push(label_line(label, &report::component_value(component)));
+            lines.push(label_line(
+                label,
+                &language::text(&report::component_value(component)),
+            ));
+        }
+    }
+    if let Some(emulation) = &report.emulation {
+        for key in Key::ALL {
+            if let Some(value) = key.value(emulation) {
+                // The whole name is wider than the column.
+                let label = match key {
+                    Key::AspectRatio => "aspect",
+                    key => key.name(),
+                };
+                lines.push(label_line(label, &one_line(&value)));
+            }
+        }
+        for (name, value) in &emulation.options {
+            lines.push(label_line("options", &one_line(&format!("{name}={value}"))));
         }
     }
     if !report.desktop.is_empty() {
         lines.push(label_line(
             &tr!("status-desktop"),
-            &report.desktop.join(", "),
+            &language::list(&report.desktop),
         ));
     }
     if let Some(played) = &report.played {
@@ -237,12 +255,14 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     if let Some(install) = table::unfinished_install(status.state, &report.kind) {
         let state = words::install_progress(install);
         return match &install.problem {
-            Some(reason) => tr!(
-                "status-header-install-problem",
-                name = name.as_str(),
-                state = state,
-                reason = reason.as_str()
-            ),
+            Some(reason) => language::message(&reason.clone().into()).within(|reason| {
+                tr!(
+                    "status-header-install-problem",
+                    name = name.as_str(),
+                    state = state,
+                    reason = reason
+                )
+            }),
             None => tr!("status-header", name = name.as_str(), state = state),
         };
     }

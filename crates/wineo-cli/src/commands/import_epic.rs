@@ -5,6 +5,7 @@ use std::process::ExitCode;
 
 use wineo_core::config::{Arch, GlobalConfig};
 use wineo_core::epic;
+use wineo_core::epic::install::InstallError;
 use wineo_core::paths::Paths;
 
 use crate::cancel;
@@ -67,9 +68,14 @@ pub struct Args {
     pub dry_run: bool,
 }
 
-/// What every command that isn't logging in or listing says in a portable
-/// root.
-const HOST_ONLY: &str = epic::install::HOST_ONLY;
+/// Refuses a portable root, for every command that isn't logging in or
+/// listing.
+fn host_only(paths: &Paths) -> Result<(), InstallError> {
+    match paths.portable_root() {
+        Some(_) => Err(InstallError::Portable),
+        None => Ok(()),
+    }
+}
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     let result = if args.login {

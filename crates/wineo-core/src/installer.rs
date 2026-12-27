@@ -29,6 +29,7 @@ use crate::process;
 use crate::runners::Runners;
 use crate::runtime::{OperationState, Runtime};
 use crate::supervisor::{Notice, Settle, Supervisor, Watched};
+use crate::text::{Message, Text, text};
 
 /// How long kills repeat after a cancellation before wineo stops waiting and
 /// reports what it could not confirm, rather than holding on for good.
@@ -378,7 +379,7 @@ fn run_parts(
     let mut child = match command(&launch, output).and_then(|mut command| {
         command
             .spawn()
-            .context(|| format!("failed to start {}", runner.launcher()))
+            .context(|| text!("core-process-start", program = runner.launcher()))
     }) {
         Ok(child) => child,
         Err(err) => {
@@ -401,7 +402,7 @@ fn run_parts(
                 settle(&record, GIVE_UP)
             }
             Ok(process::GroupOwnership::Unknown) => Err(Error::Unsettled(
-                "installer process ownership could not be confirmed".to_owned(),
+                text!("core-launch-installer-owner").into(),
             )),
             Err(cleanup) => Err(cleanup),
         };
@@ -417,9 +418,14 @@ fn run_parts(
             Err(cleanup) => Ok(Outcome::Unresolved {
                 exit_code,
                 canceled: false,
-                error: Error::Unsettled(format!(
-                    "failed to save installer process identity: {err}; {cleanup}"
-                )),
+                error: Error::Unsettled(
+                    text!(
+                        "core-launch-installer-identity",
+                        error = Message::top_error(&err),
+                        cleanup = Message::top_error(&cleanup)
+                    )
+                    .into(),
+                ),
             }),
         };
     }
@@ -496,12 +502,10 @@ fn command(launch: &Launch, output: Output) -> Result<Command> {
     command.stdin(Stdio::null()).process_group(0);
     if let Output::Log(path) = output {
         if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+            fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
         }
-        let log = File::create(path).context(|| format!("failed to create {}", path.display()))?;
-        let stderr = log
-            .try_clone()
-            .context(|| format!("failed to open {}", path.display()))?;
+        let log = File::create(path).context(|| text!("core-files-create", path))?;
+        let stderr = log.try_clone().context(|| text!("core-files-open", path))?;
         command.stdout(log).stderr(stderr);
     }
     Ok(command)
@@ -626,11 +630,13 @@ pub fn unresolved_builds(paths: &Paths) -> Result<Vec<(String, build_lock::Kind,
     let entries = match fs::read_dir(&root) {
         Ok(entries) => entries,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", root.display())),
+        Err(err) => {
+            return Err(err).context(|| text!("core-files-read", path = root));
+        }
     };
     let mut references = Vec::new();
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", root.display()))?;
+        let entry = entry.context(|| text!("core-files-read", path = root))?;
         let Some(name) = entry.file_name().to_str().map(str::to_owned) else {
             continue;
         };
@@ -662,11 +668,11 @@ pub fn clean_up_timeout(global: &GlobalConfig) -> Duration {
 }
 
 /// What to tell someone when cleanup after an installer could not be confirmed.
-pub fn unresolved_message(paths: &Paths, name: &str) -> String {
-    let record = Runtime::new(paths, name).operation_path();
-    format!(
-        "wineo could not confirm cleanup after {name}'s last installer. Check the prefix, then remove {} only after confirming nothing it started is still running",
-        record.display()
+pub fn unresolved_message(paths: &Paths, name: &str) -> Text {
+    text!(
+        "core-launch-installer-unresolved",
+        name,
+        path = Runtime::new(paths, name).operation_path()
     )
 }
 

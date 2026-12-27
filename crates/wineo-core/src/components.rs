@@ -10,6 +10,7 @@ use crate::config::GlobalConfig;
 use crate::error::{Error, IoContext, Result};
 use crate::name;
 use crate::paths::Paths;
+use crate::text::{Text, text};
 
 /// The reserved name meaning whatever build is newest.
 pub const LATEST: &str = "latest";
@@ -86,16 +87,20 @@ pub enum Skipped {
 impl Skipped {
     /// Which files were missing depends on the component, so the reason is
     /// built rather than being one fixed string.
-    pub fn describe(self, component: Component) -> String {
+    pub fn describe(self, component: Component) -> Text {
         let (wide, narrow) = component.arch_dirs();
         let marker = component.marker();
         match self {
-            Skipped::Reserved => format!("`{LATEST}` is reserved for the newest build"),
-            Skipped::InvalidName => {
-                "not a usable name: use letters, digits, `-`, `_`, and `.`".to_owned()
-            }
-            Skipped::Missing64 => format!("no {wide}/{marker}"),
-            Skipped::Missing32 => format!("no {narrow}/{marker}"),
+            Skipped::Reserved => text!("core-runners-skip-latest"),
+            Skipped::InvalidName => text!("core-runners-skip-name"),
+            Skipped::Missing64 => text!(
+                "core-runners-skip-no-file",
+                file = format!("{wide}/{marker}")
+            ),
+            Skipped::Missing32 => text!(
+                "core-runners-skip-no-file",
+                file = format!("{narrow}/{marker}")
+            ),
         }
     }
 }
@@ -251,14 +256,14 @@ impl Builds {
             Ok(entries) => entries,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Listing::default()),
             Err(err) => {
-                return Err(err).context(|| format!("failed to read {}", self.root.display()));
+                return Err(err).context(|| text!("core-files-read", path = self.root));
             }
         };
 
         let mut listing = Listing::default();
         for entry in entries {
             let path = entry
-                .context(|| format!("failed to read {}", self.root.display()))?
+                .context(|| text!("core-files-read", path = self.root))?
                 .path();
             if !path.is_dir() {
                 continue;

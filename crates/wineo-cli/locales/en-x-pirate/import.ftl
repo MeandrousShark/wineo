@@ -51,13 +51,21 @@ import-heroic-runner-not-copyable = Heroic's runner can't be copied over: { $err
 import-heroic-needs-terminal = a guided Heroic haul-in needs a terminal at the helm; use --list or name --game, -n, and --runner
 import-heroic-no-config = no Heroic configuration be found; pass --config-dir /path/to/heroic
 import-heroic-several-configs = more than one Heroic configuration be found; pick one with --config-dir
-# $origin is where the configuration came from, like Native or Flatpak.
+# Where a Heroic configuration came from.
+import-heroic-origin-native = Native
+import-heroic-origin-explicit = Explicit
+# What a game Heroic lists is, and what kind its runner is.
+import-heroic-kind-native = Native
+import-heroic-kind-browser = Browser
+import-heroic-kind-system = System
+import-heroic-kind-unknown = Unknown
+# $origin is one of the origins above, or Flatpak.
 import-heroic-source = Heroic's port o' call: { $path } ({ $origin })
 import-heroic-label-source = source
 import-heroic-label-issue = issue
 import-heroic-label-unresolved = unresolved
 import-heroic-list-prefix = { "  " }prefix: { $path }
-# $kind is a runner kind, like Proton or Wine.
+# $kind is Wine, Proton, or one of the kinds above.
 import-heroic-list-runner = { "  " }runner: { $runner } ({ $kind })
 import-heroic-list-exe = { "  " }exe: { $path }
 import-heroic-no-sideloads = Heroic has no sideloads fit to haul in at { $path }
@@ -135,6 +143,8 @@ import-heroic-would-offer-build =
 
 ## Heroic's review blocks. Labels are names of settings.
 
+heroic-label-after-hook = after hook
+heroic-label-before-hook = before hook
 heroic-label-arguments = arguments
 heroic-label-dxvk = dxvk
 heroic-label-env = env
@@ -142,6 +152,7 @@ heroic-label-error = error
 heroic-label-esync = esync
 heroic-label-esync-fsync = esync/fsync
 heroic-label-exe = exe
+heroic-label-external-files = external files
 heroic-label-fsync = fsync
 heroic-label-game-dir = game dir
 heroic-label-gamemode = gamemode

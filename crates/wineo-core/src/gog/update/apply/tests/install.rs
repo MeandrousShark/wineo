@@ -4,6 +4,7 @@ use super::*;
 use crate::environment::Environment;
 use crate::gog::update::install::{self, InstallError, Installed, Request};
 use crate::gog::update::{UpdateState, check};
+use crate::text::said_in;
 
 thread_local! {
     static BEFORE_CREATE: RefCell<Option<Box<dyn FnOnce()>>> = const { RefCell::new(None) };
@@ -60,7 +61,7 @@ impl Fixture {
     }
 
     /// An install that stops at an injected failpoint.
-    fn install_err(&self) {
+    pub(super) fn install_err(&self) {
         let error = self.try_install().unwrap_err();
         assert!(format!("{error:#}").contains("injected"), "{error:#}");
     }
@@ -123,7 +124,7 @@ impl Fixture {
 
 /// RimWorld with Royalty and Ideology owned, and Biotech offered but not
 /// owned.
-fn offered() -> Fixture {
+pub(super) fn offered() -> Fixture {
     let fx = Fixture::fresh();
     fx.offer(RIMWORLD, "RimWorld", "1.0", &base_v1());
     fx.offer(ROYALTY, "RimWorld - Royalty", "1.0", &royalty_v1());
@@ -236,7 +237,7 @@ fn a_clean_install_with_dlc_creates_the_environment_and_commits_every_product() 
             (IDEOLOGY, ProductStatus::Installed, Some("1.0")),
         ]
     );
-    assert_eq!(plan.dlc_label(ROYALTY), "Royalty (1233017772)");
+    assert_eq!(plan.dlc_label(ROYALTY).to_string(), "Royalty (1233017772)");
     // Planning changes nothing.
     fx.nothing_created();
 
@@ -279,7 +280,10 @@ fn broken_library_does_not_block_native_gog_install() {
     let installed = fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
     assert!(fx.paths.environment_config("rimworld").exists());
     assert!(installed.warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -329,8 +333,16 @@ fn a_language_gog_doesnt_offer_falls_back_to_english() {
     let royalty = &plan.products()[1];
     assert_eq!(royalty.language.as_deref(), Some("en"));
     assert_eq!(
-        royalty.note.as_deref(),
+        royalty.note.as_ref().map(ToString::to_string).as_deref(),
         Some("Royalty (1233017772) has no Linux installer in fr-FR, so it installs in English.")
+    );
+    const OWN: &str = "
+core-gog-installer-english = { $label } ON { $os } IS NOT IN { $language }
+core-gog-dlc-named = { $name }
+";
+    assert_eq!(
+        said_in(OWN, royalty.note.clone().unwrap()),
+        "Royalty ON Linux IS NOT IN fr-FR"
     );
 
     // The base game in English only.
@@ -345,6 +357,10 @@ fn a_language_gog_doesnt_offer_falls_back_to_english() {
     assert_eq!(
         plan.warnings(),
         ["RimWorld has no Linux installer in de-AT, so it installs in English."]
+    );
+    assert_eq!(
+        said_in(OWN, plan.warnings()[0].clone()),
+        "RimWorld ON Linux IS NOT IN de-AT"
     );
     fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
     assert_eq!(fx.state().committed.unwrap().language, "en");
@@ -374,6 +390,50 @@ fn a_game_with_no_linux_installer_is_refused() {
     assert_eq!(
         error.to_string(),
         "RimWorld can't be installed: RimWorld has no Linux installer."
+    );
+}
+
+#[test]
+fn a_game_in_neither_the_language_nor_english_is_refused_in_words() {
+    let fx = offered();
+    fx.language(RIMWORLD, "fr");
+    let error = fx
+        .install_plan(&Request {
+            language: Some("de-AT".to_owned()),
+            ..request()
+        })
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "RimWorld can't be installed: RimWorld has no Linux installer in de or English."
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-install-cant = { $why }
+core-gog-installer-none-or-english = { $label } ON { $os }: NEITHER { $language } NOR English",
+            crate::text::Message::of(&error)
+        ),
+        "RimWorld ON Linux: NEITHER de NOR English"
+    );
+}
+
+#[test]
+fn a_dlc_gog_lists_no_details_for_is_left_out_in_words() {
+    let fx = offered();
+    {
+        let mut gog = fx.gog.lock().unwrap();
+        gog.dlc = vec![777];
+        gog.owned = Some(vec![RIMWORLD, 777]);
+    }
+    let plan = fx.install_plan(&request()).unwrap();
+    let note = plan.products()[1].note.clone().unwrap();
+    assert_eq!(note.to_string(), "GOG lists no details for DLC (777).");
+    assert_eq!(
+        said_in(
+            "core-gog-product-unlisted = NOTHING ABOUT { $label }\ncore-gog-dlc-unnamed = { $id }",
+            note
+        ),
+        "NOTHING ABOUT 777"
     );
 }
 
@@ -554,7 +614,9 @@ fn without_the_owned_ids_the_game_installs_without_dlc() {
     assert_eq!(plan.products().len(), 1);
     assert_eq!(plan.warnings().len(), 1);
     assert!(
-        plan.warnings()[0].starts_with("Couldn't check which DLC you own, so none is installed:"),
+        plan.warnings()[0]
+            .to_string()
+            .starts_with("Couldn't check which DLC you own, so none is installed:"),
         "{:?}",
         plan.warnings()
     );
@@ -572,7 +634,7 @@ fn a_dlc_with_no_linux_installer_is_recorded_unavailable() {
     assert_eq!(ideology.status, ProductStatus::Unavailable);
     assert_eq!(ideology.download_size, 0);
     assert_eq!(
-        ideology.note.as_deref(),
+        ideology.note.as_ref().map(ToString::to_string).as_deref(),
         Some("Ideology (1827857764) has no Linux installer.")
     );
     fx.install_with(&plan, &Token::new(), |_| {}).unwrap();
@@ -622,7 +684,7 @@ fn a_dlc_failing_before_changing_files_leaves_the_game_launchable() {
             installed
                 .warnings
                 .iter()
-                .any(|warning| warning.starts_with(&prefix)),
+                .any(|warning| warning.to_string().starts_with(&prefix)),
             "{:?}",
             installed.warnings
         );
@@ -707,7 +769,7 @@ fn a_crash_between_the_state_and_the_config_is_finished_by_installing_again() {
     let messages: Vec<(&str, bool)> = report
         .problems
         .iter()
-        .map(|problem| (problem.message.as_str(), problem.fix.is_some()))
+        .map(|problem| (problem.message.english(), problem.fix.is_some()))
         .collect();
     assert_eq!(messages, [(unfinished, false)]);
     assert!(!folder::release_missing_owner(&fx.paths, &fx.folder, &|| false).unwrap());
@@ -1263,4 +1325,24 @@ fn a_native_install_returns_its_new_id_or_after_a_failed_stamp_its_fingerprint()
             );
         }
     }
+}
+
+/// The refusal keeps its type, so another language can word it.
+#[test]
+fn a_bad_language_is_refused_in_words_that_can_be_translated() {
+    use wineo_l10n::{find, with_catalog};
+    let fx = Fixture::fresh();
+    let error = fx
+        .install_plan(&Request {
+            language: Some("not a tag".to_owned()),
+            ..request()
+        })
+        .unwrap_err();
+    let message = crate::text::Message::of(&error);
+    let worded = with_catalog(
+        "en-x-pseudo",
+        "core-config-language-invalid = BAD TAG: { $reason }\ncore-config-value-language = LIKE en-US",
+        || message.worded(find("en-x-pseudo").unwrap()),
+    );
+    assert_eq!(worded.whole(), "BAD TAG: LIKE en-US");
 }

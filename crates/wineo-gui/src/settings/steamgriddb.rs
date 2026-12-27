@@ -8,7 +8,7 @@ use wineo_core::steamgriddb::{self, KeySource, Keyring};
 
 use super::Event;
 use crate::Message;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 
 use super::key_settings::{self, KeyStatus};
@@ -58,13 +58,13 @@ impl KeyStatus for Status {
         }
     }
 
-    fn warning(&self, paths: &Paths) -> Option<String> {
+    fn warning(&self, paths: &Paths) -> Option<Saying> {
         (self.source == Some(KeySource::File))
             .then(|| plain_text_warning(&steamgriddb::key_file(paths)))
     }
 }
 
-pub(crate) fn status(paths: &Paths) -> Result<Status, String> {
+pub(crate) fn status(paths: &Paths) -> Result<Status, Saying> {
     status_with(
         paths,
         |key| std::env::var_os(key),
@@ -76,7 +76,7 @@ fn status_with(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-) -> Result<Status, String> {
+) -> Result<Status, Saying> {
     steamgriddb::find_source(paths, lookup, keyring)
         .map(key_settings::status_of)
         .map_err(one_line)
@@ -88,16 +88,16 @@ fn save_with(
     keyring: &dyn Keyring,
     transport: &dyn Transport,
     key: &str,
-) -> Result<Saved, String> {
+) -> Result<Saved, Saying> {
     if !steamgriddb::check_key(transport, key).map_err(one_line)? {
-        return Err(tr!("settings-steamgriddb-key-rejected"));
+        return Err(Saying::said(|| tr!("settings-steamgriddb-key-rejected")));
     }
     let override_note = steamgriddb::overridden(lookup);
     let saved = steamgriddb::save_key(paths, keyring, key).map_err(one_line)?;
     Ok(key_settings::saved(
         saved,
         override_note,
-        &tr!("settings-steamgriddb-key-saved"),
+        Saying::said(|| tr!("settings-steamgriddb-key-saved")),
     ))
 }
 
@@ -105,14 +105,14 @@ fn remove_with(
     paths: &Paths,
     lookup: impl Fn(&str) -> Option<OsString>,
     keyring: &dyn Keyring,
-) -> Result<Removed, String> {
+) -> Result<Removed, Saying> {
     let removed = steamgriddb::remove_key(paths, keyring).map_err(one_line)?;
     let override_note = steamgriddb::overridden(lookup);
     Ok(key_settings::removed(
         &removed,
         override_note,
-        &tr!("settings-steamgriddb-key-removed"),
-        &tr!("settings-steamgriddb-key-absent"),
+        Saying::said(|| tr!("settings-steamgriddb-key-removed")),
+        Saying::said(|| tr!("settings-steamgriddb-key-absent")),
     ))
 }
 
@@ -224,7 +224,9 @@ mod tests {
         fn failing(reason: &str) -> Self {
             Self {
                 key: RefCell::new(None),
-                error: Some(KeyringError::Failed(reason.to_owned())),
+                error: Some(KeyringError::Failed(wineo_core::text::Text::plain(
+                    reason.to_owned(),
+                ))),
             }
         }
 
@@ -256,7 +258,9 @@ mod tests {
 
     impl Keyring for Unreadable {
         fn get(&self) -> Result<Option<String>, KeyringError> {
-            Err(KeyringError::Failed("denied".to_owned()))
+            Err(KeyringError::Failed(wineo_core::text::Text::plain(
+                "denied".to_owned(),
+            )))
         }
 
         fn exists(&self) -> Result<bool, KeyringError> {

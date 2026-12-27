@@ -2,6 +2,7 @@
 //! (work left to finish, which stops it from starting), and what the
 //! background check says Epic offers, like GOG's.
 
+use crate::language::Saying;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -14,7 +15,7 @@ use wineo_core::epic::update::{self, Batch, Status, UpdateState};
 use wineo_core::paths::Paths;
 
 use crate::epic_legendary::{self as legendary, Found};
-use crate::gog_library::Badge;
+use crate::gog_library::{Badge, unchecked};
 
 /// What a card knows about Epic without asking Epic.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,10 +110,10 @@ pub(crate) fn status_label(status: &Status) -> String {
 /// What the background check found, or None when there is nothing to ask:
 /// a portable session, no Epic game, no Legendary to run, or logged out.
 /// Never offers a download.
-pub(crate) fn check_with(paths: &Paths, token: &Token) -> Result<Option<Batch>, String> {
+pub(crate) fn check_with(paths: &Paths, token: &Token) -> Result<Option<Batch>, Saying> {
     if paths.portable_root().is_some()
         || update::environments(paths)
-            .map_err(|error| format!("{error:#}"))?
+            .map_err(|error| Saying::of(&error))?
             .is_empty()
     {
         return Ok(None);
@@ -120,15 +121,15 @@ pub(crate) fn check_with(paths: &Paths, token: &Token) -> Result<Option<Batch>, 
     let Found::Usable(found) = legendary::find(paths, token)? else {
         return Ok(None);
     };
-    if account::status(&found, token).map_err(|error| error.to_string())?
+    if account::status(&found, token).map_err(|error| Saying::top(&error))?
         == account::Status::LoggedOut
     {
         return Ok(None);
     }
-    let owned = owned::load(&found, false, token).map_err(|error| error.to_string())?;
+    let owned = owned::load(&found, false, token).map_err(|error| Saying::top(&error))?;
     update::check_all(paths, Ok(&owned))
         .map(Some)
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
 }
 
 /// What checking `name` found, or None when there is nothing to ask.
@@ -136,22 +137,22 @@ pub(crate) fn recheck_with(
     paths: &Paths,
     name: &str,
     token: &Token,
-) -> Result<Option<Box<Status>>, String> {
+) -> Result<Option<Box<Status>>, Saying> {
     if paths.portable_root().is_some() {
         return Ok(None);
     }
     let Found::Usable(found) = legendary::find(paths, token)? else {
         return Ok(None);
     };
-    if account::status(&found, token).map_err(|error| error.to_string())?
+    if account::status(&found, token).map_err(|error| Saying::top(&error))?
         == account::Status::LoggedOut
     {
         return Ok(None);
     }
-    let owned = owned::load(&found, false, token).map_err(|error| error.to_string())?;
+    let owned = owned::load(&found, false, token).map_err(|error| Saying::top(&error))?;
     update::check(paths, name, Ok(&owned))
         .map(|status| Some(Box::new(status)))
-        .map_err(|error| format!("{error:#}"))
+        .map_err(|error| Saying::of(&error))
 }
 
 /// The Legendary calls the app makes outside any page: the update checks
@@ -355,7 +356,7 @@ impl EpicState {
 pub(crate) fn checked_since(
     app: &mut crate::App,
     asked: &HashMap<String, u64>,
-    result: Result<Option<Batch>, String>,
+    result: Result<Option<Batch>, Saying>,
 ) {
     match result {
         Ok(Some(batch)) => {
@@ -368,7 +369,7 @@ pub(crate) fn checked_since(
             app.epic_updates.accept_batch(asked, batch.statuses);
         }
         Ok(None) => {}
-        Err(error) => eprintln!("wineo-gui: couldn't check for Epic updates: {error}"),
+        Err(error) => eprintln!("{}", unchecked("Epic", None, &error)),
     }
 }
 
@@ -377,14 +378,14 @@ pub(crate) fn rechecked(
     app: &mut crate::App,
     name: String,
     generation: u64,
-    result: Result<Option<Box<Status>>, String>,
+    result: Result<Option<Box<Status>>, Saying>,
 ) {
     match result {
         Ok(Some(status)) => {
             app.epic_updates.accept_status(&name, generation, *status);
         }
         Ok(None) => {}
-        Err(error) => eprintln!("wineo-gui: couldn't check {name} for Epic updates: {error}"),
+        Err(error) => eprintln!("{}", unchecked("Epic", Some(&name), &error)),
     }
 }
 

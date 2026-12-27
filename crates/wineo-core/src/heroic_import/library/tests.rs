@@ -7,6 +7,7 @@ use super::*;
 use crate::config::Defaults;
 use crate::heroic_import::plan::tests::{fake_proton_runner, fake_wine_runner, paths};
 use crate::test_snapshot::{assert_unchanged, snapshot_tree};
+use crate::text::Text;
 
 fn candidate(kind: HeroicGameKind, issues: Vec<HeroicIssue>) -> HeroicCandidate {
     HeroicCandidate {
@@ -25,7 +26,7 @@ fn issue(kind: HeroicIssueKind, field: &str, message: &str) -> HeroicIssue {
     HeroicIssue {
         kind,
         field: Some(field.to_owned()),
-        message: message.to_owned(),
+        message: Text::plain(message).into(),
     }
 }
 
@@ -687,7 +688,10 @@ fn pending_builds_are_grouped_rechecked_and_settled() {
     let SkipReason::Unavailable(reason) = &skipped.reason else {
         panic!("expected an unavailable build");
     };
-    assert!(reason.contains("wineo dxvk download"), "{reason}");
+    assert!(
+        reason.to_string().contains("wineo dxvk download"),
+        "{reason}"
+    );
 
     // With the build, the same games are ready, after the ones that never waited.
     install_dxvk(&paths, &global);
@@ -729,7 +733,7 @@ fn pending_builds_list_each_pinned_version_once() {
             alpha.clone(),
             Component::Vkd3d,
             version.map(str::to_owned),
-            "missing".to_owned(),
+            Text::plain("missing").into(),
         ))
     };
     let plan = LibraryPlan::from_entries(
@@ -826,7 +830,10 @@ fn a_listing_marks_a_native_game_whose_exe_cannot_run() {
             .iter()
             .any(|issue| issue.kind == HeroicIssueKind::Missing
                 && issue.field.as_deref() == Some("executable")
-                && issue.message.starts_with("executable not found: ")),
+                && issue
+                    .message
+                    .to_string()
+                    .starts_with("executable not found: ")),
         "{issues:?}"
     );
     assert!(blocker(&listing.candidates[0]).is_some());
@@ -1013,7 +1020,7 @@ fn a_game_gone_from_the_library_is_reported_before_a_broken_global_config() {
         .iter()
         .map(|entry| match entry {
             Entry::Skipped(skipped) => match &skipped.reason {
-                SkipReason::Unreadable(message) => message.clone(),
+                SkipReason::Unreadable(message) => message.to_string(),
                 other => panic!("{other:?}"),
             },
             _ => panic!("expected a skip"),

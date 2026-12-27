@@ -13,21 +13,22 @@ use wineo_core::epic::legendary::Legendary;
 use wineo_core::epic::owned;
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb;
+use wineo_core::text::listed;
 
 use super::setup::{self, Found};
-use super::{Args, HOST_ONLY};
+use super::{Args, host_only};
 use crate::cancel;
 use crate::commands::art::KeyCheck;
-use crate::commands::gog_support::{usage_error, warn};
+use crate::commands::gog_support::{usage_error, warn, warn_core};
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Reply, terminal};
 use crate::style;
 
 pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
+    host_only(paths)?;
     if wineo_core::config::validate_epic_id(app).is_err() {
         return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }
@@ -61,7 +62,7 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
         cancellation.result(owned.map_err(anyhow::Error::from))?
     };
     if let Some(warning) = &owned.warning {
-        warn(warning);
+        warn_core(warning);
     }
     let Some(game) = owned.games.iter().find(|game| game.app_name == app) else {
         return Err(InstallError::NotOwned {
@@ -130,7 +131,9 @@ pub(super) fn one(paths: &Paths, args: &Args, app: &str) -> anyhow::Result<ExitC
         Err(error) if install::left_unfinished(paths, app) => {
             eprintln!(
                 "{}",
-                style::error_stderr(tr!("error-line", message = format!("{error:#}")))
+                style::error_stderr(
+                    language::error(&error).within(|message| tr!("error-line", message = message))
+                )
             );
             say_finish(app);
             Ok(ExitCode::FAILURE)
@@ -198,9 +201,16 @@ fn review_lines(paths: &Paths, plan: &Plan) -> Vec<String> {
             creation.runner().name().to_owned(),
         ));
         rows.push((tr!("gog-review-arch"), creation.resolved_arch().to_string()));
-        let downloads = creation.downloads();
+        let downloads: Vec<String> = creation
+            .downloads()
+            .into_iter()
+            .map(str::to_owned)
+            .collect();
         if !downloads.is_empty() {
-            rows.push((tr!("gog-review-downloads"), downloads.join(", ")));
+            rows.push((
+                tr!("gog-review-downloads"),
+                language::text(&listed(&downloads)),
+            ));
         }
         if creation.gamemode_off() {
             rows.push((tr!("gog-review-gamemode"), tr!("gog-review-gamemode-off")));
@@ -245,7 +255,7 @@ fn print_review(paths: &Paths, plan: &Plan) {
         println!("{line}");
     }
     for warning in plan.warnings() {
-        warn(warning);
+        warn_core(warning);
     }
 }
 
@@ -364,12 +374,12 @@ impl Progress {
 /// Says what the install did, then adds Epic's art and the desktop entries.
 fn report(paths: &Paths, global: &GlobalConfig, plan: &Plan, installed: &Installed) {
     for warning in &installed.warnings {
-        warn(warning);
+        warn_core(warning);
     }
     let name = installed.environment.as_str();
     art(paths, global, plan, name);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(tr!("update-desktop-failed", error = format!("{error:#}")));
+        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
     }
     if installed.resumed {
         println!("{}", tr!("gog-install-finished", name = name));
@@ -414,7 +424,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let transport = match https.https() {
         Ok(transport) => transport,
         Err(error) => {
-            warn(tr!("epic-art-skipped", error = format!("{error:#}")));
+            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)));
             return;
         }
     };
@@ -435,13 +445,15 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     match epic::art::import(paths, &request, &cancellation.token) {
         Ok(report) => {
             for line in report.lines() {
-                println!("{line}");
+                println!("{}", language::text(&line));
             }
             for note in &report.notes {
-                warn(note);
+                warn_core(note);
             }
         }
-        Err(error) => warn(tr!("epic-art-skipped", error = format!("{error:#}"))),
+        Err(error) => {
+            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)))
+        }
     }
 }
 
@@ -449,7 +461,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
 /// environment owns. Never asks to download Legendary; without one, only a
 /// game Legendary has no record of can be forgotten.
 pub(super) fn forget(paths: &Paths, app: &str) -> anyhow::Result<ExitCode> {
-    anyhow::ensure!(paths.portable_root().is_none(), HOST_ONLY);
+    host_only(paths)?;
     if wineo_core::config::validate_epic_id(app).is_err() {
         return Ok(usage_error(tr!("epic-bad-id", id = format!("{app:?}"))));
     }

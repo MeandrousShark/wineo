@@ -10,18 +10,20 @@ use std::cell::Cell;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{LazyLock, PoisonError, RwLock};
 
+mod arguments;
 mod bundles;
 #[cfg(feature = "check")]
 pub mod check;
 mod languages;
+mod messages;
 mod negotiate;
 pub mod shared;
 
 pub use languages::{EN_US, Language, find, listed};
+pub use messages::Messages;
 pub use negotiate::{matching, resolve};
 
-#[doc(hidden)]
-pub use fluent_bundle::FluentArgs;
+pub use fluent_bundle::{FluentArgs, FluentValue};
 
 use bundles::Bundles;
 use languages::LANGUAGES;
@@ -70,10 +72,12 @@ macro_rules! tr {
     }};
 }
 
-const SHARED: &[Catalog] = &[
+/// The shared words' own catalogs, which every front end has.
+pub const SHARED: &[Catalog] = &[
     catalog!("en-US", "shared.ftl"),
     catalog!("en-x-pirate", "shared.ftl"),
     catalog!("en-x-bard", "shared.ftl"),
+    catalog!("en-x-engwish", "shared.ftl"),
 ];
 
 struct Registry {
@@ -159,6 +163,24 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
     f()
 }
 
+/// `text`, worded in the active language, as a finished sentence for another
+/// to follow it. English counts only a full stop as an end, as it always has.
+/// The rest end in other marks too, and some in a face.
+pub fn stopped(text: &str) -> String {
+    let ended = text.ends_with('.')
+        || (active() != EN_US && (text.ends_with(['?', '!']) || ends_in_a_face(text)));
+    format!("{text}{}", if ended { "" } else { "." })
+}
+
+fn ends_in_a_face(text: &str) -> bool {
+    const FACES: [&str; 10] = [
+        ">w<", ":3", "uwu", "owo", "^w^", ">.<", ";w;", ";-;", "^_^", "-w-",
+    ];
+    text.rsplit(char::is_whitespace)
+        .next()
+        .is_some_and(|word| FACES.iter().any(|face| word.eq_ignore_ascii_case(face)))
+}
+
 /// The message `id` in the active language, else in `en-US`, or None when
 /// neither has it. Only for ids a front end builds from a fixed tree at
 /// runtime, like the terminal's `help-*` ones, which a guard test checks
@@ -167,6 +189,56 @@ pub fn with_language<T>(tag: &str, f: impl FnOnce() -> T) -> T {
 pub fn message_named(id: &str, args: &FluentArgs) -> Option<String> {
     let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
     registry.bundles.find(active(), id, Some(args))
+}
+
+/// The message `id` in `language` alone, or None when it isn't there or can't
+/// be filled in, so the caller decides what stands in for it.
+pub fn message_in(language: &Language, id: &str, args: &FluentArgs) -> Option<String> {
+    #[cfg(feature = "check")]
+    if let Some(text) = replaced(language, id, args) {
+        return text;
+    }
+    let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
+    registry.bundles.exact(language, id, Some(args))
+}
+
+#[cfg(feature = "check")]
+thread_local! {
+    static REPLACED: std::cell::RefCell<Option<(&'static str, Messages)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// Runs `f` with the shipped language `tag` active on this thread, and with
+/// `source`'s messages standing in for that language's in `message_in`, so a
+/// test can see what a bad translation does. One with no value counts as
+/// missing.
+#[cfg(feature = "check")]
+pub fn with_catalog<T>(tag: &'static str, source: &'static str, f: impl FnOnce() -> T) -> T {
+    struct Clear;
+    impl Drop for Clear {
+        fn drop(&mut self) {
+            REPLACED.set(None);
+        }
+    }
+    let language = find(tag).unwrap_or_else(|| panic!("no shipped language {tag}"));
+    let catalog = Catalog {
+        tag: language.tag,
+        file: "a test's",
+        source,
+    };
+    let _clear = Clear;
+    REPLACED.set(Some((language.tag, Messages::new(language, &[catalog]))));
+    with_language(tag, f)
+}
+
+/// What `with_catalog`'s messages say for `id`, or None when they don't
+/// stand in for it.
+#[cfg(feature = "check")]
+fn replaced(language: &Language, id: &str, args: &FluentArgs) -> Option<Option<String>> {
+    REPLACED.with_borrow(|replaced| {
+        let (tag, messages) = replaced.as_ref()?;
+        (*tag == language.tag && messages.has(id)).then(|| messages.format(id, args))
+    })
 }
 
 #[doc(hidden)]

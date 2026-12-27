@@ -139,8 +139,8 @@ fn broken_library_does_not_block_heroic_windows_import() {
         events
             .iter()
             .any(|event| matches!(event, ImportProgress::Warning(warning)
-        if warning.starts_with("Can't update library.toml: ")
-        && warning.contains("it can't be read")))
+        if warning.to_string().starts_with("Can't update library.toml: ")
+        && warning.to_string().contains("it can't be read")))
     );
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -169,7 +169,7 @@ fn apply_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "before hook".to_owned(),
-                detail: before.to_owned(),
+                detail: Text::plain(before).into(),
             })
     );
     assert!(
@@ -178,7 +178,7 @@ fn apply_carries_heroic_scripts_into_validated_hooks() {
             .carried
             .contains(&crate::heroic::ReviewItem {
                 field: "after hook".to_owned(),
-                detail: after.to_owned(),
+                detail: Text::plain(after).into(),
             })
     );
 

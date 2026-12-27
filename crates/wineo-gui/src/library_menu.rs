@@ -189,8 +189,18 @@ pub(crate) fn cycle<S: AsRef<str> + 'static>(
 /// Scrolls the scrollable `scroll` just enough to show the focused control
 /// inside it.
 pub(crate) fn reveal_focused(scroll: &'static str) -> impl iced::advanced::widget::Operation {
+    reveal_focused_with(scroll, 0.0)
+}
+
+/// `reveal_focused` keeping `room` above and below the control, so the
+/// viewport's edge doesn't cut its focus ring.
+pub(crate) fn reveal_focused_with(
+    scroll: &'static str,
+    room: f32,
+) -> impl iced::advanced::widget::Operation {
     Reveal {
         id: iced::widget::Id::new(scroll),
+        room,
         row: None,
         view: None,
         entering: false,
@@ -208,6 +218,7 @@ pub(crate) fn reveal_row(
 ) -> impl iced::advanced::widget::Operation {
     Reveal {
         id: iced::widget::Id::new(scroll),
+        room: 0.0,
         row: Some(row),
         view: None,
         entering: false,
@@ -219,6 +230,8 @@ pub(crate) fn reveal_row(
 
 struct Reveal {
     id: iced::widget::Id,
+    /// Kept above and below what it shows.
+    room: f32,
     /// The container to show, or None for the focused control.
     row: Option<iced::widget::Id>,
     /// The viewport, the content, and the current offset.
@@ -299,8 +312,8 @@ impl iced::advanced::widget::Operation for Reveal {
             return Outcome::None;
         };
         let target = reveal_offset(
-            row.y - content.y,
-            row.height,
+            (row.y - content.y - self.room).max(0.0),
+            row.height + 2.0 * self.room,
             viewport.height,
             offset,
             self.first.is_some_and(|first| row.y <= first),

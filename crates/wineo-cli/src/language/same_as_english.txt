@@ -64,12 +64,18 @@ review-prefix
 review-source
 review-runner
 review-layout
+prefix-layout-wine
+prefix-layout-proton
 review-targets
 snapshot-review-snapshot
 snapshot-review-config
 clone-review-kind-native
 review-snapshots
 portable-review-templates
+
+# config.ftl: commands typed as they are.
+set-help-emulator-dolphin
+set-help-emulator-retroarch
 
 # new.ftl: field labels with values.
 new-dry-target
@@ -107,6 +113,7 @@ update-builds-column-branch
 update-builds-column-build
 update-builds-column-version
 update-builds-column-published
+update-builds-mark-installed
 
 # import.ftl: column labels.
 import-steam-column-app-id
@@ -118,11 +125,18 @@ update-review-branch
 update-review-pin
 update-review-version
 update-review-dlc
+dlc-note
 update-review-support
 update-review-setup
 
 # import.ftl: Heroic labels, tool names, and modes typed as flags.
 heroic-native
+import-heroic-origin-native
+import-heroic-origin-explicit
+import-heroic-kind-native
+import-heroic-kind-browser
+import-heroic-kind-system
+import-heroic-kind-unknown
 import-heroic-label-source
 import-heroic-label-issue
 import-heroic-label-unresolved
@@ -133,6 +147,8 @@ import-heroic-mode-adopt
 import-heroic-mode-copy
 heroic-global-gamemode
 heroic-gamemode
+heroic-label-after-hook
+heroic-label-before-hook
 heroic-label-arguments
 heroic-label-dxvk
 heroic-label-env
@@ -140,6 +156,7 @@ heroic-label-error
 heroic-label-esync
 heroic-label-esync-fsync
 heroic-label-exe
+heroic-label-external-files
 heroic-label-fsync
 heroic-label-game-dir
 heroic-label-gamemode

@@ -144,13 +144,13 @@ fn a_chooser_that_cant_open_leaves_the_path_field_message() {
         (Fake::Chooses, false),
     ] {
         // Each answer gives the turn back, so the next one can be asked for.
-        assert_eq!(answered(fake, false, window), [Err(FAILED.to_owned())]);
+        assert_eq!(answered(fake, false, window), [Err(FAILED.into())]);
     }
 }
 
 #[test]
 fn a_failure_says_to_enter_a_path() {
-    let message = unavailable("boom");
+    let message = unavailable(std::io::Error::other("boom"));
     assert!(message.contains("boom"), "{message}");
     assert!(message.ends_with("Enter a path instead."), "{message}");
 }
@@ -247,4 +247,21 @@ fn without_a_panel_every_browse_gets_a_turn() {
     let first = turn();
     assert!(first.is_some());
     assert!(turn().is_some());
+}
+
+/// The file chooser's answer comes from another thread, and its page words
+/// it.
+#[test]
+fn a_file_chooser_that_cant_open_is_worded_by_the_page() {
+    let error = std::io::Error::from_raw_os_error(2);
+    crate::language::redraw_tests::redrawn(
+        &unavailable(error),
+        &wineo_l10n::with_language("en-US", || {
+            tr!(
+                "pages-picker-unavailable",
+                error = "No such file or directory (os error 2)"
+            )
+        }),
+        &["No such file or directory (os error 2)"],
+    );
 }

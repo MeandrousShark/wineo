@@ -25,7 +25,7 @@ use super::import::ReturnToSourceMenu;
 use super::table::render_columns;
 use super::transfer::Cancellation;
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Choice, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -223,7 +223,7 @@ pub(crate) fn emulator_by_id(id: &str) -> anyhow::Result<Emulator> {
             anyhow::anyhow!(tr!(
                 "roms-unknown-emulator",
                 id = id,
-                known = known.join(", ")
+                known = language::list(&known)
             ))
         })
 }
@@ -584,11 +584,12 @@ impl Flow<'_> {
                                 anyhow::bail!(tr!(
                                     "roms-core-ambiguous",
                                     query = query.as_str(),
-                                    cores = found
-                                        .iter()
-                                        .map(|core| core.path.display().to_string())
-                                        .collect::<Vec<_>>()
-                                        .join(", ")
+                                    cores = language::list(
+                                        &found
+                                            .iter()
+                                            .map(|core| core.path.display().to_string())
+                                            .collect::<Vec<_>>()
+                                    )
                                 ));
                             }
                             found
@@ -608,7 +609,8 @@ impl Flow<'_> {
                     let fixed = match candidates.as_slice() {
                         [one] => Some(one.clone()),
                         many => {
-                            let what = tr!("roms-what-core", cores = core_flags(many).join(", "));
+                            let what =
+                                tr!("roms-what-core", cores = language::list(&core_flags(many)));
                             let shared = shared_ids(many);
                             let choices = numbered(many.iter().map(|core| {
                                 (core_label(core, shared.contains(core.id())), core.clone())
@@ -844,7 +846,7 @@ impl Flow<'_> {
         prompt.text(&tr!("roms-folder-label"), current, |text| {
             let path = paths
                 .absolute(&picker::clean_path(text))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| language::top(&error).whole())?;
             if path.exists() {
                 Ok(path.display().to_string())
             } else {
@@ -909,7 +911,7 @@ impl Flow<'_> {
             anyhow::bail!(tr!(
                 "roms-nothing-to-import",
                 folder = folder,
-                parts = parts.join(", ")
+                parts = language::list(&parts)
             ));
         }
         let mut choices: Vec<Choice<Picked>> = numbered(
@@ -1005,9 +1007,8 @@ impl Flow<'_> {
                 let imported = match &entry.state {
                     EntryState::New => String::new(),
                     EntryState::AlreadyImported(name) => name.clone(),
-                    EntryState::Unusable(reason) => {
-                        tr!("roms-cant-import", reason = reason.as_str())
-                    }
+                    EntryState::Unusable(reason) => language::message(reason)
+                        .within(|reason| tr!("roms-cant-import", reason = reason)),
                 };
                 [
                     entry.title.clone(),
@@ -1078,11 +1079,11 @@ impl Flow<'_> {
                 return Ok(Some(ExitCode::SUCCESS));
             }
             if let Some(failure) = batch.failures.first() {
-                anyhow::bail!(tr!(
+                anyhow::bail!(language::message(&failure.reason).within(|reason| tr!(
                     "roms-cant-import-title",
                     title = failure.title.as_str(),
-                    reason = failure.reason.as_str()
-                ));
+                    reason = reason
+                )));
             }
         }
         print_skipped(listing);
@@ -1101,11 +1102,11 @@ impl Flow<'_> {
             for failure in &batch.failures {
                 eprintln!(
                     "{}",
-                    tr!(
+                    language::message(&failure.reason).within(|reason| tr!(
                         "import-failed",
                         name = failure.title.as_str(),
-                        reason = failure.reason.as_str()
-                    )
+                        reason = reason
+                    ))
                 );
             }
             println!("{}", tr!("import-dry-run"));
@@ -1180,7 +1181,7 @@ fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec
         anyhow::bail!(tr!(
             "roms-no-core-named",
             query = query,
-            installed = core_flags(cores).join(", ")
+            installed = language::list(&core_flags(cores))
         ));
     }
     Ok(found)
@@ -1251,7 +1252,7 @@ fn find_game(
             anyhow::bail!(tr!(
                 "roms-game-ambiguous",
                 query = query,
-                files = files.join(", ")
+                files = language::list(&files)
             ))
         }
     }
@@ -1359,7 +1360,7 @@ fn review_batch(batch: &Batch, chosen: &Chosen, core: Option<&Core>, art: bool) 
             tr!(
                 "import-already-summary",
                 count = batch.already.len(),
-                names = names.join(", ")
+                names = language::list(&names)
             )
         );
     }
@@ -1437,19 +1438,16 @@ fn apply(
 
 fn finish(report: &BatchReport, all: bool) -> ExitCode {
     for warning in &report.warnings {
-        eprintln!(
-            "{}",
-            style::warning_stderr(tr!("warning-line", message = warning.as_str()))
-        );
+        eprintln!("{}", style::warning_stderr(language::warning_line(warning)));
     }
     for failure in &report.failures {
         eprintln!(
             "{}",
-            tr!(
+            language::message(&failure.reason).within(|reason| tr!(
                 "import-failed",
                 name = failure.title.as_str(),
-                reason = failure.reason.as_str()
-            )
+                reason = reason
+            ))
         );
     }
     if all && (report.total > 0 || !report.failures.is_empty()) {
@@ -1467,7 +1465,7 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
                 tr!(
                     "import-already-summary",
                     count = report.already.len(),
-                    names = report.already.join(", ")
+                    names = language::list(&report.already)
                 )
             );
         }
@@ -1482,7 +1480,7 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
                 tr!(
                     "import-failed-summary",
                     count = report.failures.len(),
-                    names = names.join(", ")
+                    names = language::list(&names)
                 )
             );
         }

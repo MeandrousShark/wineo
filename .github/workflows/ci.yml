@@ -114,6 +114,17 @@ jobs:
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
 
+      - name: Mac release script tests
+        run: scripts/test-macos-release.sh
+
+      # The real build and disk image, signed ad hoc and never sent to Apple.
+      - name: Mac download dry run
+        run: scripts/macos-release.sh --dry-run
+
+      # The script runs on the Mac, under its Bash 3.2 and BSD tools.
+      - name: Mac attach script tests
+        run: scripts/test-attach-macos.sh
+
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
@@ -138,10 +149,16 @@ jobs:
       - name: Acceptance library tests
         run: scripts/test-acceptance-library.sh
 
-      # Only the refusals: making the app needs macOS, where the macos job
-      # runs the rest.
+      # With stand-ins for Apple's tools. The macos job runs it with the real
+      # ones.
       - name: Mac app script tests
         run: scripts/test-macos-app.sh
+
+      - name: Mac release script tests
+        run: scripts/test-macos-release.sh
+
+      - name: Mac attach script tests
+        run: scripts/test-attach-macos.sh
 
       - name: Tarball tests
         run: scripts/test-tarball.sh
@@ -162,6 +179,9 @@ jobs:
 
       - name: Release check script tests
         run: scripts/test-checks.sh
+
+      - name: Release asset check tests
+        run: scripts/test-release-assets.sh
 
       - name: AUR recipe tests
         run: scripts/test-aur.sh

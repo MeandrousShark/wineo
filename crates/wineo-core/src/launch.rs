@@ -17,11 +17,14 @@ use crate::prefix;
 use crate::process::GroupOwnership;
 use crate::runner::{self, Family, Runner, with_menu_builder_disabled};
 use crate::runners::Runners;
+use crate::text::text;
 use crate::winpath;
 
+mod emulated;
 mod exec;
 mod orchestration;
 mod stop;
+pub(crate) use emulated::default_without_place;
 pub use exec::{BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exec, watch_settled};
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
@@ -192,7 +195,7 @@ impl Host {
             },
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a reaper watch".to_owned(),
+                text!("core-launch-steam-needs-watch").into(),
             )),
         }
     }
@@ -206,7 +209,7 @@ impl Host {
             Host::Wine { runner, prefix } => runner.wait_settled_live(prefix, identity, unbounded),
             Host::Native { .. } => runner::wait_for_live_group(identity, unbounded),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a reaper watch".to_owned(),
+                text!("core-launch-steam-needs-watch").into(),
             )),
         }
     }
@@ -221,7 +224,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.end_session_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a tree stop".to_owned(),
+                text!("core-launch-steam-needs-stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::TERM, tracked)
@@ -239,7 +242,7 @@ impl Host {
         match self {
             Host::Wine { runner, prefix } => runner.kill_live(prefix, identity, tracked),
             Host::Proxied { .. } => Err(Error::Unsettled(
-                "Steam runs require a tree stop".to_owned(),
+                text!("core-launch-steam-needs-stop").into(),
             )),
             Host::Native { .. } => {
                 runner::signal_tracked_group(identity, rustix::process::Signal::KILL, tracked)
@@ -1034,7 +1037,7 @@ fn check_override(wine: bool, key: &str, value: &str) -> Result<()> {
 }
 
 fn managed(key: &str) -> Error {
-    Error::InvalidEnv(format!("{key} is managed by wineo and can't be overridden"))
+    Error::InvalidEnv(text!("core-launch-env-managed", name = key))
 }
 
 fn open(
@@ -1253,10 +1256,9 @@ pub(crate) fn check_steam_overrides(
 ) -> Result<()> {
     resolve_target(environment, overrides.target.as_deref())?;
     if !overrides.env.is_empty() || !environment.config.env.is_empty() {
-        return Err(Error::StartFailed(format!(
-            "{} is a Steam game, so set environment variables in its Steam launch options.",
-            environment.name
-        )));
+        return Err(Error::StartFailed(
+            text!("core-launch-steam-env", name = environment.name).into(),
+        ));
     }
     Ok(())
 }
@@ -1276,30 +1278,28 @@ fn steam_target(
         crate::steam::AppState::Installed | crate::steam::AppState::Updating => {}
         // A queued install has nothing to play yet, so it reads as not installed.
         crate::steam::AppState::NotInstalled | crate::steam::AppState::InstallQueued => {
-            return Err(Error::StartFailed(format!(
-                "Steam lists {} as not installed.",
-                environment.name
-            )));
+            return Err(Error::StartFailed(
+                text!("core-launch-steam-not-installed", name = environment.name).into(),
+            ));
         }
         crate::steam::AppState::Installing(_) => {
-            return Err(Error::StartFailed(format!(
-                "Steam is still installing {}.",
-                environment.name
-            )));
+            return Err(Error::StartFailed(
+                text!("core-launch-steam-installing", name = environment.name).into(),
+            ));
         }
         crate::steam::AppState::Uninstalling => {
-            return Err(Error::StartFailed(format!(
-                "Steam is uninstalling {}.",
-                environment.name
-            )));
+            return Err(Error::StartFailed(
+                text!("core-launch-steam-uninstalling", name = environment.name).into(),
+            ));
         }
         crate::steam::AppState::Unavailable(path) => {
-            return Err(Error::StartFailed(format!(
-                "Steam's library at {} isn't available.",
-                path.display()
-            )));
+            return Err(Error::StartFailed(
+                text!("core-launch-steam-library", path).into(),
+            ));
         }
-        crate::steam::AppState::Unknown(reason) => return Err(Error::StartFailed(reason)),
+        crate::steam::AppState::Unknown(reason) => {
+            return Err(Error::StartFailed(reason.into()));
+        }
     }
     let install = install.expect("an installed game has an install");
     Ok(Launch {

@@ -1795,7 +1795,7 @@ fn text_bounds(
 fn a_long_error_with_nowhere_to_break_still_fits() {
     let (_root, mut app) = editing("bravo", None);
     let path = format!("/{}", "a".repeat(119));
-    app.notes.as_mut().unwrap().problem = Some(Problem::Failed(path));
+    app.notes.as_mut().unwrap().problem = Some(Problem::Failed(path.into()));
     assert_docked_and_filled(&app, SAVE_ID, "a long path");
 }
 

@@ -3,7 +3,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{ExitCode, Stdio};
 use std::time::Duration;
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use wineo_core::installer::Output;
 use wineo_core::launch::{self, Overrides, Wayland, parse_launch_env_assignment};
 use wineo_core::paths::Paths;
@@ -14,7 +14,7 @@ use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 use crate::cancel;
 use crate::commands::build;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, Told, tr};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -155,7 +155,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .stdin(Stdio::null())
             .process_group(0)
             .spawn()
-            .with_context(|| tr!("run-launcher-failed", launcher = launch.host.launcher()));
+            .told(super::exec::launcher_failed(launch));
         let child = spawned?;
         Ok::<_, anyhow::Error>((runtime, supervisor, Some(child), None))
     })();
@@ -165,7 +165,9 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             if !already_running && prepared.after.is_some() {
                 let cleanup = Cancellation::after_hook(cancellation.token.is_canceled())?;
                 drop(cancellation);
-                prepared.failed(paths, lock.take(), &cleanup.token);
+                if let Some(warning) = prepared.failed(paths, lock.take(), &cleanup.token) {
+                    note(&language::warning_line(&warning));
+                }
             }
             if cancel::core(&err) {
                 return Ok(cancel::exit_code());
@@ -330,5 +332,5 @@ fn note(message: &str) {
 }
 
 fn warn(err: anyhow::Error) {
-    note(&tr!("warning-line", message = format!("{err:#}")));
+    note(&language::error(&err).within(|message| tr!("warning-line", message = message)));
 }

@@ -31,7 +31,7 @@ fn status_labels_and_warnings_match_for_each_source() {
             ("Saved in the keyring".to_owned(), None),
             (
                 format!("Saved in a plain text file: {}", file.display()),
-                Some(plain_text_warning(file)),
+                Some(plain_text_warning(file).into()),
             ),
         ]
     };
@@ -59,7 +59,7 @@ fn status_labels_and_warnings_match_for_each_source() {
 fn rows_with(
     paths: &Paths,
     source: Option<KeySource>,
-    edit: impl Fn(&mut bool, &mut Option<String>, &mut Option<String>, &mut Option<String>),
+    edit: impl Fn(&mut bool, &mut Option<Saying>, &mut Option<Saying>, &mut Option<Saying>),
 ) -> (Vec<String>, Vec<String>) {
     let mut page = global_page(paths);
     let status = |source: Option<KeySource>| (source, source == Some(KeySource::Variable));
@@ -131,9 +131,9 @@ fn rows_show_the_same_pieces_in_the_same_order() {
         &paths,
         Some(KeySource::Keyring),
         |_, result, error, warning| {
-            *result = Some("Saved it".to_owned());
-            *error = Some("It broke".to_owned());
-            *warning = Some("careful".to_owned());
+            *result = Some("Saved it".into());
+            *error = Some("It broke".to_owned().into());
+            *warning = Some("careful".to_owned().into());
         },
     );
     assert_eq!(
@@ -201,8 +201,8 @@ fn rows_show_checking_then_failed_status_and_busy_labels() {
     assert_eq!(griddb[..2], ["SteamGridDB key", "Checking..."]);
     assert_eq!(steam[..2], ["Key", "Checking..."]);
 
-    page.steamgriddb.status_error = Some("no bus".to_owned());
-    page.steam_key.status_error = Some("no bus".to_owned());
+    page.steamgriddb.status_error = Some("no bus".to_owned().into());
+    page.steam_key.status_error = Some("no bus".to_owned().into());
     let (griddb, steam) = texts(&page);
     assert_eq!(
         griddb[..3],
@@ -239,7 +239,6 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
             "WINEO_STEAM_KEY",
             "SteamGridDB",
             "https://steamcommunity.com/dev/apikey",
-            "Steam rejected the Web API key",
         ];
         let size = iced::Size::new(700.0, 600.0);
         let mut sweep = Sweep::default();
@@ -286,14 +285,12 @@ fn the_key_rows_in_each_state_are_all_from_catalogs() {
             page.steam_key.busy = busy;
             look(&mut sweep, &format!("open {input_open}, {busy:?}"), &page);
         }
-        let failed = crate::language::tr!(
-            "settings-steam-key-check-failed",
-            error = "Steam rejected the Web API key"
-        );
+        let failed = crate::language::top(&wineo_core::steam::api::ApiError::Rejected)
+            .within(|error| crate::language::tr!("settings-steam-key-check-failed", error = error));
         page.steamgriddb.busy = None;
         page.steam_key.busy = None;
-        page.steamgriddb.error = Some(failed.clone());
-        page.steam_key.error = Some(failed);
+        page.steamgriddb.error = Some(failed.clone().into());
+        page.steam_key.error = Some(failed.into());
         look(&mut sweep, "a failed check", &page);
         sweep.done();
     });

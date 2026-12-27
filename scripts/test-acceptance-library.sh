@@ -143,6 +143,21 @@ else
     fail "no game with a custom prefix path"
 fi
 
+# The panel banners (plan 0083): three different PNGs, each named in its
+# game's art.toml.
+sums=''
+for name in banner-light banner-dark banner-busy; do
+    art=$tmp/one/art/$name
+    if [[ $(head -c 4 "$art/hero.png" 2>/dev/null | tail -c 3) == PNG ]] &&
+        grep -qxF '[hero]' "$art/art.toml" && grep -qxF 'file = "hero.png"' "$art/art.toml"; then
+        pass
+    else
+        fail "$name has no panel banner"
+    fi
+    sums+=$(cksum "$art/hero.png" 2>/dev/null | cut -d " " -f 1 || true)$'\n'
+done
+if [[ $(sort -u <<<"${sums%$'\n'}" | wc -l) -eq 3 ]]; then pass; else fail "two panel banners are the same"; fi
+
 # The search games (plan 0069): each title is there, and the file holding it
 # has a name that doesn't give the searches away, so a hit comes from the
 # title. Grand Tidal Armada IV carries strategy for the --tag check, and

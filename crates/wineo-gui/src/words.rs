@@ -5,13 +5,15 @@
 
 use wineo_core::emulator::Emulator;
 use wineo_core::hooks::Phase;
+use wineo_core::import::ImportLayout;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
 use wineo_core::source::{Platform, Store};
 use wineo_core::steam::AppState;
+use wineo_core::target_path::ExeProblem;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
 /// What an environment is doing, like `running` or `exited`.
 pub(crate) fn state(state: State) -> String {
@@ -66,7 +68,7 @@ column_states!(install_states, install_shown, AppState {
     AppState::InstallQueued => AppState::InstallQueued, true;
     AppState::Uninstalling => AppState::Uninstalling, true;
     AppState::Unavailable(_) => AppState::Unavailable(std::path::PathBuf::new()), true;
-    AppState::Unknown(_) => AppState::Unknown(String::new()), true;
+    AppState::Unknown(_) => AppState::Unknown(wineo_core::text::Text::plain("")), true;
 });
 
 /// Every word the list's State column can show on its own: the run states
@@ -119,6 +121,14 @@ pub(crate) fn platform(platform: Platform) -> String {
     }
 }
 
+/// How a prefix is laid out, named after what makes it that way.
+pub(crate) fn prefix_layout(layout: ImportLayout) -> String {
+    match layout {
+        ImportLayout::Wine => tr!("prefix-layout-wine"),
+        ImportLayout::Proton => tr!("prefix-layout-proton"),
+    }
+}
+
 /// What holds an environment's lock, as the panel says it.
 pub(crate) fn busy_with(operation: Operation) -> String {
     match operation {
@@ -145,16 +155,13 @@ pub(crate) fn store(store: Store) -> String {
 }
 
 /// Core's refusal of a path typed for a program. The one that means nothing
-/// was typed gets the app's words; the rest, naming what's wrong, stay as
-/// core wrote them, like its other errors.
-pub(crate) fn target_path_error(error: String) -> String {
-    // Compares core's English. The app checks for an empty path first, but
-    // core cleans the path again, so a quoted blank like `" "` still gets
-    // here.
-    if error == "Enter the path to the program" {
-        tr!("target-path-empty")
-    } else {
-        error
+/// was typed gets the app's words; the rest, naming what's wrong, are core's.
+pub(crate) fn target_path_error(problem: &ExeProblem) -> Saying {
+    match problem {
+        // The app checks for an empty path first, but core cleans the path
+        // again, so a quoted blank like `" "` still gets here.
+        ExeProblem::Empty => Saying::said(|| tr!("target-path-empty")),
+        _ => problem.message().into(),
     }
 }
 

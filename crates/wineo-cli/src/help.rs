@@ -6,6 +6,8 @@
 //! English: its own words, value names, possible values and their help, and
 //! its errors. Completion and man pages keep the untranslated
 //! `Cli::command()`, so their structure never diverges from this one.
+//! What follows `set --help` is the exception: it's a message a line, which
+//! `commands::set` joins.
 
 use clap::{Arg, Command, CommandFactory};
 
@@ -20,7 +22,14 @@ const LONG: &str = "-long";
 /// catalogs lack keeps the English clap derived.
 pub(crate) fn command() -> Command {
     crate::language::register();
-    translate(Cli::command(), ROOT)
+    let mut command = translate(Cli::command(), ROOT);
+    // In place, since `mut_subcommand` would move it to the end of the list.
+    if let Some(set) = command.find_subcommand_mut("set") {
+        *set = set
+            .clone()
+            .after_long_help(crate::commands::set::after_help());
+    }
+    command
 }
 
 fn translate(mut command: Command, id: &str) -> Command {

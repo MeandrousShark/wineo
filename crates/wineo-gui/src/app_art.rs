@@ -1,5 +1,6 @@
 //! Loading, decoding, and evicting the library's card art.
 
+use crate::language::Saying;
 use std::collections::HashSet;
 use std::ops::ControlFlow;
 
@@ -264,8 +265,8 @@ impl App {
                             }
                         })
                         .await
-                        .map_err(|e| e.to_string()),
-                        Err(error) => Err(error.to_string()),
+                        .map_err(|e| Saying::top(&e)),
+                        Err(error) => Err(Saying::top(&error)),
                     };
                     (key, decoded)
                 },
@@ -279,7 +280,7 @@ impl App {
         &mut self,
         key: ArtKey,
         dimmed: bool,
-        result: Result<image::Handle, String>,
+        result: Result<image::Handle, Saying>,
     ) -> Early {
         self.loading.remove(&(key.clone(), dimmed));
         if self.current_art.get(&key.0.path) != Some(&key.0.identity) {
@@ -308,11 +309,11 @@ pub(crate) fn decode_art(
     key: &ArtKey,
     dimmed: bool,
     cache: &std::path::Path,
-) -> Result<image::Handle, String> {
+) -> Result<image::Handle, Saying> {
     // Only three covers decode at a time, and most sources are smaller than
     // the largest, so their copies would rarely save a decode.
     let cache = (!matches!(key.1, artwork::Kind::Cover(_))).then_some(cache);
-    let handle = artwork::decode(&key.0.path, key.1, cache).map_err(|e| e.to_string())?;
+    let handle = artwork::decode(&key.0.path, key.1, cache).map_err(|e| Saying::top_of(&e))?;
     Ok(if dimmed {
         artwork::grayscale(&handle).unwrap_or(handle)
     } else {

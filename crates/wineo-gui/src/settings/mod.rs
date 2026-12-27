@@ -1,7 +1,9 @@
 //! The settings page, which replaces the library while open.
 
 pub(crate) mod appearance;
+mod choice;
 mod editor;
+mod emulator;
 pub(crate) mod epic;
 mod form;
 mod global;
@@ -9,9 +11,11 @@ pub(crate) mod gog;
 mod handle;
 mod key_settings;
 mod load;
+mod press;
 mod runner_picker;
 pub(crate) mod steam_key;
 pub(crate) mod steamgriddb;
+mod switch;
 mod tabs;
 mod theme_colors;
 mod view;
@@ -23,8 +27,9 @@ use wineo_core::components::Component;
 use wineo_core::config::{Arch, ArtFetch};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::{App, Message, theme};
+use choice::{Menu, MenuEvent};
 pub(crate) use editor::{Editor, NewTarget};
 pub(crate) use form::component_label;
 use form::{Build, Choice, Field, Hook, List, Switch, Values};
@@ -47,11 +52,16 @@ pub(crate) const CAPTURE_FOR: std::time::Duration = std::time::Duration::from_se
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
+    /// Another event that a key sent by pressing a button, and where focus
+    /// goes after, or None for nowhere.
+    Keyed(Box<Event>, Option<iced::widget::Id>),
     Back,
     /// Shows a tab of the global page, which only changes the view.
     Tab(Tab),
     /// The page's scroll offset after it moved, and the tab it showed.
     Scrolled(Tab, f32),
+    /// Down went from the tabs into the page: scrolls to where focus is.
+    ShowFocus,
     Discard,
     KeepEditing,
     Save,
@@ -81,6 +91,8 @@ pub(crate) enum Event {
     NewEnvKey(String),
     NewEnvValue(String),
     EnvAdd,
+    /// An edit to an emulated game's own settings.
+    Emulator(emulator::Edit),
     /// Typed into a hook's field.
     Hook(Hook, String),
     Prefix(String),
@@ -122,23 +134,23 @@ pub(crate) enum Event {
     /// Opens a folder picker for the Games folder.
     BrowseGamesRoot,
     /// The page's generation, the field when the picker opened, and the pick.
-    PickedGamesRoot(u64, String, Result<Option<std::path::PathBuf>, String>),
+    PickedGamesRoot(u64, String, Result<Option<std::path::PathBuf>, Saying>),
     SteamGridDbKeySetOpen,
     SteamGridDbKeySetCancel,
     SteamGridDbKeyText(steamgriddb::Secret),
     SteamGridDbKeySet,
     SteamGridDbKeyRemove,
-    SteamGridDbKeyStatusLoaded(u64, u64, Result<steamgriddb::Status, String>),
-    SteamGridDbKeySaved(u64, u64, Option<u64>, Result<steamgriddb::Saved, String>),
-    SteamGridDbKeyRemoved(u64, u64, Option<u64>, Result<steamgriddb::Removed, String>),
+    SteamGridDbKeyStatusLoaded(u64, u64, Result<steamgriddb::Status, Saying>),
+    SteamGridDbKeySaved(u64, u64, Option<u64>, Result<steamgriddb::Saved, Saying>),
+    SteamGridDbKeyRemoved(u64, u64, Option<u64>, Result<steamgriddb::Removed, Saying>),
     SteamKeySetOpen,
     SteamKeySetCancel,
     SteamKeyText(steamgriddb::Secret),
     SteamKeySet,
     SteamKeyRemove,
-    SteamKeyStatusLoaded(u64, u64, Result<steam_key::Status, String>),
-    SteamKeySaved(u64, u64, Option<u64>, Result<steam_key::Saved, String>),
-    SteamKeyRemoved(u64, u64, Option<u64>, Result<steam_key::Removed, String>),
+    SteamKeyStatusLoaded(u64, u64, Result<steam_key::Status, Saying>),
+    SteamKeySaved(u64, u64, Option<u64>, Result<steam_key::Saved, Saying>),
+    SteamKeyRemoved(u64, u64, Option<u64>, Result<steam_key::Removed, Saying>),
     /// Where the Steam key row is, to scroll it into view.
     SteamKeyLocated(u64, crate::grid_motion::CardBounds),
     /// Where the SteamGridDB key row is, to scroll it into view.
@@ -174,21 +186,21 @@ pub(crate) enum Event {
         Option<String>,
         bool,
         String,
-        Result<Option<std::path::PathBuf>, String>,
+        Result<Option<std::path::PathBuf>, Saying>,
     ),
     TargetAdd,
     /// The page's generation, the check's sequence, and the typed exe as a
     /// target holds it.
-    Resolved(u64, u64, Result<String, String>),
-    MenuOpened,
-    MenuClosed,
+    Resolved(u64, u64, Result<String, Saying>),
+    /// A dropdown's list opening, moving its highlight, or closing.
+    Menu(MenuEvent),
     OpenConfig,
-    Opened(Result<(), String>),
+    Opened(Result<(), Saying>),
     Loaded(u64, Snapshot),
     /// The page's generation and the check's sequence number.
     Checked(u64, u64, Texts),
     CheckFailed(u64, u64),
-    Saved(u64, Result<Report, String>),
+    Saved(u64, Result<Report, Saying>),
 }
 
 /// An edit to one target.
@@ -345,6 +357,7 @@ impl Event {
                 | Event::NewEnvKey(_)
                 | Event::NewEnvValue(_)
                 | Event::EnvAdd
+                | Event::Emulator(_)
                 | Event::Hook(..)
                 | Event::Prefix(_)
                 | Event::GameId(_)
@@ -402,7 +415,7 @@ pub(crate) enum View {
     Loading,
     Form(Box<Editor>),
     Global(Box<global::Editor>),
-    Error(String),
+    Error(Saying),
 }
 
 /// How a finished load lands on the page.
@@ -488,11 +501,12 @@ pub(crate) struct Page {
     /// Appearance tab needs it to tell which theme shows.
     pub(crate) system_mode: iced::theme::Mode,
     pub(crate) leave_prompt: bool,
-    /// A pick list's menu is open, so Escape belongs to it.
-    menu_open: bool,
+    /// The dropdown whose list is open, besides Font's, which the
+    /// Appearance form holds with its search.
+    menu: Option<Menu>,
     /// What the last save did.
-    pub(crate) notes: Vec<String>,
-    pub(crate) error: Option<String>,
+    pub(crate) notes: Vec<Saying>,
+    pub(crate) error: Option<Saying>,
     /// The error is `library.toml` refusing a write that Checkup can
     /// repair, so the bar offers Open Checkup beside it.
     pub(crate) error_checkup: bool,
@@ -517,7 +531,7 @@ pub(crate) struct Page {
     /// The row to show once the page loads.
     pub(crate) reveal: Option<Reveal>,
     /// The controllers connected, by name, which the app keeps current.
-    pub(crate) pads: Vec<String>,
+    pub(crate) pads: Vec<Saying>,
     /// Whose labels the remap rows show: the last pad pressed, else the
     /// first connected.
     pub(crate) pad_style: crate::pad::Style,
@@ -644,6 +658,23 @@ fn unfocus() -> Task<Message> {
         .discard()
 }
 
+/// Room for the focus ring and a little of the page past it.
+const FOCUS_ROOM: f32 = 8.0;
+
+/// Scrolls the page to the control with focus, if it isn't in view.
+fn reveal_page() -> Task<Message> {
+    iced::advanced::widget::operate(crate::library_menu::reveal_focused_with(
+        view::SCROLL_ID,
+        FOCUS_ROOM,
+    ))
+    .discard()
+}
+
+/// Puts focus on `id`, in view.
+fn focus_shown(id: impl Into<iced::widget::Id>) -> Task<Message> {
+    iced::widget::operation::focus(id.into()).chain(reveal_page())
+}
+
 impl Page {
     /// The Linux list's page, as tests build it.
     #[cfg(test)]
@@ -673,7 +704,7 @@ impl Page {
             changed_file: ChangedFile::Config,
             system_mode: iced::theme::Mode::Dark,
             leave_prompt: false,
-            menu_open: false,
+            menu: None,
             notes: Vec::new(),
             error: None,
             error_checkup: false,
@@ -910,21 +941,21 @@ impl Page {
             _ => None,
         }
     }
-    /// Whether a pick list's menu or the Font dropdown is open, which holds
-    /// Escape and the sidebar.
+    /// Whether a dropdown's list is open, which holds Escape and the
+    /// sidebar.
     fn any_menu_open(&self) -> bool {
-        self.menu_open
-            || self
-                .appearance()
-                .is_some_and(|form| form.font_picker.is_some())
+        self.menu.is_some() || self.font_open()
     }
-    /// Closes the Font dropdown, and the menu it counted as, so no path
-    /// leaves it open where it doesn't show.
-    pub(super) fn close_font_picker(&mut self) {
-        if let Some(form) = self.appearance_mut()
-            && form.font_picker.take().is_some()
-        {
-            self.menu_open = false;
+    fn font_open(&self) -> bool {
+        self.appearance()
+            .is_some_and(|form| form.font_picker.is_some())
+    }
+    /// Closes whichever dropdown is open, so no path leaves its list where
+    /// it doesn't show or over a prompt.
+    pub(crate) fn close_menu(&mut self) {
+        self.menu = None;
+        if let Some(form) = self.appearance_mut() {
+            form.font_picker = None;
         }
     }
     pub(crate) fn navigation_blocked(&self) -> bool {
@@ -1010,9 +1041,9 @@ impl Page {
     pub(crate) fn can_reload(&self) -> bool {
         !self.saving && !self.loading() && self.changed_on_disk
     }
-    pub(crate) fn global_warning(&self) -> Option<&str> {
+    pub(crate) fn global_warning(&self) -> Option<&Saying> {
         self.editor()
-            .and_then(|editor| editor.info.global_warning.as_deref())
+            .and_then(|editor| editor.info.global_warning.as_ref())
     }
     fn reload(&mut self, paths: &Paths, mode: Mode) -> Task<Message> {
         self.reload_after(paths, mode, false)
@@ -1022,8 +1053,7 @@ impl Page {
             return Task::none();
         }
         self.drop_checks();
-        self.menu_open = false;
-        self.close_font_picker();
+        self.close_menu();
         self.pending = Some(Pending {
             mode,
             draft: self.editor().map(|editor| editor.form.draft.clone()),
@@ -1222,6 +1252,9 @@ impl App {
         }
     }
     pub(crate) fn settings_update(&mut self, event: Event) -> Task<Message> {
+        if let Event::Keyed(event, focus) = event {
+            return self.settings_keyed(*event, focus);
+        }
         if let Event::CaptureButton(action) = event {
             return self.toggle_capture(action);
         }
@@ -1470,18 +1503,12 @@ impl App {
         modifiers: Modifiers,
         captured: bool,
     ) -> Task<Message> {
-        let Some(page) = &self.settings else {
+        let Some(page) = &mut self.settings else {
             return Task::none();
         };
-        let (prompt, menu_open, global) =
-            (page.leave_prompt, page.any_menu_open(), page.is_global());
-        let font_open = page
-            .appearance()
-            .is_some_and(|form| form.font_picker.is_some());
+        let prompt = page.leave_prompt;
         if page.capture.is_some() && *key == Key::Named(Named::Escape) {
-            if let Some(page) = &mut self.settings {
-                page.capture = None;
-            }
+            page.capture = None;
             return Task::none();
         }
         match key.as_ref() {
@@ -1491,25 +1518,56 @@ impl App {
                 self.settings_update(Event::Save)
             }
             // The Font dropdown moves its highlight with Tab instead.
-            Key::Named(Named::Tab) if prompt || font_open => Task::none(),
-            // Only text inputs take focus in iced, so Tab moves between those.
-            Key::Named(Named::Tab) if modifiers.shift() => {
-                iced::widget::operation::focus_previous()
+            Key::Named(Named::Tab) if page.font_open() => Task::none(),
+            Key::Named(Named::Tab) if prompt => {
+                iced::advanced::widget::operate(crate::focus_button::cycle(
+                    &[press::KEEP_EDITING_ID, press::DISCARD_ID],
+                    modifiers.shift(),
+                ))
+                .discard()
             }
-            Key::Named(Named::Tab) => iced::widget::operation::focus_next(),
-            // A focused field uses Escape to let go of focus first, and pick
-            // list menus don't close on it, so it isn't taken as leaving.
-            Key::Named(Named::Escape) if !captured && !menu_open => {
-                if prompt {
-                    self.settings_update(Event::KeepEditing)
-                } else if global {
-                    // Like Trash and Checkup, a sidebar section isn't left with Escape.
-                    Task::none()
+            Key::Named(Named::Tab) => {
+                let step = if modifiers.shift() {
+                    iced::widget::operation::focus_previous()
                 } else {
-                    self.settings_update(Event::Back)
+                    iced::widget::operation::focus_next()
+                };
+                // Out of an open list, Tab goes on from its control, which
+                // has no focus while the list is open.
+                match page.menu.take() {
+                    Some(menu) => iced::widget::operation::focus(menu.into_id()).chain(step),
+                    None => step,
                 }
+                .chain(reveal_page())
             }
+            // A focused field uses Escape to let go of focus first, so it
+            // isn't taken as leaving.
+            Key::Named(Named::Escape) if !captured => self.settings_escape(false),
             _ => Task::none(),
+        }
+    }
+
+    /// Escape on the page, or the mouse's Back button when `mouse`.
+    pub(crate) fn settings_escape(&mut self, mouse: bool) -> Task<Message> {
+        let Some(page) = &mut self.settings else {
+            return Task::none();
+        };
+        if page.capture.take().is_some() {
+            Task::none()
+        } else if page.any_menu_open() {
+            // An open list captures the keyboard's Escape, so this is the
+            // mouse's, which only closes it.
+            page.close_menu();
+            Task::none()
+        } else if page.leave_prompt {
+            self.settings_update(Event::KeepEditing)
+        } else if page.is_global() {
+            // Like Trash and Checkup, a sidebar section isn't left with Escape.
+            Task::none()
+        } else if mouse {
+            self.settings_update(Event::Back)
+        } else {
+            self.settings_keyed(Event::Back, None)
         }
     }
 }

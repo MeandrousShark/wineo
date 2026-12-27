@@ -64,6 +64,74 @@ pub(crate) fn text_input<'a, M: Clone>(
     iced::widget::text_input(placeholder, value)
 }
 
+/// `input` without its Tab stop while it's disabled, which iced's keeps. One
+/// that has focus stays known until Tab or a press moves focus off it. A held
+/// Enter doesn't submit it: the press that opened its form may still be down.
+pub(crate) fn tab_field<'a, M: Clone + 'a>(
+    input: iced::widget::TextInput<'a, M>,
+    enabled: bool,
+) -> Element<'a, M> {
+    Element::new(TabField {
+        content: input.into(),
+        enabled,
+    })
+}
+
+struct TabField<'a, M> {
+    content: Element<'a, M>,
+    enabled: bool,
+}
+
+impl<M> iced::advanced::Widget<M, iced::Theme, iced::Renderer> for TabField<'_, M> {
+    crate::forward::forward_widget! {
+        <M, iced::Theme, iced::Renderer> shared:
+        tag, state, children, diff, size, size_hint, layout, draw, mouse_interaction, overlay
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        event: &iced::Event,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        renderer: &iced::Renderer,
+        clipboard: &mut dyn iced::advanced::Clipboard,
+        shell: &mut iced::advanced::Shell<'_, M>,
+        viewport: &iced::Rectangle,
+    ) {
+        use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+        if let iced::Event::Keyboard(KeyPressed {
+            key: Key::Named(Named::Enter),
+            repeat: true,
+            ..
+        }) = event
+        {
+            return;
+        }
+        self.content.as_widget_mut().update(
+            tree, event, layout, cursor, renderer, clipboard, shell, viewport,
+        );
+    }
+
+    fn operate(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        layout: iced::advanced::Layout<'_>,
+        renderer: &iced::Renderer,
+        operation: &mut dyn iced::advanced::widget::Operation,
+    ) {
+        type Paragraph = <iced::Renderer as iced::advanced::text::Renderer>::Paragraph;
+        let state = tree
+            .state
+            .downcast_ref::<iced::widget::text_input::State<Paragraph>>();
+        if self.enabled || state.is_focused() {
+            self.content
+                .as_widget_mut()
+                .operate(tree, layout, renderer, operation);
+        }
+    }
+}
+
 /// iced's `pick_list`, with the shown choice and every option noted.
 pub(crate) fn pick_list<'a, T, L, V, M>(
     options: L,
@@ -139,6 +207,23 @@ where
             .style(move |_, status| pick_list_style(palette, status))
             .menu_style(move |_| pick_menu_style(palette))
     }
+}
+
+/// `list` in `wineo_style`, drawn as it looks open. iced only draws it so
+/// while its own list shows.
+pub(crate) fn pick_list_open<'a, T, L, V, M>(
+    list: iced::widget::PickList<'a, T, L, V, M>,
+    palette: Palette,
+) -> iced::widget::PickList<'a, T, L, V, M>
+where
+    T: ToString + PartialEq + Clone,
+    L: Borrow<[T]> + 'a,
+    V: Borrow<T> + 'a,
+    M: Clone,
+{
+    use iced::widget::pick_list::Status;
+    list.wineo_style(palette)
+        .style(move |_, _| pick_list_style(palette, Status::Opened { is_hovered: false }))
 }
 
 fn pick_list_style(

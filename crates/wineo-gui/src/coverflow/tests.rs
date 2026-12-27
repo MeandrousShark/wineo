@@ -3370,3 +3370,18 @@ fn frame_time_of_a_held_slide_under_tiny_skia() {
         assert!(!times.is_empty());
     }
 }
+
+#[test]
+fn the_label_keeps_its_focus_as_the_arrows_bring_in_the_next_section() {
+    let (_root, mut app) = sectioned();
+    select(&mut app, "a-5");
+    let mut window = crate::more_menu::tests::Window::new(&mut app);
+    window.focus(&app, SECTION_ID);
+    window.press(&mut app, Named::ArrowRight);
+    assert_eq!(middle(&app), "b-0");
+    assert_eq!(window.focused(&app), [iced::widget::Id::new(SECTION_ID)]);
+    // Enter collapses the section it names now.
+    window.press(&mut app, Named::Enter);
+    assert!(app.collapsed.contains(&tag("b")));
+    assert!(!app.collapsed.contains(&tag("a")));
+}

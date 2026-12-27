@@ -11,6 +11,7 @@ use std::{fmt, fmt::Formatter};
 use crate::error::{Error, IoContext, Result};
 use crate::files::{self, write_unique_private};
 use crate::paths::Paths;
+use crate::text::{Text, text};
 
 /// Where one service's key lives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,7 +34,7 @@ pub enum KeyringError {
     Unavailable,
     /// The keyring is there but failed, which is reported rather than
     /// quietly falling back to plain text.
-    Failed(String),
+    Failed(Text),
 }
 
 /// Where the key is kept when a keyring service is running. Behind a trait so
@@ -353,7 +354,7 @@ fn saved_file_key(spec: &KeySpec, paths: &Paths) -> Result<Option<String>> {
     match fs::read_to_string(&path) {
         Ok(text) => Ok(clean(text)),
         Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(err).context(|| format!("failed to read {}", path.display())),
+        Err(err) => Err(err).context(|| text!("core-files-read", path)),
     }
 }
 
@@ -409,7 +410,7 @@ pub fn remove_key(spec: &KeySpec, paths: &Paths, keyring: &dyn Keyring) -> Resul
 }
 
 fn remove_file(path: &Path) -> Result<bool> {
-    files::remove_if_present(path).context(|| format!("failed to remove {}", path.display()))
+    files::remove_if_present(path).context(|| text!("core-files-remove", path))
 }
 
 /// Deletes the key file and any temp file a crashed save left beside it,
@@ -436,10 +437,12 @@ pub(crate) fn sweep_leftovers(path: &Path) -> Result<()> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(err).context(|| format!("failed to read {}", dir.display())),
+        Err(err) => {
+            return Err(err).context(|| text!("core-files-read", path = dir));
+        }
     };
     for entry in entries {
-        let entry = entry.context(|| format!("failed to read {}", dir.display()))?;
+        let entry = entry.context(|| text!("core-files-read", path = dir))?;
         let is_leftover = entry
             .file_name()
             .to_str()
@@ -475,7 +478,7 @@ fn is_temp_name(name: &str, candidate: &str) -> bool {
 /// concurrent saves can't publish or delete each other's.
 pub(crate) fn write_private(path: &Path, key: &str) -> Result<()> {
     let dir = path.parent().expect("the key file has a parent");
-    fs::create_dir_all(dir).context(|| format!("failed to create {}", dir.display()))?;
+    fs::create_dir_all(dir).context(|| text!("core-files-create", path = dir))?;
     // Older versions wrote to this one fixed name and could leave it behind
     // after a crash. Unique temp names are never reused, so nothing else
     // would ever clear it.
@@ -485,7 +488,7 @@ pub(crate) fn write_private(path: &Path, key: &str) -> Result<()> {
     legacy.push(".tmp");
     remove_file(&dir.join(legacy))?;
     write_unique_private(path, format!("{key}\n").as_bytes())
-        .context(|| format!("failed to write {}", path.display()))
+        .context(|| text!("core-files-write", path))
 }
 
 #[cfg(test)]
@@ -743,7 +746,7 @@ mod tests {
         let source = |variable: Option<&'static str>, keyring: Unread| {
             find_source(&SPEC, &paths, |_| variable.map(OsString::from), &keyring)
         };
-        let locked = || Unread(Err(KeyringError::Failed("locked".to_owned())));
+        let locked = || Unread(Err(KeyringError::Failed(Text::plain("locked"))));
 
         assert_eq!(source(None, Unread(Ok(false))).unwrap(), None);
         write_private(&key_file(&SPEC, &paths), "in-file").unwrap();
@@ -755,7 +758,7 @@ mod tests {
             Some(KeySource::Keyring)
         );
         let err = source(None, locked()).unwrap_err();
-        assert!(matches!(&err, Error::Keyring(reason) if reason == "locked"));
+        assert!(matches!(&err, Error::Keyring(reason) if reason.to_string() == "locked"));
         // The variable wins without the keyring being asked anything.
         assert_eq!(
             source(Some("k"), locked()).unwrap(),
@@ -790,7 +793,7 @@ mod tests {
             Ok(Some(" \n".to_owned())),
             Ok(None),
             Err(KeyringError::Unavailable),
-            Err(KeyringError::Failed("locked".to_owned())),
+            Err(KeyringError::Failed(Text::plain("locked"))),
         ] {
             let keyring = Reads(read.clone());
             let found = find_key(&SPEC, &paths, |_| None, &keyring);
@@ -814,15 +817,15 @@ mod tests {
         }
 
         fn exists(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("exists".to_owned()))
+            Err(KeyringError::Failed(Text::plain("exists")))
         }
 
         fn set(&self, key: &str) -> Result<(), KeyringError> {
-            Err(KeyringError::Failed(format!("set {key}")))
+            Err(KeyringError::Failed(Text::plain(format!("set {key}"))))
         }
 
         fn delete(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("delete".to_owned()))
+            Err(KeyringError::Failed(Text::plain("delete")))
         }
 
         fn get_branch(
@@ -841,15 +844,15 @@ mod tests {
             branch: &str,
             password: &str,
         ) -> Result<(), KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "set_branch {user} {game} {branch} {password}"
-            )))
+            ))))
         }
 
         fn delete_branch(&self, user: &str, game: u64, branch: &str) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "delete_branch {user} {game} {branch}"
-            )))
+            ))))
         }
 
         fn list_branches(
@@ -861,13 +864,13 @@ mod tests {
         }
 
         fn delete_all_branches(&self) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed("delete_all_branches".to_owned()))
+            Err(KeyringError::Failed(Text::plain("delete_all_branches")))
         }
 
         fn delete_branches_not_of(&self, user: &str) -> Result<bool, KeyringError> {
-            Err(KeyringError::Failed(format!(
+            Err(KeyringError::Failed(Text::plain(format!(
                 "delete_branches_not_of {user}"
-            )))
+            ))))
         }
     }
 
@@ -876,7 +879,7 @@ mod tests {
     #[test]
     fn the_system_keyring_passes_every_call_through() {
         let keyring = SystemKeyring(Box::new(Marked));
-        let failed = |text: &str| KeyringError::Failed(text.to_owned());
+        let failed = |text: &str| KeyringError::Failed(Text::plain(text));
         assert_eq!(keyring.get(), Ok(Some("get".to_owned())));
         assert_eq!(keyring.exists(), Err(failed("exists")));
         assert_eq!(keyring.set("k"), Err(failed("set k")));

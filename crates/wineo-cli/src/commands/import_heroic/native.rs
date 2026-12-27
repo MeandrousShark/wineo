@@ -18,7 +18,7 @@ use crate::cancel;
 use crate::commands::art::{Access, Pick};
 use crate::commands::import::finish_guided;
 use crate::commands::table;
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::picker;
 use crate::prompt::{self, Canceled, Input, NoInput, Prompt, Reply, Terminal, numbered};
 use crate::style;
@@ -102,9 +102,10 @@ fn summary(paths: &Paths, imported: &HeroicNativeImport, name: &str) -> String {
             )
         })
         .map(|issue| {
+            let said = language::message(&issue.message).whole();
             style::warning(match &issue.field {
-                Some(field) => format!("{field}: {}", issue.message),
-                None => issue.message.clone(),
+                Some(field) => format!("{field}: {said}"),
+                None => said,
             })
         })
         .collect();
@@ -156,7 +157,7 @@ pub(super) fn direct(
     let registered = apply_native(paths, source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let environment = &registered.environment;
     let mut prompt = (art.enabled && prompt::interactive())
@@ -291,7 +292,7 @@ pub(super) fn guided<I: Input, W: Write>(
     let registered = apply_native(paths, source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let environment = &registered.environment;
     let fetched = fetch_art(
@@ -338,7 +339,7 @@ pub(super) fn import_one(
     let registered = apply_native(paths, bulk.source, &plan)?;
     super::report_playtime(&registered.playtime);
     for warning in &registered.warnings {
-        eprintln!("{}", tr!("warning-line", message = warning.as_str()));
+        eprintln!("{}", language::warning_line(warning));
     }
     let top = Pick::<NoInput, Vec<u8>>::Top(out);
     // A top match can't be canceled.

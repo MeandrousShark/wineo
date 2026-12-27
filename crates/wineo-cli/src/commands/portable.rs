@@ -7,10 +7,12 @@ use wineo_core::config::{GlobalConfig, Kind};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::portable::{self, CopyEvent, CopyInspection, Storage};
+use wineo_core::text::listed;
 
 use super::transfer::{self, Cancellation};
 use crate::cancel;
-use crate::language::tr;
+use crate::language::{self, tr};
+use crate::words;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -64,7 +66,7 @@ fn copy(
         &reviewed,
         &cancellation.token,
         transfer::copy_progress(),
-        |warning| eprintln!("{}", tr!("warning-line", message = warning.to_string())),
+        |warning| eprintln!("{}", language::warning_line(&warning)),
     );
     match result {
         Ok(environment) => {
@@ -104,7 +106,7 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     if reviewed.first_copy {
@@ -112,13 +114,7 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
             println!("{}", tr!("portable-review-global-config"));
         }
         if !reviewed.copied_templates.is_empty() {
-            println!(
-                "{}",
-                tr!(
-                    "portable-review-templates",
-                    templates = reviewed.copied_templates.join(", ")
-                )
-            );
+            println!("{}", templates_line(&reviewed.copied_templates));
         }
     } else {
         println!("{}", tr!("portable-review-folder-keeps-own"));
@@ -137,7 +133,7 @@ fn copy_native(paths: &Paths, folder: &Paths, name: &str) -> anyhow::Result<Exit
     let cancellation = Cancellation::new()?;
     match portable::execute_native_with(paths, folder, &reviewed, &cancellation.token, |event| {
         if let CopyEvent::Warning(warning) = event {
-            eprintln!("{}", tr!("warning-line", message = warning.to_string()));
+            eprintln!("{}", language::warning_line(&warning));
         }
     }) {
         Ok(environment) => {
@@ -175,7 +171,10 @@ fn print_review(reviewed: &CopyInspection, verbose: bool) {
             path = reviewed.destination.display().to_string()
         ),
         tr!("review-runner", runner = reviewed.runner.to_string()),
-        tr!("review-layout", layout = format!("{:?}", reviewed.layout)),
+        tr!(
+            "review-layout",
+            layout = words::prefix_layout(reviewed.layout)
+        ),
         super::clone::targets_line(&reviewed.targets),
         snapshots_line(&reviewed.snapshots),
     ] {
@@ -184,7 +183,7 @@ fn print_review(reviewed: &CopyInspection, verbose: bool) {
     for setting in &reviewed.changed_settings {
         println!(
             "{}",
-            tr!("clone-review-change", setting = setting.to_string())
+            tr!("clone-review-change", setting = language::text(setting))
         );
     }
     if reviewed.first_copy {
@@ -192,13 +191,7 @@ fn print_review(reviewed: &CopyInspection, verbose: bool) {
             println!("{}", tr!("portable-review-global-config"));
         }
         if !reviewed.copied_templates.is_empty() {
-            println!(
-                "{}",
-                tr!(
-                    "portable-review-templates",
-                    templates = reviewed.copied_templates.join(", ")
-                )
-            );
+            println!("{}", templates_line(&reviewed.copied_templates));
         }
     } else {
         println!("{}", tr!("portable-review-folder-keeps-own"));
@@ -248,6 +241,33 @@ fn snapshots_line(snapshots: &[String]) -> String {
     if snapshots.is_empty() {
         tr!("review-snapshots-none")
     } else {
-        tr!("review-snapshots", snapshots = snapshots.join(", "))
+        tr!(
+            "review-snapshots",
+            snapshots = language::text(&listed(snapshots))
+        )
+    }
+}
+
+fn templates_line(templates: &[String]) -> String {
+    tr!(
+        "portable-review-templates",
+        templates = language::text(&listed(templates))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reviews_lists_are_as_the_language_has_them() {
+        let names = ["a".to_owned(), "b".to_owned()];
+        const CATALOG: &str = "core-list-comma = { \" + \" }\ncore-list-items = { $items }";
+        for line in [snapshots_line, templates_line] {
+            assert!(line(&names).contains("a, b"));
+            wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || {
+                assert!(line(&names).contains("a + b"), "{}", line(&names));
+            });
+        }
     }
 }

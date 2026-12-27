@@ -17,7 +17,7 @@ use super::setup::{self, Found};
 use crate::commands::gog_support::{update_label, warn};
 use crate::commands::table::render_columns;
 use crate::commands::transfer::Cancellation;
-use crate::language::tr;
+use crate::language::{self, tr};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
@@ -110,7 +110,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         owned
             .warning
             .iter()
-            .map(|warning| (warning.clone(), warning.clone())),
+            .map(|warning| (warning.to_string(), language::message(warning).whole())),
     );
 
     let mut games: Vec<&Game> = owned.games.iter().collect();
@@ -146,7 +146,10 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&games, &local, &updates);
         for error in &errors {
-            eprintln!("{}", tr!("epic-list-failed", error = error.as_str()));
+            eprintln!(
+                "{}",
+                language::message(error).within(|error| tr!("epic-list-failed", error = error))
+            );
         }
     }
     Ok(if errors.is_empty() {
@@ -240,7 +243,8 @@ pub(crate) fn saved_list_warning(missing: Option<&Missing>) -> (String, String) 
         ),
         None => (
             format!("{} This is the saved list.", Error::Python),
-            tr!("epic-saved-list-python", error = Error::Python.to_string()),
+            language::top(&Error::Python)
+                .within(|error| tr!("epic-saved-list-python", error = error)),
         ),
     }
 }

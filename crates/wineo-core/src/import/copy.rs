@@ -6,11 +6,12 @@ use std::io;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Result, anyhow};
 use rustix::io::Errno;
 
 use crate::cancel::Token;
 use crate::paths::Paths;
+use crate::text::{Say, fail, text};
 
 use super::fingerprint::walk_no_follow;
 use super::{ImportProgress, check_cancelled};
@@ -131,8 +132,7 @@ fn copy_tree_with_reflink_mode(
         Ok(())
     })?;
     progress(ImportProgress::Started { entries: total });
-    fs::create_dir_all(destination)
-        .with_context(|| format!("failed to create {}", destination.display()))?;
+    fs::create_dir_all(destination).say(|| text!("core-files-create", path = destination))?;
     let mut hardlinks = HashMap::new();
     let options = CopyOptions {
         source_root: source,
@@ -161,12 +161,11 @@ fn copy_entry(
     hardlinks: &mut HashMap<(u64, u64), PathBuf>,
 ) -> Result<()> {
     check_cancelled(options.cancel)?;
-    let metadata = fs::symlink_metadata(source)
-        .with_context(|| format!("failed to inspect {}", source.display()))?;
+    let metadata =
+        fs::symlink_metadata(source).say(|| text!("core-files-inspect", path = source))?;
     let kind = metadata.file_type();
     if kind.is_symlink() {
-        let target = fs::read_link(source)
-            .with_context(|| format!("failed to read link {}", source.display()))?;
+        let target = fs::read_link(source).say(|| text!("core-import-read-link", path = source))?;
         let resolved = resolve_link(source, &target);
         let rewrite = |to: PathBuf| {
             if !options.links.relative {
@@ -203,22 +202,21 @@ fn copy_entry(
             resolved
         };
         std::os::unix::fs::symlink(&target, destination)
-            .with_context(|| format!("failed to copy link {}", source.display()))?;
+            .say(|| text!("core-import-copy-link", path = source))?;
     } else if kind.is_dir() {
         if source != options.source_root {
-            fs::create_dir(destination)
-                .with_context(|| format!("failed to create {}", destination.display()))?;
+            fs::create_dir(destination).say(|| text!("core-files-create", path = destination))?;
         }
         let mut children: Vec<PathBuf> = fs::read_dir(source)
-            .with_context(|| format!("failed to read {}", source.display()))?
+            .say(|| text!("core-files-read", path = source))?
             .map(|entry| entry.map(|entry| entry.path()))
             .collect::<io::Result<_>>()
-            .with_context(|| format!("failed to read {}", source.display()))?;
+            .say(|| text!("core-files-read", path = source))?;
         children.sort();
         for child in children {
             let name = child
                 .file_name()
-                .ok_or_else(|| anyhow!("path has no file name: {}", child.display()))?;
+                .say(|| text!("core-import-no-file-name", path = child))?;
             copy_entry(
                 &child,
                 &destination.join(name),
@@ -231,9 +229,8 @@ fn copy_entry(
     } else if kind.is_file() {
         let key = (metadata.dev(), metadata.ino());
         if let Some(first) = hardlinks.get(&key) {
-            fs::hard_link(first, destination).with_context(|| {
-                format!("failed to preserve hardlink {}", destination.display())
-            })?;
+            fs::hard_link(first, destination)
+                .say(|| text!("core-import-hardlink", path = destination))?;
         } else {
             if options.strict_reflink {
                 copy_regular_file_strict(source, destination)?;
@@ -244,7 +241,7 @@ fn copy_entry(
         }
         finish_entry(&metadata, destination)?;
     } else {
-        bail!("unsupported special file in prefix: {}", source.display());
+        fail!("core-import-special-file", path = source);
     }
     progress(ImportProgress::Copied {
         path: source.to_owned(),
@@ -300,13 +297,12 @@ fn reflink(output: &mut File, input: &mut File) -> rustix::io::Result<()> {
 }
 
 fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: bool) -> Result<()> {
-    let mut input =
-        File::open(source).with_context(|| format!("failed to open {}", source.display()))?;
+    let mut input = File::open(source).say(|| text!("core-files-open", path = source))?;
     let mut output = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(destination)
-        .with_context(|| format!("failed to create {}", destination.display()))?;
+        .say(|| text!("core-files-create", path = destination))?;
     match reflink(&mut output, &mut input) {
         Ok(()) => Ok(()),
         Err(err)
@@ -316,26 +312,13 @@ fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: boo
                     Errno::OPNOTSUPP | Errno::NOTTY | Errno::XDEV | Errno::INVAL | Errno::NOSYS
                 ) =>
         {
-            Err(anyhow!(err)).with_context(|| {
-                format!(
-                    "filesystem does not support reflinks from {} to {}",
-                    source.display(),
-                    destination.display()
-                )
-            })
+            Err(anyhow!(err)).say(|| text!("core-import-reflink-unsupported", source, destination))
         }
         Err(Errno::OPNOTSUPP | Errno::NOTTY | Errno::XDEV | Errno::INVAL | Errno::NOSYS) => {
-            fs::copy(source, destination)
-                .with_context(|| format!("failed to copy {}", source.display()))?;
+            fs::copy(source, destination).say(|| text!("core-import-copy", path = source))?;
             Ok(())
         }
-        Err(err) => Err(anyhow!(err)).with_context(|| {
-            format!(
-                "failed to reflink {} to {}",
-                source.display(),
-                destination.display()
-            )
-        }),
+        Err(err) => Err(anyhow!(err)).say(|| text!("core-import-reflink", source, destination)),
     }
 }
 
@@ -345,12 +328,10 @@ fn copy_regular_file_mode(source: &Path, destination: &Path, strict_reflink: boo
 /// flush holds the mode and times too.
 fn finish_entry(source: &fs::Metadata, destination: &Path) -> Result<()> {
     #[cfg(target_os = "macos")]
-    let written = open_written(destination)
-        .with_context(|| format!("failed to open {}", destination.display()))?;
+    let written = open_written(destination).say(|| text!("core-files-open", path = destination))?;
     copy_metadata(source, destination)?;
     #[cfg(target_os = "macos")]
-    rustix::fs::fsync(&written)
-        .with_context(|| format!("failed to sync {}", destination.display()))?;
+    rustix::fs::fsync(&written).say(|| text!("core-files-sync", path = destination))?;
     Ok(())
 }
 
@@ -381,11 +362,11 @@ fn open_written(destination: &Path) -> io::Result<File> {
 
 fn copy_metadata(source: &fs::Metadata, destination: &Path) -> Result<()> {
     fs::set_permissions(destination, fs::Permissions::from_mode(source.mode()))
-        .with_context(|| format!("failed to preserve mode on {}", destination.display()))?;
+        .say(|| text!("core-import-mode", path = destination))?;
     let modified = filetime::FileTime::from_last_modification_time(source);
     let accessed = filetime::FileTime::from_last_access_time(source);
     filetime::set_file_times(destination, accessed, modified)
-        .with_context(|| format!("failed to preserve timestamps on {}", destination.display()))?;
+        .say(|| text!("core-import-times", path = destination))?;
     Ok(())
 }
 
@@ -508,7 +489,6 @@ pub(crate) fn make_removable(path: &Path) {
 /// folder, and this flushes `path` and every ancestor it can open, skipping
 /// one it can't (EACCES or EPERM), then the drive's cache once.
 pub(crate) fn sync_filesystem(path: &Path) -> Result<()> {
-    let dir = File::open(path).with_context(|| format!("failed to open {}", path.display()))?;
-    crate::os::sync_filesystem(path, &dir)
-        .with_context(|| format!("failed to sync {}", path.display()))
+    let dir = File::open(path).say(|| text!("core-files-open", path))?;
+    crate::os::sync_filesystem(path, &dir).say(|| text!("core-files-sync", path))
 }

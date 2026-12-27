@@ -95,7 +95,7 @@ fn a_failed_fetch_falls_back_with_a_warning_or_fails_without_a_cache() {
     let loaded = loaded.unwrap();
     assert_eq!(loaded.product.title, "Kept");
     assert_eq!(
-        loaded.warning.as_deref(),
+        loaded.warning.as_ref().map(ToString::to_string).as_deref(),
         Some(
             "Couldn't refresh GOG product details: GOG product request failed: GOG's answer isn't valid JSON"
         )
@@ -133,6 +133,7 @@ fn a_cache_that_cannot_be_written_is_a_warning() {
         loaded
             .warning
             .unwrap()
+            .to_string()
             .starts_with("Couldn't save GOG product details: ")
     );
 }

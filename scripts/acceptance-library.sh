@@ -22,12 +22,14 @@
 #   config/environments/NAME.toml   the games
 #   config/library.toml             favorites, hidden, added dates, [view]
 #   stats/NAME.jsonl                playtime and last played
-#   art/NAME/                       posters (grid.png and art.toml)
+#   art/NAME/                       posters and a few panel banners (grid.png,
+#                                   hero.png, and art.toml)
 #   prefixes/NAME                   minimal fake Wine prefixes, a Proton one,
 #                                   and two CrossOver bottles
 #   custom-prefixes/NAME            a fake prefix outside the prefix root
 #   games/NAME.sh                   native stubs
 #   roms/NAME.EXT                   empty fake ROMs for the emulated games
+#   cores/fake_libretro.so          an empty RetroArch core one of them names
 #   runners/fake/bin/               a fake Wine runner named "fake"
 #   installers/setup.exe            a fake installer the fake runner runs
 #   import/legacy-app/              a standalone fake prefix for Import prefix
@@ -278,6 +280,15 @@ posters=(
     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DQ+sHmG1uSU1YIEFFlhggQUWWGCBBdZYsLxu8LrBeyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAGmGkT9213xBYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhgXQdrnJE+/z8GsMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILrN8O63HTH6kND6weYbW5JTVggQUWWGCBBRZYYIEF1liwvG7wusF7LLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwAILLLDAAgsssMACCyywwALrvrAeN/2R2vDGGelTd+031HLbJTVggQUWWGCBBRZYYIEF1liwenvdAFYe1i3fY4EFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlhggQUWWGCBBRZYYIEFFlgDwnJgObDAAgssB5YDCyywwHJgObDAAgssB5YDCyywwHJgObDAAgssB5YDCyywwHJgObDAAgssB5YDCyywwHJgObDAAgssB5YDCyywwHJgObDAAgsssMByYIEFFlhggeXAAgsssMC6Atbjpj9SndtwS2rAcmA5sBxYYDmw3Fiwsq8bWv7xVmPbb1j7Jb/mPZbRL228lQWWRkQWWBpgGb2jxhtZYGlEZIGlAZbRu2qsygJLIyILLA2wjN5ZY0UWWBoRWWBpgGX07hqLssDSiMgCSwMso3fYWJAFlkZEFlgaYBm9y8asLLA0IrLA0gDL6J02ZmSBpRGRBZYGWEbvtvEiCyyNiCywNMAyeseNJ1lgaURkgaUBltG7bkxkgaURkQWWBlhG77zxQxZYGhFZYGmAZfTuG09/3zFYGhFZYGmAZfSuG2Bp5GWBpQGW0TtvgKWRlgWWBlhG774BlsYIssDSAEujDCMLLI2ILLA0wNK4CFYFSyMCq4KlAZbRx4FVwdKIwKpgaYBl9HFgVbA0IrAqWBpgGb3/RhNZYGm8NFrIAksDLI2LGg1kgaUx0zgvCywNsDQua5yWBZbGbOOsLLA0wNK4sHFSFlgaC41zssDSAEvj0sYpWWBpLDbOyAJLAyyNixsnZIGlsdI4LgssDbA0Lm8clgWWxmrjqCywNMDS+EDjoCywNN40jskCSwMsjY80DskCS+Nt44gssDTA0vhQ44AssDQ2NPbLAksDLI2PNXbLAktjU2OvLLA0PgHrcdMfqc5tuCU1YDmwHFgOLLAcWG4sWF43aBx75+A9lsaOxnZZYGmApfHxxmZZYGnsamyVBZYGWBodNDbKAktjZ2ObLLA0wNLoorFJFlgauxtbZIGlAZZGJ40NssDSONB4LwssDbA0umm8lQWWxqHGO1lgaYCl0VHjjSywNA421mWBpQGWRleNVVlgaRxurMkCSwMsjc4aK7LA0jjRWJYFlgZYGt01FmWBpXGqsSQLLA2wNDpsLMgCS+NkY14WWBpgaXTZmJUFlsbpxpwssDTA0ui0MSMLLI0GjVdZYGmApdFt40UWWBpNGs+ywNIAS6PjxpMssDQaNaaywNIAS6PrxkQWWBrNGj9lgaUBlkbnjR+ywNJo2PgnCywNsDS6byz8O6HB0qiliSywNMDSGKABlkamAZYGWBoDNcDSyDTA0gBLY6AGWBqZBlgaYGkM1ABLI9MASwMsDbAMAhZYGmBp/FZYzu0/sBxYDix386tgObDcOLAqWC4Cq4LlwHLjwKpguQisCpYDy40Dq4LlIrAqWO4CWP5REI0mv/j7d/uyNCKyfFkaYGn03vgny5elkZDly9IAS2OABlga0d/uy9IAS2OExt/f/j+MIGjEIxLuSgAAAABJRU5ErkJggg==
 )
 
+# Three 840x440 panel banners, twice the size the panel shows, so none of it
+# is cropped and the top right corner is the one under the close button. They
+# are light, dark, and busy there. Embedded the way the posters are.
+banners=(
+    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
+)
+
 bs=\\
 games=0
 library=''
@@ -351,6 +362,7 @@ daily() {
 #   sessions="START@SECONDS ..."  play sessions in the stats log
 #   imported=SECONDS[@LAST_PLAYED]  a Heroic playtime import
 #   art=0..7                 a poster from the embedded list
+#   banner=0..2              a panel banner from the embedded list, with art=
 #   epic_art=APP             with art=, the poster's art.toml source is Epic's
 #                            art for APP instead of a manual file
 #   noprefix                 leave a Wine game's prefix unbuilt
@@ -364,6 +376,11 @@ daily() {
 #   run=sleep                a native stub that sleeps 600 s instead of exiting
 #   emulator=ID system=ID rom=FILE   an emulated native game's [emulation]
 #                            table; FILE is made empty under roms/
+#   setting='KEY = VALUE'    a line of that table, as TOML; give one per setting
+#   option='NAME = VALUE'    a line of its [emulation.options], the same way.
+#                            With either, a Dolphin or RetroArch game's stub
+#                            gets the arguments an import writes, where the
+#                            settings go when it starts
 #   target=TEXT              the default target's desktop entry name, which the
 #                            card shows when there's no title (no quote or backslash)
 #   hooks=KIND               a [hooks] table whose commands each append a line
@@ -379,7 +396,8 @@ add() {
     shift
     local kind=wine title='' tags='' gog_id='' heroic_id='' store='' app_id='' added=''
     local sessions='' imported='' art='' prefix=1 favorite=0 hidden=0 run='' target=''
-    local emulator='' system='' rom='' prefix_at='' epic_art='' epic_id='' runner=wine progress='' notes='' hooks=''
+    local emulator='' system='' rom='' prefix_at='' banner='' epic_art='' epic_id='' runner=wine progress='' notes='' hooks=''
+    local -a settings=() options=()
     local arg tag first
     for arg in "$@"; do
         case $arg in
@@ -394,6 +412,7 @@ add() {
             sessions=*) sessions=${arg#sessions=} ;;
             imported=*) imported=${arg#imported=} ;;
             art=*) art=${arg#art=} ;;
+            banner=*) banner=${arg#banner=} ;;
             epic_id=*) epic_id=${arg#epic_id=} ;;
             runner=*) runner=${arg#runner=} ;;
             epic_art=*) epic_art=${arg#epic_art=} ;;
@@ -402,6 +421,8 @@ add() {
             emulator=*) emulator=${arg#emulator=} ;;
             system=*) system=${arg#system=} ;;
             rom=*) rom=${arg#rom=} ;;
+            setting=*) settings+=("${arg#setting=}") ;;
+            option=*) options+=("${arg#option=}") ;;
             progress=*) progress=${arg#progress=} ;;
             notes=*) notes=${arg#notes=} ;;
             hooks=*) hooks=${arg#hooks=} ;;
@@ -424,6 +445,7 @@ add() {
     [[ -z $target || $kind != steam ]] || die "bug: $name is a Steam game, which has no targets"
     [[ -z $emulator || $kind == native ]] || die "bug: $name is emulated, which only a native game can be"
     [[ -z $emulator || -n $rom ]] || die "bug: $name is emulated but has no rom"
+    [[ -n $emulator || $((${#settings[@]} + ${#options[@]})) == 0 ]] || die "bug: $name has emulator settings but no emulator"
     [[ $rom != *[\"\\/]* ]] || die "bug: $name's rom must be a plain file name"
     [[ $runner == wine || $kind == wine ]] || die "bug: $name has a runner, which only a Wine game has"
     [[ $runner =~ ^[A-Za-z0-9-]+$ && $epic_id =~ ^[A-Za-z0-9]*$ ]] || die "bug: $name's runner and epic_id must be plain"
@@ -507,6 +529,15 @@ add() {
                 echo "system = \"$system\""
             fi
             echo "rom = \"roms/$rom\""
+            # The + keeps an empty list from being unset in macOS's Bash 3.2.
+            for arg in ${settings[@]+"${settings[@]}"}; do
+                echo "$arg"
+            done
+            if ((${#options[@]})); then
+                echo
+                echo '[emulation.options]'
+                printf '%s\n' "${options[@]}"
+            fi
         fi
         case $kind in
             wine)
@@ -520,6 +551,13 @@ add() {
                 echo
                 echo '[targets.game]'
                 echo "exe = \"games/$name.sh\""
+                # Relative to the exe's folder, so no file names this one.
+                if ((${#settings[@]} + ${#options[@]})); then
+                    case $emulator in
+                        dolphin) echo "args = [\"-b\", \"-e\", \"../roms/$rom\"]" ;;
+                        retroarch) echo "args = [\"-L\", \"../cores/fake_libretro.so\", \"../roms/$rom\"]" ;;
+                    esac
+                fi
                 echo 'default = true'
                 ;;
         esac
@@ -563,8 +601,9 @@ add() {
     fi
 
     if [[ -n $rom ]]; then
-        mkdir -p "$root/roms"
+        mkdir -p "$root/roms" "$root/cores"
         : >"$root/roms/$rom"
+        : >"$root/cores/fake_libretro.so"
     fi
 
     if [[ $kind == native ]]; then
@@ -587,6 +626,10 @@ add() {
         else
             printf 'schema_version = 1\n\n[grid]\nfile = "grid.png"\nmanual = "poster.png"\n' \
                 >"$root/art/$name/art.toml"
+        fi
+        if [[ -n $banner ]]; then
+            printf '%s' "${banners[banner]}" | base64 -d >"$root/art/$name/hero.png"
+            printf '\n[hero]\nfile = "hero.png"\nmanual = "banner.png"\n' >>"$root/art/$name/art.toml"
         fi
     fi
 
@@ -755,6 +798,29 @@ add emu-super-metroid kind=native emulator=retroarch system=snes rom="Super Metr
 # source: Emulated (an emulator id this wineo doesn't know, as a newer wineo or a hand edit writes); tags: one, the system (switch)
 add emu-unknown-emulator kind=native emulator=someday-emu system=switch rom="Hollow Knight.nsp" \
     title="Hollow Knight (Unknown Emulator)" tags=switch added=2026-11-12T18:15:00Z
+
+# Emulated games with settings of their own (plan 0085), in the section of
+# their Settings page named for the emulator.
+
+# source: Dolphin (emulated); tags: one, the system (gamecube); settings: Resolution 4x, VSync On, the other two on Default, and one extra option
+add emu-settings-dolphin kind=native emulator=dolphin system=gamecube rom="Wind Waker (USA).rvz" \
+    title="Emulator Settings In Dolphin" tags=gamecube added=2026-12-25T18:00:00Z \
+    setting='resolution = 4' setting='vsync = true' option='"Graphics.Settings.wideScreenHack" = "True"'
+
+# source: RetroArch (emulated); tags: one, the system (snes); settings: Renderer Vulkan, Aspect ratio 4:3, and one extra option; no Resolution row, and a line saying where it is
+add emu-settings-retroarch kind=native emulator=retroarch system=snes rom="Yoshi's Island (USA).sfc" \
+    title="Emulator Settings In RetroArch" tags=snes added=2026-12-25T18:01:00Z \
+    setting='renderer = "vulkan"' setting='aspect_ratio = "4:3"' option='video_smooth = "true"'
+
+# source: Dolphin (emulated); tags: one, the system (wii); settings: ignored ones from a hand edit, Resolution 40 and an option with a bad name, each shown as written with why; Save works for anything else until one is edited, and Checkup lists both
+add emu-settings-ignored kind=native emulator=dolphin system=wii rom="Wii Sports (USA).wbfs" \
+    title="Emulator Settings Ignored" tags=wii added=2026-12-25T18:02:00Z \
+    setting='resolution = 40' setting='renderer = "vulkan"' option='"wideScreenHack" = "True"'
+
+# source: Cemu (emulated); tags: one, the system (wiiu); settings: left from another emulator, so the Cemu section only clears them, and goes once they're cleared
+add emu-settings-leftover kind=native emulator=cemu system=wiiu rom="Mario Kart 8 (USA).wux" \
+    title="Emulator Settings Left Over" tags=wiiu added=2026-12-25T18:03:00Z \
+    setting='resolution = 4' option='"Graphics.Settings.wideScreenHack" = "True"'
 
 # Plain Wine games (Windows).
 
@@ -993,6 +1059,19 @@ add cf-badge-poster title="Badges On A Poster" tags=cf-test favorite added=2026-
 
 # source: Windows; favorite; coverflow: the favorite star badge on a name card (no poster), and a card to mark with Space
 add cf-badge-card title="Badges On A Name Card" tags=cf-test favorite added=2026-11-10T09:24:00Z
+
+# Panel banners (plan 0083). Open each game's panel with a controller in use:
+# the close button's badge is over the banner's top right corner.
+
+# source: Windows; tags: one; panel banner light at the top right, under the close button and its controller badge; a title over two lines beside the star and its badge
+add banner-light tags=game title="Light Banner With a Title Over Two Lines" \
+    added=2026-12-23T10:00:00Z art=3 banner=0
+
+# source: Windows; tags: one; favorite; panel banner dark at the top right, under the close button and its controller badge; the badge by a filled star
+add banner-dark tags=game title="Dark Banner" favorite added=2026-12-23T10:01:00Z art=4 banner=1
+
+# source: Windows; tags: one; panel banner busy at the top right, small blocks in strong colors under the close button and its controller badge
+add banner-busy tags=game title="Busy Banner" added=2026-12-23T10:02:00Z art=5 banner=2
 
 # Progress and notes (plan 0076). The panel shows a Progress row for a game
 # or for anything that already has a value, and a Notes block for everyone.

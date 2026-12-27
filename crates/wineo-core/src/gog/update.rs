@@ -10,16 +10,18 @@
 //! so a read is always a whole file, and a check mustn't leave lock files
 //! behind.
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::Value;
 
 use super::account::{CallError, Session};
 use super::folder::{
-    self, Committed, FolderError, FolderLock, FolderState, Platform, Product, ProductStatus, Track,
+    self, Committed, FolderError, FolderLock, FolderState, JournalKind, Platform, Product,
+    ProductStatus, Track,
 };
 use super::migrate::{host_only, id_text};
 use super::names;
@@ -27,6 +29,7 @@ use super::product;
 use crate::environment::{self, Environment};
 use crate::files;
 use crate::paths::Paths;
+use crate::text::{Message, Text, fail, text};
 
 /// Whether a game is behind GOG.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,21 +75,29 @@ pub enum Reason {
         version: Option<String>,
     },
     /// Why the game can't be compared, as a sentence.
-    CantCompare(String),
+    CantCompare(Message),
     /// The game follows a private branch and its password isn't saved or GOG
     /// no longer answers to it, as a sentence that says what to do. A front
     /// end can tell this one apart, since entering the password takes a
     /// command of its own.
-    Password(String),
+    Password(Message),
 }
 
 impl Reason {
     /// The machine word for Galaxy and for a pin, else the sentence.
-    pub fn as_str(&self) -> &str {
+    pub fn as_str(&self) -> Cow<'_, str> {
         match self {
-            Self::Galaxy { .. } => "galaxy",
-            Self::Pinned { .. } => "pinned",
-            Self::CantCompare(why) | Self::Password(why) => why,
+            Self::Galaxy { .. } => "galaxy".into(),
+            Self::Pinned { .. } => "pinned".into(),
+            Self::CantCompare(why) | Self::Password(why) => why.to_string().into(),
+        }
+    }
+
+    /// `as_str`, with a sentence kept as a message.
+    fn message(&self) -> Message {
+        match self {
+            Self::CantCompare(why) | Self::Password(why) => why.clone(),
+            word => Text::plain(word.as_str()).into(),
         }
     }
 }
@@ -174,7 +185,7 @@ pub struct Status {
     /// The journal is a Galaxy game's first install, which installing again
     /// finishes, not `wineo update`.
     pub galaxy_install: bool,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
     /// Every product after the base, in the order they were added.
     pub dlc: Vec<DlcStatus>,
 }
@@ -182,12 +193,20 @@ pub struct Status {
 impl DlcStatus {
     /// `NAME (ID)` against the base game's title: GOG's title if it listed
     /// one, else the name in the folder.
-    pub fn label(&self, base_title: &str) -> String {
-        let title = self
-            .title
+    pub fn label(&self, base_title: &str) -> Text {
+        names::dlc_label(base_title, self.id, self.any_name())
+    }
+
+    /// Whether `label` starts with "DLC" already, so nobody says it twice.
+    pub fn label_says_dlc(&self, base_title: &str) -> bool {
+        names::label_says_dlc(base_title, self.any_name())
+    }
+
+    fn any_name(&self) -> Option<&str> {
+        self.title
             .as_deref()
-            .filter(|title| !title.trim().is_empty());
-        names::dlc_label(base_title, self.id, title.or(self.name.as_deref()))
+            .filter(|title| !title.trim().is_empty())
+            .or(self.name.as_deref())
     }
 }
 
@@ -198,7 +217,7 @@ pub struct GameError {
     /// since it can't say whose it is.
     pub environment: Option<String>,
     pub id: Option<u64>,
-    pub message: String,
+    pub message: Message,
 }
 
 /// Every owned game's status, and the ones that couldn't be checked.
@@ -209,53 +228,104 @@ pub struct Batch {
     pub errors: Vec<GameError>,
 }
 
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum UpdateError {
-    #[error("{name} doesn't track a GOG game.")]
-    NotTracked { name: String },
+    NotTracked {
+        name: String,
+    },
     /// A config that can't be read as TOML could be recording a game, so it
     /// isn't taken for one that doesn't.
-    #[error("{name} can't be checked: its config can't be read ({detail}).")]
-    Unloadable { name: String, detail: String },
+    Unloadable {
+        name: String,
+        detail: Message,
+    },
     /// A Galaxy-tracked game handed to the installer-only `plan`.
-    #[error("{name} is on the Galaxy track, which galaxy::plan_update updates.")]
-    Galaxy { name: String },
+    Galaxy {
+        name: String,
+    },
     /// Options that can't go together.
-    #[error("{why}")]
-    Options { why: &'static str },
+    Options {
+        why: Text,
+    },
     /// A repair or a branch for a game on the installer track. Only a
     /// Windows game can move to Galaxy, so only its message says how.
-    #[error(
-        "Only Galaxy games have branches.{}",
-        if *.windows { " Move it with --reinstall --track galaxy." } else { "" }
-    )]
-    NotGalaxy { name: String, windows: bool },
+    NotGalaxy {
+        name: String,
+        windows: bool,
+    },
     /// A repair journal handed to the installer-only `plan`.
-    #[error("{name} has an unfinished GOG {kind}, which galaxy::plan_update finishes.")]
-    LaterRelease { name: String, kind: &'static str },
-    #[error("{name} can't be updated: {why}")]
-    CantCompare { name: String, why: String },
+    LaterRelease {
+        name: String,
+        kind: JournalKind,
+        gog_id: u64,
+    },
+    CantCompare {
+        name: String,
+        why: Message,
+    },
     /// An installed product has no package to rebuild it from.
-    #[error("{name} can't be updated: {why}")]
-    NoInstaller { name: String, why: String },
-    #[error(
-        "{path} from GOG product {product} can't go inside {parent}, which GOG product {other} ships as a file or symlink."
-    )]
+    NoInstaller {
+        name: String,
+        why: Text,
+    },
     Layers {
         path: String,
         product: u64,
         parent: String,
         other: u64,
     },
-    #[error("{name} is running. Stop it before updating.")]
-    Running { name: String },
-    #[error("{name}'s GOG game changed while updating; run wineo update {name} again.")]
-    Changed { name: String },
+    Running {
+        name: String,
+    },
+    Changed {
+        name: String,
+    },
     /// `journal` says whether the update had started changing the folder,
     /// which leaves it to finish with `wineo update`.
-    #[error("Canceled.")]
-    Canceled { journal: bool },
+    Canceled {
+        journal: bool,
+    },
 }
+
+impl UpdateError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::NotTracked { name } => text!("core-gog-update-not-tracked", name),
+            Self::Unloadable { name, detail } => {
+                text!("core-gog-update-unloadable", name, error = detail)
+            }
+            Self::Galaxy { name } => text!("core-gog-update-on-galaxy", name),
+            Self::Options { why } => why.clone(),
+            Self::NotGalaxy { windows: false, .. } => text!("core-gog-update-no-branches"),
+            Self::NotGalaxy { windows: true, .. } => text!("core-gog-update-no-branches-move"),
+            Self::LaterRelease { name, kind, gog_id } => text!(
+                "core-gog-update-later",
+                work = apply::kind_key(*kind),
+                name,
+                gog_id
+            ),
+            Self::CantCompare { name, why } => text!("core-gog-update-cant", name, why),
+            Self::NoInstaller { name, why } => text!("core-gog-update-cant", name, why),
+            Self::Layers {
+                path,
+                product,
+                parent,
+                other,
+            } => text!("core-gog-update-layers", path, product, parent, other),
+            Self::Running { name } => text!("core-gog-update-running", name),
+            Self::Changed { name } => text!("core-gog-update-changed", name),
+            Self::Canceled { .. } => text!("core-gog-canceled"),
+        }
+    }
+}
+
+impl std::fmt::Display for UpdateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for UpdateError {}
 
 /// What a check does, besides comparing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -396,7 +466,7 @@ pub fn check_all_with(session: &mut Session, how: Check) -> Result<Batch> {
                 batch.errors.push(GameError {
                     environment: None,
                     id: None,
-                    message: format!("{error:#}"),
+                    message: Message::of(&error),
                 });
                 continue;
             }
@@ -415,7 +485,7 @@ pub fn check_all_with(session: &mut Session, how: Check) -> Result<Batch> {
                 batch.errors.push(GameError {
                     environment: Some(owner),
                     id,
-                    message: error.to_string(),
+                    message: Message::top_error(&error),
                 });
                 continue;
             }
@@ -425,7 +495,7 @@ pub fn check_all_with(session: &mut Session, how: Check) -> Result<Batch> {
             Err(error) => batch.errors.push(GameError {
                 environment: Some(owner),
                 id,
-                message: format!("{error:#}"),
+                message: Message::of(&error),
             }),
         }
     }
@@ -451,19 +521,18 @@ pub fn check_all_with(session: &mut Session, how: Check) -> Result<Batch> {
                     Err(error) => batch.errors.push(GameError {
                         environment: Some(name),
                         id,
-                        message: format!("{error:#}"),
+                        message: Message::of(&error),
                     }),
                 }
                 continue;
             }
             Ok(Some(_)) => continue,
-            Ok(None) => FolderError::StateMissing {
+            Ok(None) => Message::of_error(&FolderError::StateMissing {
                 name: name.clone(),
                 gog_id: gog_id.clone(),
-            }
-            .to_string(),
+            }),
             // A state file that can't be read could be this one's.
-            Err(error) => format!("{error:#}"),
+            Err(error) => Message::of(&error),
         };
         batch.errors.push(GameError {
             environment: Some(name),
@@ -501,24 +570,24 @@ pub fn recorded_games(paths: &Paths) -> BTreeMap<u64, String> {
 /// The `gog_id` an environment's config records, read as plain TOML. None
 /// when the config is gone or records none.
 pub fn recorded_gog_id(paths: &Paths, name: &str) -> Result<Option<String>, UpdateError> {
-    let unloadable = |detail: String| UpdateError::Unloadable {
+    let unloadable = |detail: Message| UpdateError::Unloadable {
         name: name.to_owned(),
         detail,
     };
     let Some(text) = files::read_to_string_optional(&paths.environment_config(name))
-        .map_err(|error| unloadable(error.to_string()))?
+        .map_err(|error| unloadable(Message::top_error(&error)))?
     else {
         return Ok(None);
     };
     let doc: toml_edit::DocumentMut = text
         .parse()
-        .map_err(|error: toml_edit::TomlError| unloadable(error.message().to_owned()))?;
+        .map_err(|error: toml_edit::TomlError| unloadable(Text::plain(error.message()).into()))?;
     match doc.get("gog_id") {
         None => Ok(None),
         Some(value) => value
             .as_str()
             .map(|id| Some(id.to_owned()))
-            .ok_or_else(|| unloadable("gog_id isn't text".to_owned())),
+            .ok_or_else(|| unloadable(text!("core-gog-id-not-text").into())),
     }
 }
 
@@ -542,7 +611,7 @@ impl Installed {
         let Some(journal) = &state.journal else {
             // Callers pick states by their game id, which this state would
             // have to have, so this is only a guard.
-            bail!("{name}'s GOG install hasn't started.");
+            fail!("core-gog-install-not-started", name);
         };
         let target = &journal.target;
         Ok(Self {
@@ -572,7 +641,7 @@ struct Compared {
     state: UpdateState,
     installed: Option<String>,
     available: Option<String>,
-    why: Option<String>,
+    why: Option<Message>,
     /// `why` is a private branch's missing password.
     password: bool,
     dlc: Vec<DlcStatus>,
@@ -581,9 +650,9 @@ struct Compared {
     /// owned DLC added after them.
     products: Option<Vec<Product>>,
     /// Why each newly owned DLC can't be installed, for an update's review.
-    notes: Vec<String>,
+    notes: Vec<Message>,
     /// What comparing couldn't find out, besides the state.
-    warnings: Vec<String>,
+    warnings: Vec<Message>,
     installed_name: Option<String>,
     available_name: Option<String>,
     /// What a Galaxy game follows, and GOG's name for the build it is
@@ -597,15 +666,15 @@ struct Compared {
 
 /// The ids the account owns, asked of GOG once for any number of games.
 #[derive(Debug, Default)]
-pub(super) struct Owned(Option<Result<HashSet<u64>, String>>);
+pub(super) struct Owned(Option<Result<HashSet<u64>, Message>>);
 
 impl Owned {
-    fn get(&mut self, session: &mut Session) -> Result<&HashSet<u64>, String> {
+    fn get(&mut self, session: &mut Session) -> Result<&HashSet<u64>, Message> {
         let owned = self.0.get_or_insert_with(|| {
             session
                 .call(|client, token| client.owned_ids(token))
                 .map(|ids| ids.into_iter().collect())
-                .map_err(|error| error.to_string())
+                .map_err(|error| Message::top_error(&error))
         });
         owned.as_ref().map_err(Clone::clone)
     }
@@ -619,7 +688,7 @@ pub(super) struct Checked {
     pub(super) products: Option<Vec<Product>>,
     /// Notes for an update's review: newly owned DLC that can't be
     /// installed, and why DLC ownership couldn't be told.
-    pub(super) notes: Vec<String>,
+    pub(super) notes: Vec<Message>,
 }
 
 fn status_of(
@@ -652,10 +721,10 @@ pub(super) fn status_with(
         how.refresh,
         !how.read_only,
     )?;
-    let mut warnings: Vec<String> = details.warning.into_iter().collect();
+    let mut warnings: Vec<Message> = details.warning.into_iter().collect();
     let unfinished = state.journal.is_some();
     let galaxy_install = state.journal.as_ref().is_some_and(|journal| {
-        journal.kind == folder::JournalKind::Install && journal.target.track == Track::Galaxy
+        journal.kind == JournalKind::Install && journal.target.track == Track::Galaxy
     });
 
     if installed.platform == Platform::Windows
@@ -670,10 +739,13 @@ pub(super) fn status_with(
         }
     {
         if adopted.recorded {
-            warnings.push(format!(
-                "Recorded the build {}, which another tool installed.",
-                base_build(&adopted.committed).unwrap_or_default()
-            ));
+            warnings.push(
+                text!(
+                    "core-gog-build-recorded",
+                    build = base_build(&adopted.committed).unwrap_or_default()
+                )
+                .into(),
+            );
         }
         installed = Installed::committed(&adopted.committed, false);
     }
@@ -691,9 +763,7 @@ pub(super) fn status_with(
         match owned.get(session) {
             Ok(owned) => Some(owned),
             Err(error) => {
-                let note = format!(
-                    "Couldn't check which DLC you own, so DLC you bought since isn't listed: {error}"
-                );
+                let note = Message::from(text!("core-gog-dlc-owned-check", error));
                 warnings.push(note.clone());
                 notes.push(note);
                 None
@@ -707,7 +777,7 @@ pub(super) fn status_with(
             state: UpdateState::CantCompare,
             installed: None,
             available: None,
-            why: Some("The install hasn't finished.".to_owned()),
+            why: Some(text!("core-gog-install-unfinished").into()),
             password: false,
             dlc: Vec::new(),
             products: None,
@@ -741,11 +811,9 @@ pub(super) fn status_with(
                 owned,
                 how.read_only,
             )?,
-            (Platform::Linux, Track::Galaxy) => cant(
-                &installed,
-                names,
-                "GOG's Galaxy builds are only for Windows games.".to_owned(),
-            ),
+            (Platform::Linux, Track::Galaxy) => {
+                cant(&installed, names, text!("core-gog-galaxy-windows-only"))
+            }
         }
     };
 
@@ -806,12 +874,12 @@ pub(super) fn status_with(
 }
 
 /// A game that can't be compared, with its DLC listed as they are.
-fn cant(installed: &Installed, names: &HashMap<u64, String>, why: String) -> Compared {
+fn cant(installed: &Installed, names: &HashMap<u64, String>, why: impl Into<Message>) -> Compared {
     Compared {
         state: UpdateState::CantCompare,
         installed: base(installed).and_then(|base| base.version.clone().or(base.build.clone())),
         available: None,
-        why: Some(why),
+        why: Some(why.into()),
         password: false,
         dlc: dlc(installed, names).map(|(dlc, _)| dlc).collect(),
         products: None,
@@ -868,7 +936,7 @@ enum Verdict {
     /// An installer exists but nothing records which version is installed.
     InstalledUnknown,
     /// Can't tell, with why.
-    Cant(String),
+    Cant(Text),
 }
 
 /// GOG's `os` installer of a product for the recorded language: the one
@@ -877,10 +945,10 @@ enum Verdict {
 /// any. Anything else, none or more than one, is why it can't be told.
 fn matching_installer<'a>(
     os: &str,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&'a wineo_gog::Product>,
-) -> Result<&'a wineo_gog::Download, String> {
+) -> Result<&'a wineo_gog::Download, Text> {
     let shown = if os == "linux" { "Linux" } else { "Windows" };
     let candidates: Vec<&wineo_gog::Download> = entry
         .map(|entry| {
@@ -907,10 +975,18 @@ fn matching_installer<'a>(
         exact
     };
     match matching.as_slice() {
-        [] => Err(format!("{label} has no {shown} installer in {language}.")),
+        [] => Err(text!(
+            "core-gog-installer-none-in",
+            label,
+            os = shown,
+            language
+        )),
         [only] => Ok(*only),
-        _ => Err(format!(
-            "{label} has more than one {shown} installer in {language}."
+        _ => Err(text!(
+            "core-gog-installer-several",
+            label,
+            os = shown,
+            language
         )),
     }
 }
@@ -918,21 +994,21 @@ fn matching_installer<'a>(
 /// The version GOG lists for an installer, or why there's none.
 fn installer_version(
     os: &str,
-    label: &str,
+    label: &Text,
     installer: &wineo_gog::Download,
-) -> Result<String, String> {
+) -> Result<String, Text> {
     let shown = if os == "linux" { "Linux" } else { "Windows" };
     installer
         .version
         .clone()
-        .ok_or_else(|| format!("GOG lists no version for {label}'s {shown} installer."))
+        .ok_or_else(|| text!("core-gog-installer-no-version", label, os = shown))
 }
 
 /// Compares a product's installed version with GOG's `os` installer for the
 /// recorded language. `entry` is GOG's details for it, if it lists any.
 fn compare_one(
     os: &str,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&wineo_gog::Product>,
     installed: Option<&str>,
@@ -982,7 +1058,7 @@ fn by_installer(
 
     let (base_installed, base_available) = match base(installed) {
         Some(base) if base.status == ProductStatus::Installed => {
-            let label = title_or(&details.title, || format!("GOG game {}", installed.gog_id));
+            let label = game_label(details, installed);
             let (verdict, available) = compare_one(
                 os,
                 &label,
@@ -994,14 +1070,14 @@ fn by_installer(
                 Verdict::Same => {}
                 Verdict::Differs => tally.available(),
                 Verdict::InstalledUnknown => {
-                    tally.cant(format!("The installed version of {label} isn't known."));
+                    tally.cant(text!("core-gog-installed-version-unknown", label));
                 }
                 Verdict::Cant(why) => tally.cant(why),
             }
             (base.version.clone(), available)
         }
         Some(_) | None => {
-            tally.cant("The base game isn't installed.".to_owned());
+            tally.cant(text!("core-gog-base-missing"));
             (None, None)
         }
     };
@@ -1087,7 +1163,7 @@ fn by_installer(
             // Recorded as unavailable when an update runs anyway, as an
             // install records it, but no reason to run one.
             Err(why) => {
-                notes.push(why);
+                notes.push(why.into());
                 products.push(Product {
                     reported_language: None,
                     id,
@@ -1146,12 +1222,12 @@ impl DlcOffer {
 /// GOG has nothing spelled the same way.
 fn dlc_offer(
     platform: Platform,
-    label: &str,
+    label: &Text,
     language: &str,
     entry: Option<&wineo_gog::Product>,
-) -> Result<DlcOffer, String> {
+) -> Result<DlcOffer, Text> {
     let Some(entry) = entry else {
-        return Err(format!("GOG lists no details for {label}."));
+        return Err(text!("core-gog-product-unlisted", label));
     };
     let os = match platform {
         Platform::Linux => "linux",
@@ -1182,7 +1258,7 @@ fn dlc_offer(
 /// to date, and the first reason it can't be compared is kept.
 struct Tally {
     state: UpdateState,
-    why: Option<String>,
+    why: Option<Message>,
 }
 
 impl Default for Tally {
@@ -1201,11 +1277,20 @@ impl Tally {
         }
     }
 
-    fn cant(&mut self, why: String) {
+    fn cant(&mut self, why: Text) {
         if self.state != UpdateState::CantCompare {
             self.state = UpdateState::CantCompare;
-            self.why = Some(why);
+            self.why = Some(why.into());
         }
+    }
+}
+
+/// GOG's title for the game, or its number when it has none.
+fn game_label(details: &wineo_gog::Product, installed: &Installed) -> Text {
+    if details.title.is_empty() {
+        text!("core-gog-game", gog_id = installed.gog_id)
+    } else {
+        Text::plain(details.title.clone())
     }
 }
 
@@ -1235,6 +1320,7 @@ fn by_build(
     read_only: bool,
 ) -> Result<Compared> {
     let label = title_or(&details.title, || format!("GOG game {}", installed.gog_id));
+    let shown = game_label(details, installed);
     let id = installed.gog_id;
     // A game GOG has no content system for answers 404, which leaves it to
     // its installers, as installing picks them.
@@ -1253,9 +1339,10 @@ fn by_build(
         let mut compared = cant(
             installed,
             names,
-            format!(
-                "Enter its password again with: wineo update {name} --branch {}",
-                galaxy::private::shell_word(branch)
+            text!(
+                "core-gog-branch-password-again",
+                name,
+                branch = galaxy::private::shell_word(branch)
             ),
         );
         compared.password = true;
@@ -1271,17 +1358,21 @@ fn by_build(
         let mut compared = cant(
             installed,
             names,
-            galaxy::GalaxyError::Refused {
+            Message::top_error(&galaxy::GalaxyError::Refused {
                 title: label.clone(),
                 branch: branch.to_owned(),
-            }
-            .to_string(),
+            }),
         );
         compared.password = true;
         if !read_only && let Err(error) = fetched.forget_refused(session, id, branch) {
-            compared.warnings.push(format!(
-                "Couldn't remove the saved password for branch {branch}: {error}"
-            ));
+            compared.warnings.push(
+                text!(
+                    "core-gog-branch-password-remove",
+                    branch,
+                    error = Message::top_error(&error)
+                )
+                .into(),
+            );
         }
         compared.follow = follow;
         return Ok(compared);
@@ -1385,9 +1476,14 @@ fn by_build(
                             }
                         }
                     }
-                    Err(error) => warnings.push(format!(
-                        "Couldn't tell which DLC of {label} an update would install: {error:#}"
-                    )),
+                    Err(error) => warnings.push(
+                        text!(
+                            "core-gog-dlc-update-unknown",
+                            label = shown,
+                            error = Message::of(&error)
+                        )
+                        .into(),
+                    ),
                 }
             }
         }

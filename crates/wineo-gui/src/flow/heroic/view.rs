@@ -12,7 +12,7 @@ use wineo_core::heroic_import::{Entry, Game, Resolution, RunnerSuggestion, SkipR
 use crate::chips::Chips;
 use crate::flow::frame::{self, PAGE_MAX_WIDTH, page_frame, scroll_body};
 use crate::flow::import_grid::{Tile, import_label};
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::runner_label::{self, Choice};
 use crate::theme::Palette;
 use crate::ui::{
@@ -125,7 +125,11 @@ impl Page {
             Step::Games => {
                 if let Some(listing) = &self.listing {
                     for issue in &listing.issues {
-                        body = body.push(text(&issue.message).size(12).color(palette.warning));
+                        body = body.push(
+                            text(language::message(&issue.message).whole())
+                                .size(12)
+                                .color(palette.warning),
+                        );
                     }
                     let count = self.grid.chosen.len();
                     let idle = !self.busy();
@@ -228,6 +232,7 @@ impl Page {
                     }
                     body = body.push(
                         Chips {
+                            id: "heroic-arguments".to_owned(),
                             items: &self.draft.arguments,
                             input: &self.draft.argument_input,
                             placeholder: tr!("flow-heroic-one-argument").into(),
@@ -235,6 +240,7 @@ impl Page {
                             on_input: Box::new(Event::ArgumentInput),
                             on_add: Event::ArgumentAdd,
                             on_remove: Box::new(Event::ArgumentRemove),
+                            keyed: |message, _| message,
                             enabled: true,
                         }
                         .view(palette),
@@ -306,7 +312,7 @@ impl Page {
                                     body = body.push(
                                         text(tr!(
                                             "flows-heroic-copy-blocked",
-                                            reason = reason.as_str()
+                                            reason = language::message(reason).whole()
                                         ))
                                         .color(palette.warning),
                                     );
@@ -360,7 +366,7 @@ impl Page {
                             body = body.push(text(format!("{} -> {}", game.title(), game.name())));
                             match game.as_ref() {
                                 Game::Windows(plan) => {
-                                    body = body.push(runner_line.as_deref().map(text));
+                                    body = body.push(runner_line.as_ref().map(text));
                                     body = body.push(text(tr!(
                                         "flow-heroic-review-executable",
                                         path = plan.resolved().exe.display().to_string()
@@ -395,7 +401,7 @@ impl Page {
                                         )
                                     }) {
                                         body = body.push(
-                                            text(&finding.issue.message)
+                                            text(language::message(&finding.issue.message).whole())
                                                 .size(13)
                                                 .color(palette.warning),
                                         );
@@ -504,11 +510,14 @@ impl Page {
                                             tr!("flow-heroic-how-copy")
                                         }
                                     ),
-                                    Entry::Pending(game) => tr!(
-                                        "flow-heroic-batch-waiting",
-                                        title = game.plan().heroic().title.as_str(),
-                                        reason = game.reason()
-                                    ),
+                                    Entry::Pending(game) => language::message(game.reason())
+                                        .within(|reason| {
+                                            tr!(
+                                                "flow-heroic-batch-waiting",
+                                                title = game.plan().heroic().title.as_str(),
+                                                reason = reason
+                                            )
+                                        }),
                                     Entry::Skipped(game) => tr!(
                                         "flow-heroic-batch-skipped",
                                         title = game.title.as_str(),
@@ -592,11 +601,9 @@ impl Page {
                             tr!("flow-heroic-imported", name = name.as_str())
                         }
                         Ok(_) => tr!("flow-heroic-imported-notes", name = name.as_str()),
-                        Err(error) => tr!(
-                            "flow-import-failed",
-                            what = name.as_str(),
-                            reason = error.as_str()
-                        ),
+                        Err(error) => error.within(|error| {
+                            tr!("flow-import-failed", what = name.as_str(), reason = error)
+                        }),
                     };
                     body = body.push(text(line).size(13));
                 }
@@ -627,18 +634,19 @@ impl Page {
                     body = body.push(
                         text(match result {
                             Ok(_) => tr!("flow-heroic-imported", name = name.as_str()),
-                            Err(error) => tr!(
-                                "flow-import-failed",
-                                what = name.as_str(),
-                                reason = error.as_str()
-                            ),
+                            Err(error) => error.within(|error| {
+                                tr!("flow-import-failed", what = name.as_str(), reason = error)
+                            }),
                         })
                         .size(13),
                     );
                     if let Ok(notes) = result {
                         for note in notes {
-                            body = body
-                                .push(text(format!("  {note}")).size(12).color(palette.warning));
+                            body = body.push(
+                                text(format!("  {}", note.whole()))
+                                    .size(12)
+                                    .color(palette.warning),
+                            );
                         }
                     }
                 }
@@ -717,6 +725,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
     body = body.push(text(tr!("flow-heroic-environment-variables")).size(13));
     body = body.push(
         Chips {
+            id: "heroic-environment".to_owned(),
             items: &draft.environment,
             input: &draft.environment_input,
             placeholder: "KEY=VALUE".into(),
@@ -724,6 +733,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
             on_input: Box::new(Event::EnvironmentInput),
             on_add: Event::EnvironmentAdd,
             on_remove: Box::new(Event::EnvironmentRemove),
+            keyed: |message, _| message,
             enabled: true,
         }
         .view(palette),
@@ -816,6 +826,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
         body = body.push(text(tr!("flow-heroic-extra-arguments")).size(13));
         body = body.push(
             Chips {
+                id: "heroic-gamescope-args".to_owned(),
                 items: &draft.gamescope.args,
                 input: &draft.gamescope.args_input,
                 placeholder: tr!("flow-heroic-one-argument").into(),
@@ -823,6 +834,7 @@ fn launch_settings(draft: &Draft, windows: bool, palette: Palette) -> Element<'_
                 on_input: Box::new(Event::GamescopeArgInput),
                 on_add: Event::GamescopeArgAdd,
                 on_remove: Box::new(Event::GamescopeArgRemove),
+                keyed: |message, _| message,
                 enabled: true,
             }
             .view(palette),
@@ -857,7 +869,7 @@ pub(super) fn skip_reason(reason: &SkipReason) -> String {
         SkipReason::NameTaken(name) => tr!("flow-heroic-skip-taken", name = name.as_str()),
         SkipReason::Blocked(message)
         | SkipReason::Unreadable(message)
-        | SkipReason::Unavailable(message) => message.clone(),
+        | SkipReason::Unavailable(message) => language::message(message).whole(),
     }
 }
 
@@ -870,7 +882,7 @@ pub(super) fn shared_prefix_note(adopt: bool, shared: &[HeroicSharedPrefix]) -> 
     let titles: Vec<&str> = shared.iter().map(|game| game.title.as_str()).collect();
     Some(tr!(
         "flow-heroic-shares-prefix",
-        titles = titles.join(&tr!("pages-separator"))
+        titles = language::list(&titles)
     ))
 }
 

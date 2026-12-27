@@ -431,6 +431,7 @@ fn an_invalid_auto_import_reads_off_is_reported_and_a_write_replaces_it() {
     assert!(
         findings[0]
             .message
+            .to_string()
             .contains("steam.auto_import: expected true or false"),
         "{}",
         findings[0].message

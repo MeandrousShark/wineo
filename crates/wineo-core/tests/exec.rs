@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+use wineo_core::error::Work;
 
 use wineo_core::build_lock::{self, Kind};
 use wineo_core::cancel::Token;
@@ -376,7 +377,7 @@ fn invalid_input_and_cancellation_do_not_build_a_prefix() {
     .unwrap_err();
     assert!(matches!(
         error.downcast_ref::<Error>(),
-        Some(Error::Canceled("exec"))
+        Some(Error::Canceled(Work::Exec))
     ));
     assert!(!f.prefix.exists());
 }
@@ -902,8 +903,12 @@ fn a_gog_wait_shows_what_failed_while_stopping() {
     fs::remove_file(f.paths.default_runner_root().join("fake/bin/wineserver")).unwrap();
     token.force();
     let (_, events) = exec.join().unwrap();
-    let warnings: Vec<_> = output_lines(&events)
-        .into_iter()
+    let warnings: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            ExecEvent::Notice(notice) => Some(notice.to_string()),
+            _ => None,
+        })
         .filter(|line| line.starts_with("warning: "))
         .collect();
     assert!(

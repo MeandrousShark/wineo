@@ -5,12 +5,13 @@ use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::cancel::Token;
 use crate::download::{InstallLock, publish};
 use crate::name;
 use crate::runner_alias;
+use crate::text::{Say, fail, text};
 
 use super::copy::{Staging, copy_tree, lexical_normalize, sync_filesystem};
 use super::fingerprint::{Check, FingerprintKind, import_fingerprint, scan};
@@ -25,10 +26,7 @@ pub fn inspect_runner_copy(source: impl AsRef<Path>) -> Result<RunnerCopyInspect
     let source = canonical_source(source.as_ref())?;
     let (supports_wine, supports_proton) = runner_tree_kinds(&source)?;
     if !supports_wine && !supports_proton {
-        bail!(
-            "{} is not a valid Wine or Proton runner tree",
-            source.display()
-        );
+        fail!("core-import-runner-invalid", path = source);
     }
     let cancel = Token::new();
     let (external_dependencies, fingerprint) = scan(
@@ -73,54 +71,40 @@ pub(super) fn copy_runner_with_review(
 ) -> Result<RunnerCopyReceipt> {
     let inspection = inspect_runner_copy(source)?;
     if reviewed.is_some_and(|reviewed| reviewed != &inspection) {
-        bail!("the reviewed runner changed; inspect it again before copying");
+        fail!("core-import-runner-changed");
     }
     let source = &inspection.source;
     if !name::is_valid_runner(name) {
-        bail!("invalid runner name `{name}`");
+        fail!("core-import-runner-name", name);
     }
     if runner_alias::is_alias(name) {
-        bail!("runner name `{name}` is reserved for a latest alias");
+        fail!("core-import-runner-alias", name);
     }
     let destination_root = std::path::absolute(destination_root)?;
     fs::create_dir_all(&destination_root)
-        .with_context(|| format!("failed to create {}", destination_root.display()))?;
+        .say(|| text!("core-files-create", path = destination_root))?;
     let destination = destination_root.join(name);
     reject_overlapping_paths(source, &destination)?;
     if destination.exists() {
-        bail!(
-            "runner destination already exists: {}",
-            destination.display()
-        );
+        fail!("core-import-runner-exists", path = destination);
     }
     let before = inspection.fingerprint;
     let _publish_lock = InstallLock::acquire(&destination)?;
-    let staging = Staging::new_in(".wineo-runner-", &destination_root).with_context(|| {
-        format!(
-            "failed to create staging directory in {}",
-            destination_root.display()
-        )
-    })?;
+    let staging = Staging::new_in(".wineo-runner-", &destination_root)
+        .say(|| text!("core-files-stage", path = destination_root))?;
     let staging_path = staging.path().to_owned();
     copy_tree(source, &staging_path, &destination, cancel, &mut progress)?;
     check_cancelled(cancel)?;
     if import_fingerprint(source, &mut Check::new(cancel, &mut |_| {}))? != before {
-        bail!(
-            "runner {} changed while it was being copied; try again",
-            source.display()
-        );
+        fail!("core-import-runner-changed-in-copy", path = source);
     }
     validate_staged_runner_tree(&staging_path, &destination)?;
     let receipt = staging_path.join(".wineo-install.json");
     if let Ok(metadata) = fs::symlink_metadata(&receipt) {
         if metadata.file_type().is_symlink() || !metadata.file_type().is_file() {
-            bail!(
-                "runner source has a non-regular reserved receipt: {}",
-                receipt.display()
-            );
+            fail!("core-import-runner-receipt", path = receipt);
         }
-        fs::remove_file(&receipt)
-            .with_context(|| format!("failed to replace {}", receipt.display()))?;
+        fs::remove_file(&receipt).say(|| text!("core-import-runner-replace", path = receipt))?;
     }
     let provenance = runner_provenance(source, name)?;
     let receipt_json = runner_receipt(&provenance)?;
@@ -135,12 +119,9 @@ pub(super) fn copy_runner_with_review(
             file.sync_all()?;
             Ok(())
         })
-        .with_context(|| format!("failed to write {}", receipt.display()))?;
+        .say(|| text!("core-files-write", path = receipt))?;
     if destination.exists() {
-        bail!(
-            "runner destination appeared during publication: {}",
-            destination.display()
-        );
+        fail!("core-import-runner-appeared", path = destination);
     }
     publish(&staging_path, &destination)?;
     sync_filesystem(&destination)?;
@@ -293,10 +274,7 @@ fn validate_staged_runner_tree(staging: &Path, final_root: &Path) -> Result<()> 
         _ => false,
     };
     if !proton_ok && !wine_ok {
-        bail!(
-            "{} is not a valid Wine or Proton runner tree",
-            staging.display()
-        );
+        fail!("core-import-runner-invalid", path = staging);
     }
     Ok(())
 }
@@ -321,12 +299,8 @@ fn executable_metadata(path: &Path) -> Result<bool> {
 }
 
 pub(super) fn staged_path(path: &Path, staging: &Path, final_root: &Path) -> Result<PathBuf> {
-    resolve_staged_path(path, staging, final_root, false)?.ok_or_else(|| {
-        anyhow!(
-            "failed to inspect {}: no such file or directory",
-            path.display()
-        )
-    })
+    resolve_staged_path(path, staging, final_root, false)?
+        .say(|| text!("core-import-runner-missing", path))
 }
 
 fn resolve_staged_path(
@@ -337,8 +311,8 @@ fn resolve_staged_path(
 ) -> Result<Option<PathBuf>> {
     // Walk from the real staging folder, so a link above it, like macOS's
     // `/var`, isn't taken for a link inside the tree.
-    let real_staging = fs::canonicalize(staging)
-        .with_context(|| format!("failed to inspect {}", staging.display()))?;
+    let real_staging =
+        fs::canonicalize(staging).say(|| text!("core-files-inspect", path = staging))?;
     let mut current = match path.strip_prefix(staging) {
         Ok(rest) => real_staging.join(rest),
         Err(_) => path.to_owned(),
@@ -367,19 +341,18 @@ fn resolve_staged_path(
                     return Ok(None);
                 }
                 Err(err) => {
-                    return Err(err)
-                        .with_context(|| format!("failed to inspect {}", resolved.display()));
+                    return Err(err).say(|| text!("core-files-inspect", path = resolved));
                 }
             };
             if !metadata.file_type().is_symlink() {
                 continue;
             }
             if links == 40 {
-                bail!("link chain is too deep: {}", path.display());
+                fail!("core-import-runner-links", path);
             }
             links += 1;
-            let target = fs::read_link(&resolved)
-                .with_context(|| format!("failed to read link {}", resolved.display()))?;
+            let target =
+                fs::read_link(&resolved).say(|| text!("core-import-read-link", path = resolved))?;
             let target = if target.is_absolute() {
                 let target = lexical_normalize(&target);
                 if let Ok(relative) = target.strip_prefix(final_root) {

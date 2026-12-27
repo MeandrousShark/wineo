@@ -87,10 +87,21 @@ impl App {
         opacity: f32,
         shown: bool,
     ) -> Element<'_, Message> {
-        let content = header_content(header, self.palette, opacity * self.collapse.alpha());
-        if !shown {
-            return content;
+        if shown {
+            self.section_toggle(header, opacity, header.key.header_id())
+        } else {
+            header_content(header, self.palette, opacity * self.collapse.alpha())
         }
+    }
+
+    /// A shown header, taking focus as `id`.
+    pub(crate) fn section_toggle(
+        &self,
+        header: &Header,
+        opacity: f32,
+        id: iced::widget::Id,
+    ) -> Element<'_, Message> {
+        let content = header_content(header, self.palette, opacity * self.collapse.alpha());
         let palette = self.palette;
         let toggle = Message::ToggleSection(header.key.clone());
         let row = button(content)
@@ -99,7 +110,7 @@ impl App {
             .padding(0)
             .on_press(toggle.clone())
             .style(move |_, status| ui::list_row_style(palette, status));
-        focus_button::keyboard_control(row.into(), true, header.key.header_id(), toggle)
+        focus_button::keyboard_control(row.into(), true, id, toggle)
     }
 
     /// Collapses the section `key`, or opens it again. Only what's left in

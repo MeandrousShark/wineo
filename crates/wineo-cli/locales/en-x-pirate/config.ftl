@@ -8,6 +8,13 @@ set-not-set = `{ $key }` weren't set
 set-prefix-not-migrated = The prefix weren't moved over. If a newer wine than `{ $runner }` set it up, it may not work
 set-applies-next-start = { $name } be under way, changes take hold the next time it starts
 
+## What follows `set --help`, a message a line. The commands are typed as
+## they are.
+
+set-help-emulator = Emulator settin's go by the emulator's own names:
+set-help-emulator-dolphin = wineo set NAME emulation.options.Dolphin.Core.DSPHLE=False
+set-help-emulator-retroarch = wineo set NAME emulation.options.video_smooth=true
+
 ## set --global language. $tag is the tag as typed.
 
 set-language-set-and-unset = set language or unset it, not both at once

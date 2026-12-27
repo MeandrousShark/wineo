@@ -37,9 +37,12 @@ fn the_offer_asks_in_the_terminals_words_and_names_an_older_copy() {
 /// The app's en-US words are core's, which the terminal prints.
 #[test]
 fn the_offers_english_is_cores_word_for_word() {
-    assert_eq!(question(), own_copy::question());
+    assert_eq!(question(), own_copy::question().to_string());
     let missing = missing(true);
-    assert_eq!(Offer::new(&missing).older_line(), missing.older_line());
+    assert_eq!(
+        Offer::new(&missing).older_line(),
+        missing.older_line().map(|line| line.to_string())
+    );
 }
 
 /// An offer made in one language shows in the next after a switch.
@@ -150,10 +153,10 @@ fn a_finished_download_is_ready_and_a_failure_says_why() {
         offer
             .update(
                 &epic.paths,
-                Event::Done(1, Err(Failure::Failed(message.clone())))
+                Event::Done(1, Err(Failure::Failed(message.clone().into())))
             )
             .1,
-        Outcome::Failed(message)
+        Outcome::Failed(message.into())
     );
 }
 
@@ -199,4 +202,51 @@ fn without_python_nothing_is_offered_and_the_terminals_reason_shows() {
     assert_eq!(why, "Epic needs Python 3.10 or newer to run Legendary.");
     let found = offerable(missing(true), Ok(PathBuf::from("/usr/bin/python3")));
     assert!(matches!(found, Found::Offer(missing) if missing.older_on_path.is_some()));
+}
+
+#[test]
+fn the_buttons_take_keys_but_no_ring_from_a_click_and_leave_ctrl_enter() {
+    use crate::focus_button::press_key;
+    use iced::keyboard::{Key, Modifiers, key::Named};
+    use iced::mouse::{self, Button};
+    let epic = Epic::new();
+    let mut offer = Offer::new(&missing(false));
+    let size = iced::Size::new(600.0, 300.0);
+    for ids in [&[NO_ID, YES_ID][..], &[CANCEL_ID]] {
+        for id in ids {
+            let mut laid = crate::layout_probe::lay_out(offer.view(Palette::DARK), size);
+            laid.run(Box::new(
+                iced::advanced::widget::operation::focusable::focus::<()>((*id).into()),
+            ));
+            assert_eq!(laid.focused(), [(*id).into()]);
+            let enter = Key::Named(Named::Enter);
+            let (sent, status) = press_key(&mut laid, enter.clone(), Modifiers::COMMAND);
+            assert!(sent.is_empty(), "{id}");
+            assert_eq!(status, iced::event::Status::Ignored, "{id}");
+            let (sent, _) = press_key(&mut laid, enter, Modifiers::empty());
+            assert_eq!(sent.len(), 1, "{id}");
+        }
+        // Clicks everywhere reach each button and ring none.
+        let mut laid = crate::layout_probe::lay_out(offer.view(Palette::DARK), size);
+        let mut clicked = std::collections::HashSet::new();
+        for (x, y) in (0..60).flat_map(|x| (0..30).map(move |y| (x, y))) {
+            let at = iced::Point::new(x as f32 * 10.0, y as f32 * 10.0);
+            for event in [
+                mouse::Event::ButtonPressed(Button::Left),
+                mouse::Event::ButtonReleased(Button::Left),
+            ] {
+                let cursor = mouse::Cursor::Available(at);
+                let sent = laid.event_at(&iced::Event::Mouse(event), cursor);
+                clicked.extend(sent.iter().map(|event| format!("{event:?}")));
+            }
+            assert!(laid.focused().is_empty(), "{at:?}");
+        }
+        assert_eq!(clicked.len(), ids.len(), "{clicked:?}");
+        drop(laid);
+        let _ = offer.update(&epic.paths, Event::Download);
+    }
+    // One that is canceling can't be canceled again.
+    let _ = offer.update(&epic.paths, Event::Cancel);
+    let mut laid = crate::layout_probe::lay_out(offer.view(Palette::DARK), size);
+    assert!(crate::focus_button::focusables(&mut laid).is_empty());
 }

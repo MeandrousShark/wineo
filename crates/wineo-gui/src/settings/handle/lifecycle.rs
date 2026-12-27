@@ -1,5 +1,6 @@
 //! Leaving, saving, reloading and the results that come back.
 
+use crate::language::Saying;
 use iced::Task;
 use wineo_core::paths::Paths;
 
@@ -14,6 +15,7 @@ impl Page {
             Step::none()
         } else if self.is_dirty() {
             self.leave_prompt = true;
+            self.close_menu();
             // Typing would otherwise reach a field behind the prompt.
             Step::task(unfocus())
         } else {
@@ -40,7 +42,7 @@ impl Page {
         self.drop_checks();
         self.leave_prompt = false;
         // A failed save would otherwise show it again.
-        self.close_font_picker();
+        self.close_menu();
         self.edited();
         Step::task(load::save_task(
             paths.clone(),
@@ -70,7 +72,7 @@ impl Page {
             return Step::none();
         }
         self.edited();
-        self.close_font_picker();
+        self.close_menu();
         if let Some(editor) = self.editor_mut() {
             editor.form.revert();
             editor.clear_inputs();
@@ -197,7 +199,7 @@ impl Page {
         &mut self,
         paths: &Paths,
         generation: u64,
-        result: Result<Report, String>,
+        result: Result<Report, Saying>,
     ) -> Step {
         if generation != self.generation {
             return Step::none();

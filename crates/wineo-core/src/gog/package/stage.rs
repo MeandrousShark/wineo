@@ -9,14 +9,15 @@ use std::io::{Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::Path;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use md5::{Digest, Md5};
 use rustix::fs::{AtFlags, FileType, Mode, OFlags};
 use rustix::io::Errno;
 
-use super::{Package, PackageError, Split, invalid};
+use super::{Package, PackageError, Split, invalid, unreadable};
 use crate::cancel;
 use crate::gog::folder::{EntryType, WinningEntry};
+use crate::text::{Say, fail, text};
 
 const BUFFER: usize = 256 * 1024;
 /// How often a large file checks for cancellation.
@@ -38,7 +39,10 @@ pub fn staging_name(operation: &str, product: u64) -> String {
 
 fn check_operation(operation: &str) -> Result<()> {
     if operation.is_empty() || operation.contains(['/', '\0']) {
-        anyhow::bail!("{operation:?} isn't a valid operation id");
+        fail!(
+            "core-gog-package-operation",
+            operation = format!("{operation:?}")
+        );
     }
     Ok(())
 }
@@ -49,7 +53,7 @@ pub(crate) fn open_folder(folder: &Path) -> Result<OwnedFd> {
         OFlags::RDONLY | OFlags::DIRECTORY | OFlags::CLOEXEC,
         Mode::empty(),
     )
-    .with_context(|| format!("failed to open {}", folder.display()))
+    .say(|| text!("core-files-open", path = folder))
 }
 
 pub(crate) fn open_dir_at(
@@ -73,11 +77,11 @@ pub(crate) fn open_parent<'a>(root: &OwnedFd, path: &'a str) -> Result<(OwnedFd,
     };
     let mut dir = root
         .try_clone()
-        .context("failed to open the staging folder")?;
+        .say(|| text!("core-gog-package-staging-open"))?;
     if let Some(parent) = parent {
         for part in parent.split('/') {
             dir = open_dir_at(&dir, part)
-                .with_context(|| format!("failed to open {parent} in staging"))?;
+                .say(|| text!("core-gog-package-staged-open", path = parent))?;
         }
     }
     Ok((dir, leaf))
@@ -122,9 +126,7 @@ impl<F: FnMut(StageProgress)> Copier<'_, F> {
                 Ok(read) => read,
                 // How the zip reader reports a wrong size or checksum.
                 Err(error) if error.kind() == std::io::ErrorKind::InvalidData => {
-                    return Err(
-                        invalid(format!("{path} doesn't match its size or checksum")).into(),
-                    );
+                    return Err(invalid(text!("core-gog-package-checksum", path)).into());
                 }
                 Err(error) => return Err(error.into()),
             };
@@ -177,11 +179,10 @@ pub fn stage(
     let folder_fd = open_folder(folder)?;
     let shown = folder.join(&name);
     rustix::fs::mkdirat(&folder_fd, name.as_str(), Mode::from_raw_mode(0o755))
-        .with_context(|| format!("failed to create {}", shown.display()))?;
-    let root = open_dir_at(&folder_fd, &name)
-        .with_context(|| format!("failed to open {}", shown.display()))?;
+        .say(|| text!("core-files-create", path = shown))?;
+    let root = open_dir_at(&folder_fd, &name).say(|| text!("core-files-open", path = shown))?;
     rustix::fs::fchmod(&root, Mode::from_raw_mode(0o755))
-        .with_context(|| format!("failed to set {}'s mode", shown.display()))?;
+        .say(|| text!("core-gog-package-mode", path = shown))?;
 
     let mut copier = Copier {
         cancel,
@@ -202,11 +203,11 @@ pub fn stage(
         copier.check_cancel()?;
         let (parent, leaf) = open_parent(&root, &entry.path)?;
         rustix::fs::mkdirat(&parent, leaf, crate::os::mode(entry.mode))
-            .with_context(|| format!("failed to create {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-create", path = entry.path))?;
         let dir = open_dir_at(&parent, leaf)
-            .with_context(|| format!("failed to open {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-open", path = entry.path))?;
         rustix::fs::fchmod(&dir, crate::os::mode(entry.mode))
-            .with_context(|| format!("failed to set {}'s mode", entry.path))?;
+            .say(|| text!("core-gog-package-mode", path = entry.path))?;
         staged.push(winning(
             &entry.path,
             EntryType::Directory,
@@ -225,21 +226,21 @@ pub fn stage(
         copier.check_cancel()?;
         let (parent, leaf) = open_parent(&root, &entry.path)?;
         let mut file = create_file(&parent, leaf, entry.mode)
-            .with_context(|| format!("failed to create {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-create", path = entry.path))?;
         let mut zipped = package
             .archive
             .by_index(entry.index.expect("files are zip entries"))
-            .map_err(|error| invalid(error.to_string()))?;
+            .map_err(|error| unreadable(&error))?;
         let (size, md5) = copier
             .copy(&entry.path, &mut zipped, &mut file, entry.size)
-            .with_context(|| format!("failed to unpack {}", entry.path))?;
+            .say(|| text!("core-gog-package-unpack", path = entry.path))?;
         if size != entry.size {
-            return Err(invalid(format!("{}'s size doesn't match", entry.path)).into());
+            return Err(invalid(text!("core-gog-package-size", path = entry.path)).into());
         }
         file.sync_all()
-            .with_context(|| format!("failed to sync {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-sync", path = entry.path))?;
         let stat = rustix::fs::fstat(&file)
-            .with_context(|| format!("failed to check {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-check", path = entry.path))?;
         written.insert(entry.path.as_str(), (crate::os::device(&stat), stat.st_ino));
         staged.push(WinningEntry {
             size: Some(size),
@@ -253,7 +254,7 @@ pub fn stage(
         let target = entry.target.as_deref().expect("symlinks have targets");
         let (parent, leaf) = open_parent(&root, &entry.path)?;
         rustix::fs::symlinkat(target, &parent, leaf)
-            .with_context(|| format!("failed to create {} in staging", entry.path))?;
+            .say(|| text!("core-gog-package-staged-create", path = entry.path))?;
         staged.push(WinningEntry {
             target: Some(target.to_owned()),
             ..winning(&entry.path, EntryType::Symlink, entry.mode, product)
@@ -289,7 +290,7 @@ pub fn stage(
         .try_clone()
         .map(File::from)
         .and_then(|dir| dir.sync_all())
-        .with_context(|| format!("failed to sync {}", folder.display()))?;
+        .say(|| text!("core-files-sync", path = folder))?;
 
     // A cancel during the last copy or the syncs still counts.
     copier.check_cancel()?;
@@ -323,7 +324,7 @@ fn assemble<F: FnMut(StageProgress)>(
     let (parent, leaf) = open_parent(root, &split.path)?;
     let temp = format!(".wineo-{operation}-split-{number}");
     let mut output = create_file(&parent, &temp, mode)
-        .with_context(|| format!("failed to assemble {} in staging", split.path))?;
+        .say(|| text!("core-gog-package-staged-assemble", path = split.path))?;
     let mut hasher = Md5::new();
     let mut size = 0;
     for &Piece {
@@ -339,21 +340,21 @@ fn assemble<F: FnMut(StageProgress)>(
         };
         let (written, _) = copier
             .copy(piece, &mut tee, &mut output, declared)
-            .with_context(|| format!("failed to assemble {}", split.path))?;
+            .say(|| text!("core-gog-package-assemble", path = split.path))?;
         if written != declared {
-            return Err(invalid(format!("{piece} changed while staging")).into());
+            return Err(invalid(text!("core-gog-package-changed", path = piece)).into());
         }
         size += written;
     }
     output
         .sync_all()
-        .with_context(|| format!("failed to sync {} in staging", split.path))?;
+        .say(|| text!("core-gog-package-staged-sync", path = split.path))?;
     rustix::fs::renameat(&parent, temp.as_str(), &parent, leaf)
-        .with_context(|| format!("failed to assemble {} in staging", split.path))?;
+        .say(|| text!("core-gog-package-staged-assemble", path = split.path))?;
     for piece in &split.pieces {
         let (piece_dir, piece_leaf) = open_parent(root, piece)?;
         rustix::fs::unlinkat(&piece_dir, piece_leaf, AtFlags::empty())
-            .with_context(|| format!("failed to remove {piece} in staging"))?;
+            .say(|| text!("core-gog-package-staged-remove", path = piece))?;
     }
     Ok((size, crate::units::hex(hasher.finalize())))
 }
@@ -374,7 +375,7 @@ struct Piece<'a> {
 /// with staging are out of scope (plan 0049), so this is a cheap check, not
 /// a defense. Nonblocking, so a FIFO put there can't hang the open.
 fn open_piece(root: &OwnedFd, piece: &str, declared: u64, identity: (u64, u64)) -> Result<File> {
-    let changed = || invalid(format!("{piece} changed while staging"));
+    let changed = || invalid(text!("core-gog-package-changed", path = piece));
     let (dir, leaf) = open_parent(root, piece)?;
     let fd = match rustix::fs::openat(
         &dir,
@@ -385,11 +386,11 @@ fn open_piece(root: &OwnedFd, piece: &str, declared: u64, identity: (u64, u64)) 
         Ok(fd) => fd,
         Err(Errno::LOOP | Errno::NOENT) => return Err(changed().into()),
         Err(error) => {
-            return Err(error).with_context(|| format!("failed to open {piece} in staging"));
+            return Err(error).say(|| text!("core-gog-package-staged-open", path = piece));
         }
     };
     let stat =
-        rustix::fs::fstat(&fd).with_context(|| format!("failed to check {piece} in staging"))?;
+        rustix::fs::fstat(&fd).say(|| text!("core-gog-package-staged-check", path = piece))?;
     if crate::os::file_type(&stat) != FileType::RegularFile
         || u64::try_from(stat.st_size).ok() != Some(declared)
         || (crate::os::device(&stat), stat.st_ino) != identity
@@ -424,16 +425,15 @@ fn sync_tree(root: &OwnedFd, entries: &[super::Entry]) -> Result<()> {
     dirs.sort_by_key(|path| std::cmp::Reverse(path.matches('/').count()));
     for path in dirs {
         let (parent, leaf) = open_parent(root, path)?;
-        let dir = open_dir_at(&parent, leaf)
-            .with_context(|| format!("failed to open {path} in staging"))?;
+        let dir = open_dir_at(&parent, leaf).say(|| text!("core-gog-package-staged-open", path))?;
         File::from(dir)
             .sync_all()
-            .with_context(|| format!("failed to sync {path} in staging"))?;
+            .say(|| text!("core-gog-package-staged-sync", path))?;
     }
     root.try_clone()
         .map(File::from)
         .and_then(|dir| dir.sync_all())
-        .context("failed to sync the staging folder")
+        .say(|| text!("core-gog-package-staging-sync"))
 }
 
 /// Removes a staging folder without following any symlink in it, or the
@@ -443,13 +443,12 @@ pub fn remove_staging(folder: &Path, operation: &str, product: u64) -> Result<()
     let folder_fd = open_folder(folder)?;
     let name = staging_name(operation, product);
     let c_name = CString::new(name.as_str()).expect("checked for NUL");
-    remove_at(&folder_fd, &c_name)
-        .with_context(|| format!("failed to remove {}", folder.join(&name).display()))?;
+    remove_at(&folder_fd, &c_name).say(|| text!("core-files-remove", path = folder.join(&name)))?;
     folder_fd
         .try_clone()
         .map(File::from)
         .and_then(|dir| dir.sync_all())
-        .with_context(|| format!("failed to sync {}", folder.display()))
+        .say(|| text!("core-files-sync", path = folder))
 }
 
 pub(crate) fn remove_at(dir: &OwnedFd, name: &CStr) -> Result<()> {

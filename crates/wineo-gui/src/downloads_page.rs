@@ -9,7 +9,7 @@ use wineo_core::cancel::Token;
 use wineo_core::download::{Provider, Release};
 use wineo_core::external_runners::Source;
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::ui::{
     PickListStyle, ScrollStyle, accent_button, page_title, secondary_button, section,
     section_heading,
@@ -23,8 +23,8 @@ const CONFIRM_ID: &str = "downloads-confirm";
 pub(crate) struct Build {
     pub(crate) kind: Kind,
     pub(crate) name: String,
-    pub(crate) users: Vec<String>,
-    pub(crate) error: Option<String>,
+    pub(crate) users: Vec<Saying>,
+    pub(crate) error: Option<Saying>,
     /// Set for another launcher's build, which wineo never deletes.
     pub(crate) launcher: Option<Source>,
     /// Lower priority sources with a different build under the same name.
@@ -61,7 +61,10 @@ impl Build {
         if self.users.is_empty() {
             tr!("downloads-unused")
         } else {
-            tr!("downloads-used-by", users = separated(&self.users))
+            tr!(
+                "downloads-used-by",
+                users = language::list(&self.users.iter().map(Saying::whole).collect::<Vec<_>>())
+            )
         }
     }
 
@@ -78,7 +81,7 @@ impl Build {
             [source] => parts.push(tr!("downloads-different-one", source = source.to_string())),
             sources => parts.push(tr!(
                 "downloads-different-many",
-                sources = separated(
+                sources = language::list(
                     &sources
                         .iter()
                         .map(|source| source.as_str().to_owned())
@@ -86,7 +89,7 @@ impl Build {
                 )
             )),
         }
-        separated(&parts)
+        language::list(&parts)
     }
 }
 
@@ -114,8 +117,8 @@ fn heading(kind: Kind) -> String {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Snapshot {
     pub(crate) builds: Vec<Build>,
-    pub(crate) skipped: Vec<String>,
-    pub(crate) warnings: Vec<String>,
+    pub(crate) skipped: Vec<Saying>,
+    pub(crate) warnings: Vec<Saying>,
 }
 
 #[derive(Debug, Clone)]
@@ -135,7 +138,7 @@ pub(crate) struct Offer {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Checked {
     pub(crate) offers: Vec<Offer>,
-    pub(crate) errors: Vec<String>,
+    pub(crate) errors: Vec<Saying>,
     /// How many families were installed, to tell nothing installed from
     /// nothing newer.
     pub(crate) families: usize,
@@ -143,7 +146,7 @@ pub(crate) struct Checked {
 }
 
 impl Checked {
-    pub(crate) fn failed(error: String) -> Self {
+    pub(crate) fn failed(error: Saying) -> Self {
         Self {
             errors: vec![error],
             ..Self::default()
@@ -156,30 +159,40 @@ impl Checked {
 pub(crate) struct Applied {
     pub(crate) installed: Vec<String>,
     pub(crate) already: Vec<String>,
-    pub(crate) errors: Vec<String>,
+    pub(crate) errors: Vec<Saying>,
     pub(crate) canceled: bool,
 }
 
 impl Applied {
-    pub(crate) fn failed(error: String) -> Self {
+    pub(crate) fn failed(error: Saying) -> Self {
         Self {
             errors: vec![error],
             ..Self::default()
         }
     }
 
-    fn notice(&self) -> Option<String> {
-        let mut parts = Vec::new();
-        if !self.installed.is_empty() {
-            parts.push(tr!("downloads-installed", names = join(&self.installed)));
-        }
-        if !self.already.is_empty() {
-            parts.push(tr!("downloads-already", names = join(&self.already)));
-        }
-        if self.canceled {
-            parts.push(tr!("downloads-update-canceled"));
-        }
-        (!parts.is_empty()).then(|| parts.join(" "))
+    fn notice(&self) -> Option<Saying> {
+        let Self {
+            installed,
+            already,
+            canceled,
+            ..
+        } = self.clone();
+        (canceled || !installed.is_empty() || !already.is_empty()).then(|| {
+            Saying::said(move || {
+                let mut parts = Vec::new();
+                if !installed.is_empty() {
+                    parts.push(tr!("downloads-installed", names = join(&installed)));
+                }
+                if !already.is_empty() {
+                    parts.push(tr!("downloads-already", names = join(&already)));
+                }
+                if canceled {
+                    parts.push(tr!("downloads-update-canceled"));
+                }
+                parts.join(" ")
+            })
+        })
     }
 }
 
@@ -195,15 +208,10 @@ pub(crate) fn join(names: &[String]) -> String {
         ),
         [rest @ .., last] => tr!(
             "pages-list-many",
-            rest = separated(rest),
+            rest = language::list(rest),
             last = last.as_str()
         ),
     }
-}
-
-/// Names one after another, in the language's own separator.
-fn separated(names: &[String]) -> String {
-    names.join(&tr!("pages-separator"))
 }
 
 /// The page's one dialog: deleting a build, or downloading newer ones.
@@ -215,14 +223,14 @@ pub(crate) enum Review {
 
 #[derive(Default)]
 pub(crate) struct Page {
-    pub(crate) snapshot: Option<Result<Snapshot, String>>,
+    pub(crate) snapshot: Option<Result<Snapshot, Saying>>,
     pub(crate) loading: bool,
     generation: u64,
     review_generation: u64,
     review: Option<Review>,
-    row_errors: HashMap<String, String>,
-    notice: Option<String>,
-    error: Option<String>,
+    row_errors: HashMap<String, Saying>,
+    notice: Option<Saying>,
+    error: Option<Saying>,
     choosing: bool,
     provider: Option<Provider>,
     releases: Vec<Release>,
@@ -231,7 +239,7 @@ pub(crate) struct Page {
     listing: bool,
     page: u32,
     has_more: bool,
-    status: Option<String>,
+    status: Option<Saying>,
 }
 
 impl Page {
@@ -247,10 +255,9 @@ impl Page {
                     .is_none_or(|snapshot| !snapshot.builds.iter().any(|build| &build.id() == *id))
             })
             .map(|(id, error)| {
-                (
-                    tr!("pages-id-error", id = id.as_str(), error = error.as_str()),
-                    true,
-                )
+                let error =
+                    error.within(|error| tr!("pages-id-error", id = id.as_str(), error = error));
+                (error, true)
             })
             .collect()
     }
@@ -301,26 +308,26 @@ impl Change {
 
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
-    Loaded(u64, Result<Snapshot, String>),
+    Loaded(u64, Result<Snapshot, Saying>),
     Refresh,
     Review(String),
-    Measured(u64, Result<u64, String>),
+    Measured(u64, Result<u64, Saying>),
     Dismiss,
     Confirm,
-    Deleted(u64, Result<u64, String>),
+    Deleted(u64, Result<u64, Saying>),
     Choose,
     Provider(Provider),
-    Listed(u64, u32, Result<ReleasePage, String>),
+    Listed(u64, u32, Result<ReleasePage, Saying>),
     More,
     Select(String),
     Install,
-    Progress(u64, String),
+    Progress(u64, Saying),
     Cancel,
-    Downloaded(u64, Result<Option<String>, String>),
+    Downloaded(u64, Result<Option<Saying>, Saying>),
     UpdateAll,
     Checked(u64, Checked),
     /// The build a batch is downloading now, and its status line.
-    Stepped(u64, String, String),
+    Stepped(u64, String, Saying),
     Updated(u64, Applied),
 }
 
@@ -433,7 +440,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     let token = Token::new();
                     app.downloads_page.error = None;
                     app.downloads_page.notice = None;
-                    app.downloads_page.status = Some(tr!("downloads-starting"));
+                    app.downloads_page.status = Some(Saying::said(|| tr!("downloads-starting")));
                     app.begin_downloads_change(Change::Update {
                         name: offers[0].release.installed_name.clone(),
                         token: token.clone(),
@@ -455,11 +462,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             match result {
                 Ok(bytes) => {
-                    app.downloads_page.notice = Some(tr!(
-                        "downloads-deleted",
-                        name = build.name.as_str(),
-                        size = crate::size::format_bytes(bytes)
-                    ));
+                    app.downloads_page.notice = Some({
+                        let name = build.name.clone();
+                        Saying::said(move || {
+                            tr!(
+                                "downloads-deleted",
+                                name = name.as_str(),
+                                size = crate::size::format_bytes(bytes)
+                            )
+                        })
+                    });
                 }
                 Err(error) => {
                     app.downloads_page.row_errors.insert(build.id(), error);
@@ -511,7 +523,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                         );
                     }
                     if page.releases.is_empty() && !page.has_more {
-                        page.error = Some(tr!("downloads-no-releases"));
+                        page.error = Some(Saying::said(|| tr!("downloads-no-releases")));
                     }
                 }
                 Err(error) => page.error = Some(error),
@@ -561,7 +573,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let token = Token::new();
             app.downloads_page.error = None;
             app.downloads_page.notice = None;
-            app.downloads_page.status = Some(tr!("downloads-starting"));
+            app.downloads_page.status = Some(Saying::said(|| tr!("downloads-starting")));
             app.begin_downloads_change(Change::Download {
                 name: release.installed_name.clone(),
                 token: token.clone(),
@@ -575,7 +587,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     Some(removal::Change::Downloads(Change::Download { .. }))
                 ) =>
         {
-            app.downloads_page.status = Some(app.paths.contract_text(&status));
+            app.downloads_page.status = Some(status.contracted(&app.paths));
             Task::none()
         }
         Event::Cancel => {
@@ -584,9 +596,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             {
                 token.cancel();
                 app.downloads_page.status = Some(if matches!(change, Change::Check(_)) {
-                    tr!("downloads-canceling-check")
+                    Saying::said(|| tr!("downloads-canceling-check"))
                 } else {
-                    tr!("downloads-canceling-download")
+                    Saying::said(|| tr!("downloads-canceling-download"))
                 });
             }
             Task::none()
@@ -603,7 +615,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             match result {
                 Ok(notice) => {
                     app.downloads_page.notice =
-                        Some(notice.unwrap_or_else(|| tr!("downloads-canceled")))
+                        Some(notice.unwrap_or_else(|| Saying::said(|| tr!("downloads-canceled"))))
                 }
                 Err(error) => app.downloads_page.error = Some(error),
             }
@@ -614,7 +626,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             page.error = None;
             page.notice = None;
-            page.status = Some(tr!("downloads-checking"));
+            page.status = Some(Saying::said(|| tr!("downloads-checking")));
             app.begin_downloads_change(Change::Check(token.clone()));
             downloads_work::check(app.change_generation, app.paths.clone(), token)
         }
@@ -630,8 +642,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             // Kept even when the page is hidden, so a failure isn't lost; it
             // shows when the user comes back.
-            if !checked.errors.is_empty() {
-                page.error = Some(checked.errors.join("\n"));
+            let failed = !checked.errors.is_empty();
+            if failed {
+                page.error = Some(Saying::lines(checked.errors));
             }
             // Nobody is looking at the page to answer a dialog or read a notice.
             if !app.downloads_showing() {
@@ -639,15 +652,15 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             let page = &mut app.downloads_page;
             if checked.canceled {
-                page.notice = Some(tr!("downloads-check-canceled"));
+                page.notice = Some(Saying::said(|| tr!("downloads-check-canceled")));
                 return Task::none();
             }
             if checked.offers.is_empty() {
-                if checked.errors.is_empty() {
+                if !failed {
                     page.notice = Some(if checked.families == 0 {
-                        tr!("downloads-nothing-to-update")
+                        Saying::said(|| tr!("downloads-nothing-to-update"))
                     } else {
-                        tr!("downloads-up-to-date")
+                        Saying::said(|| tr!("downloads-up-to-date"))
                     });
                 }
                 return Task::none();
@@ -687,7 +700,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let page = &mut app.downloads_page;
             page.status = None;
             page.notice = applied.notice();
-            page.error = (!applied.errors.is_empty()).then(|| applied.errors.join("\n"));
+            page.error = (!applied.errors.is_empty()).then(|| Saying::lines(applied.errors));
             Task::batch([app.reload_after_change(), app.reload_downloads_page()])
         }
         _ => Task::none(),

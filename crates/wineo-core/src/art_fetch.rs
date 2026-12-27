@@ -1,13 +1,14 @@
 //! Fetching an environment's art from SteamGridDB, one kind at a time.
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 
 use crate::art::{self, Downloaded, Kind, Source, Stored, detect, find, spot_dir};
 use crate::cancel::Token;
 use crate::environment::EnvironmentIdentity;
-use crate::error::Error;
+use crate::error::{Error, Work};
 use crate::paths::Paths;
 use crate::steamgriddb::{Api, Filters, Image, rank};
+use crate::text::{Say, fail, text};
 
 /// Which kinds a fetch may change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -86,7 +87,7 @@ pub fn fetch_kind_for(
     cancel: &Token,
 ) -> Result<Fetched> {
     if cancel.is_canceled() {
-        return Err(crate::Error::Canceled("download").into());
+        return Err(crate::Error::Canceled(Work::Download).into());
     }
     // First, so a removed environment reads as changed, as it does under
     // the art lock.
@@ -131,13 +132,13 @@ pub fn fetch_game(
     cancel: &Token,
 ) -> Result<Vec<(Kind, Result<Fetched>)>> {
     if cancel.is_canceled() {
-        return Err(Error::Canceled("SteamGridDB game").into());
+        return Err(Error::Canceled(Work::SteamGridDbGame).into());
     }
     art::save_game_for(paths, env, game, expected_identity, Some(cancel))?;
     let mut fetched = Vec::new();
     for &kind in kinds {
         if cancel.is_canceled() {
-            return Err(Error::Canceled("download").into());
+            return Err(Error::Canceled(Work::Download).into());
         }
         let result = fetch_kind_for(
             paths,
@@ -155,7 +156,7 @@ pub fn fetch_game(
     }
     // A cancel during the last kind would otherwise read as that kind failing.
     if cancel.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(Work::Download).into());
     }
     Ok(fetched)
 }
@@ -185,7 +186,7 @@ pub fn fetch_steam(
 
     let game = api
         .steam_game(app_id)?
-        .ok_or_else(|| anyhow!("SteamGridDB has no game for Steam app {app_id}"))?;
+        .say(|| text!("core-art-steamgriddb-no-game", steam_id = app_id))?;
     art::save_game_for(paths, env, game.id, expected_identity, None)?;
 
     Ok(missing
@@ -236,10 +237,14 @@ pub fn use_image(
     art::check_spot(paths, env, target)?;
     let bytes = api.download_with_progress(&image.url, progress, cancel)?;
     let Some(format) = detect(&bytes).filter(|format| kind.accepts(*format)) else {
-        bail!("asset {} is not a {} image", image.id, art::accepted(kind));
+        fail!(
+            "core-art-asset-format",
+            asset = image.id,
+            formats = art::accepted(kind)
+        );
     };
     if cancel.is_canceled() {
-        return Err(Error::Canceled("download").into());
+        return Err(Error::Canceled(Work::Download).into());
     }
     publish_with_cancel(
         paths,
@@ -288,7 +293,11 @@ fn choose_for(
         let bytes = api.download_with_progress(&image.url, |_, _| {}, cancel)?;
         let Some(format) = detect(&bytes).filter(|format| kind.accepts(*format)) else {
             if let Mode::Asset(asset) = mode {
-                bail!("asset {asset} is not a {} image", art::accepted(kind));
+                fail!(
+                    "core-art-asset-format",
+                    asset,
+                    formats = art::accepted(kind)
+                );
             }
             continue;
         };

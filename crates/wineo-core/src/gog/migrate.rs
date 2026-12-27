@@ -15,7 +15,7 @@ use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use serde_json::Value;
 
 use super::folder::{
@@ -26,69 +26,131 @@ use crate::cancel::Token;
 use crate::config::{Arch, GlobalConfig};
 use crate::environment::{self, Environment, GogIdRecord};
 use crate::files;
-use crate::heroic::{
-    HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicOrigin, HeroicSource, InputFingerprint,
-};
+use crate::heroic::{HeroicGogEntry, HeroicGogGame, HeroicImport, HeroicSource, InputFingerprint};
 use crate::heroic_import::{self, GamePlan, NativePlan, Options, Registered, default_name};
 use crate::import::ImportProgress;
 use crate::launch;
 use crate::operation::{Guard, Locks, Operation};
 use crate::paths::{self, Paths};
 use crate::runtime::Runtime;
+use crate::text::{Message, Say, Text, fail, list, text};
 
 /// Refusals a frontend may want to tell apart. Folder refusals (owned by
 /// another environment, overlapping another game, something running from
 /// the folder) are `FolderError`s.
-#[derive(Debug, thiserror::Error)]
+#[derive(Debug)]
 pub enum MigrateError {
-    #[error("GOG games live in the host library. Run this without --portable.")]
     Portable,
-    #[error("{name} is running. Stop it before migrating.")]
-    Running { name: String },
-    #[error("Heroic's game folder {0} doesn't exist.")]
+    Running {
+        name: String,
+    },
     MissingFolder(PathBuf),
-    #[error("{folder} has no {file}.")]
-    MissingInfo { folder: PathBuf, file: String },
-    #[error("{folder} holds GOG game {found}, not {expected}.")]
+    MissingInfo {
+        folder: PathBuf,
+        file: String,
+    },
     IdMismatch {
         folder: PathBuf,
         expected: String,
+        /// Empty when the folder names no game.
         found: String,
     },
-    #[error("{info} names no game to launch.")]
-    NoPlayTask { info: PathBuf },
-    #[error("{info} has a play task wineo can't use: {detail}.")]
-    BadPlayTask { info: PathBuf, detail: String },
-    #[error("GOG game {gog_id} matches more than one environment: {}.", names.join(", "))]
-    Ambiguous { gog_id: String, names: Vec<String> },
-    #[error("{name} runs GOG game {other}, not {gog_id}.")]
+    NoPlayTask {
+        info: PathBuf,
+    },
+    BadPlayTask {
+        info: PathBuf,
+        detail: Text,
+    },
+    Ambiguous {
+        gog_id: String,
+        names: Vec<String>,
+    },
     OtherGame {
         name: String,
         gog_id: String,
         other: String,
     },
     /// A config recording the game that wineo can't load.
-    #[error("{name} records GOG game {gog_id}, but its config can't be read ({detail}).")]
     Unloadable {
         name: String,
         gog_id: String,
-        detail: String,
+        detail: Message,
     },
-    #[error("{folder} holds the state of GOG game {other}, not {gog_id}.")]
     StateOtherGame {
         folder: PathBuf,
         gog_id: String,
+        /// Empty when the state records no game.
         other: String,
     },
     /// A new Windows environment has no runner chosen yet.
-    #[error("A Windows game needs a runner.")]
     NeedsRunner,
     /// A new Windows environment's plan copies the prefix.
-    #[error("A migrated game keeps Heroic's prefix where it is.")]
     PrefixCopied,
-    #[error("{0} changed while migrating; run it again.")]
     Changed(Changed),
 }
+
+impl MigrateError {
+    pub(crate) fn text(&self) -> Text {
+        match self {
+            Self::Portable => text!("core-gog-host-only"),
+            Self::Running { name } => text!("core-gog-migrate-running", name),
+            Self::MissingFolder(folder) => text!("core-gog-migrate-no-folder", folder),
+            Self::MissingInfo { folder, file } => text!("core-gog-migrate-no-info", folder, file),
+            Self::IdMismatch { folder, found, .. } if found.is_empty() => {
+                text!("core-gog-migrate-id-none", folder)
+            }
+            Self::IdMismatch {
+                folder,
+                expected,
+                found,
+            } => text!("core-gog-migrate-id-mismatch", folder, found, expected),
+            Self::NoPlayTask { info } => text!("core-gog-migrate-no-task", info),
+            Self::BadPlayTask { info, detail } => text!("core-gog-migrate-bad-task", info, detail),
+            Self::Ambiguous { gog_id, names } => text!(
+                "core-gog-migrate-ambiguous",
+                gog_id,
+                names = list(names, text!("core-list-comma"))
+            ),
+            Self::OtherGame {
+                name,
+                gog_id,
+                other,
+            } => text!("core-gog-migrate-other-game", name, other, gog_id),
+            Self::Unloadable {
+                name,
+                gog_id,
+                detail,
+            } => text!("core-gog-migrate-unreadable", name, gog_id, error = detail),
+            Self::StateOtherGame { folder, other, .. } if other.is_empty() => {
+                text!("core-gog-migrate-state-none", folder)
+            }
+            Self::StateOtherGame {
+                folder,
+                gog_id,
+                other,
+            } => text!("core-gog-migrate-state-other", folder, other, gog_id),
+            Self::NeedsRunner => text!("core-gog-migrate-needs-runner"),
+            Self::PrefixCopied => text!("core-gog-migrate-prefix-copied"),
+            Self::Changed(Changed::Heroic) => text!("core-gog-migrate-changed", what = "heroic"),
+            Self::Changed(Changed::Folder) => text!("core-gog-migrate-changed", what = "folder"),
+            Self::Changed(Changed::Environment(None)) => {
+                text!("core-gog-migrate-changed", what = "environment")
+            }
+            Self::Changed(Changed::Environment(Some(name))) => {
+                text!("core-gog-migrate-changed-named", name)
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for MigrateError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for MigrateError {}
 
 /// What changed between planning a migration and applying it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,17 +162,6 @@ pub enum Changed {
     /// The environment the game attaches to or creates. None when the
     /// migration hadn't settled on one.
     Environment(Option<String>),
-}
-
-impl std::fmt::Display for Changed {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Heroic => formatter.write_str("Heroic's files"),
-            Self::Folder => formatter.write_str("The game folder"),
-            Self::Environment(Some(name)) => formatter.write_str(name),
-            Self::Environment(None) => formatter.write_str("The environment"),
-        }
-    }
 }
 
 fn changed(what: Changed) -> anyhow::Error {
@@ -234,7 +285,7 @@ impl Migration {
 
     /// The DLC the folder records, each as `NAME (ID)`, in the order
     /// they were added.
-    pub fn dlc_labels(&self) -> Vec<String> {
+    pub fn dlc_labels(&self) -> Vec<Text> {
         self.committed
             .products
             .iter()
@@ -291,7 +342,7 @@ impl Migration {
     ) -> Result<()> {
         let id = self.game.id.clone();
         let Target::Windows { imported, plan } = &mut self.target else {
-            anyhow::bail!("only a new Windows environment needs a runner");
+            fail!("core-gog-migrate-runner-new-only");
         };
         let mut planned = GamePlan::new(
             paths,
@@ -332,14 +383,14 @@ impl Migration {
     /// frontend writes paths.
     pub fn review_rows(
         &self,
-        heroic: Option<String>,
+        heroic: Option<Text>,
         show_path: impl Fn(&Path) -> String,
-    ) -> Vec<(ReviewLabel, String)> {
+    ) -> Vec<(ReviewLabel, Text)> {
         let committed = &self.committed;
         let kind = match &self.target {
             Target::Existing { .. } => "existing",
-            Target::Windows { .. } => "new Windows environment",
-            Target::Native(_) => "new native environment",
+            Target::Windows { .. } => "windows",
+            Target::Native(_) => "native",
         };
         let environment = self.environment().unwrap_or("?");
         let version = committed
@@ -347,21 +398,33 @@ impl Migration {
             .iter()
             .find(|product| product.id == committed.gog_id)
             .and_then(|product| match committed.track {
-                Track::Installer => product.version.clone(),
-                Track::Galaxy => product.build.clone().map(|build| format!("build {build}")),
+                Track::Installer => product.version.clone().map(Text::plain),
+                Track::Galaxy => product
+                    .build
+                    .clone()
+                    .map(|build| text!("core-gog-version-build", build)),
             })
-            .unwrap_or_else(|| "unknown".to_owned());
+            .unwrap_or_else(|| text!("core-gog-version-unknown"));
         let mut rows = vec![
-            (ReviewLabel::Environment, format!("{environment} ({kind})")),
-            (ReviewLabel::Folder, show_path(&self.folder)),
+            (
+                ReviewLabel::Environment,
+                text!("core-gog-review-environment", environment, kind),
+            ),
+            (ReviewLabel::Folder, Text::plain(show_path(&self.folder))),
         ];
         if let Some(heroic) = heroic {
             rows.push((ReviewLabel::Heroic, heroic));
         }
         rows.extend([
-            (ReviewLabel::Track, committed.track.as_str().to_owned()),
+            (
+                ReviewLabel::Track,
+                text!("core-gog-track", track = committed.track.as_str()),
+            ),
             (ReviewLabel::Version, version),
-            (ReviewLabel::Language, committed.language.clone()),
+            (
+                ReviewLabel::Language,
+                Text::plain(committed.language.clone()),
+            ),
         ]);
         let mut dlc = self.dlc_labels().into_iter();
         if let Some(first) = dlc.next() {
@@ -372,12 +435,12 @@ impl Migration {
             plan: Some(plan), ..
         } = &self.target
         {
-            rows.push((ReviewLabel::Runner, plan.runner().name().to_owned()));
+            rows.push((ReviewLabel::Runner, Text::plain(plan.runner().name())));
             rows.push((
                 ReviewLabel::Prefix,
-                format!(
-                    "{} (Heroic's, kept where it is)",
-                    show_path(plan.destination())
+                text!(
+                    "core-gog-review-prefix",
+                    path = show_path(plan.destination())
                 ),
             ));
         }
@@ -385,11 +448,10 @@ impl Migration {
             rows.push((
                 ReviewLabel::FolderState,
                 if journal {
-                    "kept from before, with an interrupted update"
+                    text!("core-gog-review-state-interrupted")
                 } else {
-                    "kept from before"
-                }
-                .to_owned(),
+                    text!("core-gog-review-state")
+                },
             ));
         }
         rows
@@ -419,36 +481,33 @@ pub enum ReviewLabel {
 
 /// Which Heroic a migration reads from, when another config lists the same
 /// game and was set aside. None when only one does.
-pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<String> {
+pub fn heroic_note(entry: &HeroicGogEntry, show_path: impl Fn(&Path) -> String) -> Option<Text> {
     if entry.also_listed_by.is_empty() {
         return None;
     }
     let used = entry.source.origin();
-    let others: Vec<String> = entry
+    let others: Vec<Text> = entry
         .also_listed_by
         .iter()
         .map(|other| {
+            let origin = other.origin();
             // Two configs of one kind need the folder to tell them apart.
-            if other.origin() == used {
-                format!(
-                    "{} ({})",
-                    other.origin().label(),
-                    show_path(other.config_dir())
+            if origin == used {
+                text!(
+                    "core-gog-heroic-other-at",
+                    origin = origin.key(),
+                    folder = show_path(other.config_dir())
                 )
             } else {
-                other.origin().label().to_owned()
+                text!("core-gog-heroic-other", origin = origin.key())
             }
         })
         .collect();
-    let name = match used {
-        HeroicOrigin::Native => "native",
-        HeroicOrigin::Flatpak => "Flatpak",
-        HeroicOrigin::Explicit => "Heroic",
-    };
-    Some(format!(
-        "{name} ({}), also listed by {}",
-        show_path(entry.source.config_dir()),
-        others.join(" and ")
+    Some(text!(
+        "core-gog-heroic-note",
+        origin = used.key(),
+        folder = show_path(entry.source.config_dir()),
+        others = list(&others, text!("core-list-and"))
     ))
 }
 
@@ -472,7 +531,7 @@ pub fn plan(paths: &Paths, source: &HeroicSource, gog_id: &str) -> Result<Plan> 
     let id: u64 = game
         .id
         .parse()
-        .with_context(|| format!("{} isn't a GOG game id", game.id))?;
+        .say(|| text!("core-gog-migrate-id-invalid", id = game.id))?;
     let launch = read_launch(&folder, &game)?;
     let committed = committed(&game, id);
 
@@ -616,7 +675,7 @@ impl Migration {
         let mut state = FolderState::new(self.folder.clone(), Some(owner.to_owned()));
         state
             .stamp_filesystem(&self.folder)
-            .with_context(|| format!("failed to inspect {}", self.folder.display()))?;
+            .say(|| text!("core-files-inspect", path = self.folder))?;
         state.committed = Some(self.committed.clone());
         Ok(state)
     }
@@ -837,9 +896,7 @@ fn decide(
         return Err(MigrateError::StateOtherGame {
             folder: folder.to_owned(),
             gog_id: gog_id.to_string(),
-            other: state
-                .gog_id()
-                .map_or_else(|| "none".to_owned(), |id| id.to_string()),
+            other: state.gog_id().map(|id| id.to_string()).unwrap_or_default(),
         }
         .into());
     }
@@ -870,9 +927,7 @@ fn game_folder(game: &HeroicGogGame) -> Result<PathBuf> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             Err(MigrateError::MissingFolder(game.folder.clone()).into())
         }
-        Err(error) => {
-            Err(error).with_context(|| format!("failed to inspect {}", game.folder.display()))
-        }
+        Err(error) => Err(error).say(|| text!("core-files-inspect", path = game.folder)),
     }
 }
 
@@ -930,7 +985,7 @@ fn read_launch(folder: &Path, game: &HeroicGogGame) -> Result<Launch> {
         Platform::Linux => {
             let info = info_path(folder, game);
             let Some(text) = files::read_to_string_optional(&info)
-                .with_context(|| format!("failed to read {}", info.display()))?
+                .say(|| text!("core-files-read", path = info))?
             else {
                 return Err(MigrateError::MissingInfo {
                     folder: folder.to_owned(),
@@ -954,7 +1009,7 @@ fn read_launch(folder: &Path, game: &HeroicGogGame) -> Result<Launch> {
             let info = info_path(folder, game);
             let file = format!("goggame-{}.info", game.id);
             let Some(text) = files::read_to_string_optional(&info)
-                .with_context(|| format!("failed to read {}", info.display()))?
+                .say(|| text!("core-files-read", path = info))?
             else {
                 return Err(match other_info(folder) {
                     Some(found) => mismatch(folder, game, &found),
@@ -965,8 +1020,8 @@ fn read_launch(folder: &Path, game: &HeroicGogGame) -> Result<Launch> {
                     .into(),
                 });
             };
-            let root: Value = serde_json::from_str(&text)
-                .with_context(|| format!("{} isn't valid JSON", info.display()))?;
+            let root: Value =
+                serde_json::from_str(&text).say(|| text!("core-gog-migrate-json", path = info))?;
             let found = root.get("gameId").map(id_text).unwrap_or_default();
             if found != game.id {
                 return Err(mismatch(folder, game, &found));
@@ -980,11 +1035,7 @@ fn mismatch(folder: &Path, game: &HeroicGogGame, found: &str) -> anyhow::Error {
     MigrateError::IdMismatch {
         folder: folder.to_owned(),
         expected: game.id.clone(),
-        found: if found.is_empty() {
-            "none".to_owned()
-        } else {
-            found.to_owned()
-        },
+        found: found.to_owned(),
     }
     .into()
 }
@@ -1030,7 +1081,7 @@ pub(super) fn windows_launch(folder: &Path, info: PathBuf, root: &Value) -> Resu
         .find(|task| task.get("isPrimary").and_then(Value::as_bool) == Some(true))
         .or_else(|| tasks.first())
         .ok_or_else(|| MigrateError::NoPlayTask { info: info.clone() })?;
-    let bad = |detail: String| MigrateError::BadPlayTask {
+    let bad = |detail: Text| MigrateError::BadPlayTask {
         info: info.clone(),
         detail,
     };
@@ -1038,21 +1089,22 @@ pub(super) fn windows_launch(folder: &Path, info: PathBuf, root: &Value) -> Resu
         .get("path")
         .and_then(Value::as_str)
         .filter(|path| !path.is_empty())
-        .ok_or_else(|| bad("it has no path".to_owned()))?;
+        .ok_or_else(|| bad(text!("core-gog-migrate-task-no-path")))?;
     // The folder itself is a working directory, but not a program.
     // A missing exe is left for the launch to report, as before, but one
     // that leads to a folder, like a link to the game folder, isn't one.
     let exe = inside(folder, path)
         .filter(|exe| exe != folder && !fs::metadata(exe).is_ok_and(|meta| meta.is_dir()))
-        .ok_or_else(|| bad(format!("{path} isn't a program in the game")))?;
+        .ok_or_else(|| bad(text!("core-gog-migrate-task-program", path)))?;
     let cwd = match task
         .get("workingDir")
         .and_then(Value::as_str)
         .filter(|dir| !dir.is_empty())
     {
-        Some(dir) => {
-            Some(inside(folder, dir).ok_or_else(|| bad(format!("{dir} is outside the game")))?)
-        }
+        Some(dir) => Some(
+            inside(folder, dir)
+                .ok_or_else(|| bad(text!("core-gog-migrate-task-outside", folder = dir)))?,
+        ),
         None => None,
     };
     let args = match task
@@ -1061,7 +1113,7 @@ pub(super) fn windows_launch(folder: &Path, info: PathBuf, root: &Value) -> Resu
         .filter(|args| !args.trim().is_empty())
     {
         Some(args) => crate::heroic_args::parse(args)
-            .map_err(|error| bad(format!("its arguments can't be read ({error})")))?,
+            .map_err(|error| bad(text!("core-gog-migrate-task-arguments", error)))?,
         None => Vec::new(),
     };
     Ok(Launch {
@@ -1144,7 +1196,7 @@ fn match_environment(
                     == Some(game.id.as_str())
                 {
                     by_id.push(name.clone());
-                    unloadable.push((name, error.to_string()));
+                    unloadable.push((name, Message::top_error(&error)));
                 }
                 continue;
             }

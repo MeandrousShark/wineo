@@ -4,6 +4,7 @@
 //! so a library of hundreds never opens more than one connection, and a
 //! failure only leaves that game's text tile.
 
+use crate::language::Saying;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -104,8 +105,8 @@ impl PosterLoad {
         grid: &mut ImportGrid<Event>,
         paths: &Paths,
         jobs: Vec<Job<C>>,
-        network: fn() -> Result<C::Network, String>,
-        poster: fn(u64, String, Result<Handle, String>) -> Event,
+        network: fn() -> Result<C::Network, Saying>,
+        poster: fn(u64, String, Result<Handle, Saying>) -> Event,
         ended: fn(u64) -> Event,
     ) -> Task<Event> {
         self.stop(grid);
@@ -146,8 +147,8 @@ pub(super) fn run<C: Cover>(
     paths: &Paths,
     jobs: Vec<Job<C>>,
     token: &Token,
-    network: impl FnOnce() -> Result<C::Network, String>,
-    mut emit: impl FnMut(String, Result<Handle, String>),
+    network: impl FnOnce() -> Result<C::Network, Saying>,
+    mut emit: impl FnMut(String, Result<Handle, Saying>),
 ) {
     let mut missing = Vec::new();
     for job in jobs {
@@ -203,7 +204,7 @@ pub(super) fn run<C: Cover>(
                 } else {
                     outages = 0;
                 }
-                Err(error.to_string())
+                Err(Saying::top(&error))
             }
         };
         emit(id, poster);
@@ -212,16 +213,16 @@ pub(super) fn run<C: Cover>(
 
 /// The Grid art an environment resolves to: art.toml's record, then the
 /// store's format order, like everywhere else art is shown.
-fn stored_grid(paths: &Paths, environment: &str) -> Result<Option<PathBuf>, String> {
+fn stored_grid(paths: &Paths, environment: &str) -> Result<Option<PathBuf>, Saying> {
     let dir = paths.art_dir(environment);
-    let config = ArtConfig::load(&dir).map_err(|error| error.to_string())?;
+    let config = ArtConfig::load(&dir).map_err(|error| Saying::top(&error))?;
     let resolved =
-        art::resolve(&dir, &config, None, Kind::Grid).map_err(|error| error.to_string())?;
+        art::resolve(&dir, &config, None, Kind::Grid).map_err(|error| Saying::top(&error))?;
     Ok(resolved.map(|resolved| resolved.found.path))
 }
 
 /// `None` when `token` is canceled before a decode permit frees up.
-fn decode(paths: &Paths, token: &Token, path: &Path) -> Option<Result<Handle, String>> {
+fn decode(paths: &Paths, token: &Token, path: &Path) -> Option<Result<Handle, Saying>> {
     posters::decode_waiting(path, &paths.art_cache_dir(), Some(token))
         .map(|poster| poster.map(|(handle, _)| handle))
 }
@@ -235,7 +236,7 @@ fn decode_cover(
     id: &str,
     cover: &impl Cover,
     path: &Path,
-) -> Option<Result<Handle, String>> {
+) -> Option<Result<Handle, Saying>> {
     let poster = decode(paths, token, path)?;
     if poster.is_err() {
         cover.discard(paths, id);

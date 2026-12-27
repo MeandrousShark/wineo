@@ -260,10 +260,10 @@ fn crossover_exec_subprocess() {
                     &[],
                     &BTreeMap::new(),
                     &token,
-                    |event| {
-                        if let ExecEvent::OutputLine(line) = event {
-                            lines.push(line);
-                        }
+                    |event| match event {
+                        ExecEvent::OutputLine(line) => lines.push(line),
+                        ExecEvent::Notice(notice) => lines.push(notice.to_string()),
+                        _ => {}
                     },
                 );
                 (result.map_err(|err| format!("{err:#}")), lines)
@@ -374,10 +374,10 @@ fn crossover_execs_subprocess() {
                     &[],
                     &BTreeMap::new(),
                     &token,
-                    |event| {
-                        if let ExecEvent::OutputLine(line) = event {
-                            lines.push(line);
-                        }
+                    |event| match event {
+                        ExecEvent::OutputLine(line) => lines.push(line),
+                        ExecEvent::Notice(notice) => lines.push(notice.to_string()),
+                        _ => {}
                     },
                 );
                 (result.map_err(|err| format!("{err:#}")), lines)

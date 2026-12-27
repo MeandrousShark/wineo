@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::process::ExitCode;
 use std::time::Duration;
+use wineo_core::text::Worded;
+use wineo_core::text::{Message, Text};
 
 use serde_json::{Value, json};
 use wineo_core::gog;
@@ -12,6 +14,7 @@ use wineo_core::gog::account::Session;
 use wineo_core::gog::api::Secret;
 use wineo_core::gog::folder::{FolderError, Journal};
 use wineo_core::gog::update::galaxy::GalaxyError;
+use wineo_core::gog::update::install::InstallError;
 use wineo_core::gog::update::windows::SetupError;
 use wineo_core::gog::update::{
     self, DlcState, DlcStatus, GameError, Progress, Reason, Status, UpdateState,
@@ -19,7 +22,7 @@ use wineo_core::gog::update::{
 use wineo_core::key_store::SystemKeyring;
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::prompt::{self, Canceled, Prompt, Reply};
 use crate::style;
 
@@ -60,22 +63,79 @@ pub fn with_finish_hint(
     let Some(journal) = update::journal_for(paths, name, gog_id) else {
         return error;
     };
-    let command = finish_command(&journal, name);
-    let message = if let Some(FolderError::UnfinishedInstall { name, .. }) = error.downcast_ref() {
-        tr!("gog-install-unfinished", name = name.as_str())
-    } else {
-        format!("{error:#}")
-    };
-    if message.contains(&command) {
+    hinted(error, finish_command(&journal, name))
+}
+
+/// `error` with the command that finishes what it left, unless it names the
+/// command already.
+pub(crate) fn hinted(error: anyhow::Error, command: String) -> anyhow::Error {
+    if let Some(FolderError::UnfinishedInstall { name, .. }) = error.downcast_ref() {
+        return FinishHint {
+            failure: Failure::UnfinishedInstall(name.clone()),
+            command,
+        }
+        .into();
+    }
+    // It says where to finish the install, which is the folder to give.
+    if let Some(InstallError::PendingElsewhere { .. }) = error.downcast_ref() {
         return error;
     }
-    let sep = if message.ends_with('.') { "" } else { "." };
-    anyhow::anyhow!(tr!(
-        "gog-finish-hint",
-        message = format!("{message}{sep}"),
-        command = command
-    ))
+    let message = Message::of(&error);
+    // By the English, which holds the command in every language.
+    if message.to_string().contains(&command) {
+        return error;
+    }
+    FinishHint {
+        failure: Failure::Message(message),
+        command,
+    }
+    .into()
 }
+
+/// A failure and the command that finishes what it left. The hint is the
+/// terminal's own sentence, so it stays beside core's words, and
+/// `language::error` puts them together when they're shown.
+#[derive(Debug, Clone)]
+pub(crate) struct FinishHint {
+    failure: Failure,
+    command: String,
+}
+
+#[derive(Debug, Clone)]
+enum Failure {
+    Message(Message),
+    /// Of this environment.
+    UnfinishedInstall(String),
+}
+
+impl FinishHint {
+    pub(crate) fn worded(&self) -> Worded {
+        let hint = |message: String| {
+            tr!(
+                "gog-finish-hint",
+                message = wineo_l10n::stopped(&message),
+                command = self.command.as_str()
+            )
+        };
+        match &self.failure {
+            Failure::Message(message) => language::message(message).inside(hint),
+            Failure::UnfinishedInstall(name) => {
+                hint(tr!("gog-install-unfinished", name = name.as_str())).into()
+            }
+        }
+    }
+}
+
+/// In English, like core's errors, for `--json` and the logs.
+impl std::fmt::Display for FinishHint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&wineo_l10n::with_language("en-US", || {
+            self.worded().whole()
+        }))
+    }
+}
+
+impl std::error::Error for FinishHint {}
 
 /// The keyring item that holds the GOG login. Sessions borrow it, so it has
 /// to outlive them.
@@ -112,7 +172,7 @@ impl Account {
 
 /// Prints `error: MESSAGE` and gives the exit code for a command line that
 /// can't do what it was asked, without having changed anything.
-pub fn usage_error(message: impl std::fmt::Display) -> ExitCode {
+pub fn usage_error(message: impl std::fmt::Display + AsRef<str>) -> ExitCode {
     eprintln!(
         "{}",
         style::error_stderr(tr!("error-line", message = message.to_string()))
@@ -120,11 +180,17 @@ pub fn usage_error(message: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(2)
 }
 
-pub fn warn(message: impl std::fmt::Display) {
+/// Takes text and not anything that prints, since core's messages print as
+/// English. Those go through `warn_core`.
+pub fn warn(message: impl AsRef<str>) {
     eprintln!(
         "{}",
-        style::warning_stderr(tr!("warning-line", message = message.to_string()))
+        style::warning_stderr(tr!("warning-line", message = message.as_ref()))
     );
+}
+
+pub fn warn_core(message: &Message) {
+    eprintln!("{}", style::warning_stderr(language::warning_line(message)));
 }
 
 /// How a game's update state reads in a table: a pinned game with a newer
@@ -153,12 +219,12 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
         .iter()
         .filter(|dlc| dlc.state != DlcState::UpToDate)
         .map(|dlc| {
-            let label = dlc.label(&status.title);
+            let label = language::text(&dlc.label(&status.title));
             let what = match dlc.state {
-                DlcState::Available => format!(
-                    "{} -> {}",
-                    dlc.installed.as_deref().unwrap_or("?"),
-                    dlc.available.as_deref().unwrap_or("?")
+                DlcState::Available => tr!(
+                    "dlc-version-change",
+                    installed = dlc.installed.as_deref().unwrap_or("?"),
+                    available = dlc.available.as_deref().unwrap_or("?")
                 ),
                 DlcState::Unknown => tr!("dlc-version-unknown"),
                 DlcState::CantCompare => tr!("update-state-cant-compare"),
@@ -168,12 +234,12 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
                 DlcState::UpToDate => unreachable!("filtered out"),
             };
             // An unnamed DLC's label already starts with "DLC".
-            let prefix = if label.starts_with("DLC (") {
-                ""
+            let line = if dlc.label_says_dlc(&status.title) {
+                tr!("dlc-note-unnamed", label = label, state = what)
             } else {
-                "DLC "
+                tr!("dlc-note", label = label, state = what)
             };
-            format!("  {prefix}{label}: {what}")
+            format!("  {line}")
         })
         .collect()
 }
@@ -212,13 +278,13 @@ pub struct Reporter(update::Reporter);
 
 impl Reporter {
     /// `labels` names each product, by id, the way the review does.
-    pub fn new(labels: HashMap<u64, String>) -> Self {
+    pub fn new(labels: HashMap<u64, Text>) -> Self {
         Self(update::Reporter::new(labels, Duration::from_secs(1)))
     }
 
     pub fn show(&mut self, step: &Progress) {
         if let Some(line) = self.0.line(step) {
-            eprintln!("{line}");
+            eprintln!("{}", language::text(&line));
         }
     }
 }
@@ -231,7 +297,7 @@ pub fn offers_wizard(error: &anyhow::Error) -> Option<String> {
             label,
             wizard: true,
             ..
-        }) => Some(label.clone()),
+        }) => Some(language::text(label)),
         _ => None,
     }
 }
@@ -378,6 +444,42 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_command_is_added_to_a_failure_once_in_any_language() {
+        let command = "wineo update rimworld";
+        let told = |error: anyhow::Error| {
+            let error = hinted(error, command.to_owned());
+            language::error(&error).whole()
+        };
+        // One of core's sentences that another language words its own way.
+        let missing = || wineo_core::Error::ExeNotFound("game.exe".to_owned());
+        let plain = missing().to_string();
+        for tag in ["en-US", "en-x-pseudo"] {
+            wineo_l10n::with_language(tag, || {
+                let shown = told(missing().into());
+                assert_eq!(shown.matches(command).count(), 1, "{tag}: {shown}");
+                assert_eq!(shown.contains(&plain), tag == "en-US", "{tag}: {shown}");
+                // The command is inside a message of core's own here.
+                let already = anyhow::anyhow!("It stopped. Run: {command}");
+                assert_eq!(told(already), format!("It stopped. Run: {command}"));
+                // Known by its type, since the hint takes the place of its
+                // own advice.
+                let unfinished = FolderError::UnfinishedInstall {
+                    name: "rimworld".to_owned(),
+                    gog_id: 7,
+                };
+                let advice = unfinished.to_string();
+                let shown = told(anyhow::Error::from(unfinished).context("updating"));
+                assert_eq!(shown.matches(command).count(), 1, "{tag}: {shown}");
+                assert!(!shown.contains(&advice), "{tag}: {shown}");
+            });
+        }
+        assert_eq!(
+            told(missing().into()),
+            format!("{plain}. Finish it with: {command}")
+        );
+    }
+
     fn dlc(id: u64, title: Option<&str>, name: Option<&str>) -> DlcStatus {
         DlcStatus {
             id,
@@ -430,5 +532,26 @@ mod tests {
                 "  DLC (1865538500): version unknown",
             ]
         );
+    }
+
+    #[test]
+    fn a_dlc_update_is_laid_out_by_the_language() {
+        let mut royalty = dlc(1, Some("Royalty"), None);
+        royalty.state = DlcState::Available;
+        royalty.installed = Some("1.0".to_owned());
+        royalty.available = Some("1.1".to_owned());
+        let mut unknown = royalty.clone();
+        unknown.installed = None;
+        let status = status(vec![royalty, unknown]);
+        assert_eq!(
+            dlc_notes(&status),
+            [
+                "  DLC Royalty (1): 1.0 -> 1.1",
+                "  DLC Royalty (1): ? -> 1.1",
+            ]
+        );
+        // Brackets of its own, so the arrow is a message's too.
+        let own = wineo_l10n::with_language("en-x-pseudo", || dlc_notes(&status));
+        assert!(own[0].contains("[1.0 -> 1.1"), "{own:?}");
     }
 }

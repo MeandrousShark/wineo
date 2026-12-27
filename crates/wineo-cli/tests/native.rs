@@ -425,11 +425,21 @@ fn status_and_list_json_carry_emulation_as_the_config_holds_it() {
         "emulator": "dolphin",
         "system": null,
         "rom": "~/roms/Metroid Prime.rvz",
+        "resolution": null,
+        "renderer": null,
+        "aspect_ratio": null,
+        "vsync": null,
+        "options": {},
     });
     let sunshine = serde_json::json!({
         "emulator": "eden",
         "system": "switch",
         "rom": "/mnt/roms/a.nsp",
+        "resolution": null,
+        "renderer": null,
+        "aspect_ratio": null,
+        "vsync": null,
+        "options": {},
     });
     let status = |name: &str| -> serde_json::Value {
         let output = f.run(&["status", name, "--json"]);
@@ -923,6 +933,24 @@ fn clone_copies_a_native_config_and_art_with_desktop_entries_off() {
     );
     let taken = f.run(&["clone", "dusk", "copy"]);
     assert!(!taken.status.success());
+}
+
+#[test]
+fn a_copys_review_words_what_changes() {
+    let f = Fixture::new();
+    let game = f.script("game.sh", GAME);
+    f.native("dusk", &format!("{}desktop = true\n", target(&game)));
+    let dir = f.root.path().join("usb");
+    for args in [
+        &["clone", "dusk", "copy"][..],
+        &["portable", "copy", "dusk", "--to", dir.to_str().unwrap()][..],
+    ] {
+        let output = common::pseudo::pseudo(&f).args(args).output().unwrap();
+        assert_success(&output);
+        let out = stdout(&output);
+        assert!(out.contains("targets.game.desktop"), "{out}");
+        assert!(!out.contains("disabled"), "{out}");
+    }
 }
 
 #[test]

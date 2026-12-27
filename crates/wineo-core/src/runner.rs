@@ -11,9 +11,10 @@ use rustix::io::Errno;
 use rustix::process::{Pid, Signal, kill_process_group};
 use serde::{Deserialize, Serialize};
 
-use crate::error::{Error, IoContext, Result};
+use crate::error::{Error, IoContext, Result, Work};
 use crate::external_runners::Source;
 use crate::process::{GroupOwnership, Identity, TrackedChild};
+use crate::text::{Text, text};
 
 /// umu-launcher, which runs Proton the way Steam does.
 const UMU: &str = "umu-run";
@@ -472,11 +473,11 @@ impl Runner {
         };
         let status = on_its_own(command.arg("-w"))
             .status()
-            .context(|| "failed to run wineserver -w".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -w"))?;
         if let Some(signal) = std::os::unix::process::ExitStatusExt::signal(&status) {
-            return Err(Error::Unsettled(format!(
-                "wineserver -w was ended by signal {signal}"
-            )));
+            return Err(Error::Unsettled(
+                text!("core-runners-wineserver-signal", signal).into(),
+            ));
         }
         Ok(())
     }
@@ -489,12 +490,12 @@ impl Runner {
         };
         let mut child = quietly(command.arg("-w"))
             .spawn()
-            .context(|| "failed to run wineserver -w".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -w"))?;
         let deadline = Instant::now() + IDLE_NOTE_AFTER;
         while Instant::now() < deadline {
             if child
                 .try_wait()
-                .context(|| "failed to wait for wineserver -w".to_owned())?
+                .context(|| text!("core-process-wait", program = "wineserver -w"))?
                 .is_some()
             {
                 return Ok(());
@@ -504,7 +505,7 @@ impl Runner {
         on_wait();
         child
             .wait()
-            .context(|| "failed to wait for wineserver -w".to_owned())?;
+            .context(|| text!("core-process-wait", program = "wineserver -w"))?;
         Ok(())
     }
 
@@ -521,7 +522,7 @@ impl Runner {
         on_wait: impl FnOnce(),
     ) -> Result<()> {
         if token.is_canceled() {
-            return Err(Error::Canceled("waiting for source prefix"));
+            return Err(Error::Canceled(Work::SourcePrefix));
         }
         let Some(mut command) = self.wineserver(prefix) else {
             return Ok(());
@@ -530,13 +531,13 @@ impl Runner {
         command.stdin(Stdio::null()).process_group(0);
         let child = command
             .spawn()
-            .context(|| "failed to run wineserver -w".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -w"))?;
         crate::process::quiet_core_dumps(&child);
         let deadline = Instant::now() + IDLE_NOTE_AFTER;
         // Left unreaped, so a cancel can still signal its group safely.
         while !token.is_canceled()
             && !crate::process::leader_exited(&child)
-                .context(|| "failed to wait for wineserver -w".to_owned())?
+                .context(|| text!("core-process-wait", program = "wineserver -w"))?
         {
             if Instant::now() >= deadline {
                 on_wait();
@@ -547,12 +548,18 @@ impl Runner {
         let status =
             crate::prefix::wait_for_child(child, token, || Ok(())).map_err(
                 |error| match error {
-                    Error::Canceled(_) => Error::Canceled("waiting for source prefix"),
+                    Error::Canceled(_) => Error::Canceled(Work::SourcePrefix),
                     other => other,
                 },
             )?;
         if !status.success() {
-            return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
+            return Err(Error::Unsettled(
+                text!(
+                    "core-runners-wineserver-failed",
+                    status = status.to_string()
+                )
+                .into(),
+            ));
         }
         Ok(())
     }
@@ -569,12 +576,18 @@ impl Runner {
         command.stdin(Stdio::null()).process_group(0);
         let child = command
             .spawn()
-            .context(|| "failed to run wineserver -w".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -w"))?;
         crate::process::quiet_core_dumps(&child);
         let status =
             crate::prefix::wait_for_child(child, token, || self.kill(prefix, None).map(|_| ()))?;
         if !status.success() {
-            return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
+            return Err(Error::Unsettled(
+                text!(
+                    "core-runners-wineserver-failed",
+                    status = status.to_string()
+                )
+                .into(),
+            ));
         }
         Ok(())
     }
@@ -597,9 +610,15 @@ impl Runner {
         if let Some(mut command) = self.wineserver(prefix) {
             let status = on_its_own(command.arg("-w"))
                 .status()
-                .context(|| "failed to run wineserver -w".to_owned())?;
+                .context(|| text!("core-process-run", program = "wineserver -w"))?;
             if !status.success() {
-                return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
+                return Err(Error::Unsettled(
+                    text!(
+                        "core-runners-wineserver-failed",
+                        status = status.to_string()
+                    )
+                    .into(),
+                ));
             }
         }
         Ok(())
@@ -615,9 +634,15 @@ impl Runner {
         if let Some(mut command) = self.wineserver(prefix) {
             let status = on_its_own(command.arg("-w"))
                 .status()
-                .context(|| "failed to run wineserver -w".to_owned())?;
+                .context(|| text!("core-process-run", program = "wineserver -w"))?;
             if !status.success() {
-                return Err(Error::Unsettled(format!("wineserver -w failed ({status})")));
+                return Err(Error::Unsettled(
+                    text!(
+                        "core-runners-wineserver-failed",
+                        status = status.to_string()
+                    )
+                    .into(),
+                ));
             }
         }
         wait_for_live_group(identity, unbounded)
@@ -639,7 +664,7 @@ impl Runner {
                 .args(["wineboot", "--end-session"]),
         )
         .status()
-        .context(|| "failed to run wineboot --end-session".to_owned())?;
+        .context(|| text!("core-process-run", program = "wineboot --end-session"))?;
         Ok(())
     }
 
@@ -665,7 +690,7 @@ impl Runner {
                 self.command(prefix, &[])?
                     .args(["wineboot", "--end-session"]),
             ))
-            .context(|| "failed to run wineboot --end-session".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineboot --end-session"))?;
         Ok(GroupOwnership::Owned)
     }
 
@@ -680,7 +705,7 @@ impl Runner {
         };
         on_its_own(command.arg("-k"))
             .status()
-            .context(|| "failed to run wineserver -k".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -k"))?;
         Ok(Killed::Done)
     }
 
@@ -695,20 +720,20 @@ impl Runner {
         };
         quietly(command.arg("-k"))
             .status()
-            .context(|| "failed to run wineserver -k".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -k"))?;
         let Some(mut command) = self.wineserver(prefix) else {
             return Ok(());
         };
         let mut child = quietly(command.arg("-w"))
             .spawn()
-            .context(|| "failed to run wineserver -w".to_owned())?;
+            .context(|| text!("core-process-run", program = "wineserver -w"))?;
         crate::process::quiet_core_dumps(&child);
         let deadline = Instant::now() + SERVER_STOP_WAIT;
         // A second Ctrl+C gives up waiting rather than holding the exit.
         while !token.is_forced() && Instant::now() < deadline {
             if child
                 .try_wait()
-                .context(|| "failed to wait for wineserver -w".to_owned())?
+                .context(|| text!("core-process-wait", program = "wineserver -w"))?
                 .is_some()
             {
                 return Ok(());
@@ -733,7 +758,7 @@ impl Runner {
             Family::Proton => {
                 return identity
                     .signal_if_owned(Signal::KILL)
-                    .context(|| "failed to signal tracked process group".to_owned());
+                    .context(|| text!("core-runners-signal-tracked"));
             }
             Family::Wine | Family::CrossOver => {}
         }
@@ -764,7 +789,7 @@ impl Runner {
         if let Some(mut command) = self.wineserver(prefix) {
             tracked
                 .run(on_its_own(command.arg("-k")))
-                .context(|| "failed to run wineserver -k".to_owned())?;
+                .context(|| text!("core-process-run", program = "wineserver -k"))?;
         }
         Ok(GroupOwnership::Owned)
     }
@@ -811,9 +836,8 @@ fn signal_group(group: Option<u32>, signal: Signal) -> Result<Killed> {
         Err(Errno::PERM) if crate::os::refused_for_zombies(pid.as_raw_nonzero().get() as u32) => {
             Ok(Killed::Gone)
         }
-        Err(err) => {
-            Err(io::Error::from(err)).context(|| format!("failed to signal process group {pid:?}"))
-        }
+        Err(err) => Err(io::Error::from(err))
+            .context(|| text!("core-runners-signal-group", group = format!("{pid:?}"))),
     }
 }
 
@@ -828,7 +852,7 @@ pub(crate) fn signal_live_group(
     };
     identity
         .signal_if_live(signal)
-        .context(|| "failed to signal tracked process group".to_owned())
+        .context(|| text!("core-runners-signal-tracked"))
 }
 
 /// Signals a group a live owner established, unless `tracked` has closed.
@@ -851,9 +875,7 @@ pub fn wait_for_recorded_group(identity: Option<&Identity>) -> Result<()> {
 /// [`wait_for_recorded_group`], giving up on the group after `graces`.
 pub fn wait_for_recorded_group_within(identity: Option<&Identity>, graces: Graces) -> Result<()> {
     let Some(identity) = identity else {
-        return Err(Error::Unsettled(
-            "no complete process identity was recorded".to_owned(),
-        ));
+        return Err(Error::Unsettled(text!("core-process-no-identity").into()));
     };
     // Callers bound this with a timeout, so it keeps a steady cadence.
     wait_for_owned_group(identity, GROUP_POLL, graces)
@@ -861,9 +883,7 @@ pub fn wait_for_recorded_group_within(identity: Option<&Identity>, graces: Grace
 
 pub(crate) fn wait_for_live_group(identity: Option<&Identity>, unbounded: bool) -> Result<()> {
     let Some(identity) = identity else {
-        return Err(Error::Unsettled(
-            "no complete process identity was recorded".to_owned(),
-        ));
+        return Err(Error::Unsettled(text!("core-process-no-identity").into()));
     };
     wait_for_owned_group(identity, live_poll_cap(unbounded), Graces::LIVE)
 }
@@ -943,7 +963,7 @@ fn wait_for_owned_group_graced(
     loop {
         if graces.until.is_some_and(|until| Instant::now() >= until) {
             return Err(Error::Unsettled(
-                "process-group ownership could not be confirmed in time".to_owned(),
+                text!("core-runners-group-unconfirmed-late").into(),
             ));
         }
         let ownership = ownership();
@@ -965,12 +985,9 @@ fn wait_for_owned_group_graced(
                         pause(poll, graces.until);
                         poll = backed_off(poll, max_poll);
                     }
-                    None => unreadable(
-                        &mut unreadable_since,
-                        read_at,
-                        graces,
-                        "process-group members could not be inspected",
-                    )?,
+                    None => unreadable(&mut unreadable_since, read_at, graces, || {
+                        text!("core-runners-group-uninspected")
+                    })?,
                 }
             }
             GroupOwnership::Unknown => {
@@ -986,16 +1003,11 @@ fn wait_for_owned_group_graced(
                         pause(GROUP_POLL, graces.until);
                     }
                     Some(false) => {
-                        return Err(Error::Unsettled(
-                            "process-group ownership could not be confirmed".to_owned(),
-                        ));
+                        return Err(Error::Unsettled(text!("core-process-unconfirmed").into()));
                     }
-                    None => unreadable(
-                        &mut unreadable_since,
-                        read_at,
-                        graces,
-                        "process-group ownership could not be confirmed",
-                    )?,
+                    None => unreadable(&mut unreadable_since, read_at, graces, || {
+                        text!("core-process-unconfirmed")
+                    })?,
                 }
             }
         }
@@ -1009,10 +1021,10 @@ fn unreadable(
     since: &mut Option<Instant>,
     read_at: Instant,
     graces: Graces,
-    message: &str,
+    message: impl FnOnce() -> Text,
 ) -> Result<()> {
     if read_at.saturating_duration_since(*since.get_or_insert(read_at)) >= graces.unreadable {
-        return Err(Error::Unsettled(message.to_owned()));
+        return Err(Error::Unsettled(message().into()));
     }
     pause(GROUP_POLL, graces.until);
     Ok(())
@@ -1524,10 +1536,7 @@ mod tests {
         });
         let result = runner.wait_idle_for_copy(root.path(), &token);
         thread.join().unwrap();
-        assert!(matches!(
-            result,
-            Err(Error::Canceled("waiting for source prefix"))
-        ));
+        assert!(matches!(result, Err(Error::Canceled(Work::SourcePrefix))));
         assert!(
             !killed.exists(),
             "copy cancellation must not run wineserver -k"

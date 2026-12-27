@@ -1,7 +1,7 @@
 //! The builds GOG offers for a Galaxy game, read only: what `--builds`
 //! lists, and what a version picker offers.
 
-use anyhow::{Result, anyhow};
+use anyhow::Result;
 use wineo_gog::{Builds, Secret};
 
 use super::install::{self, GalaxyError};
@@ -14,6 +14,7 @@ use crate::gog::migrate::host_only;
 use crate::gog::update::UpdateError;
 use crate::gog::{names, product};
 use crate::paths::Paths;
+use crate::text::{Message, Say, text};
 
 /// One generation 2 build GOG lists, and how it stands against the game.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,7 +53,8 @@ impl Listed {
         .then_some(date)
     }
 
-    /// The marks that apply, in the order a listing shows them.
+    /// The marks that apply. The front ends word their own.
+    #[cfg(test)]
     pub fn marks(&self) -> Vec<&'static str> {
         [
             (self.installed, "installed"),
@@ -82,7 +84,7 @@ pub struct Listing {
     /// The default branch first, then each other branch in the order GOG
     /// lists it; newest first within each branch.
     pub builds: Vec<Listed>,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Message>,
 }
 
 /// Lists the generation 2 builds GOG offers for `name`'s Galaxy game.
@@ -110,7 +112,7 @@ pub fn list(
     let committed = state
         .committed
         .clone()
-        .ok_or_else(|| anyhow!("{name}'s GOG install hasn't started."))?;
+        .say(|| text!("core-gog-install-not-started", name))?;
     if committed.track != Track::Galaxy {
         return Err(UpdateError::NotGalaxy {
             name: name.to_owned(),
@@ -198,17 +200,19 @@ pub fn list(
         } else {
             // Said the same whether it was typed or saved: GOG can't tell
             // either from a branch that isn't there.
-            warnings.push(
-                GalaxyError::Refused {
-                    title: title.clone(),
-                    branch: branch.clone(),
-                }
-                .to_string(),
-            );
+            warnings.push(Message::top_error(&GalaxyError::Refused {
+                title: title.clone(),
+                branch: branch.clone(),
+            }));
             if !read_only && let Err(error) = fetched.forget_refused(session, gog_id, &branch) {
-                warnings.push(format!(
-                    "Couldn't remove the saved password for branch {branch}: {error}"
-                ));
+                warnings.push(
+                    text!(
+                        "core-gog-branch-password-remove",
+                        branch,
+                        error = Message::top_error(&error)
+                    )
+                    .into(),
+                );
             }
         }
     }

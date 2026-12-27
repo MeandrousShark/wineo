@@ -32,6 +32,7 @@ use crate::runner::Runner;
 use crate::runners::Runners;
 use crate::runtime::Runtime;
 use crate::steam;
+use crate::text::{Message, text};
 use crate::winpath;
 
 const ENVIRONMENT_KEY: &str = "X-Wineo-Environment";
@@ -66,11 +67,11 @@ pub enum Change {
     /// of a different one. `wineo set` refuses it up front instead.
     Skipped {
         target: String,
-        reason: String,
+        reason: Message,
     },
     /// Something the caller should say, not an entry that changed: the global
     /// config was passed over for defaults, which the entries were built from.
-    Warning(String),
+    Warning(Message),
 }
 
 /// Writes the entries a config now asks for. Run after the write, so an entry
@@ -235,7 +236,7 @@ fn reconcile_with(
             .into_iter()
             .map(|target| Change::Skipped {
                 target,
-                reason: err.to_string(),
+                reason: Message::top_error(&err),
             })
             .collect());
     }
@@ -253,9 +254,7 @@ fn reconcile_with(
                 None => Vec::new(),
             };
             changes.extend(drafted.art_warning.map(|error| {
-                Change::Warning(format!(
-                    "art for {target_name} could not be read, so its icon was left as it is: {error}"
-                ))
+                Change::Warning(text!("core-app-desktop-art", target = target_name, error).into())
             }));
             Ok(changes)
         });
@@ -263,7 +262,7 @@ fn reconcile_with(
             Ok(written) => changes.extend(written),
             Err(reason) => changes.push(Change::Skipped {
                 target: target_name,
-                reason: reason.to_string(),
+                reason: Message::top_error(&reason),
             }),
         }
     }
@@ -481,7 +480,7 @@ struct Drafted {
     draft: Option<Draft>,
     /// Why the target's art couldn't be read. The entry's icon is left as it
     /// is, and the caller says so.
-    art_warning: Option<String>,
+    art_warning: Option<Message>,
 }
 
 impl Drafted {
@@ -803,20 +802,20 @@ enum IconLookup {
     None,
     /// `art.toml` couldn't be read, with why. That isn't "no art": the icon
     /// the entry has is left alone rather than replaced from guesswork.
-    Unreadable(String),
+    Unreadable(Message),
 }
 
 fn icon_art(paths: &Paths, environment: &str, target: &str) -> Result<IconLookup> {
     let art_dir = paths.art_dir(environment);
     let config = match ArtConfig::load(&art_dir) {
         Ok(config) => config,
-        Err(error) => return Ok(IconLookup::Unreadable(crate::error::chain(&error))),
+        Err(error) => return Ok(IconLookup::Unreadable(Message::of_error(&error))),
     };
     let Some(resolved) = art::resolve(&art_dir, &config, Some(target), art::Kind::Icon)? else {
         return Ok(IconLookup::None);
     };
     let path = resolved.found.path;
-    let bytes = fs::read(&path).context(|| format!("failed to read {}", path.display()))?;
+    let bytes = fs::read(&path).context(|| text!("core-files-read", path))?;
     let mut hash = format!("{:x}", Sha256::digest(&bytes));
     hash.truncate(16);
     Ok(IconLookup::Art(IconArt {
@@ -987,7 +986,7 @@ fn icon_name(environment: &str, target: &str) -> String {
 fn remove_file(path: &Path) -> Result<()> {
     files::remove_if_present(path)
         .map(drop)
-        .context(|| format!("failed to remove {}", path.display()))
+        .context(|| text!("core-files-remove", path))
 }
 
 /// The icon theme directories wineo may have put an icon in. Which sizes exist
@@ -1122,7 +1121,7 @@ impl Scratch {
             .icon_scratch_dir()
             .join(std::process::id().to_string());
         let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).context(|| format!("failed to create {}", dir.display()))?;
+        fs::create_dir_all(&dir).context(|| text!("core-files-create", path = dir))?;
         Ok(Self(dir))
     }
 

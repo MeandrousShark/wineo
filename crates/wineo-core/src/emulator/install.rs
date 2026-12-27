@@ -9,6 +9,7 @@ use super::Emulator;
 use crate::error::{Error, Result};
 use crate::launch::{WINDOWS_EXTENSIONS, native_on_path};
 use crate::paths::Paths;
+use crate::text::text;
 use crate::{runner, winpath};
 
 /// One way to run an emulator.
@@ -68,8 +69,9 @@ pub fn pick_file(
     let lower = picked.to_ascii_lowercase();
     if winpath::is_windows_path(picked) || WINDOWS_EXTENSIONS.iter().any(|ext| lower.ends_with(ext))
     {
-        return Err(Error::Emulator(format!(
-            "`{picked}` is a Windows program, not a native one."
+        return Err(Error::Emulator(text!(
+            "core-runners-emulator-windows",
+            path = picked
         )));
     }
     let path = paths.expand(picked);

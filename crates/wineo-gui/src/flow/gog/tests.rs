@@ -251,7 +251,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
         None,
     )
     .unwrap();
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let native = fx.root.path().join(".config/heroic");
     assert_eq!(
         rows[2],
@@ -266,7 +266,7 @@ fn a_game_both_heroics_list_at_one_folder_shows_once_and_says_which() {
     // One config, as before: no Heroic row.
     let single = fx.prepared(RIMWORLD);
     assert!(
-        !review_rows(&single.migration, single.heroic.as_deref())
+        !review_rows(&single.migration, single.heroic.as_ref())
             .iter()
             .any(|(label, _)| label == "Heroic")
     );
@@ -337,7 +337,7 @@ fn the_review_says_what_migrating_does() {
     let folder = fx.native(RIMWORLD, "RimWorld", &[1233017772, 1827857764]);
     let prepared = fx.prepared(RIMWORLD);
     assert!(prepared.ready(), "{:?}", prepared.blocking);
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let canonical = folder.canonicalize().unwrap();
     assert_eq!(
         rows,
@@ -373,7 +373,7 @@ fn the_review_lists_each_dlc_by_name_and_id() {
         .unwrap();
     }
     let prepared = fx.prepared(RIMWORLD);
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     let dlc: Vec<_> = rows
         .iter()
         .skip_while(|(label, _)| label != "DLC")
@@ -408,7 +408,7 @@ fn a_windows_game_reviews_with_a_runner_choice() {
         Target::Windows { .. }
     ));
     assert!(prepared.suggestion.is_some());
-    let rows = review_rows(&prepared.migration, prepared.heroic.as_deref());
+    let rows = review_rows(&prepared.migration, prepared.heroic.as_ref());
     assert_eq!(rows[2], ("Track".to_owned(), "galaxy".to_owned()));
     assert_eq!(
         rows[3],
@@ -448,8 +448,8 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
         |_, _, name, id, title, _| {
             assert_eq!((name, id, title), ("rimworld", 1094900565, "RimWorld"));
             Extras {
-                lines: vec!["Imported 41 h of GOG playtime.".to_owned()],
-                notes: vec!["Skipped SteamGridDB art: no key".to_owned()],
+                lines: vec!["Imported 41 h of GOG playtime.".into()],
+                notes: vec!["Skipped SteamGridDB art: no key".to_owned().into()],
                 icon: false,
             }
         },
@@ -460,7 +460,7 @@ fn migrating_reports_like_the_cli_and_adds_the_extras() {
     assert!(
         report
             .lines
-            .contains(&"Imported 41 h of GOG playtime.".to_owned())
+            .contains(&"Imported 41 h of GOG playtime.".into())
     );
     assert_eq!(report.lines.last().unwrap(), &heroic_note());
     assert_eq!(report.warnings, ["Skipped SteamGridDB art: no key"]);
@@ -517,7 +517,7 @@ fn a_cancel_during_the_extras_stops_them_and_keeps_the_migration() {
                         std::thread::sleep(std::time::Duration::from_millis(5));
                     }
                     Extras {
-                        notes: vec!["Skipped GOG artwork: canceled.".to_owned()],
+                        notes: vec!["Skipped GOG artwork: canceled.".to_owned().into()],
                         ..Extras::default()
                     }
                 },
@@ -581,7 +581,7 @@ fn working_cancels_and_a_failed_migration_returns_to_the_review() {
     let generation = page.generation;
     let _ = page.update(Event::Finished(
         generation,
-        Err("Import canceled.".to_owned()),
+        Err("Import canceled.".to_owned().into()),
     ));
     assert!(!page.busy());
     assert_eq!(page.step, Step::Review);
@@ -657,7 +657,7 @@ fn checking_is_dropped_on_back_and_prerequisites_cancel_like_heroic() {
     let generation = page.generation;
     let _ = page.update(Event::PrerequisiteFinished(
         generation,
-        Err("Canceled".to_owned()),
+        Err("Canceled".to_owned().into()),
     ));
     assert!(!page.busy());
     assert_eq!(page.step, Step::Review);
@@ -761,8 +761,9 @@ fn extras_read_like_import_gog() {
         ],
         notes: Vec::new(),
     };
+    let lines: Vec<String> = report.lines().iter().map(language::text).collect();
     assert_eq!(
-        report.lines(),
+        lines,
         [
             "Imported 41 h of GOG playtime.",
             "Added GOG art: poster, icon.",
@@ -1192,14 +1193,14 @@ fn load(
     token: &Token,
     server: Option<&crate::gog_fake::Server>,
     covers: &'static Covers,
-) -> Vec<(String, Result<image::Handle, String>)> {
+) -> Vec<(String, Result<image::Handle, Saying>)> {
     let mut sent = Vec::new();
     store_posters::run(
         paths,
         jobs,
         token,
         || {
-            let server = server.ok_or_else(|| "no network in this test".to_owned())?;
+            let server = server.ok_or_else(|| Saying::from("no network in this test"))?;
             Ok(Network {
                 client: server.client(),
                 transport: Box::new(CoversRef(covers)),
@@ -1380,7 +1381,7 @@ fn a_failed_listing_loads_no_posters() {
     let fx = Fixture::new();
     let (mut page, _) = Page::new(fx.paths.clone());
     let generation = page.generation;
-    let _ = page.update(Event::Listed(generation, Err("nope".to_owned())));
+    let _ = page.update(Event::Listed(generation, Err("nope".to_owned().into())));
     assert!(page.posters.token.is_none());
     assert!(page.poster_jobs().is_empty());
 }
@@ -1801,14 +1802,15 @@ fn checking_a_picked_game_reads_in_pirate_english() {
     let mut fx = Fixture::new();
     fx.native(RIMWORLD, "RimWorld", &[]);
     let mut page = fx.page();
+    let _ = page.update(Event::Pick(0));
+    assert_eq!(page.status, "Checking RimWorld...");
     wineo_l10n::with_language("en-x-pirate", || {
-        let _ = page.update(Event::Pick(0));
+        assert_eq!(page.status, "Havin' a look at RimWorld...");
     });
-    assert_eq!(page.status, "Havin' a look at RimWorld...");
 }
 
 /// Under the pseudo-locale every step of Haul in from GOG shows only
-/// catalog text, besides titles, names, paths, ids, and core's English:
+/// catalog text, besides titles, names, paths, ids, and outside text:
 /// the games, both reviews, the work, the report, a failure, and the
 /// owned grid in each state.
 #[test]
@@ -1837,32 +1839,18 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             "1.6.4871 rev588",
             "59781086834418085",
             "1233017772",
-            "installer",
-            "galaxy",
             // The system runner, by the name the Runner picker lists.
             "wine",
             "en",
             "en-US",
-            "DLC",
             "win64",
+            // Stands for why there was no art.
+            "ystrad",
         ];
+        // The entry for its target, whose name is a word, whole.
+        let entry = tr!("settings-desktop-added-no-icon", target = "game");
+        let data = [&data[..], &[entry.as_str()]].concat();
         let mut sweep = Sweep::default();
-        // Core-composed values: the review rows' value cells, from core's
-        // own rows, and the line core's extras report. Their labels must
-        // still be the app's.
-        sweep.core_composed(
-            [DISCO, RIMWORLD]
-                .iter()
-                .flat_map(|id| {
-                    let prepared = fx.prepared(id);
-                    prepared
-                        .migration
-                        .review_rows(prepared.heroic.clone(), |path| path.display().to_string())
-                })
-                // The page leaves the runner row out.
-                .filter(|(label, _)| !matches!(label, ReviewLabel::Runner))
-                .map(|(_, value)| value),
-        );
         let playtime = wineo_core::gog::extras::Report {
             playtime: Some(wineo_core::gog::extras::Playtime {
                 gog_seconds: 41 * 3600,
@@ -1872,8 +1860,10 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             art: Vec::new(),
             notes: Vec::new(),
         }
-        .lines();
-        sweep.core_composed(playtime.clone());
+        .lines()
+        .iter()
+        .map(crate::language::text)
+        .collect::<Vec<_>>();
         let size = iced::Size::new(900.0, 2000.0);
         let (loading, _) = Page::new(fx.paths.clone());
         sweep.look("reading Heroic", loading.view(Palette::DARK), size, &data);
@@ -1899,7 +1889,10 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
         let _ = page.update(Event::Cancel);
         sweep.look("canceling", page.view(Palette::DARK), size, &data);
         let generation = page.generation;
-        let _ = page.update(Event::Finished(generation, Err(tr!("gog-import-canceled"))));
+        let _ = page.update(Event::Finished(
+            generation,
+            Err(tr!("gog-import-canceled").into()),
+        ));
         sweep.look("a failed migration", page.view(Palette::DARK), size, &data);
         let prepared = fx.prepared(RIMWORLD);
         let report = run(
@@ -1908,9 +1901,15 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
             &Token::new(),
             |_| {},
             |_, _, _, _, _, _| Extras {
-                lines: playtime.clone(),
+                lines: playtime.iter().cloned().map(Into::into).collect(),
                 // The app's own note, around core's word on the key.
-                notes: vec![tr!("store-skipped-steamgriddb", error = "no key")],
+                notes: vec![
+                    tr!(
+                        "store-skipped-steamgriddb",
+                        error = language::message(&crate::language::sweep::core_failure()).whole()
+                    )
+                    .into(),
+                ],
                 icon: false,
             },
         )
@@ -1958,4 +1957,44 @@ fn every_step_of_the_gog_import_is_all_from_catalogs() {
         sweep.look("logged out", logged_out.view(Palette::DARK), size, &data);
         sweep.done();
     });
+}
+
+/// A migration's lines wait for the page to draw them, so they follow a
+/// change of language.
+#[test]
+fn what_the_extras_added_is_worded_when_its_drawn() {
+    let extras = Extras::from(extras::Report {
+        playtime: Some(extras::Playtime {
+            gog_seconds: 41 * 3600,
+            before_seconds: 0,
+            after_seconds: 41 * 3600,
+        }),
+        ..extras::Report::default()
+    });
+    assert_eq!(extras.lines, ["Imported 41 h of GOG playtime."]);
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let line = extras.lines[0].whole();
+        assert!(line.starts_with('[') && line.contains("41"), "{line}");
+        assert!(!line.contains("Imported"), "{line}");
+    });
+}
+
+#[test]
+fn heroics_unreadable_playtime_follows_the_language() {
+    let mut fx = Fixture::new();
+    fx.native(STARDEW, "Stardew Valley", &[]);
+    let prepared = fx.prepared(STARDEW);
+    let store = fx.source.config_dir().join("store");
+    fs::create_dir_all(&store).unwrap();
+    fs::write(store.join("timestamp.json"), "{").unwrap();
+    let report = run(&fx.paths, &prepared, &Token::new(), |_| {}, no_extras).unwrap();
+    let warning = report
+        .warnings
+        .iter()
+        .find(|warning| warning.starts_with("Heroic playtime could not be read: "))
+        .unwrap();
+    const CATALOG: &str = "core-heroic-json-invalid = BAD JSON { $path } { $problem }";
+    let shown = wineo_l10n::with_catalog("en-x-pseudo", CATALOG, || warning.whole());
+    assert!(shown.contains("BAD JSON"), "{shown}");
+    assert!(!shown.contains("Heroic playtime"), "{shown}");
 }

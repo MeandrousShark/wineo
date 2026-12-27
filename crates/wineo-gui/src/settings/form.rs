@@ -4,12 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
+pub(crate) use emulator::{EmulatorValues, KeyValue, Problem, key_label};
 use wineo_core::components::{Component, LATEST};
 use wineo_core::config::{self, EnvironmentConfig, HooksSetting, Kind, Target};
 use wineo_core::gamescope::{self, GamescopeSetting};
 use wineo_core::{name, targets, winpath};
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
+
+mod emulator;
 
 /// The on/off launch settings an environment can override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -282,6 +285,7 @@ impl List {
             List::Tags => config::validate_tags(&all),
         }
         .err()
+        .map(|text| language::text(&text))
     }
 }
 
@@ -301,7 +305,7 @@ pub(crate) fn env_problem(key: &str, value: &str, wine: bool, others: &[&str]) -
     if let Err(error) =
         config::validate_env_key(key, wine).and_then(|()| config::validate_env_var(key, value))
     {
-        return Some(error);
+        return Some(language::text(&error));
     }
     others
         .contains(&key)
@@ -453,6 +457,8 @@ pub(crate) struct Values {
     pub(crate) title: Option<String>,
     /// Settings that exist only on a proxied environment.
     pub(crate) proxied: Option<ProxiedValues>,
+    /// Settings that exist only for an emulated game.
+    pub(crate) emulation: Option<EmulatorValues>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -517,6 +523,7 @@ impl Values {
                 .map(|(name, _)| name.clone()),
             title: config.title.clone(),
             proxied,
+            emulation: config.emulation.as_ref().map(EmulatorValues::from_config),
         }
     }
     /// A native environment has no runner.
@@ -866,6 +873,10 @@ impl Form {
                 *draft = loaded.clone();
             }
         }
+        match (&self.loaded.emulation, &mut self.draft.emulation) {
+            (Some(loaded), Some(draft)) => draft.follow(loaded),
+            (loaded, draft) => draft.clone_from(loaded),
+        }
     }
     pub(crate) fn revert(&mut self) {
         let previous = self.draft.clone();
@@ -909,6 +920,9 @@ impl Form {
         count += usize::from(self.title_edit().is_some());
         if let (Some(before), Some(after)) = (&loaded.proxied, &draft.proxied) {
             count += usize::from(before.desktop != after.desktop);
+        }
+        if let (Some(before), Some(after)) = (&loaded.emulation, &draft.emulation) {
+            count += after.changes(before);
         }
         let (before, after) = (loaded.env_map(), draft.env_map());
         count += before
@@ -993,6 +1007,13 @@ impl Form {
         if let Some(problem) = draft.env_problems().into_iter().flatten().next() {
             return Some(problem);
         }
+        if let Some(problem) = draft
+            .emulation
+            .as_ref()
+            .and_then(|emulation| emulation.problem(self.loaded.emulation.as_ref()))
+        {
+            return Some(problem);
+        }
         if let Some(problem) = self.prefix_problem() {
             return Some(problem);
         }
@@ -1002,7 +1023,9 @@ impl Form {
             return Some(vkd3d_needs_dxvk());
         }
         if let Some(Some(title)) = self.title_edit() {
-            return wineo_core::config::normalize_title(&title).err();
+            return wineo_core::config::normalize_title(&title)
+                .err()
+                .map(|text| language::text(&text));
         }
         None
     }
@@ -1189,18 +1212,26 @@ impl Form {
     }
     /// Why `name` can't be a new target, checked as it's typed. Nothing typed
     /// yet is no problem, it just can't be added.
-    pub(crate) fn new_target_problem(&self, name: &str) -> Option<String> {
+    pub(crate) fn new_target_problem(&self, name: &str) -> Option<Saying> {
         if name.is_empty() {
             return None;
         }
         if let Some(reason) = name::problem(name) {
-            return Some(tr!("settings-target-invalid-name", reason = reason));
+            return Some(
+                Saying::from(reason)
+                    .framed(|reason| tr!("settings-target-invalid-name", reason = reason)),
+            );
         }
         if self.draft.targets.contains_key(name) {
-            return Some(tr!("settings-target-exists", name = name));
+            let name = name.to_owned();
+            return Some(Saying::said(move || {
+                tr!("settings-target-exists", name = name.as_str())
+            }));
         }
-        (self.loaded.targets.contains_key(name))
-            .then(|| tr!("settings-target-removed-name", name = name))
+        self.loaded.targets.contains_key(name).then(|| {
+            let name = name.to_owned();
+            Saying::said(move || tr!("settings-target-removed-name", name = name.as_str()))
+        })
     }
     pub(crate) fn using_exe(&self, exe: &str) -> Option<&str> {
         self.draft
@@ -1216,9 +1247,9 @@ impl Form {
             self.draft.targets.contains_key(taken) || self.loaded.targets.contains_key(taken)
         })
     }
-    pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), String> {
+    pub(crate) fn add_target(&mut self, name: &str, values: TargetValues) -> Result<(), Saying> {
         if name.is_empty() {
-            return Err(tr!("settings-target-enter-name"));
+            return Err(Saying::said(|| tr!("settings-target-enter-name")));
         }
         if let Some(problem) = self.new_target_problem(name) {
             return Err(problem);
@@ -1240,11 +1271,11 @@ impl Form {
         &mut self,
         component: Component,
         build: Option<String>,
-    ) -> Result<(), String> {
+    ) -> Result<(), Saying> {
         let draft = &mut self.draft;
         match component {
             Component::Dxvk if build.is_none() && draft.vkd3d.is_some() => {
-                return Err(vkd3d_needs_dxvk());
+                return Err(Saying::said(vkd3d_needs_dxvk));
             }
             Component::Dxvk => draft.dxvk = build,
             Component::Vkd3d => draft.vkd3d = build,
@@ -1252,9 +1283,9 @@ impl Form {
         Ok(())
     }
     /// Unsets a build, which is all a Proton environment can do with one.
-    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), String> {
+    pub(crate) fn remove_build(&mut self, component: Component) -> Result<(), Saying> {
         match component {
-            Component::Dxvk if self.draft.vkd3d.is_some() => Err(remove_vkd3d_first()),
+            Component::Dxvk if self.draft.vkd3d.is_some() => Err(Saying::said(remove_vkd3d_first)),
             Component::Dxvk => {
                 self.draft.dxvk = None;
                 Ok(())
@@ -1350,6 +1381,9 @@ impl Form {
                 "desktop".to_owned(),
                 after.desktop.then(|| "true".to_owned()),
             );
+        }
+        if let (Some(before), Some(after)) = (&loaded.emulation, &draft.emulation) {
+            after.edits(before, &mut edits);
         }
         // Values are taken as written, so nothing here needs quoting. A
         // rename is the old name unset and the new one set.

@@ -17,6 +17,7 @@ use crate::download::Transport;
 use crate::files::{self, write_atomic};
 use crate::paths::Paths;
 use crate::steamgriddb::{DownloadRead, DownloadStatus};
+use crate::text::text;
 
 /// The cached cover for a game, if one was fetched before. Reads only.
 pub fn cached(paths: &Paths, gog_id: u64) -> Option<PathBuf> {
@@ -73,7 +74,7 @@ pub fn cover(
     if let Some(path) = cached(paths, gog_id) {
         return Ok(path);
     }
-    let canceled = || CoverError::Skipped(anyhow::anyhow!("canceled"));
+    let canceled = || CoverError::Skipped(text!("core-gog-art-canceled").into());
     if token.is_canceled() {
         return Err(canceled());
     }
@@ -87,9 +88,9 @@ pub fn cover(
         }
     })?;
     let Some(url) = link(&links, Kind::Grid) else {
-        return Err(CoverError::Skipped(anyhow::anyhow!(
-            "GOG has no cover for game {gog_id}"
-        )));
+        return Err(CoverError::Skipped(
+            text!("core-gog-cover-none", gog_id).into(),
+        ));
     };
     if token.is_canceled() {
         return Err(canceled());

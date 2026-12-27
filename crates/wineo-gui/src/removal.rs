@@ -6,9 +6,10 @@ use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 #[cfg(test)]
 use wineo_core::runtime::State;
+use wineo_core::text::Message as CoreMessage;
 use wineo_core::trash::{Entry, RemoveEvent};
 
-use crate::language::tr;
+use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
 use crate::ui::{accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
@@ -23,9 +24,9 @@ pub(crate) struct Dialog {
     pub(crate) name: String,
     pub(crate) prefix: Option<PathBuf>,
     pub(crate) include_prefix: bool,
-    pub(crate) size: Option<Result<u64, String>>,
+    pub(crate) size: Option<Result<u64, Saying>>,
     pub(crate) measure: Token,
-    pub(crate) error: Option<String>,
+    pub(crate) error: Option<remove_work::RemoveError>,
 }
 
 pub(crate) enum Change {
@@ -84,13 +85,17 @@ impl Change {
     }
 }
 
-/// One warning core gave, which stays English, in a sentence of the
-/// toast's.
-fn toast_warning(warning: impl std::fmt::Display) -> String {
-    tr!(
-        "toast-warning",
-        warning = wineo_core::error::one_line(warning)
-    )
+/// One warning core gave, in a sentence of the toast's. What must survive of
+/// it goes in `kept`, to come after every sentence.
+fn toast_warning(warning: &CoreMessage, kept: &mut Vec<String>) -> String {
+    language::message(&warning.clone().one_line())
+        .within_apart(kept, |warning| tr!("toast-warning", warning = warning))
+}
+
+fn toast_text(sentences: &[String], kept: Vec<String>) -> String {
+    let mut lines = vec![sentences.join(" ")];
+    lines.extend(kept);
+    lines.join("\n")
 }
 
 pub(crate) struct Toast {
@@ -98,7 +103,7 @@ pub(crate) struct Toast {
     /// Tells this toast from a later one, for answers still in flight.
     serial: u64,
     pub(crate) name: String,
-    pub(crate) text: String,
+    pub(crate) text: Saying,
     pub(crate) remaining: Duration,
     pub(crate) hovered: bool,
     pub(crate) focused: bool,
@@ -119,28 +124,35 @@ impl Toast {
     }
 
     pub(crate) fn new(entry: Entry) -> Self {
+        let snapshots_kept = entry.snapshots_left.as_ref().is_some_and(|snapshots| {
+            snapshots.is_dir()
+                && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
+        });
+        let prefix_kept = entry.prefix_left.is_some() && entry.prefix_present == Some(true);
+        let (name, desktop_removed) = (entry.name.clone(), entry.desktop_removed);
+        let warnings = entry.warnings.clone();
         // Whole sentences, each its own message, so a language words each
         // one its own way.
-        let mut sentences = vec![tr!("toast-removed", name = entry.name.as_str())];
-        if entry.prefix_left.is_some() && entry.prefix_present == Some(true) {
-            sentences.push(tr!("toast-prefix-kept"));
-        }
-        if entry.desktop_removed > 0 {
-            sentences.push(tr!(
-                "toast-desktop-entries-removed",
-                count = entry.desktop_removed
-            ));
-        }
-        for warning in &entry.warnings {
-            sentences.push(toast_warning(warning));
-        }
-        if let Some(snapshots) = &entry.snapshots_left
-            && snapshots.is_dir()
-            && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
-        {
-            sentences.push(tr!("toast-snapshots-kept"));
-        }
-        let text = sentences.join(" ");
+        let text = Saying::said(move || {
+            let mut sentences = vec![tr!("toast-removed", name = name.as_str())];
+            if prefix_kept {
+                sentences.push(tr!("toast-prefix-kept"));
+            }
+            if desktop_removed > 0 {
+                sentences.push(tr!(
+                    "toast-desktop-entries-removed",
+                    count = desktop_removed
+                ));
+            }
+            let mut kept = Vec::new();
+            for warning in &warnings {
+                sentences.push(toast_warning(warning, &mut kept));
+            }
+            if snapshots_kept {
+                sentences.push(tr!("toast-snapshots-kept"));
+            }
+            toast_text(&sentences, kept)
+        });
         static NEXT_SERIAL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         Self {
             id: entry.id,
@@ -649,7 +661,7 @@ impl App {
                 self.toast = Some(Toast::new(entry));
             }
             Err(remove_work::RemoveError::Canceled) => self.cancel_remove_dialog(),
-            Err(remove_work::RemoveError::Failed(error)) => {
+            Err(error) => {
                 if let Some(dialog) = &mut self.removal {
                     dialog.error = Some(error);
                     // Confirm canceled the measurement, so measure again for
@@ -700,7 +712,10 @@ impl App {
         remove_work::restore(self.change_generation, self.paths.clone(), toast.id.clone())
     }
 
-    pub(crate) fn undo_finished(&mut self, result: Result<Vec<String>, String>) -> Task<Message> {
+    pub(crate) fn undo_finished(
+        &mut self,
+        result: Result<Vec<CoreMessage>, CoreMessage>,
+    ) -> Task<Message> {
         if !matches!(self.change, Some(Change::Restore { .. })) {
             return Task::none();
         }
@@ -714,21 +729,25 @@ impl App {
                 Ok(notes) if notes.is_empty() => self.toast = None,
                 // Kept up for a moment so what the restore said isn't lost.
                 Ok(notes) => {
-                    toast.text = std::iter::once(tr!("toast-restored", name = toast.name.as_str()))
-                        .chain(notes.iter().map(toast_warning))
-                        .collect::<Vec<_>>()
-                        .join(" ");
+                    let name = toast.name.clone();
+                    toast.text = Saying::said(move || {
+                        let mut sentences = vec![tr!("toast-restored", name = name.as_str())];
+                        let mut kept = Vec::new();
+                        for note in &notes {
+                            sentences.push(toast_warning(note, &mut kept));
+                        }
+                        toast_text(&sentences, kept)
+                    });
                     toast.restored = true;
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
                 Err(error) => {
                     // A failure can span lines, which the toast can't.
-                    toast.text = tr!(
-                        "toast-restore-failed",
-                        name = toast.name.as_str(),
-                        error = wineo_core::error::one_line(error)
-                    );
+                    let name = toast.name.clone();
+                    toast.text = Saying::from(error.one_line()).framed(move |error| {
+                        tr!("toast-restore-failed", name = name.as_str(), error = error)
+                    });
                     toast.remaining = Duration::from_secs(10);
                     toast.last = Instant::now();
                 }
@@ -772,7 +791,9 @@ impl App {
             let size = match &dialog.size {
                 None => tr!("remove-measuring"),
                 Some(Ok(bytes)) => crate::size::format_bytes(*bytes),
-                Some(Err(error)) => tr!("remove-size-unavailable", error = error.as_str()),
+                Some(Err(error)) => {
+                    error.within(|error| tr!("remove-size-unavailable", error = error))
+                }
             };
             content = content
                 .push(focus_button::control(
@@ -794,7 +815,7 @@ impl App {
                 );
         }
         if let Some(error) = &dialog.error {
-            content = content.push(text(error).color(palette.danger));
+            content = content.push(text(error.shown(&dialog.name)).color(palette.danger));
         }
         let moving = matches!(
             self.change,

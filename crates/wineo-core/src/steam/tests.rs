@@ -234,7 +234,13 @@ fn an_unparsable_libraryfolders_file_is_a_problem_not_a_crash() {
     );
     let install = only(home);
     let listing = libraries(&install);
-    assert!(listing.problem.unwrap().contains("can't be parsed"));
+    assert!(
+        listing
+            .problem
+            .unwrap()
+            .to_string()
+            .contains("can't be parsed")
+    );
     assert_eq!(listing.entries.len(), 1);
 
     // Without the list, a game that isn't in the root can't be ruled out.
@@ -291,8 +297,11 @@ fn a_malformed_manifest_only_costs_its_own_app() {
     assert!(entries.iter().all(|entry| entry.library == root));
 
     let error = entries[2].manifest.as_ref().unwrap_err();
-    assert!(error.contains("appmanifest_1245620.acf"), "{error}");
-    assert!(error.contains("line 4"), "{error}");
+    assert!(
+        error.to_string().contains("appmanifest_1245620.acf"),
+        "{error}"
+    );
+    assert!(error.to_string().contains("line 4"), "{error}");
 
     let healthy: Vec<(&str, bool)> = entries
         .iter()
@@ -349,10 +358,15 @@ fn an_unreadable_manifest_only_costs_its_own_app() {
         InstallState::Installed
     );
     let error = entries[1].manifest.as_ref().unwrap_err();
-    assert!(error.contains("appmanifest_1245620.acf"), "{error}");
-    assert!(error.contains("can't be read"), "{error}");
+    assert!(
+        error.to_string().contains("appmanifest_1245620.acf"),
+        "{error}"
+    );
+    assert!(error.to_string().contains("can't be read"), "{error}");
     match app_state(Some(&install), "1245620") {
-        AppState::Unknown(reason) => assert!(reason.contains("can't be read"), "{reason}"),
+        AppState::Unknown(reason) => {
+            assert!(reason.to_string().contains("can't be read"), "{reason}")
+        }
         other => panic!("expected unknown, got {other:?}"),
     }
     assert_eq!(app_state(Some(&install), "1086940"), AppState::Installed);
@@ -369,7 +383,7 @@ fn a_manifest_stating_another_app_id_is_an_error() {
     );
     let entries = manifests(&only(home));
     let error = entries[0].manifest.as_ref().unwrap_err();
-    assert!(error.contains("says appid 999"), "{error}");
+    assert!(error.to_string().contains("says appid 999"), "{error}");
 }
 
 #[test]
@@ -385,16 +399,18 @@ fn missing_numbers_default_to_zero_and_bad_ones_fail() {
 
     let no_flags = "\"AppState\" { \"appid\" \"1\" \"name\" \"NoFlags\" }";
     assert_eq!(
-        parse_manifest(no_flags, "1").unwrap_err(),
+        parse_manifest(no_flags, "1").unwrap_err().to_string(),
         "has no StateFlags"
     );
     let bad_size = "\"AppState\" { \"StateFlags\" \"4\" \"SizeOnDisk\" \"lots\" }";
     assert_eq!(
-        parse_manifest(bad_size, "1").unwrap_err(),
+        parse_manifest(bad_size, "1").unwrap_err().to_string(),
         "SizeOnDisk isn't a number"
     );
     assert_eq!(
-        parse_manifest("\"Other\" { }", "1").unwrap_err(),
+        parse_manifest("\"Other\" { }", "1")
+            .unwrap_err()
+            .to_string(),
         "has no AppState section"
     );
 }
@@ -601,10 +617,10 @@ fn app_state_covers_each_state() {
     assert_eq!(state("999"), AppState::Unavailable(gone.clone()));
     assert_eq!(state("500000"), AppState::Unavailable(gone));
     assert!(
-        matches!(app_state(None, "1"), AppState::Unknown(text) if text.contains("isn't found"))
+        matches!(app_state(None, "1"), AppState::Unknown(text) if text.to_string().contains("isn't found"))
     );
     assert!(
-        matches!(state("../1"), AppState::Unknown(text) if text.contains("isn't a Steam app id"))
+        matches!(state("../1"), AppState::Unknown(text) if text.to_string().contains("isn't a Steam app id"))
     );
 }
 
@@ -624,8 +640,11 @@ fn an_unreadable_manifest_is_unknown_and_a_missing_one_is_not_installed() {
     let install = only(home);
     match app_state(Some(&install), "77") {
         AppState::Unknown(reason) => {
-            assert!(reason.contains("appmanifest_77.acf"), "{reason}");
-            assert!(reason.contains("never closed"), "{reason}");
+            assert!(
+                reason.to_string().contains("appmanifest_77.acf"),
+                "{reason}"
+            );
+            assert!(reason.to_string().contains("never closed"), "{reason}");
         }
         other => panic!("expected unknown, got {other:?}"),
     }
@@ -772,19 +791,20 @@ fn accounts_that_cannot_be_told_apart_are_unknown() {
     assert!(
         active_account(&install)
             .unwrap_err()
+            .to_string()
             .contains("can't be read")
     );
     assert!(matches!(playtime(&install, "1"), Playtime::Unknown(_)));
 
     loginusers(&root, &[]);
     assert_eq!(
-        active_account(&install).unwrap_err(),
+        active_account(&install).unwrap_err().to_string(),
         "Steam has no logged-in account"
     );
 
     loginusers(&root, &[(BASE + 1, false), (BASE + 2, false)]);
     assert_eq!(
-        active_account(&install).unwrap_err(),
+        active_account(&install).unwrap_err().to_string(),
         "Steam doesn't say which account was used last"
     );
     assert!(matches!(playtime(&install, "1"), Playtime::Unknown(_)));
@@ -830,7 +850,7 @@ fn playtime_is_known_zero_or_unknown() {
     localconfig(&root, BASE + 2, &app_entry("1086940", "600", "1"));
     fs::remove_file(root.join("userdata/1/config/localconfig.vdf")).unwrap();
     assert!(
-        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.contains("can't be read"))
+        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.to_string().contains("can't be read"))
     );
     loginusers(&root, &[(BASE + 1, false), (BASE + 2, true)]);
     assert_eq!(
@@ -847,14 +867,14 @@ fn playtime_is_known_zero_or_unknown() {
         "\t\t\t\t\t\"1086940\" { \"Playtime\" \"lots\" }\n",
     );
     assert!(
-        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.contains("Playtime isn't a number"))
+        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.to_string().contains("Playtime isn't a number"))
     );
     write(
         &root.join("userdata/2/config/localconfig.vdf"),
         "\"UserLocalConfigStore\" {",
     );
     assert!(
-        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.contains("can't be parsed"))
+        matches!(playtime(&install, "1086940"), Playtime::Unknown(text) if text.to_string().contains("can't be parsed"))
     );
 }
 
@@ -1075,4 +1095,29 @@ fn a_scan_answers_for_a_game_like_a_look_at_the_disk() {
     let found = scan(&install);
     assert_eq!(found.app_state(Some(&install), "5"), AppState::NotInstalled);
     assert_eq!(app_state(Some(&install), "5"), AppState::NotInstalled);
+}
+
+#[test]
+fn a_bad_file_is_worded_down_to_what_is_wrong_in_it() {
+    const OWN: &str = "
+core-steam-file-unparsed = { $path } MAKES NO SENSE: { $error }
+core-steam-file-problem = IN { $path }: { $problem }
+core-steam-vdf-at = { $problem } AT { $line }:{ $column }
+core-steam-vdf-no-value = { $key } IS BARE
+core-steam-number = { $key } IS NO NUMBER
+";
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("a.vdf");
+    let shown = path.display();
+    let error = vdf::parse("\"a\" \"b\"\n\"c\"\n").unwrap_err();
+    assert_eq!(
+        crate::text::said_in(OWN, unparsed(&path, &error)),
+        format!("{shown} MAKES NO SENSE: c IS BARE AT 3:1")
+    );
+    let bad_size = "\"AppState\" { \"StateFlags\" \"4\" \"SizeOnDisk\" \"lots\" }";
+    let problem = parse_manifest(bad_size, "1").unwrap_err();
+    assert_eq!(
+        crate::text::said_in(OWN, in_file(&path, &problem)),
+        format!("IN {shown}: SizeOnDisk IS NO NUMBER")
+    );
 }

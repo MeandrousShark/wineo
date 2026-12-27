@@ -434,7 +434,7 @@ fn the_older_line_names_the_passed_over_copy_and_the_floor() {
         older_on_path: Some((PathBuf::from("/usr/bin/legendary"), Version::new(0, 20, 34))),
     };
     assert_eq!(
-        missing.older_line().as_deref(),
+        missing.older_line().map(|line| line.to_string()).as_deref(),
         Some("The legendary on PATH (/usr/bin/legendary) is 0.20.34, older than 0.21.1.")
     );
     assert_eq!(

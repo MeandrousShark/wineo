@@ -67,7 +67,7 @@ fn the_editor_with_picks_fits_narrow_and_wide_dialogs() {
 #[test]
 fn stale_generation_skips_decode() {
     let generation = AtomicU64::new(2);
-    let result = decode_if_current(&generation, 1, Some(()), |()| -> Result<u8, String> {
+    let result = decode_if_current(&generation, 1, Some(()), |()| -> Result<u8, Saying> {
         panic!("decoded a stale download")
     });
     assert_eq!(result, Ok(None));
@@ -138,7 +138,10 @@ fn failed_search_keeps_selected_match_and_preview() {
     let _ = draft.update_with_key_availability(Event::Search, true);
     assert!(draft.searching);
     assert_eq!(draft.fetch_sequence, sequence);
-    let _ = draft.update(Event::Searched(draft.sequence, Err("offline".to_owned())));
+    let _ = draft.update(Event::Searched(
+        draft.sequence,
+        Err("offline".to_owned().into()),
+    ));
     assert_eq!(draft.selected.as_ref().unwrap().0.id, 7);
     assert!(draft.remote[&Kind::Icon].preview.is_some());
     assert_eq!(draft.fetch_sequence, sequence);
@@ -264,7 +267,11 @@ fn stale_previews_and_chooser_results_cannot_replace_an_edit() {
         2,
         Ok(Some(PathBuf::from("/old.png"))),
     ));
-    let _ = draft.update(Event::Preview(Kind::Grid, 2, Err("old error".to_owned())));
+    let _ = draft.update(Event::Preview(
+        Kind::Grid,
+        2,
+        Err("old error".to_owned().into()),
+    ));
     assert_eq!(draft.local[&Kind::Grid].path, "/new.png");
     assert!(draft.local[&Kind::Grid].error.is_none());
     let _ = draft.update(Event::Picked(Kind::Grid, 3, Ok(None)));
@@ -277,7 +284,7 @@ fn stale_previews_and_chooser_results_cannot_replace_an_edit() {
     let _ = draft.update(Event::Picked(
         Kind::Grid,
         5,
-        Err("portal unavailable".to_owned()),
+        Err("portal unavailable".to_owned().into()),
     ));
     assert!(draft.manual_entry);
     assert_eq!(draft.local[&Kind::Grid].path, "/new.png");
@@ -576,11 +583,14 @@ fn local_selection_hides_fetch_status() {
     draft.remote.insert(
         Kind::Hero,
         Remote {
-            error: Some("offline".to_owned()),
+            error: Some("offline".to_owned().into()),
             ..Remote::default()
         },
     );
-    assert_eq!(draft.notes(Kind::Hero), vec![Note::Error("offline")]);
+    assert_eq!(
+        draft.notes(Kind::Hero),
+        vec![Note::Error(&"offline".into())]
+    );
     draft.local.insert(
         Kind::Hero,
         Local {
@@ -694,7 +704,7 @@ fn local_tiles_are_stored_only_in_the_environment_they_started_with() {
                 path: poster.display().to_string(),
                 prefilled: Some(Prefilled {
                     original: "heroic-game.png".to_owned(),
-                    note: "From Heroic".to_owned(),
+                    note: "From Heroic".to_owned().into(),
                 }),
                 ..Local::default()
             },
@@ -845,7 +855,7 @@ fn a_prefilled_pick_is_stored_under_its_name_until_removed_or_replaced() {
             Kind::Grid,
             &poster,
             "heroic-a.png".to_owned(),
-            "From Heroic",
+            "From Heroic".into(),
             image::Handle::from_rgba(1, 1, vec![0; 4]),
         )
     };
@@ -904,12 +914,15 @@ fn the_fetch_and_the_entry_are_told_apart() {
             &Token::new(),
             &fetcher
         )),
-        (Ok(notes), Ok(()))
+        (Ok(notes.into_iter().map(Into::into).collect()), Ok(()))
     );
     let failing: Fetcher = Arc::new(|_, _, _, identity, _| {
-        Fetched::answer(Err(FetchError::Other("offline".to_owned())), identity)
+        Fetched::answer(
+            Err(FetchError::Other("offline".to_owned().into())),
+            identity,
+        )
     });
-    let offline = Err(FetchError::Other("offline".to_owned()));
+    let offline = Err(FetchError::Other("offline".to_owned().into()));
     assert_eq!(
         parts(fetch_art_parts(
             &paths,
@@ -987,8 +1000,8 @@ desktop = true
 
 #[test]
 fn several_kinds_failing_with_one_changed_among_them_is_changed() {
-    let other = |line: &str| FetchError::Other(line.to_owned());
-    let unreadable = FetchError::LibraryUnreadable("library.toml can't be read.".to_owned());
+    let other = |line: &str| FetchError::Other(line.to_owned().into());
+    let unreadable = FetchError::LibraryUnreadable("library.toml can't be read.".to_owned().into());
     for changed in [
         FetchError::Changed {
             env: "game".into(),
@@ -1008,7 +1021,7 @@ fn several_kinds_failing_with_one_changed_among_them_is_changed() {
     assert_eq!(
         FetchError::combine(vec![other("a"), unreadable.clone(), other("b"), unreadable]),
         Some(FetchError::LibraryUnreadable(
-            "library.toml can't be read.\na\nb".to_owned()
+            "library.toml can't be read.\na\nb".to_owned().into()
         ))
     );
     assert_eq!(
@@ -1132,7 +1145,10 @@ fn a_changed_fetch_leaves_the_desktop_entries_alone() {
 
     // Any other failure still brings the entries in line.
     let fetcher: Fetcher = Arc::new(|_, _, _, identity, _| {
-        Fetched::answer(Err(FetchError::Other("offline".to_owned())), identity)
+        Fetched::answer(
+            Err(FetchError::Other("offline".to_owned().into())),
+            identity,
+        )
     });
     fetch_art_parts(
         &paths,
@@ -1186,7 +1202,8 @@ fn entries_skipped_for_an_unreadable_library_are_said_only_off_a_portable_root()
         let expected = said.then(|| {
             EntriesError::LibraryUnreadable(
                 "library.toml can't be read. The desktop entries for `game` weren't updated."
-                    .to_owned(),
+                    .to_owned()
+                    .into(),
             )
         });
         assert_eq!(parts.entries.err(), expected, "{case}");
@@ -1196,16 +1213,16 @@ fn entries_skipped_for_an_unreadable_library_are_said_only_off_a_portable_root()
 
 #[test]
 fn an_unreadable_library_after_the_fetch_is_one_message_with_the_entries() {
-    let error = FetchError::LibraryUnreadable("art sentence".to_owned());
-    let entries = EntriesError::LibraryUnreadable("entries sentence".to_owned());
+    let error = FetchError::LibraryUnreadable("art sentence".to_owned().into());
+    let entries = EntriesError::LibraryUnreadable("entries sentence".to_owned().into());
     assert_eq!(
         error.with_entries(&entries),
-        FetchError::LibraryUnreadable("art sentence\nentries sentence".to_owned())
+        FetchError::LibraryUnreadable("art sentence\nentries sentence".to_owned().into())
     );
     assert_eq!(
-        FetchError::Other("offline".to_owned())
-            .with_entries(&EntriesError::Failed("no folder".to_owned())),
-        FetchError::Other("offline; desktop entry: no folder".to_owned())
+        FetchError::Other("offline".to_owned().into())
+            .with_entries(&EntriesError::Failed("no folder".to_owned().into())),
+        FetchError::Other("offline; desktop entry: no folder".to_owned().into())
     );
 }
 
@@ -1225,7 +1242,10 @@ fn any_failure_in_an_environment_replaced_since_is_changed_and_leaves_its_entrie
         // Offline, and replaced meanwhile.
         let fetcher: Fetcher = Arc::new(|paths, name, _, identity, _| {
             wineo_core::test_support::replace_environment(paths, name).unwrap();
-            Fetched::answer(Err(FetchError::Other("offline".to_owned())), identity)
+            Fetched::answer(
+                Err(FetchError::Other("offline".to_owned().into())),
+                identity,
+            )
         });
         let parts = fetch_art_parts(
             &paths,
@@ -1272,7 +1292,7 @@ fn a_default_fetch_that_writes_nothing_gives_an_old_environment_no_id() {
             if connected {
                 Ok((Box::new(answers.clone()), "key".to_owned()))
             } else {
-                Err("no SteamGridDB key".to_owned())
+                Err("no SteamGridDB key".to_owned().into())
             }
         })
     };
@@ -1290,10 +1310,7 @@ fn a_default_fetch_that_writes_nothing_gives_an_old_environment_no_id() {
     let fetched = fetch_default_over(&paths, "game", "Hades", None, &Token::new(), &move || {
         Ok((Box::new(no_match.clone()), "key".to_owned()))
     });
-    assert_eq!(
-        fetched.art,
-        Ok(vec!["No artwork match for Hades".to_owned()])
-    );
+    assert_eq!(fetched.art, Ok(vec!["No artwork match for Hades".into()]));
     let token = Token::new();
     let canceling = canned_hades().on("/search/", {
         let token = token.clone();
@@ -1462,12 +1479,7 @@ fn the_art_editor_is_all_from_catalogs() {
     use crate::language::sweep::Sweep;
     wineo_l10n::with_language("en-x-pseudo", || {
         let size = iced::Size::new(900.0, 1400.0);
-        let data = [
-            "Hades",
-            "Hades II",
-            "2020",
-            "SteamGridDB couldn't be reached",
-        ];
+        let data = ["Hades", "Hades II", "2020", "ystrad"];
         let mut sweep = Sweep::default();
         let mut draft = Draft::new();
         sweep.look("empty", draft.view(Palette::DARK, true), size, &data);
@@ -1509,7 +1521,7 @@ fn the_art_editor_is_all_from_catalogs() {
             size,
             &data,
         );
-        draft.error = Some("SteamGridDB couldn't be reached".into());
+        draft.error = Some(crate::language::sweep::core_failure().into());
         sweep.look("an error", draft.view(Palette::DARK, true), size, &data);
         for offer in [ArtOffer::Off, ArtOffer::NoKey, ArtOffer::Fetch(true)] {
             let after = tr!("new-create");
@@ -1527,4 +1539,30 @@ fn a_second_browse_leaves_the_first_one_open() {
         |draft| draft.update(Event::Browse(Kind::Grid)),
         |draft| draft.local[&Kind::Grid].chooser_sequence,
     );
+}
+
+/// They're made on a worker, and drawn after a language switch.
+#[test]
+fn what_a_fetch_says_follows_the_language() {
+    let game = Game {
+        id: 1,
+        name: "Hades".to_owned(),
+        year: None,
+    };
+    let entries = EntriesError::Failed("no folder".into());
+    for saying in [
+        none_found(Kind::Logo, &game),
+        could_not_fetch(Kind::Logo, "offline".into()),
+        changed_message("dusk", true, NOT_STORED),
+        entries_unreadable("dusk"),
+        FetchError::Other("offline".into()).note(),
+        FetchError::Other("offline".into())
+            .with_entries(&entries)
+            .saying(),
+    ] {
+        let english = saying.whole();
+        let shown = wineo_l10n::with_language("en-x-pseudo", || saying.whole());
+        assert_ne!(shown, english);
+        assert_eq!(saying.whole(), english);
+    }
 }

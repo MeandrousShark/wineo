@@ -1,6 +1,7 @@
 use crate::ui::NotedPlaceholder;
 use crate::ui::{pick_list, text_input};
 use std::path::PathBuf;
+use wineo_core::text::Message as CoreMessage;
 
 use iced::widget::{column, container, row, text};
 use iced::{Center, Element, Fill, Task, border};
@@ -20,7 +21,7 @@ use super::artwork::{
 };
 use super::frame;
 use crate::chips::input_style;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::runner_label;
 use crate::task;
 use crate::theme::Palette;
@@ -30,7 +31,7 @@ use crate::ui::{PickListStyle, accent_base, secondary_button};
 pub(crate) enum Event {
     Source(String),
     PickSource,
-    SourcePicked(u64, Result<Option<PathBuf>, String>),
+    SourcePicked(u64, Result<Option<PathBuf>, Saying>),
     Name(String),
     /// True for Game, false for Software.
     Game(bool),
@@ -38,17 +39,17 @@ pub(crate) enum Event {
     Mode(bool),
     Destination(String),
     PickDestination,
-    DestinationPicked(u64, Result<Option<PathBuf>, String>),
+    DestinationPicked(u64, Result<Option<PathBuf>, Saying>),
     Arch(Option<Arch>),
     Dependencies(bool),
-    RunnersLoaded(Result<Box<RunnerListing>, String>),
+    RunnersLoaded(Result<Box<RunnerListing>, Saying>),
     FetchArt(bool),
-    ReviewLoaded(u64, Result<Box<Review>, String>),
-    Progress(u64, String),
-    Warning(u64, String),
+    ReviewLoaded(u64, Result<Box<Review>, Saying>),
+    Progress(u64, Saying),
+    Warning(u64, CoreMessage),
     Next,
     Import,
-    ImportFinished(u64, Result<Box<ImportOutcome>, String>),
+    ImportFinished(u64, Result<Box<ImportOutcome>, ImportFailure>),
     RetryArt,
     ArtRetried(u64, Result<(), EntriesError>),
     SkipArt,
@@ -105,6 +106,25 @@ pub(crate) struct Review {
     arch_missing: bool,
 }
 
+/// Why an import failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ImportFailure {
+    error: Saying,
+    /// The prefix is in place, and importing it from there finishes the job.
+    adopt: bool,
+}
+
+impl From<&anyhow::Error> for ImportFailure {
+    fn from(error: &anyhow::Error) -> Self {
+        Self {
+            error: Saying::top_of(error),
+            adopt: error
+                .downcast_ref::<import::Unregistered>()
+                .is_some_and(|error| error.adopt),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct ImportOutcome {
     name: String,
@@ -137,9 +157,9 @@ pub(crate) struct Page {
     arch: Option<Arch>,
     review: Option<Review>,
     step: Step,
-    error: Option<String>,
-    warning: Option<String>,
-    status: String,
+    error: Option<Saying>,
+    warning: Option<Saying>,
+    status: Saying,
     show_dependencies: bool,
     dirty: bool,
     discard_prompt: bool,
@@ -174,7 +194,7 @@ pub(crate) struct Page {
     /// Whether the fetch has run and got through, so Retry only has the
     /// desktop entry left to redo.
     fetch_done: bool,
-    notes: Vec<String>,
+    notes: Vec<Saying>,
     imported_name: Option<String>,
     recovery_path: Option<PathBuf>,
 }
@@ -202,7 +222,7 @@ impl Page {
             step: Step::Details,
             error: None,
             warning: None,
-            status: String::new(),
+            status: Saying::default(),
             show_dependencies: false,
             dirty: false,
             discard_prompt: false,
@@ -359,7 +379,7 @@ impl Page {
                         if review.arch_missing && self.arch.is_none() {
                             self.review = Some(review);
                             self.step = Step::Review;
-                            self.error = Some(tr!("flow-prefix-no-arch"));
+                            self.error = Some(Saying::said(|| tr!("flow-prefix-no-arch")));
                         } else {
                             self.review = Some(review);
                             self.step = Step::Review;
@@ -382,7 +402,7 @@ impl Page {
             }
             Event::Warning(generation, warning) => {
                 if generation == self.generation {
-                    self.warning = Some(warning);
+                    self.warning = Some(warning.into());
                 }
                 Task::none()
             }
@@ -416,11 +436,9 @@ impl Page {
                             self.step = Step::Finished;
                         }
                     }
-                    Err(error) => {
-                        // Core's own English, which it writes the same in
-                        // every language, so the match never misses.
+                    Err(ImportFailure { error, adopt }) => {
                         if !self.adopt
-                            && error.contains("retry this import with --adopt")
+                            && adopt
                             && let Some(review) = &self.review
                         {
                             self.recovery_path = Some(review.destination.clone());
@@ -456,10 +474,10 @@ impl Page {
                 }
                 self.token = None;
                 self.step = Step::Finished;
-                self.error = result.err().map(|error| error.to_string());
+                self.error = result.err().map(|error| error.saying().clone());
                 // Only art that was still to be fetched is skipped.
                 if self.fetch_art && !self.fetch_done {
-                    self.notes.push(tr!("flows-art-skipped"));
+                    self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                 }
                 Task::none()
             }
@@ -497,7 +515,7 @@ impl Page {
                         }
                     }
                     (Err(_), _) if skipped => {
-                        self.notes.push(tr!("flows-art-skipped"));
+                        self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
                         self.error = None;
                         self.step = Step::Finished;
                     }
@@ -506,8 +524,8 @@ impl Page {
                         self.entries_unreadable =
                             matches!(entry, Err(EntriesError::LibraryUnreadable(_)));
                         self.error = Some(match entry {
-                            Ok(()) => error.to_string(),
-                            Err(entry) => error.with_entries(&entry).to_string(),
+                            Ok(()) => error.saying(),
+                            Err(entry) => error.with_entries(&entry).saying(),
                         });
                         self.fetch_failed = true;
                         self.step = Step::ArtFailed;
@@ -584,7 +602,7 @@ impl Page {
             Step::Details => self.details(palette, key_available),
             Step::Review => self.review_view(palette),
             Step::Working => column![
-                text(self.status.as_str()).color(palette.muted),
+                text(&self.status).color(palette.muted),
                 if self.fetching {
                     let skipping = self.fetch_token.as_ref().is_some_and(Token::is_canceled);
                     Some(
@@ -625,7 +643,7 @@ impl Page {
                 ]
                 .spacing(12);
                 for note in &self.notes {
-                    finished = finished.push(text(note.as_str()).size(13).color(palette.muted));
+                    finished = finished.push(text(note.whole()).size(13).color(palette.muted));
                 }
                 finished
                     .push(
@@ -652,10 +670,10 @@ impl Page {
         ]
         .spacing(18);
         if let Some(error) = &self.error {
-            content = content.push(text(error.as_str()).size(13).color(palette.danger));
+            content = content.push(text(error.whole()).size(13).color(palette.danger));
         }
         if let Some(warning) = &self.warning {
-            content = content.push(text(warning.as_str()).size(13).color(palette.warning));
+            content = content.push(text(warning.whole()).size(13).color(palette.warning));
         }
         // Back goes with the forward action, so neither shows while a review is
         // still being prepared.
@@ -738,10 +756,10 @@ impl Page {
         if let Some(token) = &self.token {
             if force {
                 token.force();
-                self.status = tr!("status-force-stopping");
+                self.status = Saying::said(|| tr!("status-force-stopping"));
             } else {
                 token.cancel();
-                self.status = tr!("status-canceling");
+                self.status = Saying::said(|| tr!("status-canceling"));
             }
         }
     }
@@ -953,7 +971,7 @@ impl Page {
             .color(palette.foreground),
             text(tr!(
                 "flow-prefix-layout-line",
-                layout = format!("{:?}", review.inspection.layout),
+                layout = crate::words::prefix_layout(review.inspection.layout),
                 arch = review.inspection.arch.to_string()
             ))
             .color(palette.foreground),
@@ -1015,12 +1033,12 @@ impl Page {
         let name = self.name.clone();
         let runner = self.runner.clone();
         if source.trim().is_empty() || name.trim().is_empty() || runner.is_empty() {
-            self.error = Some(tr!("flow-prefix-fields-needed"));
+            self.error = Some(Saying::said(|| tr!("flow-prefix-fields-needed")));
             return Task::none();
         }
         self.error = None;
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-inspecting");
+        self.status = Saying::said(|| tr!("flow-prefix-inspecting"));
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
         let paths = self.paths.clone();
@@ -1041,7 +1059,7 @@ impl Page {
             return Task::none();
         };
         if review.arch_missing && self.arch.is_none() {
-            self.error = Some(tr!("flow-prefix-arch-needed"));
+            self.error = Some(Saying::said(|| tr!("flow-prefix-arch-needed")));
             return Task::none();
         }
         // The fetch runs after the import, by when the key may be gone.
@@ -1052,7 +1070,7 @@ impl Page {
         let token = Token::new();
         self.token = Some(token.clone());
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-importing");
+        self.status = Saying::said(|| tr!("flow-prefix-importing"));
         self.error = None;
         self.warning = None;
         self.generation = self.generation.wrapping_add(1);
@@ -1095,7 +1113,9 @@ impl Page {
                                         if copied.is_multiple_of(250) {
                                             let _ = sender.unbounded_send(Event::Progress(
                                                 progress_generation,
-                                                tr!("flows-copied", count = copied),
+                                                Saying::said(move || {
+                                                    tr!("flows-copied", count = copied)
+                                                }),
                                             ));
                                         }
                                     }
@@ -1115,7 +1135,7 @@ impl Page {
                     anyhow::Error::from,
                 )
                 .await
-                .map_err(|error| error.to_string())
+                .map_err(|error| ImportFailure::from(&error))
             },
             move |result| Event::ImportFinished(generation, result.map(Box::new)),
         );
@@ -1135,7 +1155,7 @@ impl Page {
             return self.start_fetch();
         }
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-refreshing");
+        self.status = Saying::said(|| tr!("flow-prefix-refreshing"));
         self.error = None;
         self.entries_unreadable = false;
         self.token = Some(Token::new());
@@ -1170,7 +1190,7 @@ impl Page {
         self.fetch_failed = false;
         self.fetch_changed = false;
         self.step = Step::Working;
-        self.status = tr!("flows-fetching-art");
+        self.status = Saying::said(|| tr!("flows-fetching-art"));
         self.error = None;
         let paths = self.paths.clone();
         // The Name as typed, since Import prefix has no separate title.
@@ -1201,7 +1221,7 @@ impl Page {
             && !token.is_canceled()
         {
             token.cancel();
-            self.status = tr!("flows-skipping-art");
+            self.status = Saying::said(|| tr!("flows-skipping-art"));
         }
     }
 
@@ -1219,13 +1239,13 @@ impl Page {
             self.entries_unreadable = false;
             self.error = None;
             if self.fetch_art && !self.fetch_done {
-                self.notes.push(tr!("flows-art-skipped"));
+                self.notes.push(Saying::said(|| tr!("flows-art-skipped")));
             }
             self.step = Step::Finished;
             return Task::none();
         }
         self.step = Step::Working;
-        self.status = tr!("flow-prefix-refreshing");
+        self.status = Saying::said(|| tr!("flow-prefix-refreshing"));
         self.error = None;
         self.generation = self.generation.wrapping_add(1);
         let generation = self.generation;
@@ -1246,7 +1266,7 @@ impl Page {
     fn entries_failed(&mut self, error: &EntriesError) {
         self.entries_unreadable = matches!(error, EntriesError::LibraryUnreadable(_));
         self.fetch_failed = false;
-        self.error = Some(error.to_string());
+        self.error = Some(error.saying().clone());
     }
 
     /// The architectures a folder that doesn't record one can be. CrossOver
@@ -1269,11 +1289,11 @@ impl Page {
     }
 }
 
-fn runner_choices(paths: &Paths, capabilities: Capabilities) -> Result<RunnerListing, String> {
+fn runner_choices(paths: &Paths, capabilities: Capabilities) -> Result<RunnerListing, Saying> {
     let linux = capabilities.has(Feature::LinuxRunners);
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
-    let runners = Runners::new(paths, &global).map_err(|error| error.to_string())?;
-    let listing = runners.list().map_err(|error| error.to_string())?;
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
+    let runners = Runners::new(paths, &global).map_err(|error| Saying::top(&error))?;
+    let listing = runners.list().map_err(|error| Saying::top(&error))?;
     let mut choices: Vec<_> = runners
         .candidates(&listing)
         .into_iter()
@@ -1335,21 +1355,22 @@ fn inspect_review(
     adopt: bool,
     destination: &str,
     arch: Option<Arch>,
-) -> Result<Review, String> {
-    let source = paths.absolute(source).map_err(|error| error.to_string())?;
-    let global = GlobalConfig::load(paths).map_err(|error| error.to_string())?;
+) -> Result<Review, Saying> {
+    let source = paths
+        .absolute(source)
+        .map_err(|error| Saying::top(&error))?;
+    let global = GlobalConfig::load(paths).map_err(|error| Saying::top(&error))?;
     let runner = Runners::new(paths, &global)
         .and_then(|runners| runners.resolve(runner_selection))
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top(&error))?;
     let inspection = match import::inspect(&source, Some(&runner), arch) {
         Ok(inspection) => (inspection, false),
-        // Core's own English, which it writes the same in every language.
-        Err(error) if error.to_string().contains("#arch marker") && arch.is_none() => {
+        Err(error) if error.downcast_ref::<import::ArchUnknown>().is_some() && arch.is_none() => {
             let inspection = import::inspect(&source, Some(&runner), Some(Arch::Win64))
-                .map_err(|error| error.to_string())?;
+                .map_err(|error| Saying::top_of(&error))?;
             (inspection, true)
         }
-        Err(error) => return Err(error.to_string()),
+        Err(error) => return Err(Saying::top_of(&error)),
     };
     let request = ImportRequest {
         source,
@@ -1361,14 +1382,14 @@ fn inspect_review(
             Some(
                 paths
                     .absolute(destination)
-                    .map_err(|error| error.to_string())?,
+                    .map_err(|error| Saying::top(&error))?,
             )
         },
         adopt,
         arch,
     };
     let destination = import::preflight(paths, &global, &request, &inspection.0)
-        .map_err(|error| error.to_string())?;
+        .map_err(|error| Saying::top_of(&error))?;
     Ok(Review {
         inspection: inspection.0,
         destination,
@@ -1735,7 +1756,10 @@ mod tests {
         let _ = page.update_with_key_availability(Event::RetryArt, false);
         let generation = page.generation;
         let _ = page.update_with_key_availability(
-            Event::ArtRetried(generation, Err(EntriesError::Failed("boom".to_owned()))),
+            Event::ArtRetried(
+                generation,
+                Err(EntriesError::Failed("boom".to_owned().into())),
+            ),
             false,
         );
         assert_eq!(page.step, Step::ArtFailed);
@@ -1750,7 +1774,7 @@ mod tests {
         let _ = page.update_with_key_availability(Event::RetryArt, false);
         let stale = page.generation.wrapping_sub(1);
         let _ = page.update_with_key_availability(
-            Event::ArtRetried(stale, Err(EntriesError::Failed("stale".to_owned()))),
+            Event::ArtRetried(stale, Err(EntriesError::Failed("stale".to_owned().into()))),
             false,
         );
         assert_eq!(page.step, Step::Working);

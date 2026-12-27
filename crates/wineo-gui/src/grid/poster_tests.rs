@@ -633,7 +633,11 @@ fn every_state_the_row_shows_as_activity_or_a_warning_gets_the_chip_in_its_dot_c
             false,
         ),
         (
-            steam_card("p", State::Inactive, AppState::Unknown("no Steam".into())),
+            steam_card(
+                "p",
+                State::Inactive,
+                AppState::Unknown(wineo_core::text::Text::plain("no Steam")),
+            ),
             "unknown",
             false,
         ),

@@ -8,8 +8,10 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use wineo_gog::{Client, Product};
 
+use super::client_text;
 use crate::files::write_unique;
 use crate::paths::Paths;
+use crate::text::{Message, Text, text};
 
 /// How long fetched details are used before asking again.
 const FRESH_SECONDS: i64 = 60 * 60;
@@ -19,13 +21,29 @@ pub struct Details {
     pub product: Product,
     /// `Couldn't refresh GOG product details: REASON` when old details stand
     /// in, or a note that the new ones couldn't be cached.
-    pub warning: Option<String>,
+    pub warning: Option<Message>,
 }
 
 /// A failed fetch with nothing cached to fall back on.
-#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
-#[error("Couldn't get GOG product details: {0}")]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LoadError(pub wineo_gog::Error);
+
+impl LoadError {
+    pub(crate) fn text(&self) -> Text {
+        text!(
+            "core-gog-product-failed",
+            error = client_text::error(&self.0)
+        )
+    }
+}
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.text().fmt(f)
+    }
+}
+
+impl std::error::Error for LoadError {}
 
 #[derive(Serialize, Deserialize)]
 struct Cache {
@@ -106,7 +124,7 @@ fn load_at(
             let warning = if save {
                 write_cache(&path, &cache)
                     .err()
-                    .map(|reason| format!("Couldn't save GOG product details: {reason}"))
+                    .map(|error| text!("core-gog-product-unsaved", error).into())
             } else {
                 None
             };
@@ -123,7 +141,7 @@ fn fallback(cached: Option<Cache>, error: wineo_gog::Error) -> Result<Details, L
     match cached {
         Some(cache) => Ok(Details {
             product: cache.product,
-            warning: Some(format!("Couldn't refresh GOG product details: {error}")),
+            warning: Some(text!("core-gog-product-old", error = client_text::error(&error)).into()),
         }),
         None => Err(LoadError(error)),
     }
@@ -134,9 +152,9 @@ fn read_cache(path: &Path) -> Option<Cache> {
     serde_json::from_str(&fs::read_to_string(path).ok()?).ok()
 }
 
-fn write_cache(path: &Path, cache: &Cache) -> Result<(), String> {
-    let text = serde_json::to_string(cache).map_err(|error| error.to_string())?;
-    write_unique(path, text.as_bytes()).map_err(|error| error.to_string())
+fn write_cache(path: &Path, cache: &Cache) -> Result<(), Message> {
+    let text = serde_json::to_string(cache).map_err(|error| Message::top_error(&error))?;
+    write_unique(path, text.as_bytes()).map_err(|error| Message::top_error(&error))
 }
 
 #[cfg(test)]

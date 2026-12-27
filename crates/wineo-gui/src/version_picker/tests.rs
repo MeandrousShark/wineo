@@ -26,7 +26,7 @@ fn world() -> Galaxy {
     world
 }
 
-fn load(world: &Galaxy, entered: Option<(&str, &Secret)>) -> Result<Loaded, String> {
+fn load(world: &Galaxy, entered: Option<(&str, &Secret)>) -> Result<Loaded, Saying> {
     load_with(
         &world.paths,
         &world.keyring,
@@ -165,7 +165,7 @@ fn the_listing_loads_and_a_stale_reply_is_dropped() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err("late".to_owned()),
+        Err("late".to_owned().into()),
     )));
     assert!(app.version.is_none());
 }
@@ -436,7 +436,7 @@ fn logged_out_or_portable_the_view_says_why() {
     let _ = app.update(Message::Version(Event::Loaded(
         generation,
         None,
-        Err(crate::flow::logged_out().to_owned()),
+        Err(crate::flow::logged_out().to_owned().into()),
     )));
     assert_eq!(
         picker(&app).error.as_deref(),
@@ -1126,7 +1126,7 @@ fn opening_the_picker_from_its_panel_row_by_keyboard_lands_on_the_first_build() 
 }
 
 /// Under the pseudo-locale the version picker shows only catalog text,
-/// besides names, builds, versions, branches, and core's English: loading,
+/// besides names, builds, versions, branches, and outside text: loading,
 /// each track's listing, the private branch form, and an unfinished
 /// operation.
 #[test]
@@ -1153,11 +1153,6 @@ fn the_version_picker_is_all_from_catalogs() {
             GAME.to_string(),
             "beta".to_owned(),
             listing.title.clone(),
-            // Core's error for a game with an operation to finish.
-            GalaxyError::Unfinished {
-                name: NAME.to_owned(),
-            }
-            .to_string(),
         ]);
         let data: Vec<&str> = data.iter().map(String::as_str).collect();
         let size = iced::Size::new(388.0, 2000.0);
@@ -1185,3 +1180,5 @@ fn the_version_picker_is_all_from_catalogs() {
         sweep.done();
     });
 }
+
+mod english_text;

@@ -580,7 +580,7 @@ fn a_failed_client_build_is_retried() {
         let attempts = attempts.clone();
         Client::with_builder(move || {
             if attempts.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                Err("no tls".to_owned())
+                Err("no tls".to_owned().into())
             } else {
                 Ok(Arc::new(RecordingTransport::default()))
             }

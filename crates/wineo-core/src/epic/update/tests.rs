@@ -99,7 +99,7 @@ fn a_game_epic_doesnt_list_or_without_a_version_cant_be_compared() {
     assert_eq!(status.state, UpdateState::CantCompare);
     assert!(!status.applicable);
     assert_eq!(
-        status.reason.as_deref(),
+        status.reason.as_ref().map(ToString::to_string).as_deref(),
         Some("Epic doesn't list Gone among your games now.")
     );
     assert_eq!(states(&status), [(DLC_ONE, DlcState::CantCompare)]);
@@ -109,7 +109,7 @@ fn a_game_epic_doesnt_list_or_without_a_version_cant_be_compared() {
     let status = status_of("dlc-game", &record, &owned());
     assert_eq!(status.state, UpdateState::CantCompare);
     assert_eq!(
-        status.reason.as_deref(),
+        status.reason.as_ref().map(ToString::to_string).as_deref(),
         Some("wineo has no record of which version of Dlc Game is installed.")
     );
 }
@@ -147,4 +147,45 @@ fn a_repair_ignores_what_its_check_found_but_not_other_errors() {
     assert!(!found_by_check(
         "[FileWorker] ERROR: Writing file failed: [Errno 28] No space left on device"
     ));
+}
+
+#[test]
+fn a_dlc_that_failed_is_a_warning_that_says_what_happened_to_the_game() {
+    use crate::text::said_in;
+    const OWN: &str = "
+core-epic-dlc-failed = { $work } { $title }: { $error }
+core-epic-check-interrupted = STOPPED";
+    let error = Message::from(text!("core-epic-check-interrupted"));
+    for (repair, new, english, own) in [
+        (
+            true,
+            false,
+            "Couldn't repair Extra: it was interrupted The game was repaired without it.",
+            "repair Extra: STOPPED",
+        ),
+        (
+            false,
+            true,
+            "Couldn't install Extra: it was interrupted The game was updated without it.",
+            "install Extra: STOPPED",
+        ),
+        (
+            false,
+            false,
+            "Couldn't update Extra: it was interrupted The game was updated without it.",
+            "update Extra: STOPPED",
+        ),
+    ] {
+        let run = Run {
+            app_name: "E".to_owned(),
+            title: "Extra".to_owned(),
+            dlc: true,
+            new,
+            from: None,
+            to: None,
+        };
+        let warning = dlc_failed(&run, repair, &error);
+        assert_eq!(warning.to_string(), english);
+        assert_eq!(said_in(OWN, warning), own);
+    }
 }

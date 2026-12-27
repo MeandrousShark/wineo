@@ -260,7 +260,8 @@ fn only_real_languages_are_listed() {
         [
             ("en-US", "English"),
             ("en-x-pirate", "English (Pirate)"),
-            ("en-x-bard", "English (Shakespearean)")
+            ("en-x-bard", "English (Shakespearean)"),
+            ("en-x-engwish", "English (Engwish)")
         ]
     );
     assert_eq!(
@@ -474,73 +475,6 @@ fn ts(s: &str) -> Timestamp {
 }
 
 #[test]
-fn shared_helpers_match_cores_english_byte_for_byte() {
-    let zones = [
-        TimeZone::UTC,
-        TimeZone::fixed(jiff::tz::offset(-7)),
-        TimeZone::fixed(jiff::tz::offset(13)),
-    ];
-    let now = ts("2026-03-01T06:30:00Z");
-    with_language("en-US", || {
-        let mut bytes = vec![0, 1, 2, 999, 1023, 1024, 1025, 1536, 10_000, 1_048_575];
-        bytes.extend([1_288_490_189, 2_254_857_830, 320 * 1024 * 1024, u64::MAX]);
-        bytes.extend((0..64).map(|shift| 1_u64 << shift));
-        bytes.extend((0..64).map(|shift| (1_u64 << shift).wrapping_mul(3) / 2));
-        bytes.extend((1..200).map(|n| n * 1_234_567_891));
-        for bytes in bytes {
-            assert_eq!(
-                shared::size(bytes),
-                wineo_core::units::size(bytes),
-                "{bytes}"
-            );
-        }
-        let mut seconds = vec![i64::MIN, -5, 0, 1, 59, 60, 61, 119, 3599, 3600, 3660];
-        seconds.extend([95 * 3600, 107 * 3600 + 19 * 60, i64::MAX]);
-        seconds.extend((0..400).map(|n| n * 997));
-        for seconds in seconds {
-            assert_eq!(
-                shared::duration_hm(seconds),
-                wineo_core::time::duration_hm(seconds),
-                "{seconds}"
-            );
-        }
-        let mut ago = vec![
-            -100,
-            0,
-            1,
-            59,
-            60,
-            61,
-            3599,
-            3600,
-            47 * 3600 + 3599,
-            48 * 3600,
-        ];
-        ago.extend((0..300).map(|n| n * 7919));
-        ago.extend((0..200).map(|n| n * 86_399));
-        for ago in ago {
-            let then = now - jiff::SignedDuration::from_secs(ago);
-            assert_eq!(
-                shared::relative(now, then),
-                wineo_core::time::relative(now, then),
-                "{ago}"
-            );
-        }
-        for zone in &zones {
-            // Clock skew can put a time after now.
-            for hours in -72..(400 * 24) {
-                let then = now - jiff::SignedDuration::from_hours(hours);
-                assert_eq!(
-                    shared::day_label(now, then, zone),
-                    wineo_core::time::day_label(now, then, zone),
-                    "{hours} h before {now} in {zone:?}"
-                );
-            }
-        }
-    });
-}
-
-#[test]
 fn a_pseudo_day_label_is_bracketed_once() {
     let now = ts("2026-09-26T20:00:00Z");
     with_language("en-x-pseudo", || {
@@ -549,6 +483,86 @@ fn a_pseudo_day_label_is_bracketed_once() {
         assert_eq!(label.matches('[').count(), 1, "{label}");
         assert_eq!(label.matches(']').count(), 1, "{label}");
     });
+}
+
+#[test]
+fn an_exact_lookup_never_falls_back() {
+    let none = FluentArgs::new();
+    let exact = |tag: &str, id: &str| message_in(find(tag).unwrap(), id, &none);
+    assert_eq!(exact("en-US", "answer-yes").as_deref(), Some("yes"));
+    assert_eq!(exact("en-x-pirate", "answer-yes").as_deref(), Some("aye"));
+    assert_eq!(exact("en-x-pseudo", "answer-yes").as_deref(), Some("yes"));
+    assert_eq!(
+        exact("en-x-pseudo", "day-today").as_deref(),
+        Some("[ţöðåý]")
+    );
+    assert_eq!(exact("en-US", "no-such-message"), None);
+    // Without its argument it can't be filled in.
+    assert_eq!(exact("en-x-pirate", "duration-minutes"), None);
+    // Only the bundles' own lookup puts English in its place.
+    let bundles = test_bundles();
+    assert_eq!(bundles.exact(pirate(), "only-english", None), None);
+    assert_eq!(
+        bundles.find(pirate(), "only-english", None).as_deref(),
+        Some("Only in English")
+    );
+}
+
+#[test]
+fn messages_on_their_own_need_no_registry() {
+    let catalogs = [
+        Catalog {
+            tag: "en-x-pirate",
+            file: "en-x-pirate/own.ftl",
+            source: "own-greeting = Ahoy\n",
+        },
+        Catalog {
+            tag: "en-US",
+            file: "en-US/own.ftl",
+            source: "own-greeting = Hello { $name }\nown-count = { $count ->\n    [one] { $a }\n   *[other] { $b }\n}\n",
+        },
+    ];
+    let own = Messages::new(EN_US, &catalogs);
+    let greeting = |args| own.format("own-greeting", &args);
+    // No bidi marks around the name.
+    assert_eq!(
+        greeting(args(&[("name", "a {b}")])).as_deref(),
+        Some("Hello a {b}")
+    );
+    assert_eq!(greeting(args(&[])), None);
+    assert_eq!(own.format("own-other", &args(&[])), None);
+    assert_eq!(
+        own.arguments("own-count"),
+        Some(["a", "b", "count"].map(str::to_owned).into())
+    );
+    assert_eq!(own.arguments("own-other"), None);
+    assert_eq!(tr!("own-greeting"), "own-greeting", "nothing is registered");
+}
+
+#[test]
+fn a_tests_catalog_stands_in_for_a_languages_own() {
+    let none = FluentArgs::new();
+    let pseudo = find("en-x-pseudo").unwrap();
+    let today = || message_in(active(), "day-today", &none);
+    let source = "day-today = now\nday-yesterday =\n    .gone = x\n";
+    with_catalog("en-x-pseudo", source, || {
+        assert_eq!(today().as_deref(), Some("now"));
+        assert_eq!(message_in(pseudo, "day-yesterday", &none), None);
+        // Anything it doesn't name is as ever, and so is another language.
+        assert_eq!(
+            message_in(pseudo, "answer-no", &none).as_deref(),
+            Some("no")
+        );
+        assert_eq!(
+            message_in(EN_US, "day-today", &none).as_deref(),
+            Some("today")
+        );
+    });
+    assert_eq!(active(), EN_US);
+    assert_eq!(
+        message_in(pseudo, "day-today", &none).as_deref(),
+        Some("[ţöðåý]")
+    );
 }
 
 #[test]
@@ -618,6 +632,19 @@ fn shared_helpers_speak_shakespearean() {
         );
         assert_eq!(shared::size(1536 * 1024), "1.5 MiB");
         assert_eq!((shared::yes(), shared::no()), ("yea".into(), "nay".into()));
+    });
+}
+
+#[test]
+fn shared_helpers_speak_engwish() {
+    let now = ts("2026-09-26T20:00:00Z");
+    with_language("en-x-engwish", || {
+        assert_eq!(
+            shared::day_label(now, ts("2026-09-25T09:00:00Z"), &TimeZone::UTC),
+            "yestewday"
+        );
+        assert_eq!(shared::size(1536 * 1024), "1.5 MiB");
+        assert_eq!((shared::yes(), shared::no()), ("yes".into(), "no".into()));
     });
 }
 
@@ -703,7 +730,9 @@ fn a_language_with_no_catalog_misses_every_message() {
             "en-x-pirate: first is missing",
             "en-x-pirate: second is missing",
             "en-x-bard: first is missing",
-            "en-x-bard: second is missing"
+            "en-x-bard: second is missing",
+            "en-x-engwish: first is missing",
+            "en-x-engwish: second is missing"
         ]
     );
 }
@@ -1103,4 +1132,962 @@ fn i() { let _ = Tooltip::with_gap(x); }
             at(13, "calls widget::pick_list::PickList::new"),
         ]
     );
+}
+
+#[test]
+fn core_leaves_out_the_languages_the_table_says() {
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/core.ftl",
+        source: "core-a = A\n",
+    };
+    // Engwish words core, so it needs each message.
+    assert_eq!(
+        check::core_catalogs(&[english]),
+        ["en-x-engwish: core-a is missing"]
+    );
+    let engwish = Catalog {
+        tag: "en-x-engwish",
+        file: "en-x-engwish/core.ftl",
+        source: "core-a = Aww\n",
+    };
+    assert_eq!(
+        check::core_catalogs(&[english, engwish]),
+        Vec::<String>::new()
+    );
+    let pirate = Catalog {
+        tag: "en-x-pirate",
+        file: "en-x-pirate/core.ftl",
+        source: "core-a = Arr\n",
+    };
+    let problems = check::core_catalogs(&[english, engwish, pirate]);
+    assert!(
+        has(
+            &problems,
+            "en-x-pirate/core.ftl: en-x-pirate leaves core's messages out"
+        ),
+        "{problems:#?}"
+    );
+    let leaves: Vec<_> = LANGUAGES
+        .iter()
+        .filter(|language| !language.core)
+        .map(|language| language.tag)
+        .collect();
+    assert_eq!(leaves, ["en-x-pirate", "en-x-bard"]);
+}
+
+#[test]
+fn the_text_check_holds_calls_to_their_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r##"
+macro_rules! fail { ($($t:tt)+) => { return Err($crate::text!($($t)+).into()) }; }
+fn a() { text!("core-plain"); }
+fn b() { fail!("core-args", path, error = Message::of(&a, "x"),); }
+fn c() { text!("core-args", path); }
+fn d() { format!("{}", text!("core-inner", list = vec![text!("core-gone")])); }
+fn e(id: &str) { text!(id); }
+fn f() { text!("core-plain", extra = 1); }
+fn g() { text!("plain-name"); }
+#[cfg(test)]
+fn h() { text!("core-test"); }
+fn i() { text!("core-args", path = 1, error, path = 2); }
+macro_rules! named { ($id:literal, $a:expr) => { text!($id, path = $a, error = 1) }; }
+macro_rules! passed { ($a:expr) => { text!("core-args", path = $a, error = 1) }; }
+fn j() { text!("core-files", n = "2", count = count(2)); }
+fn k() { text!("core-files", n = count(2), count = files.len()); }
+fn l(count: Count) { text!("core-files", n = "2", count); }
+"##;
+    std::fs::write(dir.path().join("a.rs"), source).unwrap();
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/core.ftl",
+        source: "core-plain = P\ncore-args = { $path } { $error }\ncore-inner = { $list }\ncore-idle = I\nplain-name = N\ncore-files = { $n } { $count ->\n    [one] file\n   *[other] files\n}\n",
+    };
+    let file = dir.path().join("a.rs");
+    let file = file.display();
+    let mut problems = check::texts(&[dir.path()], &[english]);
+    problems.sort();
+    let mut expected = [
+        format!("{file}:5: core-args takes {{\"error\", \"path\"}}, but is given {{\"path\"}}"),
+        format!("{file}:6: en-US has no message core-gone"),
+        format!("{file}:7: needs a literal message id"),
+        format!("{file}:8: core-plain takes {{}}, but is given {{\"extra\"}}"),
+        format!("{file}:12: core-args is given path twice"),
+        format!("{file}:13: needs a literal message id"),
+        format!("{file}:16: core-files picks a plural form by count, so it takes count(..)"),
+        format!("{file}:16: core-files picks no plural form by n, so it takes no count(..)"),
+        format!("{file}:17: core-files picks a plural form by count, so it takes count(..)"),
+        "en-US: core-idle is never used".to_owned(),
+        "en-US: plain-name doesn't start with core-".to_owned(),
+    ];
+    expected.sort();
+    assert_eq!(problems, expected);
+}
+
+/// Whether each language's own select is one of plurals.
+#[test]
+fn a_plural_argument_is_never_shown() {
+    let both = |source| {
+        [
+            ("en-US", "en-US/core.ftl"),
+            ("en-x-engwish", "en-x-engwish/core.ftl"),
+        ]
+        .map(|(tag, file)| Catalog { tag, file, source })
+    };
+    let says = |source| check::core_catalogs(&both(source));
+    let shows = ["en-US: core-a shows $count, which only picks a plural form"];
+    for source in [
+        "core-a = { $count ->\n    [one] a file\n   *[other] { $count } files\n}\n",
+        "core-a = { $count }: { $count ->\n    [0] none\n   *[other] some\n}\n",
+        "core-a = { $count ->\n   *[other] { NUMBER($count) }\n}\n",
+        "core-a = { $x ->\n    [a] { $count ->\n        [one] b\n       *[other] c\n    }\n   *[b] { $count }\n}\n",
+    ] {
+        assert!(
+            has(&says(source), shows[0]),
+            "{source}: {:#?}",
+            says(source)
+        );
+    }
+    for source in [
+        // Words, though one of them is `other`.
+        "core-a = { $kind ->\n    [config] a\n   *[other] { $kind }\n}\n",
+        "core-a = { $n } { $count ->\n    [one] file\n   *[other] files\n}\n",
+    ] {
+        assert_eq!(says(source), Vec::<String>::new(), "{source}");
+    }
+}
+
+#[test]
+fn no_id_is_in_two_crates() {
+    let catalog = |source| {
+        [Catalog {
+            tag: "en-US",
+            file: "en-US/x.ftl",
+            source,
+        }]
+    };
+    let (one, two) = (catalog("a = A\nb = B\n"), catalog("c = C\nb = B\n"));
+    assert_eq!(
+        check::distinct(&[&one, &two]),
+        ["en-US: b is in two crates' catalogs"]
+    );
+    assert_eq!(check::distinct(&[&one, SHARED]), Vec::<String>::new());
+}
+
+#[test]
+fn error_types_are_found_however_they_are_made() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = r#"
+#[derive(Debug, thiserror::Error)]
+enum Derived {}
+#[derive(Debug, Error)]
+struct Short;
+#[derive(Debug)]
+struct Plain;
+struct Written;
+impl std::error::Error for Written {}
+mod inner { struct Deep; impl StdError for Deep {} }
+impl From<Error> for Plain {}
+#[cfg(test)]
+mod tests { #[derive(Error)] struct Test; }
+"#;
+    std::fs::write(dir.path().join("a.rs"), source).unwrap();
+    std::fs::create_dir(dir.path().join("a")).unwrap();
+    for file in ["lib.rs", "a/b.rs", "a/mod.rs"] {
+        std::fs::write(dir.path().join(file), "#[derive(Error)] enum Short {}").unwrap();
+    }
+    let mut found = check::error_types(dir.path());
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "Short",
+            "a::Derived",
+            "a::Short",
+            "a::Short",
+            "a::Written",
+            "a::b::Short",
+            "a::inner::Deep"
+        ]
+    );
+}
+
+#[test]
+fn an_error_made_into_a_plain_string_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let src = root.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let source = r#####"
+fn a(error: E) { let _ = error.to_string(); }
+fn b(error: E) { let _ = tr!("id", error = error.to_string()); }
+fn c(error: E) { eprintln!("{error}"); }
+fn d(failed: E) { bail!("no: {failed:#}"); }
+fn e(event: E) { println!("{}: {}", event.name, event.warning); }
+fn f(plan: P) { let _ = plan.pin_note().clone().to_string(); }
+fn g() { let _ = GalaxyError::Unfinished { name: x }.to_string(); }
+fn h(error: E) { let _ = wineo_core::error::chain(&error); }
+fn i(notes: V) { let _ = notes.iter().map(ToString::to_string); }
+fn j(last_error: E) { let _ = column![text(format!("{why}", why = last_error))]; }
+fn k(error: E) { let _ = tr!("id", inner = tr!("id", error = format!("{error:#}"))); }
+fn l(error: E) { let _ = match error { error => &error }.kind.to_string(); }
+use wineo_core::error::{one_line, Error};
+fn m(error: E) { let _ = tr!("id", error = "{error}"); }
+fn n(size: u64, error: E) { let _ = (size.to_string(), format!("{size} {error:?} {{error}}")); }
+fn o(x: X) { let _ = serde_json::to_string(&x); }
+#[cfg(test)]
+fn p(error: E) { let _ = error.to_string(); }
+fn q(reason: R) { let _ = reason.to_string(); }
+fn r(done: D) { let _ = format!("{0} {name}", done.reason, name = done.name); }
+fn s(err: E) -> R { err.to_string(); (*failure()?.reason?).to_string() }
+"#####;
+    std::fs::write(src.join("view.rs"), source).unwrap();
+    let allowed = "# a comment\n\nview.rs: `reason.to_string()`: for `--json`\nview.rs: `gone.to_string()`: was here once\nview.rs: `{error}`:\n";
+    let view = src.join("view.rs");
+    let at = |line: usize, code: &str| {
+        format!(
+            "{}:{line}: `{code}` makes English of an error; word it with the crate's `language`, or list the site with why",
+            view.display()
+        )
+    };
+    assert_eq!(
+        check::flattened(&[&src], allowed),
+        [
+            "allowlist: view.rs: `{error}`: needs a site and a reason".to_owned(),
+            at(2, "error.to_string()"),
+            at(3, "error.to_string()"),
+            at(4, "{error}"),
+            at(5, "{failed:#}"),
+            at(6, "{event.warning}"),
+            at(7, "plan.pin_note().clone().to_string()"),
+            at(8, "GalaxyError::Unfinished{name:x}.to_string()"),
+            at(9, "wineo_core::error::chain"),
+            at(10, "ToString::to_string"),
+            at(11, "{last_error}"),
+            at(12, "{error:#}"),
+            at(14, "error::one_line"),
+            at(21, "{done.reason}"),
+            at(22, "err.to_string()"),
+            at(22, "(*failure()?.reason?).to_string()"),
+            "allowlist: view.rs: `gone.to_string()` isn't in the source any more".to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn a_sentence_gets_a_full_stop_unless_its_language_ended_it() {
+    // English counts only a full stop, as it always has.
+    for text in ["a", "a?", "a!", "a >w<", "a :3"] {
+        assert_eq!(stopped(text), format!("{text}."));
+    }
+    assert_eq!(stopped("a."), "a.");
+    with_language("en-x-pseudo", || {
+        for text in ["a.", "a?", "a!", "a >w<", "a :3", "a! UwU", "uwu"] {
+            assert_eq!(stopped(text), text);
+        }
+        // Not a face of its own, but the end of a path or a name.
+        for text in ["a", "/b:3", "suwu", "a >w< b", ""] {
+            assert_eq!(stopped(text), format!("{text}."));
+        }
+    });
+}
+
+#[test]
+fn an_error_in_an_unusual_place_is_found_too() {
+    let root = tempfile::tempdir().unwrap();
+    let cases = [
+        // Macros with syntax of their own.
+        (
+            r#"json!({ "error": e.to_string(), "n": 1 })"#,
+            "e.to_string()",
+        ),
+        (
+            r#"json!([{ "a": { "b": err.to_string() } }])"#,
+            "err.to_string()",
+        ),
+        ("vec![error.to_string(); 2]", "error.to_string()"),
+        ("vec![0; error.to_string().len()]", "error.to_string()"),
+        // Values with an error in them.
+        ("warnings[0].to_string()", "warnings[0].to_string()"),
+        (
+            "report.errors()[n].to_string()",
+            "report.errors()[n].to_string()",
+        ),
+        ("format!(\"{}\", errors[0])", "{errors[0]}"),
+        (
+            "(if a { b } else { error }).to_string()",
+            "(if a{ b} else{ error}).to_string()",
+        ),
+        (
+            "(if a { why } else { b }).to_string()",
+            "(if a{ why} else{ b}).to_string()",
+        ),
+        (
+            "(match a { _ => error }).to_string()",
+            "(match a{ _ => error}).to_string()",
+        ),
+        ("{ a(); error }.to_string()", "{ a(); error}.to_string()"),
+        // Functions named for what they give.
+        (
+            "key_message(name).to_string()",
+            "key_message(name).to_string()",
+        ),
+        (
+            "bail!(\"{}\", text::key_message(name))",
+            "{text::key_message(name)}",
+        ),
+        (
+            "errors.iter().map(Display::to_string)",
+            "Display::to_string",
+        ),
+        // Names an error goes by.
+        ("format!(\"{msg}\")", "{msg}"),
+        ("detail.to_string()", "detail.to_string()"),
+        ("format!(\"{}\", check.issue)", "{check.issue}"),
+        ("list.map(|m| m.to_string())", "m.to_string()"),
+        ("list.map(|s| s.to_string())", "s.to_string()"),
+    ];
+    for (source, code) in cases {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        let problems = check::flattened(&[root.path()], "");
+        assert_eq!(problems.len(), 1, "{source}: {problems:?}");
+        let squeezed = |text: &str| text.replace(' ', "");
+        assert!(
+            squeezed(&problems[0]).contains(&squeezed(&format!(":1: `{code}` makes"))),
+            "{source}: {problems:?}"
+        );
+    }
+    for source in [
+        r#"json!({ "size": size.to_string(), "a": b::c(d) })"#,
+        "names[0].to_string()",
+        "(if error { a } else { b }).to_string()",
+        "{ error; }.to_string()",
+        "size_of(name).to_string()",
+        "line.to_string()",
+    ] {
+        std::fs::write(root.path().join("a.rs"), format!("fn a() {{ {source}; }}")).unwrap();
+        assert_eq!(
+            check::flattened(&[root.path()], ""),
+            Vec::<String>::new(),
+            "{source}"
+        );
+    }
+}
+
+/// A listed expression says how often it's there, so a copy of it isn't let
+/// through with the first.
+#[test]
+fn a_new_copy_of_a_listed_error_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let write = |times: usize| {
+        let source = "fn a() { error.to_string(); }\n".repeat(times);
+        std::fs::write(root.path().join("a.rs"), source).unwrap();
+    };
+    let check = |allowed: &str| check::flattened(&[root.path()], allowed);
+    let once = "a.rs: `error.to_string()`: for `--json`: a value";
+    let twice = "a.rs: `error.to_string()` x2: for `--json`";
+    write(1);
+    assert_eq!(check(once), Vec::<String>::new());
+    assert_eq!(
+        check(twice),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 2 and the source has 1; look at each one"
+        ]
+    );
+    write(2);
+    assert_eq!(check(twice), Vec::<String>::new());
+    assert_eq!(
+        check(once),
+        [
+            "allowlist: a.rs: `error.to_string()` is listed for 1 and the source has 2; look at each one"
+        ]
+    );
+    for bad in [
+        "a.rs: `error.to_string()` x1: why",
+        "a.rs: `error.to_string()` 2: why",
+        "a.rs: `error.to_string()` x2:",
+    ] {
+        let problems = check(bad);
+        assert!(
+            problems.contains(&format!("allowlist: {bad} needs a site and a reason")),
+            "{problems:?}"
+        );
+    }
+}
+
+/// The problems `check::plain_english` has with a file of `source`, without
+/// the parts every one shares.
+fn plain_english(source: &str, allowed: &str) -> Vec<String> {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("a.rs");
+    std::fs::write(&file, source).unwrap();
+    let place = format!("{}:", file.display());
+    check::plain_english(&[root.path()], allowed)
+        .into_iter()
+        .map(|problem| {
+            problem.replace(&place, "").replace(
+                " is English no other language can word; use text!, or list the site with why",
+                "",
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn an_error_or_value_made_from_english_is_named() {
+    for (code, site) in [
+        // Each form.
+        (r#"bail!("no {name}")"#, r#"bail! "no {name}""#),
+        (r#"anyhow::bail!("no way")"#, r#"bail! "no way""#),
+        (r#"anyhow!("no way")"#, r#"anyhow! "no way""#),
+        (r#"ensure!(a < b, "no way")"#, r#"ensure! "no way""#),
+        ("ensure!(a < b)", r#"ensure! "Condition failed""#),
+        (r#"a.context("no way")"#, r#"context "no way""#),
+        (r#"a.context(|| "no way")"#, r#"context "no way""#),
+        (
+            r#"a.with_context(|| format!("no {a}"))"#,
+            r#"with_context "no {a}""#,
+        ),
+        (r#"Err("no way")"#, r#"Err "no way""#),
+        (r#"Err(format!("no {a}").into())"#, r#"Err "no {a}""#),
+        (r#"a.map_err(|_| "no way")"#, r#"map_err "no way""#),
+        (r#"a.ok_or("no way")"#, r#"ok_or "no way""#),
+        (
+            r#"a.ok_or_else(|| "no way".to_owned())"#,
+            r#"ok_or_else "no way""#,
+        ),
+        (r#"io::Error::other("no way")"#, r#"Error::other "no way""#),
+        (
+            r#"std::io::Error::new(ErrorKind::Other, "no way")"#,
+            r#"Error::new "no way""#,
+        ),
+        (r#"IoError::other("no way")"#, r#"IoError::other "no way""#),
+        (r#"anyhow::Error::msg("no way")"#, r#"Error::msg "no way""#),
+        (
+            r#"serde::de::Error::custom("no way")"#,
+            r#"Error::custom "no way""#,
+        ),
+        (r#"E::custom("no way")"#, r#"E::custom "no way""#),
+        (r#"Text::plain("no way")"#, r#"Text::plain "no way""#),
+        (
+            r#"crate::text::Text::plain(format!("no {a}"))"#,
+            r#"Text::plain "no {a}""#,
+        ),
+        // Strings that take a step to find.
+        (
+            r#"Text::plain(String::from("no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
+        ("Text::plain(NO_WAY)", r#"Text::plain "NO_WAY""#),
+        ("Text::plain(Self::NO_WAY)", r#"Text::plain "NO_WAY""#),
+        (
+            r#"Text::plain(if a { b } else { "no way" })"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain(match a { _ => { b(); "no way" } })"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain(a.unwrap_or("no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
+        (
+            r#"Text::plain("no way".to_owned() + a)"#,
+            r#"Text::plain "no way""#,
+        ),
+        (r#"bail!("{}", "no way")"#, r#"bail! "no way""#),
+        (r#"bail!("{a}", a = "no way")"#, r#"bail! "no way""#),
+        (r#"bail!("{{no way}}")"#, r#"bail! "{{no way}}""#),
+        // The less usual ways to write a form.
+        (r#"plain("no way")"#, r#"plain "no way""#),
+        (
+            r#"anyhow::format_err!("no way")"#,
+            r#"format_err! "no way""#,
+        ),
+        (r#"Err::<(), _>("no way")"#, r#"Err "no way""#),
+        (r#"Result::Err("no way")"#, r#"Err "no way""#),
+        (
+            r#"<io::Error>::other("no way")"#,
+            r#"Error::other "no way""#,
+        ),
+        (r#"<Text>::plain("no way")"#, r#"Text::plain "no way""#),
+        (r#"D::Error::custom("no way")"#, r#"Error::custom "no way""#),
+        // In a variant or a struct, a format's braces, or what's put in.
+        (r#"Err(Error::Bad("no way".into()))"#, r#"Err "no way""#),
+        (
+            r#"a.map_err(|b| Error::Bad { b, why: "no way" })"#,
+            r#"map_err "no way""#,
+        ),
+        (r#"bail!("{NO_WAY}")"#, r#"bail! "NO_WAY""#),
+        (r#"bail!("{a}: {NO_WAY:?}")"#, r#"bail! "NO_WAY""#),
+        (
+            r#"Text::plain(a.replace("{}", "no way"))"#,
+            r#"Text::plain "no way""#,
+        ),
+        // Inside another macro, and a raw string.
+        (r#"vec![Text::plain("no way")]"#, r#"Text::plain "no way""#),
+        (r##"bail!(r#"no "way""#)"##, r#"bail! "no \"way\"""#),
+        // One over several lines, and one with a comment in it.
+        (
+            "io::Error::other(\n// why\nformat!(\n\"no \\\n    {a}\"\n))",
+            r#"Error::other "no {a}""#,
+        ),
+        (
+            "bail /* text!( */ !( /* \"fine\" */ \"no way\")",
+            r#"bail! "no way""#,
+        ),
+    ] {
+        let source = format!("fn a() {{ {code}; }}");
+        let line = 1 + source[..source.find("no ").or(source.find("NO_")).unwrap_or(0)]
+            .matches('\n')
+            .count();
+        assert_eq!(
+            plain_english(&source, ""),
+            [format!("{line}: {site}")],
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn the_words_of_a_derived_error_are_named() {
+    let source = r#"
+#[derive(Error)]
+enum A {
+    #[error("no way: {0}")]
+    B(C),
+    #[error("{0}")]
+    D(C),
+    #[error("no {}", .0.name)]
+    E(C),
+    #[error(transparent)]
+    F(C),
+    #[error("{}: {}", .0, "no way")]
+    H(C),
+    #[cfg(test)]
+    #[error("no way")]
+    I,
+}
+#[derive(Error)]
+#[error(
+    "no {name}"
+)]
+struct G { name: String }
+"#;
+    assert_eq!(
+        plain_english(source, ""),
+        [
+            r#"4: #[error] "no way: {0}""#,
+            r#"8: #[error] "no {}""#,
+            r#"12: #[error] "no way""#,
+            r#"20: #[error] "no {name}""#,
+        ]
+    );
+}
+
+#[test]
+fn what_only_looks_like_english_made_into_an_error_is_not_named() {
+    for code in [
+        // A comment, and a string's own text.
+        r#"// bail!("no way")"#,
+        r#"/* bail!("no way") /* Text::plain("no way") */ */"#,
+        r#"/// `Text::plain("no way")`
+fn b() {}"#,
+        r###"let a = "bail!(\"no way\")";"###,
+        r###"let a = r#"Err("no way"); Text::plain("no way")"#;"###,
+        // No words of its own.
+        r#"bail!("{a}: {b:?}");"#,
+        r#"Text::plain(format!("{a}..."));"#,
+        r#"Text::plain("");"#,
+        r#"bail!("{too_many_words}");"#,
+        r#"Text::plain(format!("{a} h"));"#,
+        // Core's sentences, and a value from elsewhere.
+        r#"bail!(text!("core-no-way"));"#,
+        r#"a.context(|| text!("core-no-way", b = "no way"));"#,
+        r#"Err(text!("core-no-way", b = "no way"));"#,
+        "Text::plain(error.to_string());",
+        r#"Text::plain(b("no way"));"#,
+        r#"Text::plain(a.strip_prefix("no way"));"#,
+        "io::Error::other(error);",
+        "a.map_err(io::Error::other);",
+        "Err(Errno::INVAL);",
+        "a.ok_or(Errno::INVAL);",
+        // Neither an error nor a value that's shown.
+        r#"a.push("no way");"#,
+        r#"a.expect("no way");"#,
+        r#"panic!("no way");"#,
+        r#"Catalog::new("no way");"#,
+        r#"ensure(a, "no way");"#,
+        r#"Html::plain("no way");"#,
+        r#"<Html>::plain("no way");"#,
+        r#"Policy::custom("no way");"#,
+        r#"Text::plain(a.replace("no way", "-"));"#,
+        r#"bail!("{0} {10:>20}");"#,
+        // Only tests have these.
+        r#"#[cfg(test)] bail!("no way");"#,
+        r#"#[cfg(test)] fn b() { bail!("no way"); }"#,
+        r#"#[cfg(test)] mod b { fn c() { Text::plain("no way"); } }"#,
+        r#"#[cfg(test)] #[derive(Error)] #[error("no way")] struct B;"#,
+    ] {
+        let source = format!("fn a() {{\n{code}\n}}");
+        assert_eq!(plain_english(&source, ""), Vec::<String>::new(), "{code}");
+    }
+}
+
+#[test]
+fn listed_english_needs_a_reason_and_goes_when_its_site_does() {
+    let twice = "fn a() { bail!(\"no \\\"way\\\"\"); }\nfn b() { bail!(\"no \\\"way\\\"\"); }\n";
+    let site = r#"a.rs: bail! "no \"way\"""#;
+    let check = |allowed: String| plain_english(twice, &allowed);
+    assert_eq!(
+        check(format!("# why\n\n{site} x2: it's: \"fine\"\n")),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check(format!("{site}: fine")),
+        [format!(
+            "allowlist: {site} is listed for 1 and the source has 2; look at each one"
+        )]
+    );
+    assert_eq!(
+        check(format!("{site} x2: fine\n{site}: fine")),
+        [format!("allowlist: {site} is listed twice")]
+    );
+    // Another file, form, or wording isn't covered.
+    for other in [
+        r#"b.rs: bail! "no \"way\"""#,
+        r#"a.rs: anyhow! "no \"way\"""#,
+        r#"a.rs: bail! "no way""#,
+    ] {
+        assert_eq!(
+            check(format!("{other}: fine")),
+            [
+                r#"1: bail! "no \"way\"""#.to_owned(),
+                r#"2: bail! "no \"way\"""#.to_owned(),
+                format!("allowlist: {other} isn't in the source any more"),
+            ]
+        );
+    }
+    for bad in [
+        site.to_owned(),
+        format!("{site}: "),
+        format!("{site} x2"),
+        format!("{site} x1: fine"),
+        "a.rs: bail!: fine".to_owned(),
+    ] {
+        let bad = bad.trim();
+        let problems = check(bad.to_owned());
+        assert_eq!(
+            problems[0],
+            format!("allowlist: {bad} needs a site and a reason")
+        );
+        assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+}
+
+#[test]
+fn a_message_made_outside_its_macros_is_named() {
+    let root = tempfile::tempdir().unwrap();
+    let source = r#"
+macro_rules! text { ($id:literal) => { $crate::text::Text::new($id, Vec::new()) }; }
+fn a() { let _ = text!("core-plain"); }
+fn b() { let _ = Text::new("core-plain", Vec::new()); }
+fn c() { let _ = vec![crate::text::Text::new("core-plain", Vec::new())]; }
+fn d() { let _ = ids.map(Text::new); }
+fn e() { let _ = Text::plain("fine"); }
+#[cfg(test)]
+fn f() { let _ = Text::new("core-plain", Vec::new()); }
+"#;
+    let file = root.path().join("lib.rs");
+    std::fs::write(&file, source).unwrap();
+    let at = |line: usize| {
+        format!(
+            "{}:{line}: calls Text::new; use text!, which the checks read",
+            file.display()
+        )
+    };
+    assert_eq!(check::untold_texts(&[root.path()]), [at(4), at(5), at(6)]);
+}
+
+/// The most messages, in a thousand, Engwish may leave as en-US has them.
+/// Nearly all of them here are units and dates.
+const MOST_SAME_ENGWISH: usize = 950;
+
+#[test]
+fn engwish_reads_differently_unless_the_message_is_listed() {
+    let listed = include_str!("tests/same_as_english_engwish.txt");
+    let problems = check::same_as_english(SHARED, "en-x-engwish", listed, MOST_SAME_ENGWISH);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
+    assert_eq!(check::faces(SHARED, ""), Vec::<String>::new());
+}
+
+fn beside(english: &'static str, engwish: &'static str) -> [Catalog; 2] {
+    [
+        ("en-US", "en-US/x.ftl", english),
+        ("en-x-engwish", "en-x-engwish/x.ftl", engwish),
+    ]
+    .map(|(tag, file, source)| Catalog { tag, file, source })
+}
+
+#[test]
+fn a_message_left_in_english_is_listed_and_a_listed_one_is_in_english() {
+    let catalogs = beside(
+        "a = Same\nb = Red\nc = { $x }: { \", \" }\nd = { $n ->\n    [one] A dog\n   *[other] Dogs\n}\n",
+        "a = Same\nb = Wed\nc = { $x }: { \", \" }\nd = { $n ->\n    [one] A dog\n   *[other] Dogs\n}\n",
+    );
+    let check = |listed, most| check::same_as_english(&catalogs, "en-x-engwish", listed, most);
+    let same = |id| format!("en-x-engwish: {id} is the same as en-US; translate it, or list it");
+    let stale = |id| format!("{id} is listed, but it's translated, gone, or has no words");
+    assert_eq!(check("", 1000), [same("a"), same("d")]);
+    assert_eq!(check("# why\n\na\n d \n", 667), Vec::<String>::new());
+    assert_eq!(check("a\na\nd", 1000), ["a is listed twice"]);
+    assert_eq!(
+        check("a\nb\nc\nd\ngone", 1000),
+        [stale("b"), stale("c"), stale("gone")]
+    );
+    assert_eq!(
+        check("a\nd", 666),
+        ["2 of 3 messages are the same as en-US, over 666 in a thousand"]
+    );
+}
+
+#[test]
+fn a_case_left_in_english_is_listed_too() {
+    let catalogs = beside(
+        "a = Pick { $kind ->\n    [icon] icon\n    [grid] grid\n   *[none] { $n }\n}\nb = { $kind ->\n   *[icon] { $n ->\n        [one] an icon\n       *[other] all icons\n    }\n}\n",
+        "a = Choose { $kind ->\n    [icon] icon\n    [grid] gwid\n   *[none] { $n }\n}\nb = { $kind ->\n   *[icon] { $n ->\n        [one] one icon\n       *[other] all icons\n    }\n}\n",
+    );
+    let check = |listed| check::same_as_english(&catalogs, "en-x-engwish", listed, 0);
+    let same = |id| format!("en-x-engwish: {id} is the same as en-US; translate it, or list it");
+    assert_eq!(
+        check(""),
+        [same("a[kind=icon]"), same("b[kind=icon][n=other]")]
+    );
+    assert_eq!(
+        check("a[kind=icon]\nb[kind=icon][n=other]"),
+        Vec::<String>::new()
+    );
+    assert_eq!(
+        check("a[kind=grid]\na[kind=icon]\nb[kind=icon][n=other]"),
+        ["a[kind=grid] is listed, but it's translated, gone, or has no words"]
+    );
+}
+
+#[test]
+fn a_face_on_a_message_about_a_loss_or_a_secret_is_named() {
+    let message = |text: &str| -> &'static str { format!("a = {text}\n").leak() };
+    let problems = |english, engwish| check::faces(&beside(message(english), message(engwish)), "");
+    let named = |found: &[String]| has(found, "about losing something or a secret");
+    for english in [
+        "Deleting it",
+        "Erased",
+        "Overwritten",
+        "Gone forever.",
+        "Permanently",
+        "This can't be undone.",
+        "The save is LOST",
+        "You lose it",
+        "losing it",
+        "Discarded",
+        "Wiping it",
+        "Your password",
+        "a token: x",
+        "the secret's safe",
+        "{ $n ->\n    [one] A thing\n   *[other] Lost things\n}",
+        "{ \"Lost\" }",
+        "Abandon it",
+        "Restore it?",
+        "Clear it",
+        "It's corrupted",
+        "Damaged",
+        "Destroys it",
+        "Dropped",
+        "Forget it",
+        "Forgot it",
+        "The Keychain",
+        "Your keyring",
+        "Killed",
+        "Overwrote it",
+        "Pruning",
+        "Recovered",
+        "Removed",
+        "Replaces it",
+        "Reset it",
+        "Revert it",
+        "The rollback",
+        "The trash",
+        "Undo",
+        "Uninstalled",
+        "Unregistered",
+        "Unsaved changes",
+        "Moved aside",
+        "It's gone",
+        "An API key",
+        "Two keys",
+        "Kept as plain\n    text",
+        "Roll back",
+        "Rolled back",
+        "Rolling back",
+    ] {
+        let found = problems(english, "Oh >w<");
+        assert!(named(&found), "{english}: {found:?}");
+    }
+    for engwish in [
+        "Oh :3, no",
+        "UwU oh",
+        "Oh :D now",
+        "{ $n ->\n    [one] Oh ;w;.\n   *[other] Oh\n}",
+        "Oh noes, it's gone",
+        "Oh\n    noes",
+        "Yay!",
+        "Do it, pwease.",
+        "It's gone, sowwy.",
+        "Done (nothing went :3)",
+        "Oopsie",
+        "A smol one",
+        "A teeny one",
+    ] {
+        let found = problems("Deleting it", engwish);
+        assert!(named(&found), "{engwish}: {found:?}");
+    }
+    for (english, engwish) in [
+        ("Deleted", "Deweted :"),
+        ("Saved", "Saved >w<"),
+        // A variable's name isn't words, and neither is part of one.
+        ("{ $token } is set", "{ $token } is set :3"),
+        ("The closet", "The cwoset uwu"),
+        // Only a grave one can't be light.
+        ("Saved", "Yay, saved, pwease"),
+        // Part of a word isn't one.
+        ("Deleted", "Deweted yayness"),
+    ] {
+        assert_eq!(
+            problems(english, engwish),
+            Vec::<String>::new(),
+            "{engwish}"
+        );
+    }
+}
+
+#[test]
+fn a_message_that_may_be_light_is_listed_with_why_while_it_is() {
+    let catalogs = beside(
+        "a = The trash is empty\nb = Deleted\nc = Trash\n",
+        "a = The twash is empty :3\nb = Yay, deweted\nc = Twash\n",
+    );
+    let check = |fine| check::faces(&catalogs, fine);
+    let light = |id, what| {
+        format!("en-x-engwish/x.ftl: {id} has {what}, but it's about losing something or a secret")
+    };
+    let stale = |id| format!("{id} is listed, but it doesn't need to be");
+    assert_eq!(check(""), [light("a", ":3"), light("b", "yay")]);
+    assert_eq!(
+        check("# why\n\na: nothing's in it\n b: fine \n"),
+        Vec::<String>::new()
+    );
+    assert_eq!(check("a: x\nb: x\nc: x\nd: x"), [stale("c"), stale("d")]);
+    assert_eq!(
+        check("a: x\na: y\nb"),
+        [
+            "a is listed twice".to_owned(),
+            "b needs an id and a reason".to_owned(),
+            light("b", "yay")
+        ]
+    );
+}
+
+#[test]
+fn a_translation_has_every_case_its_english_has() {
+    const ENGLISH: &str = "a = { $kind ->\n    [wine] Wine\n   *[other] Other { $n ->\n        [one] thing\n       *[other] things\n    }\n}\n";
+    let check = |engwish| {
+        let mut problems = check::core_catalogs(&beside(ENGLISH, engwish));
+        problems.retain(|problem| problem.contains("picks its words"));
+        problems
+    };
+    let kinds = |cases| {
+        format!(
+            "en-x-engwish: a picks its words by {cases}, but en-US's by {{(\"kind\", {{\"other\", \"wine\"}})}}"
+        )
+    };
+    for engwish in [
+        ENGLISH,
+        // Other plurals, another order, and another default.
+        "a = { $kind ->\n    [other] Othew { $n ->\n        [0] nothing\n        [few] some\n       *[other] things\n    }\n   *[wine] Wine\n}\n",
+        // The choice picked inside the plural.
+        "a = { $n ->\n    [one] { $kind ->\n        [wine] Wine\n       *[other] Othew\n    }\n   *[other] { $kind ->\n        [wine] Wine\n       *[other] Othews\n    }\n}\n",
+    ] {
+        assert_eq!(check(engwish), Vec::<String>::new(), "{engwish}");
+    }
+    for (engwish, cases) in [
+        (
+            "a = { $kind ->\n    [whine] Wine\n   *[other] { $n }\n}\n",
+            r#"{("kind", {"other", "whine"})}"#,
+        ),
+        (
+            "a = { $kind ->\n    [wine] Wine\n    [proton] Pwoton\n   *[other] { $n }\n}\n",
+            r#"{("kind", {"other", "proton", "wine"})}"#,
+        ),
+        ("a = { $kind } { $n }\n", "{}"),
+        // Dropped in only one of the two places it's picked.
+        (
+            "a = { $n ->\n    [one] { $kind ->\n        [wine] Wine\n       *[other] Othew\n    }\n   *[other] { $kind ->\n        [whine] Wine\n       *[other] Othews\n    }\n}\n",
+            r#"{("kind", {"other", "whine"}), ("kind", {"other", "wine"})}"#,
+        ),
+    ] {
+        assert_eq!(check(engwish), [kinds(cases)], "{engwish}");
+    }
+}
+
+#[test]
+fn a_face_a_full_stop_would_follow_is_named() {
+    let ends = |engwish| check::faces(&beside("a = Saved\n", engwish), "");
+    for (engwish, face) in [
+        ("a = Saved :D\n", ":D"),
+        ("a = Saved o.o\n", "o.o"),
+        ("a = Saved nyaa\n", "nyaa"),
+        ("a = { $x } TwT\n", "TwT"),
+        ("a = Saved (>w<)\n", "(>w<)"),
+        ("a = Saved :-)\n", ":-)"),
+        ("a = Saved ^^\n", "^^"),
+        ("a = Saved <3\n", "<3"),
+        ("a = Saved owo~\n", "owo~"),
+        ("a = Saved XD\n", "XD"),
+        ("a = Saved 0_0\n", "0_0"),
+        (
+            "a = { $n ->\n    [one] Saved :D\n   *[other] Saved >w<\n}\n",
+            ":D",
+        ),
+    ] {
+        assert_eq!(
+            ends(engwish),
+            [format!(
+                "en-x-engwish/x.ftl: a ends in {face}, which `stopped` doesn't know"
+            )],
+            "{engwish}"
+        );
+    }
+    for engwish in [
+        "a = Saved >w<\n",
+        "a = Saved :D now\n",
+        "a = Saved...\n",
+        "a = Saved to { $x }\n",
+        "a = Saved --x\n",
+        "a = Saved ->\n",
+        "a = Saved <->\n",
+        "a = Saved <DIR>\n",
+        "a = Saved 3.0\n",
+        "a = Saved 0.0\n",
+        "a = Saved ---\n",
+        "a = Saved two\n",
+        "a = Saved (x)\n",
+        "a = Saved ~\n",
+        "a = Saved on Windows XP\n",
+        "a = Saved :\n",
+    ] {
+        assert_eq!(ends(engwish), Vec::<String>::new(), "{engwish}");
+    }
 }

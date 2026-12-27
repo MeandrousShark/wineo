@@ -3,6 +3,7 @@ use std::os::unix::fs::symlink;
 
 use super::super::*;
 use crate::environment::Environment;
+use crate::text::Text;
 use crate::validate::{self, Code, Fix};
 
 struct Fixture {
@@ -71,7 +72,13 @@ impl Fixture {
             .problems
             .into_iter()
             .filter(|problem| problem.code == Code::TrashInvalid)
-            .map(|problem| (problem.environment, problem.fix, problem.message))
+            .map(|problem| {
+                (
+                    problem.environment,
+                    problem.fix,
+                    problem.message.to_string(),
+                )
+            })
             .collect()
     }
 }
@@ -161,7 +168,7 @@ fn a_name_its_paths_contradict_blocks_every_environment() {
     assert_eq!(found.blocks, None);
     assert_eq!(
         found.deletable,
-        Err("wineo can't tell which environment it belongs to".to_owned())
+        Err(Text::plain("wineo can't tell which environment it belongs to").into())
     );
 }
 
@@ -185,20 +192,26 @@ fn every_check_failure_has_its_own_reason() {
         reason(&|m| m.id = "20200101T000000Z-00000000".into()),
         (
             game.clone(),
-            "its manifest is for entry 20200101T000000Z-00000000".into()
+            Text::plain("its manifest is for entry 20200101T000000Z-00000000").into()
         )
     );
     assert_eq!(
         reason(&|m| m.entry_identity.inode += 1),
-        (game.clone(), "its folder's identity changed".into())
+        (
+            game.clone(),
+            Text::plain("its folder's identity changed").into()
+        )
     );
     assert_eq!(
         reason(&|m| m.removed_at = "soon".into()),
-        (game, "unreadable removal time `soon`".into())
+        (game, Text::plain("unreadable removal time `soon`").into())
     );
     assert_eq!(
         reason(&|m| m.name = "../bad".into()),
-        (None, "invalid environment name `../bad`".into())
+        (
+            None,
+            Text::plain("invalid environment name `../bad`").into()
+        )
     );
 }
 
@@ -243,7 +256,7 @@ fn a_survey_lists_good_entries_next_to_an_unreadable_one() {
     let unreadable = &survey.unreadable[0];
     assert_eq!(unreadable.id, bad.id);
     assert_eq!(unreadable.blocks, None);
-    assert!(unreadable.reason.contains("can't be parsed"));
+    assert!(unreadable.reason.to_string().contains("can't be parsed"));
     assert!(unreadable.deletable.is_err());
 }
 
@@ -316,6 +329,25 @@ fn an_unreadable_entry_retained_outside_its_folder_is_not_deleted() {
         .join(&entry.id)
         .join("prefix");
     assert!(retained.join("system.reg").exists());
+}
+
+#[test]
+fn what_an_entry_blocks_is_a_name_or_every_environment() {
+    const OWN: &str = "core-trash-blocks-all = ALL\n";
+    let f = Fixture::new();
+    f.native("game");
+    f.native("lost");
+    let named = f.unsupported("game", false);
+    let unnamed = f.garbled("lost");
+    let scope = |id: &str| {
+        let survey = super::super::survey(&f.paths).unwrap();
+        let entry = survey.unreadable.iter().find(|entry| entry.id == id);
+        entry.unwrap().scope()
+    };
+    assert_eq!(scope(&named.id).to_string(), "game");
+    assert_eq!(crate::text::said_in(OWN, scope(&named.id)), "game");
+    assert_eq!(scope(&unnamed.id).to_string(), "every environment");
+    assert_eq!(crate::text::said_in(OWN, scope(&unnamed.id)), "ALL");
 }
 
 #[test]

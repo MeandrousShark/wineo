@@ -24,6 +24,157 @@ fn no_code_branches_on_display_text() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// Errors are worded where they're shown, so one made into a plain string is
+/// English in every language.
+#[test]
+fn no_code_flattens_an_error() {
+    let problems = check::flattened(&[source()], include_str!("plain_errors.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Files that pass `Saying::plain` as a function, how often, and why what it's
+/// given isn't kept.
+const DRAWN: &[(&str, usize, &str)] = &[
+    (
+        "flow/emulated/view.rs",
+        2,
+        "a tile's words, made for each draw",
+    ),
+    ("flow/epic.rs", 2, "a tile's words, made for each draw"),
+    ("flow/gog.rs", 2, "a tile's words, made for each draw"),
+    ("flow/steam.rs", 1, "a tile's words, made for each draw"),
+    (
+        "settings/view.rs",
+        1,
+        "a list's problem, made for each draw",
+    ),
+];
+
+/// Each line of `source` that hands `Saying::plain` words made then and
+/// there, which would stay in the language they were made in, or passes it as
+/// a function.
+fn kept_words(source: &str) -> Vec<usize> {
+    const MADE: &[&str] = &["tr!(", ".whole()", ".within(", "language::", "words::"];
+    source
+        .match_indices("Saying::plain")
+        .filter(|(at, name)| {
+            // Passed as a function, it takes what no one can see here.
+            let Some(inside) = source[at + name.len()..].strip_prefix('(') else {
+                return true;
+            };
+            let mut depth = 1;
+            let end = inside.find(|c| {
+                depth += i32::from(c == '(') - i32::from(c == ')');
+                depth == 0
+            });
+            let inside = &inside[..end.unwrap_or(inside.len())];
+            MADE.iter().any(|made| inside.contains(made))
+        })
+        .map(|(at, _)| source[..at].lines().count())
+        .collect()
+}
+
+/// A `Saying` has no `From<String>` outside tests, so `plain` is the only way
+/// to keep text as it is. This reads what's written inside its call: words
+/// put in a variable first, or in a plain `String` a page keeps, aren't seen.
+#[test]
+fn no_code_keeps_words_it_already_made() {
+    assert_eq!(
+        kept_words(
+            "a(Saying::plain(name));\n\
+             b(Saying::plain(\n    tr!(\"tray-quit\"),\n));\n\
+             c(Saying::plain(error.whole()));\n\
+             d(Saying::plain(name.to_owned()), tr!(\"tray-quit\"));\n\
+             e(reason.map(Saying::plain));\n\
+             f(Saying::plain(words::platform(platform)));\n"
+        ),
+        [2, 5, 7, 8]
+    );
+    let mut folders = vec![source().to_owned()];
+    let mut problems = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else if path.extension().is_some_and(|kind| kind == "rs")
+                && path != source().join("language/tests.rs")
+            {
+                let text = std::fs::read_to_string(&path).unwrap();
+                let found = kept_words(&text);
+                let listed = DRAWN.iter().find(|(file, ..)| path == source().join(file));
+                if found.len() != listed.map_or(0, |(_, count, _)| *count) {
+                    problems.push(format!("{}: lines {found:?}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(
+        problems.is_empty(),
+        "make these with `said` or `framed`, or list them in `DRAWN` with why:\n{}",
+        problems.join("\n")
+    );
+}
+
+#[test]
+fn a_hint_is_added_to_a_failure_once() {
+    let hint = || "Finish it from the library.".to_owned();
+    let shown = |saying: Saying| saying.with_hint(hint()).whole();
+    let missing = || Saying::top(&wineo_core::Error::ExeNotFound("game.exe".into()));
+    let plain = missing().whole();
+    assert_eq!(
+        shown("It stopped".into()),
+        "It stopped. Finish it from the library."
+    );
+    assert_eq!(
+        shown("It stopped.".into()),
+        "It stopped. Finish it from the library."
+    );
+    // One it has already is known by how it was made, not by its words.
+    let already = Saying::from("It stopped").with_hint(hint());
+    assert_eq!(shown(already.clone()), already.whole());
+    assert_eq!(shown(missing()), format!("{plain}. {}", hint()));
+    // Core's part is in the language it's drawn in, not the one the hint
+    // was added in, and the hint is still there once.
+    let hinted = missing().with_hint(hint());
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let pseudo = hinted.whole();
+        assert!(!pseudo.contains(&plain), "{pseudo}");
+        assert_eq!(pseudo.matches(&hint()).count(), 1, "{pseudo}");
+        assert_eq!(hinted.clone().with_hint(hint()).whole(), pseudo);
+    });
+}
+
+/// A hint made in one language is drawn in another, once.
+#[test]
+fn a_hint_follows_a_change_of_language() {
+    let hinted = wineo_l10n::with_language("en-x-pirate", || {
+        Saying::top(&wineo_core::Error::ExeNotFound("game.exe".into()))
+            .with_hint(Saying::said(|| tr!("store-finish-install-again")))
+    });
+    let hint = || tr!("store-finish-install-again");
+    let pirate = wineo_l10n::with_language("en-x-pirate", || {
+        assert_eq!(hinted.whole().matches(&hint()).count(), 1);
+        hint()
+    });
+    let english = hinted.whole();
+    assert!(english.ends_with(&format!(". {}", hint())), "{english}");
+    assert!(!english.contains(&pirate), "{english}");
+    assert_eq!(english, hinted.english());
+}
+
+#[test]
+fn sayings_on_lines_of_their_own_and_on_one() {
+    let core = Saying::top(&wineo_core::Error::AlreadyRunning("game".into()));
+    let lines = Saying::lines(vec!["one\n two".into(), core.clone()]);
+    assert_eq!(lines.whole(), format!("one\n two\n{}", core.whole()));
+    assert_eq!(
+        lines.one_line().whole(),
+        format!("one two {}", core.whole())
+    );
+    assert_eq!(Saying::lines(vec![core.clone()]), core);
+}
+
 /// Tooltips, placeholders, and pick lists go through `ui`'s wrappers, which
 /// note their text for the pseudo sweep, since no layout reaches it.
 #[test]
@@ -306,7 +457,8 @@ fn shakespearean_english_reads_differently_unless_the_message_is_listed() {
 
 /// Messages that say settings for what they are, config values, and not
 /// the Settings page.
-const SETTINGS_AS_VALUES: [&str; 5] = [
+const SETTINGS_AS_VALUES: [&str; 6] = [
+    "settings-emulator-options-note-dolphin",
     "portable-changed-settings",
     "settings-advanced-switch",
     "flow-heroic-launch-settings",
@@ -346,4 +498,21 @@ fn no_pirate_message_spells_the_settings_page_the_plain_way() {
         allowed_found, listed,
         "every listed message should still say settings"
     );
+}
+
+/// The most messages, in a thousand, Engwish may leave as en-US has them. The
+/// list is the real check, and this only catches it growing.
+const MOST_SAME_ENGWISH: usize = 245;
+
+#[test]
+fn engwish_reads_differently_unless_the_message_is_listed() {
+    let listed = include_str!("same_as_english_engwish.txt");
+    let problems = check::same_as_english(CATALOGS, "en-x-engwish", listed, MOST_SAME_ENGWISH);
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn no_message_about_a_loss_has_a_face_and_every_face_ends_a_sentence() {
+    let problems = check::faces(CATALOGS, include_str!("light_messages.txt"));
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

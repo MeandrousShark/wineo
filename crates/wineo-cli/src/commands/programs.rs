@@ -6,7 +6,7 @@ use wineo_core::paths::Paths;
 use wineo_core::prefix;
 use wineo_core::programs::{self, Listing};
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text;
 
 #[derive(clap::Args)]
@@ -65,7 +65,7 @@ pub fn report(name: &str, listing: &Listing, all: bool) {
             tr!(
                 "programs-shortcut-skipped",
                 shortcut = shortcut.to_string(),
-                reason = reason.to_string()
+                reason = language::text(&reason.text())
             )
         );
     }

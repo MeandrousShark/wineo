@@ -9,6 +9,7 @@ use crate::gog::update::windows::tests::{set_before_target, set_graphical};
 use crate::gog::update::windows::{Event, SetupError};
 use crate::operation::{Locks, Operation};
 use crate::test_script::write_script;
+use crate::text::said_in;
 
 /// A DLC of the game, which only has a Windows installer.
 const DLC: u64 = ROYALTY;
@@ -422,7 +423,10 @@ fn broken_library_does_not_block_windows_gog_install() {
     .unwrap();
     assert!(fx.paths.environment_config("rimworld").exists());
     assert!(warnings.iter().any(|warning| {
-        warning.starts_with("Can't update library.toml: ") && warning.contains("it can't be read")
+        warning
+            .to_string()
+            .starts_with("Can't update library.toml: ")
+            && warning.to_string().contains("it can't be read")
     }));
     assert_eq!(fs::read(&library).unwrap(), broken);
 }
@@ -493,6 +497,13 @@ fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
         installed.warnings,
         ["Requested English; the installed game reports French."]
     );
+    assert_eq!(
+        said_in(
+            "core-gog-language-reported = { $asked } BECAME { $reported }",
+            installed.warnings[0].clone()
+        ),
+        "English BECAME French"
+    );
     assert_eq!(installed.reported_language.as_deref(), Some("fr"));
     // The state records the installer's language, and what the game
     // reports instead.
@@ -501,6 +512,39 @@ fn a_language_the_installed_game_doesnt_report_is_said_without_guessing_why() {
     assert_eq!(
         committed.products[0].reported_language.as_deref(),
         Some("fr")
+    );
+}
+
+#[test]
+fn a_dlc_in_another_language_is_named_beside_the_game() {
+    let fx = Fixture::windows();
+    let offer = |id, title, file| {
+        let french = info(id, &["fr-FR"], "French", serde_json::json!([]));
+        fx.offer_windows(id, title, "1.0", &[(file, "data")], Some(french));
+    };
+    offer(RIMWORLD, "RimWorld", "bin/Game.exe");
+    offer(DLC, "RimWorld - Royalty", "Data/Royalty/r.dat");
+    fx.owns_ids(&[RIMWORLD, DLC]);
+    let installed = fx.install_windows(&request()).unwrap();
+    let warnings: Vec<String> = installed
+        .warnings
+        .iter()
+        .map(|text| text.to_string())
+        .collect();
+    assert_eq!(
+        warnings,
+        [
+            "Requested English; the installed game reports French.",
+            "Requested English; Royalty (1233017772) reports French."
+        ]
+    );
+    assert_eq!(
+        said_in(
+            "core-gog-language-reported-dlc = { $label }: { $asked } BECAME { $reported }
+core-gog-dlc-named = { $name }",
+            installed.warnings[1].clone()
+        ),
+        "Royalty: English BECAME French"
     );
 }
 
@@ -729,7 +773,11 @@ fn a_dlc_with_no_windows_installer_is_unavailable() {
     let plan = fx.plan_windows(&request()).unwrap();
     assert_eq!(plan.products()[1].status, ProductStatus::Unavailable);
     assert_eq!(
-        plan.products()[1].note.as_deref(),
+        plan.products()[1]
+            .note
+            .as_ref()
+            .map(ToString::to_string)
+            .as_deref(),
         Some(format!("Royalty ({DLC}) has no Windows installer.").as_str())
     );
     install::apply(&fx.paths, &mut fx.session(), &plan, &Token::new(), |_| {}).unwrap();
@@ -940,7 +988,7 @@ fn an_info_file_that_isnt_a_small_regular_file_isnt_read() {
 
 /// RimWorld and its DLC installed from their 1.0 installers, and a save of
 /// yours in the folder.
-fn installed_windows() -> Fixture {
+pub(super) fn installed_windows() -> Fixture {
     let fx = offered();
     fx.install_windows(&request()).unwrap();
     assert_installed(&fx);
@@ -1800,7 +1848,7 @@ const GALAXY_RECORD: &str = "{}";
 
 /// `installed_windows()` rewritten as a Galaxy game: builds instead of
 /// versions, GOG's depot language, a record, and a support file.
-fn as_galaxy_game(fx: &Fixture) {
+pub(super) fn as_galaxy_game(fx: &Fixture) {
     let lock = FolderLock::exclusive(&fx.paths, &fx.folder, &|| false).unwrap();
     let mut state = lock.read().unwrap().unwrap();
     let committed = state.committed.as_mut().unwrap();
@@ -1820,7 +1868,7 @@ fn as_galaxy_game(fx: &Fixture) {
     fx.write("galaxy-only.dat", "stays");
 }
 
-fn move_options() -> Options {
+pub(super) fn move_options() -> Options {
     Options {
         reinstall: true,
         track: Some(Track::Installer),
@@ -1829,7 +1877,7 @@ fn move_options() -> Options {
     }
 }
 
-fn move_plan(fx: &Fixture, options: Options) -> Pending {
+pub(super) fn move_plan(fx: &Fixture, options: Options) -> Pending {
     match crate::gog::update::galaxy::plan_update(
         &fx.paths,
         Some(&mut fx.session()),
@@ -2091,4 +2139,29 @@ fn a_windows_install_creates_its_environment_from_the_gaming_template() {
     assert!(text.contains("tags = [\"game\"]"), "{text}");
     assert!(text.contains("dxvk = \"latest\""), "{text}");
     assert!(text.contains("gamemode = true"), "{text}");
+}
+
+#[test]
+fn a_dlc_whose_installer_was_canceled_says_so() {
+    let fx = offered();
+    fx.exits(DLC, 2);
+    let installed = fx.install_windows(&request()).unwrap();
+    assert_eq!(
+        installed.warnings,
+        [format!(
+            "Royalty ({DLC}) failed and wasn't installed: its installer was canceled before installing anything."
+        )]
+    );
+
+    let fx = installed_windows();
+    base_v2(&fx);
+    dlc_v2(&fx);
+    fx.exits(DLC, 2);
+    let updated = fx.update();
+    assert_eq!(
+        updated.warnings,
+        [format!(
+            "Royalty ({DLC}) wasn't updated: its installer was canceled before installing anything."
+        )]
+    );
 }

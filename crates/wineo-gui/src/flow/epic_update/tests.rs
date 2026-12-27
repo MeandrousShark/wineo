@@ -92,7 +92,7 @@ fn an_update_is_reviewed_applied_and_reported_like_the_terminal() {
     .unwrap();
     assert_eq!(done.lines[0], "Updated offline-game.");
     assert!(
-        done.lines.contains(&"Offline Game: 1.0 -> 0.24".to_owned()),
+        done.lines.contains(&"Offline Game: 1.0 -> 0.24".into()),
         "{done:?}"
     );
     assert!(
@@ -142,6 +142,28 @@ fn an_interrupted_update_says_which_button_finishes_it_and_finish_does() {
 }
 
 #[test]
+fn an_update_during_another_only_says_its_in_use() {
+    let epic = installed();
+    let plan = ready(&epic);
+    epic.set_mode("AppOffline", "hang");
+    let token = Token::new();
+    let (paths, worker_token) = (epic.paths.clone(), token.clone());
+    let worker = std::thread::spawn(move || {
+        update_with(&paths, &plan, install::STALL, &worker_token, |_| {})
+    });
+    epic.wait_started("AppOffline");
+    let second = ready(&epic);
+    let error = update_with(&epic.paths, &second, install::STALL, &Token::new(), |_| {});
+    token.cancel();
+    worker.join().unwrap().unwrap_err();
+    assert_eq!(
+        error.unwrap_err(),
+        "Something else is using offline-game's game folder. Try again once it's done."
+    );
+    assert!(epic.sweep().is_empty());
+}
+
+#[test]
 fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     let epic = installed();
     let mut page = page_with(&epic, Planning::Ready(Box::new(ready(&epic))));
@@ -149,13 +171,13 @@ fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     assert_eq!(page.stage, Stage::Working);
     assert!(page.busy());
     let generation = page.generation;
-    let _ = page.update(Event::Progress(generation, "Downloading: 37%".to_owned()));
+    let _ = page.update(Event::Progress(generation, "Downloading: 37%".into()));
     let _ = page.update(Event::Stalled(generation, 5));
     let shown = texts(&page);
     assert!(shown.contains(&"Downloading: 37%".to_owned()), "{shown:?}");
     assert!(shown.contains(&crate::flow::epic_install::stalled_line(5)));
     // Progress clears the stall.
-    let _ = page.update(Event::Progress(generation, "Downloading: 38%".to_owned()));
+    let _ = page.update(Event::Progress(generation, "Downloading: 38%".into()));
     assert!(!texts(&page).contains(&crate::flow::epic_install::stalled_line(5)));
     // Back waits while it works.
     let _ = page.back();
@@ -164,7 +186,11 @@ fn the_page_works_cancels_and_tells_the_library_to_check_again() {
     assert!(texts(&page).contains(&"Force stop".to_owned()));
     let _ = page.update(Event::Finished(
         generation,
-        Err("Update interrupted. Use Finish update on offline-game to finish it.".to_owned()),
+        Err(
+            "Update interrupted. Use Finish update on offline-game to finish it."
+                .to_owned()
+                .into(),
+        ),
     ));
     assert_eq!(page.take_updated().as_deref(), Some("offline-game"));
     assert_eq!(page.take_updated(), None, "once");
@@ -326,4 +352,26 @@ fn every_stage_of_an_epic_update_is_all_from_catalogs() {
         sweep.done();
         assert!(epic.sweep().is_empty());
     });
+}
+
+/// How to finish an update is worded when it's drawn, and so is what's
+/// around it.
+#[test]
+fn a_stopped_updates_hint_follows_a_change_of_language() {
+    const PSEUDO: &str = "en-x-pseudo";
+    let hint = || tr!("store-finish-update-hint", name = "game");
+    let english = hint();
+    let failed = Saying::from(wineo_core::text::Text::plain("It stopped"));
+    for saying in [
+        interrupted("game", Work::Repair),
+        interrupted("game", Work::Update),
+        failed.with_hint(finish_hint("game")),
+    ] {
+        assert!(saying.contains(&english), "{saying}");
+        wineo_l10n::with_language(PSEUDO, || {
+            let text = saying.whole();
+            assert!(text.contains(&hint()), "{text}");
+            assert!(!text.contains(&english), "{text}");
+        });
+    }
 }

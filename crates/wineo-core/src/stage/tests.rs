@@ -1,6 +1,8 @@
 use std::cell::Cell;
 use std::process::Command;
 
+use anyhow::bail;
+
 use super::*;
 use crate::import::{ARMED_DROPS, Cancelled};
 
@@ -244,6 +246,41 @@ fn existing_destination_is_refused_before_staging() {
         )
     );
     assert_eq!(left_behind(&parent), ["game"]);
+}
+
+/// Both operations that copy a whole prefix, in a message of their own each.
+#[test]
+fn a_taken_destination_names_the_operation() {
+    let temp = tempfile::tempdir().unwrap();
+    let source = temp.path().join("source");
+    prefix(&source);
+    let links = Links::default();
+    for label in ["clone", "import"] {
+        let destination = temp.path().join(label);
+        let copy = || PrefixCopy {
+            label,
+            ..copy(&source, &destination, &links)
+        };
+        let refused = |verify: &dyn Fn()| {
+            copy()
+                .run(&Token::new(), &mut |_| {}, |_| {
+                    verify();
+                    Ok(())
+                })
+                .err()
+                .expect("the copy fails")
+                .to_string()
+        };
+        let shown = destination.display();
+        assert_eq!(
+            refused(&|| fs::create_dir(&destination).unwrap()),
+            format!("{label} destination appeared during publication: {shown}")
+        );
+        assert_eq!(
+            refused(&|| {}),
+            format!("{label} destination appeared during review: {shown}")
+        );
+    }
 }
 
 #[test]

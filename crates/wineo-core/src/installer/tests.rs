@@ -257,7 +257,7 @@ fn a_post_spawn_identity_write_failure_stops_the_live_child_before_returning() {
                 } else {
                     identity = Some((state.group, state.boot_id.clone(), state.leader_start));
                     Err(Error::Unsettled(
-                        "injected identity write failure".to_owned(),
+                        Text::plain("injected identity write failure").into(),
                     ))
                 }
             },
@@ -309,7 +309,7 @@ fn a_post_spawn_identity_write_failure_keeps_unsettled_work_blocked() {
                         thread::sleep(Duration::from_millis(10));
                     }
                     Err(Error::Unsettled(
-                        "injected identity write failure".to_owned(),
+                        Text::plain("injected identity write failure").into(),
                     ))
                 }
             },

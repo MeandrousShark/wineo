@@ -13,7 +13,7 @@ use wineo_core::paths::Paths;
 
 use super::steamgriddb::{Secret, one_line};
 use crate::Message;
-use crate::language::tr;
+use crate::language::{Saying, tr};
 use crate::task;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -56,7 +56,7 @@ impl Status {
         }
     }
 
-    pub(crate) fn warning(&self) -> Option<String> {
+    pub(crate) fn warning(&self) -> Option<Saying> {
         match self {
             Self::LoggedIn {
                 plain_text: Some(path),
@@ -80,11 +80,9 @@ fn logged_in(user_id: u64, username: Option<&str>) -> String {
 }
 
 /// `import gog --login`'s warning.
-fn plain_text_warning(path: &Path) -> String {
-    tr!(
-        "settings-login-plain-text-warning",
-        path = path.display().to_string()
-    )
+fn plain_text_warning(path: &Path) -> Saying {
+    let path = path.display().to_string();
+    Saying::said(move || tr!("settings-login-plain-text-warning", path = path.as_str()))
 }
 
 /// A login that worked. The Account row already says who is logged in, so
@@ -97,7 +95,7 @@ pub(crate) struct LoggedIn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct LoggedOut {
     pub(crate) status: Status,
-    pub(crate) result: String,
+    pub(crate) result: Saying,
 }
 
 #[derive(Debug, Clone)]
@@ -109,11 +107,11 @@ pub(crate) enum Event {
     Login,
     Logout,
     CopyLink,
-    StatusLoaded(u64, u64, Result<Status, String>),
+    StatusLoaded(u64, u64, Result<Status, Saying>),
     /// The login page's address once the browser was asked to open it.
-    LoginReady(u64, u64, Result<String, String>),
-    LoggedIn(u64, u64, Option<u64>, Result<LoggedIn, String>),
-    LoggedOut(u64, u64, Option<u64>, Result<LoggedOut, String>),
+    LoginReady(u64, u64, Result<String, Saying>),
+    LoggedIn(u64, u64, Option<u64>, Result<LoggedIn, Saying>),
+    LoggedOut(u64, u64, Option<u64>, Result<LoggedOut, Saying>),
 }
 
 impl Event {
@@ -144,15 +142,15 @@ impl Event {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Settings {
     pub(crate) status: Option<Status>,
-    pub(crate) status_error: Option<String>,
+    pub(crate) status_error: Option<Saying>,
     /// GOG's login page, once the form is open.
     pub(crate) login_url: Option<String>,
     pub(crate) input_open: bool,
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
-    pub(crate) error: Option<String>,
-    pub(crate) result: Option<String>,
-    pub(crate) warning: Option<String>,
+    pub(crate) error: Option<Saying>,
+    pub(crate) result: Option<Saying>,
+    pub(crate) warning: Option<Saying>,
     /// Only the latest status lands.
     pub(crate) sequence: u64,
     pub(crate) busy_sequence: Option<u64>,
@@ -367,7 +365,7 @@ fn keyring() -> SystemKeyring {
 }
 
 /// Who is logged in, read from what's saved without asking GOG.
-pub(crate) fn status_with(paths: &Paths, keyring: &dyn Keyring) -> Result<Status, String> {
+pub(crate) fn status_with(paths: &Paths, keyring: &dyn Keyring) -> Result<Status, Saying> {
     let found = account::stored_login(paths, keyring).map_err(one_line)?;
     Ok(match found {
         None => Status::LoggedOut,
@@ -384,7 +382,7 @@ pub(crate) fn login_with(
     keyring: &dyn Keyring,
     client: Client,
     pasted: &str,
-) -> Result<LoggedIn, String> {
+) -> Result<LoggedIn, Saying> {
     // AccountError never carries what was pasted, and GOG's errors name the
     // endpoint rather than the address.
     let done = account::login(paths, keyring, client, pasted).map_err(one_line)?;
@@ -402,14 +400,17 @@ pub(crate) fn login_with(
 }
 
 /// Logs out and says what was removed, like `import gog --logout`.
-pub(crate) fn logout_with(paths: &Paths, keyring: &dyn Keyring) -> Result<LoggedOut, String> {
+pub(crate) fn logout_with(paths: &Paths, keyring: &dyn Keyring) -> Result<LoggedOut, Saying> {
     let out = account::logout(paths, keyring).map_err(one_line)?;
     let result = if !(out.removed.keyring || out.removed.file) {
-        tr!("settings-gog-login-absent")
+        Saying::said(|| tr!("settings-gog-login-absent"))
     } else {
         match out.user_id.filter(|_| out.cache_removed) {
-            Some(user_id) => tr!("settings-gog-logout-list", id = user_id.to_string()),
-            None => tr!("settings-gog-logout"),
+            Some(user_id) => {
+                let id = user_id.to_string();
+                Saying::said(move || tr!("settings-gog-logout-list", id = id.as_str()))
+            }
+            None => Saying::said(|| tr!("settings-gog-logout")),
         }
     };
     Ok(LoggedOut {

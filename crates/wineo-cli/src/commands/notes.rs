@@ -5,8 +5,8 @@ use std::path::Path;
 use std::process::{Command as Process, ExitCode, ExitStatus};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use wineo_core::text::Message;
 
-use anyhow::Context;
 use clap::Subcommand;
 use clap_complete::ArgValueCompleter;
 use signal_hook::consts::SIGINT;
@@ -16,7 +16,7 @@ use wineo_core::paths::Paths;
 use wineo_core::view::{CollectionError, NotesClearOutput, NotesOutput, NotesSavedOutput};
 
 use super::{json, library_state};
-use crate::language::tr;
+use crate::language::{self, Told, tr};
 use crate::style;
 
 #[derive(clap::Args)]
@@ -144,7 +144,7 @@ fn set(paths: &Paths, args: &Set) -> anyhow::Result<ExitCode> {
         let mut text = String::new();
         io::stdin()
             .read_to_string(&mut text)
-            .with_context(|| tr!("notes-stdin-unreadable"))?;
+            .told(|| tr!("notes-stdin-unreadable"))?;
         text
     } else {
         args.text.clone()
@@ -196,7 +196,7 @@ fn clear(paths: &Paths, args: &Clear) -> anyhow::Result<ExitCode> {
             Ok(false) => output.unchanged.push(name),
             Err(error) => output.errors.push(CollectionError {
                 name: name.clone(),
-                message: format!("{error:#}"),
+                message: Message::of(&error),
             }),
         }
     }
@@ -264,8 +264,10 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Ok(written) => written,
         Err(error) => {
             let _ = fs::remove_file(&path);
-            return Err(error)
-                .with_context(|| tr!("notes-file-unreadable", path = path.display().to_string()));
+            return Err(error).told({
+                let path = path.display().to_string();
+                move || tr!("notes-file-unreadable", path = path.as_str())
+            });
         }
     };
     let mut script = editor.clone();
@@ -283,7 +285,8 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Err(error) => {
             return kept(
                 &path,
-                &tr!("notes-editor-did-not-start", error = error.to_string()),
+                &language::top(&error)
+                    .within(|error| tr!("notes-editor-did-not-start", error = error)),
                 Some(&written),
             );
         }
@@ -295,12 +298,18 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Ok(bytes) => bytes,
         // The editor removed it, so there's nothing to keep or save.
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            return Err(error)
-                .with_context(|| tr!("notes-file-unreadable", path = path.display().to_string()));
+            return Err(error).told({
+                let path = path.display().to_string();
+                move || tr!("notes-file-unreadable", path = path.as_str())
+            });
         }
         Err(error) => {
             let message = tr!("notes-file-unreadable", path = path.display().to_string());
-            return kept(&path, &format!("{message}: {error}"), None);
+            return kept(
+                &path,
+                &language::top(&error).within(|error| format!("{message}: {error}")),
+                None,
+            );
         }
     };
     if bytes == written {
@@ -309,7 +318,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         // that can't be read now can't say, so the file is kept.
         let now = match library_state::strict(paths) {
             Ok(now) => now,
-            Err(error) => return kept(&path, &format!("{error:#}"), None),
+            Err(error) => return kept(&path, &language::error(&error).whole(), None),
         };
         remove(&path);
         say_saved(name, notes(&now, name), false);
@@ -329,7 +338,7 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         }
         Ok(NotesSaved::Gone) => library_state::shown(&gone(name)),
         Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name),
-        Err(error) => format!("{:#}", anyhow::Error::from(error)),
+        Err(error) => language::error(&error.into()).whole(),
     };
     kept(&path, &reason, None)
 }
@@ -346,7 +355,7 @@ impl IgnoredCtrlC {
     fn new() -> anyhow::Result<Self> {
         let restore = Arc::new(AtomicBool::new(false));
         signal_hook::flag::register_conditional_default(SIGINT, restore.clone())
-            .with_context(|| tr!("signal-setup-failed"))?;
+            .told(|| tr!("signal-setup-failed"))?;
         Ok(Self { restore })
     }
 }
@@ -394,11 +403,11 @@ fn remove(path: &Path) {
             "{}",
             style::warning_stderr(tr!(
                 "warning-line",
-                message = tr!(
+                message = language::top(&error).within(|error| tr!(
                     "notes-file-not-removed",
                     path = path.display().to_string(),
-                    error = error.to_string()
-                )
+                    error = error
+                ))
             ))
         );
     }

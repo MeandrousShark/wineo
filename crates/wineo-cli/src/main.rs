@@ -93,6 +93,7 @@ enum Command {
     /// Save or restore a local environment snapshot
     Snapshot(commands::snapshot::Args),
     /// Change settings of an environment, or the global config
+    #[command(after_long_help = commands::set::AFTER_HELP)]
     Set(commands::set::Args),
     /// Add a tag to environments or remove one
     Tag(commands::tag::Args),
@@ -201,7 +202,7 @@ fn report_error(error: &anyhow::Error) -> ExitCode {
 }
 
 fn error_message(error: &anyhow::Error) -> String {
-    tr!("error-line", message = format!("{error:#}"))
+    language::error(error).within(|message| tr!("error-line", message = message))
 }
 
 fn run() -> anyhow::Result<ExitCode> {
@@ -315,7 +316,7 @@ fn warn_deprecated(paths: &Paths) {
     if let Some(line) = deprecated::summary(deprecated::count_configs(paths)) {
         eprintln!(
             "{}",
-            style::warning_stderr(tr!("warning-line", message = line))
+            style::warning_stderr(language::warning_line(&line.into()))
         );
     }
 }

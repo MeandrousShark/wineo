@@ -219,7 +219,7 @@ fn vkd3d_needs_dxvk() {
         .unwrap();
     assert_eq!(
         form.pick_build(Component::Dxvk, None),
-        Err(super::vkd3d_needs_dxvk())
+        Err(super::vkd3d_needs_dxvk().into())
     );
     assert_eq!(form.draft.dxvk.as_deref(), Some("latest"));
     assert_eq!(form.problem(true), None);

@@ -8,7 +8,7 @@ use wineo_core::environment::{self, Environment};
 use wineo_core::paths::Paths;
 use wineo_core::runner::Runner;
 
-use crate::language::tr;
+use crate::language::{self, tr};
 use crate::text;
 
 #[derive(clap::Args)]
@@ -121,13 +121,15 @@ pub(crate) fn describe(change: &Change, name: &str) -> String {
                 name = name
             )
         }
-        Change::Skipped { target, reason } => tr!(
-            "desktop-skipped",
-            target = target.as_str(),
-            name = name,
-            reason = reason.to_string()
-        ),
-        Change::Warning(warning) => tr!("warning-line", message = warning.to_string()),
+        Change::Skipped { target, reason } => language::message(reason).within(|reason| {
+            tr!(
+                "desktop-skipped",
+                target = target.as_str(),
+                name = name,
+                reason = reason
+            )
+        }),
+        Change::Warning(warning) => language::warning_line(warning),
     }
 }
 

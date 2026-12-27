@@ -8,9 +8,12 @@ use std::path::Path;
 use wineo_core::key_store::{Key, KeySource, Removed as CoreRemoved, Saved as CoreSaved};
 use wineo_core::paths::Paths;
 
-use crate::language::tr;
+use crate::language::{Saying, tr};
 
-pub(super) use wineo_core::error::one_line;
+/// Only the outermost thing `error` says, on one line.
+pub(super) fn one_line(error: impl Into<anyhow::Error>) -> Saying {
+    Saying::top_of(&error.into()).one_line()
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Busy {
@@ -47,7 +50,7 @@ pub(crate) trait KeyStatus: Sized {
 
     fn label(&self, paths: &Paths) -> String;
 
-    fn warning(&self, paths: &Paths) -> Option<String>;
+    fn warning(&self, paths: &Paths) -> Option<Saying>;
 
     fn available(&self) -> bool {
         self.source().is_some()
@@ -58,13 +61,13 @@ pub(crate) trait KeyStatus: Sized {
 #[derive(Debug, Clone)]
 pub(crate) struct Settings<S> {
     pub(crate) status: Option<S>,
-    pub(crate) status_error: Option<String>,
-    pub(crate) warning: Option<String>,
+    pub(crate) status_error: Option<Saying>,
+    pub(crate) warning: Option<Saying>,
     pub(crate) input_open: bool,
     pub(crate) input: Secret,
     pub(crate) busy: Option<Busy>,
-    pub(crate) error: Option<String>,
-    pub(crate) result: Option<String>,
+    pub(crate) error: Option<Saying>,
+    pub(crate) result: Option<Saying>,
 }
 
 // Not derived, which would ask `S` for a default it doesn't have.
@@ -86,21 +89,19 @@ impl<S> Default for Settings<S> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Saved<S> {
     pub(crate) status: S,
-    pub(crate) warning: Option<String>,
-    pub(crate) result: Option<String>,
+    pub(crate) warning: Option<Saying>,
+    pub(crate) result: Option<Saying>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Removed<S> {
     pub(crate) status: S,
-    pub(crate) result: String,
+    pub(crate) result: Saying,
 }
 
-pub(crate) fn plain_text_warning(path: &Path) -> String {
-    tr!(
-        "settings-key-plain-text-warning",
-        path = path.display().to_string()
-    )
+pub(crate) fn plain_text_warning(path: &Path) -> Saying {
+    let path = path.display().to_string();
+    Saying::said(move || tr!("settings-key-plain-text-warning", path = path.as_str()))
 }
 
 /// The status of the key found in `source`, or of none.
@@ -119,10 +120,10 @@ pub(crate) fn overridden(found: Option<Key>) -> bool {
 pub(crate) fn saved<S: KeyStatus>(
     core: CoreSaved,
     override_note: bool,
-    keyring_message: &str,
+    keyring_message: Saying,
 ) -> Saved<S> {
     let (saved_source, warning, result) = match core {
-        CoreSaved::Keyring => (KeySource::Keyring, None, Some(keyring_message.to_owned())),
+        CoreSaved::Keyring => (KeySource::Keyring, None, Some(keyring_message)),
         CoreSaved::File(path) => (KeySource::File, Some(plain_text_warning(&path)), None),
     };
     Saved {
@@ -143,15 +144,15 @@ pub(crate) fn saved<S: KeyStatus>(
 pub(crate) fn removed<S: KeyStatus>(
     core: &CoreRemoved,
     override_note: bool,
-    removed_message: &str,
-    nothing_message: &str,
+    removed_message: Saying,
+    nothing_message: Saying,
 ) -> Removed<S> {
     Removed {
         status: S::new(override_note.then_some(KeySource::Variable), override_note),
         result: if core.keyring || core.file {
-            removed_message.to_owned()
+            removed_message
         } else {
-            nothing_message.to_owned()
+            nothing_message
         },
     }
 }

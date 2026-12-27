@@ -22,7 +22,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
 
 use super::install::{GalaxyError, SCRIPT_INTERPRETER};
 use super::record::{self, Manifest, Record, SetupStep, StoreVersion};
@@ -36,6 +36,7 @@ use crate::gog::update::windows::{Event, z_path};
 use crate::installer::{self, Installer, Outcome, Output};
 use crate::operation::Guard;
 use crate::paths::Paths;
+use crate::text::{Message, Say, Text, fail, text};
 
 /// What a redistributable ends with when it installed but asks for a
 /// restart, which Wine has no use for.
@@ -49,10 +50,10 @@ pub(super) struct Step {
     /// What the record keeps once it succeeds.
     pub(super) identity: SetupStep,
     /// How messages name it.
-    pub(super) label: String,
+    pub(super) label: Text,
     /// What a progress line and a review call it: plain words, or a
     /// redistributable's id.
-    pub(super) name: String,
+    pub(super) name: Text,
     /// The program, or the package msiexec installs.
     pub(super) program: PathBuf,
     /// As the program gets them, after its own path.
@@ -82,7 +83,7 @@ pub(super) struct Sources<'a> {
     pub(super) manifest: &'a Manifest,
     pub(super) target: &'a Target,
     /// How messages name a product.
-    pub(super) label: &'a dyn Fn(u64) -> String,
+    pub(super) label: &'a dyn Fn(u64) -> Text,
     /// Only the steps' names are wanted, for a review, before every file's
     /// MD5 is known.
     pub(super) review: bool,
@@ -90,7 +91,7 @@ pub(super) struct Sources<'a> {
 
 /// The steps setup takes, in order, and warnings for a product's setup
 /// program that isn't among its support files, which is left out.
-pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
+pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<Message>)> {
     let Sources {
         paths,
         folder,
@@ -148,7 +149,7 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
                 .map(|file| match (&file.md5, review) {
                     (Some(md5), _) => Ok(md5.clone()),
                     (None, true) => Ok(String::new()),
-                    (None, false) => Err(anyhow!("{}'s MD5 isn't known", file.path)),
+                    (None, false) => Err(text!("core-gog-galaxy-md5-unknown", path = file.path)),
                 })
                 .transpose()?;
             steps.push(Step {
@@ -158,8 +159,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
                     script,
                     interpreter: redist.manifest.clone(),
                 },
-                label: format!("GOG's setup script for {}", label(id)),
-                name: "script interpreter".to_owned(),
+                label: text!("core-gog-galaxy-setup-script-of", title = label(id)),
+                name: text!("core-gog-galaxy-setup-interpreter"),
                 program: in_folder(&store::version_dir(paths, &version), exe),
                 arguments,
                 dir,
@@ -188,16 +189,20 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
             .iter()
             .find(|file| file.product == Some(id) && file.path.eq_ignore_ascii_case(program))
         else {
-            warnings.push(format!(
-                "{}'s setup program {program} isn't among its files, so it doesn't run.",
-                label(id)
-            ));
+            warnings.push(
+                text!(
+                    "core-gog-galaxy-setup-program-missing",
+                    title = label(id),
+                    program
+                )
+                .into(),
+            );
             continue;
         };
         let md5 = match (&file.md5, review) {
             (Some(md5), _) => md5.clone(),
             (None, true) => String::new(),
-            (None, false) => bail!("{}'s MD5 isn't known", file.path),
+            (None, false) => fail!("core-gog-galaxy-md5-unknown", path = file.path),
         };
         let arguments = if temp_arguments.is_empty() {
             arguments
@@ -211,8 +216,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
                 arguments: arguments.clone(),
                 md5,
             },
-            label: format!("{}'s setup program", label(id)),
-            name: "setup program".to_owned(),
+            label: text!("core-gog-galaxy-setup-program-of", title = label(id)),
+            name: text!("core-gog-galaxy-setup-program"),
             program: dir.join(&file.path),
             arguments,
             dir,
@@ -240,8 +245,8 @@ pub(super) fn steps(sources: &Sources) -> Result<(Vec<Step>, Vec<String>)> {
                 dependency: redist.dependency.clone(),
                 manifest: redist.manifest.clone(),
             },
-            label: redist.dependency.clone(),
-            name: redist.dependency.clone(),
+            label: Text::plain(redist.dependency.clone()),
+            name: Text::plain(redist.dependency.clone()),
             program,
             arguments: redist.arguments.trim().to_owned(),
             dir,
@@ -261,7 +266,7 @@ pub(super) fn planned_steps(
     title: &str,
 ) -> Vec<Step> {
     let support = paths.gog_support_dir(&crate::gog::folder::key(folder));
-    let label = |_: u64| title.to_owned();
+    let label = |_: u64| Text::plain(title);
     steps(&Sources {
         paths,
         folder,
@@ -313,16 +318,19 @@ fn galaxy_arguments(
     code: &str,
 ) -> Result<String> {
     if !plain(code, 35) {
-        bail!("GOG's language code {code:?} isn't one setup can be given");
+        fail!("core-gog-galaxy-setup-language", code = format!("{code:?}"));
     }
     if !plain(build, 64) {
-        bail!("GOG's build id {build:?} isn't one setup can be given");
+        fail!("core-gog-galaxy-setup-build", build = format!("{build:?}"));
     }
     let name = language::english_name(code);
     // A quote would end the quoted value early, so it's left out.
     let version: String = version_name.unwrap_or_default().replace('"', "");
     if version.contains(['\r', '\n', '\0']) {
-        bail!("GOG's version name {version:?} isn't one setup can be given");
+        fail!(
+            "core-gog-galaxy-setup-version",
+            version = format!("{version:?}")
+        );
     }
     Ok(format!(
         "/VERYSILENT /DIR={} /Language={name} /LANG={name} /ProductId={product} \
@@ -353,10 +361,7 @@ fn quoted_path(path: &Path) -> Result<String> {
 fn setup_path(path: &Path) -> Result<String> {
     let text = z_path(path)?;
     if path.as_os_str().as_encoded_bytes().contains(&b'\\') || text.contains(['"', '\r', '\n']) {
-        bail!(
-            "{} has a character in it that setup can't be given",
-            path.display()
-        );
+        fail!("core-gog-galaxy-setup-path", path);
     }
     Ok(text)
 }
@@ -401,7 +406,7 @@ pub(super) fn variables(step: &Step, code: &Path) -> Result<BTreeMap<String, Str
     // A line break would end the batch file's line, and a NUL can't be in a
     // variable at all.
     if step.arguments.contains(['\r', '\n', '\0']) {
-        bail!("{}'s arguments can't go on one command line", step.label);
+        fail!("core-gog-galaxy-setup-arguments", label = step.label);
     }
     let program = if step.msi() { MSI } else { PROGRAM };
     Ok(BTreeMap::from([
@@ -424,9 +429,9 @@ fn batch_path(bat: &Path) -> Result<String> {
                 && !matches!(byte, b'%' | b'"' | b'&' | b'|' | b'<' | b'>' | b'^' | b'!')
         });
     if !fine {
-        bail!(
-            "Setup can't run from {}: cmd can't be given a path with characters other than plain letters, digits, and punctuation like - _ . /.",
-            bat.parent().unwrap_or(bat).display()
+        fail!(
+            "core-gog-galaxy-setup-folder",
+            path = bat.parent().unwrap_or(bat)
         );
     }
     Ok(text)
@@ -496,7 +501,7 @@ pub(super) fn run(
     record: &mut Record,
     steps: &[Step],
     rerun_all: bool,
-    progress: &mut dyn FnMut(usize, usize, Option<&str>),
+    progress: &mut dyn FnMut(usize, usize, Option<&Text>),
     events: &mut dyn FnMut(Event),
 ) -> Result<(Guard, Ran)> {
     let Setup {
@@ -516,7 +521,7 @@ pub(super) fn run(
     let global = GlobalConfig::load(paths)?;
     let stop = Duration::from_secs(global.stop_timeout.into());
     let runs = paths.runtime_dir(name);
-    fs::create_dir_all(&runs).with_context(|| format!("failed to create {}", runs.display()))?;
+    fs::create_dir_all(&runs).say(|| text!("core-files-create", path = runs))?;
     for (done, &index) in todo.iter().enumerate() {
         progress(done, todo.len(), Some(&steps[index].name));
         #[cfg(test)]
@@ -536,15 +541,13 @@ pub(super) fn run(
         let code = runs.join(format!("{stem}.code"));
         let log = runs.join(format!("{stem}.log"));
         // A code file an earlier attempt left must not speak for this one.
-        crate::files::remove_if_present(&code)
-            .with_context(|| format!("failed to remove {}", code.display()))?;
+        crate::files::remove_if_present(&code).say(|| text!("core-files-remove", path = code))?;
         let args = installer::Args {
             args: vec!["/c".to_owned(), batch_path(&bat)?],
             // Set on this run alone, so no later launch sees them.
             env: variables(step, &code)?,
         };
-        fs::write(&bat, batch_file(step.msi()))
-            .with_context(|| format!("failed to write {}", bat.display()))?;
+        fs::write(&bat, batch_file(step.msi())).say(|| text!("core-files-write", path = bat))?;
         // Looked up by Wine in the prefix, never as a file of that name in
         // the current folder.
         let installer = Installer::prepare_prefix_program_with(
@@ -554,7 +557,7 @@ pub(super) fn run(
             events(Event::Watched(watched))
         });
         guard = back;
-        let failed = |detail: String| GalaxyError::Setup {
+        let failed = |detail: Message| GalaxyError::Setup {
             title: title.to_owned(),
             label: step.label.clone(),
             detail,
@@ -562,7 +565,15 @@ pub(super) fn run(
         match outcome? {
             Outcome::Canceled { .. } => return Err(UpdateError::Canceled { journal: true }.into()),
             Outcome::Unresolved { error, .. } => {
-                return Err(failed(format!("{error}; stop it with wineo stop {name}")).into());
+                return Err(failed(
+                    text!(
+                        "core-gog-galaxy-setup-unresolved",
+                        error = Message::top_error(&error),
+                        name
+                    )
+                    .into(),
+                )
+                .into());
             }
             // Only the code file says how it ended.
             Outcome::Finished { .. } => {}
@@ -578,11 +589,11 @@ pub(super) fn run(
             }
             Ended::Failed(code) => {
                 let detail = match code {
-                    Some(9009) => "exit code 9009: its program wasn't found".to_owned(),
-                    Some(code) => format!("exit code {code}"),
-                    None => "no exit code".to_owned(),
+                    Some(9009) => text!("core-gog-galaxy-setup-code-not-found"),
+                    Some(code) => text!("core-gog-setup-exit-code", code = code.to_string()),
+                    None => text!("core-gog-setup-no-exit-code"),
                 };
-                return Err(failed(detail).into());
+                return Err(failed(detail.into()).into());
             }
         }
         failpoint("galaxy.setup.ran")?;
@@ -612,8 +623,8 @@ mod tests {
                 dependency: "MSVC2005".to_owned(),
                 manifest: "a".repeat(32),
             },
-            label: "MSVC2005".to_owned(),
-            name: "MSVC2005".to_owned(),
+            label: Text::plain("MSVC2005"),
+            name: Text::plain("MSVC2005"),
             program: PathBuf::from(program),
             arguments: arguments.to_owned(),
             dir: PathBuf::from(dir),
