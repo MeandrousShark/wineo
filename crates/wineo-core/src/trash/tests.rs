@@ -778,10 +778,8 @@ fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
         );
 
         start_marker(&f.paths, &manifest, intent).unwrap();
-        let pending = format!(
-            "trash entry {} has pending {intent:?} for game; recover with `wineo validate --fix`",
-            entry.id
-        );
+        // A marker and a manifest say the same thing in the same words.
+        let pending = interrupted.clone();
         expect_scan(
             &f.paths,
             &[("other", Ok(())), ("game", Err(pending)), ("other", Ok(()))],

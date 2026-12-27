@@ -1041,7 +1041,8 @@ pub fn is_cancel(error: &anyhow::Error) -> bool {
 }
 
 /// Whether `error` says something else is using the game's folder, most often
-/// another update. A mark in the record is then that one's, still going.
+/// another update. A mark in the record is then most likely that one's, still
+/// going, and trying again later finishes it either way.
 pub fn is_in_use(error: &anyhow::Error) -> bool {
     matches!(
         error.downcast_ref::<GameError>(),

@@ -129,19 +129,19 @@ fn interrupted_work_says_what_it_was() {
             Phase::Removing,
             Intent::Remove,
             "removing trash entry ID for game was interrupted; recover with `wineo validate --fix`",
-            "trash entry ID has pending Remove for game; recover with `wineo validate --fix`",
+            "removing trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
         (
             Phase::Restoring,
             Intent::Restore,
             "restoring trash entry ID for game was interrupted; recover with `wineo validate --fix`",
-            "trash entry ID has pending Restore for game; recover with `wineo validate --fix`",
+            "restoring trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
         (
             Phase::Pruning,
             Intent::Prune,
             "pruning trash entry ID for game was interrupted; recover with `wineo validate --fix`",
-            "trash entry ID has pending Prune for game; recover with `wineo validate --fix`",
+            "pruning trash entry ID for game was interrupted; recover with `wineo validate --fix`",
         ),
     ] {
         let f = Fixture::new();
