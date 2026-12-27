@@ -116,6 +116,7 @@ fn the_section_is_named_for_its_emulator_and_offers_what_that_takes() {
             "VSync",
             "Default uses Dolphin's own setting. If Dolphin has settings saved for this game, those win.",
             "Extra options",
+            "Names are as in Dolphin.ini and GFX.ini, like Dolphin.Core.DSPHLE or Graphics.Settings.wideScreenHack.",
             "+",
         ]
     );
@@ -144,6 +145,7 @@ fn the_section_is_named_for_its_emulator_and_offers_what_that_takes() {
             "Resolution is in RetroArch's core options.",
             "Default uses RetroArch's own setting. If RetroArch has settings saved for this game, those win.",
             "Extra options",
+            "Names are as in retroarch.cfg, like video_smooth.",
             "+",
         ]
     );
@@ -154,6 +156,27 @@ fn the_section_is_named_for_its_emulator_and_offers_what_that_takes() {
             ["Default", "Automatic", "4:3", "16:9", "Stretch"]
         );
         assert_eq!(labels(page, Key::Vsync), ["Default", "On", "Off"]);
+    }
+}
+
+#[test]
+fn the_options_note_keeps_the_emulators_own_names_in_every_language() {
+    for language in wineo_l10n::listed() {
+        wineo_l10n::with_language(language.tag, || {
+            let dolphin = tr!("settings-emulator-options-note-dolphin");
+            for name in [
+                "Dolphin.ini",
+                "GFX.ini",
+                "Dolphin.Core.DSPHLE",
+                "Graphics.Settings.wideScreenHack",
+            ] {
+                assert!(dolphin.contains(name), "{}: {dolphin}", language.tag);
+            }
+            let retroarch = tr!("settings-emulator-options-note-retroarch");
+            for name in ["retroarch.cfg", "video_smooth"] {
+                assert!(retroarch.contains(name), "{}: {retroarch}", language.tag);
+            }
+        });
     }
 }
 
