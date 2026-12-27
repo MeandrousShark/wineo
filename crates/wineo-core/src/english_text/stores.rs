@@ -358,6 +358,14 @@ fn legendarys_own_troubles() {
             "Couldn't get Legendary 0.21.1: the download ended after 1 of 12345678 bytes.",
         ),
         (
+            epic::Error::Short {
+                version: "0.21.1".into(),
+                received: 0,
+                size: 1,
+            },
+            "Couldn't get Legendary 0.21.1: the download ended after 0 of 1 byte.",
+        ),
+        (
             epic::Error::Failed {
                 command: "list".into(),
                 detail: Text::plain("exit code 1: [cli] ERROR: {no}"),
@@ -369,7 +377,7 @@ fn legendarys_own_troubles() {
                 command: "status".into(),
                 seconds: 1,
             },
-            "`legendary status` didn't finish in 1 seconds.",
+            "`legendary status` didn't finish in 1 second.",
         ),
         (
             epic::Error::Output {

@@ -78,7 +78,7 @@ core-error-installer-unresolved = { $name }'s wast instawwer did not finish cwea
 core-error-prefix-changed = { $name }'s pwefix changed whiwe this was being pwepawed, so nothing ran. Twy again
 core-error-still-running =
     { $count ->
-        [one] still wunning after { $seconds } seconds
+        [one] still wunning after { $seconds } second
        *[other] still wunning after { $seconds } seconds
     }
 

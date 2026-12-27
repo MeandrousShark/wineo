@@ -664,7 +664,7 @@ fn the_plain_sentences_about_art_targets_and_prefixes() {
             Error::Changed("a".into()),
             "a's prefix changed while this was being prepared, so nothing ran. Try again",
         ),
-        (Error::StillRunning(1), "still running after 1 seconds"),
+        (Error::StillRunning(1), "still running after 1 second"),
         (Error::StillRunning(10), "still running after 10 seconds"),
         (
             Error::MenuBuilderOverride {

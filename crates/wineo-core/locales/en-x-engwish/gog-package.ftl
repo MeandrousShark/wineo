@@ -52,4 +52,4 @@ core-gog-package-staged-check = faiwed to check { $path } in staging
 core-gog-package-staged-assemble = faiwed to assembwe { $path } in staging
 core-gog-package-staged-remove = faiwed to wemove { $path } in staging
 # $operation is in quotes already.
-core-gog-package-operation = { $operation } isn't a vawid opewation id
+core-gog-package-operation = { $operation } isn't a vawid opewation ID

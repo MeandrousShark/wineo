@@ -2,7 +2,7 @@
 # icon, grid, hero, and logo are the names people type.
 
 core-art-unknown-kind = expected icon, grid, hero, or logo, got `{ $kind }`
-core-art-stage = faiwed to cweate a staging dir in { $path }
+core-art-stage = faiwed to cweate a staging fowder in { $path }
 core-art-create-for = faiwed to cweate awt diwectowy for { $path }
 core-art-copy = faiwed to copy { $path }
 core-art-publish = cannot pubwish without wepwacing { $path }

@@ -428,6 +428,7 @@ pub fn plan(
                 return Err(UpdateError::LaterRelease {
                     name: name.to_owned(),
                     kind: journal.kind,
+                    gog_id: journal.target.gog_id,
                 }
                 .into());
             }

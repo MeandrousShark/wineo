@@ -832,8 +832,7 @@ fn import_log_records_every_field_and_link() {
     assert!(!body.contains("hunter2"), "{body}");
     assert!(body.contains("desktop entry: Game"), "{body}");
     assert!(
-        body.contains("runner dependency: 1 external link remains required")
-            || body.contains("runner dependency: 1 external link remain required"),
+        body.contains("runner dependency: 1 external link remains required"),
         "{body}"
     );
 }

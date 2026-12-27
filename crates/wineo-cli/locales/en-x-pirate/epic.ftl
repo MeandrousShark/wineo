@@ -20,7 +20,11 @@ epic-downloading = Haulin' down
 epic-repairing = Patchin' up
 epic-downloading-of = Haulin' down { $index } o' { $total }
 epic-repairing-of = Patchin' up { $index } o' { $total }
-epic-stalled = No headway on the download for { $minutes } minutes. She keeps tryin'; press Ctrl+C to stop, an' run the same command again to pick up where ye left off.
+epic-stalled =
+    No headway on the download for { $minutes ->
+        [one] { $minutes } minute
+       *[other] { $minutes } minutes
+    }. She keeps tryin'; press Ctrl+C to stop, an' run the same command again to pick up where ye left off.
 epic-forgot = Forgot Epic game { $app }. Its files still lie in { $path }.
 
 ## Listing.

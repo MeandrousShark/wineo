@@ -25,10 +25,10 @@ core-files-config-moved = it now leads to { $now } instead of the locked { $lock
 core-files-config-became-link = it became a symlink to { $path } during the write, so nothing was written; try again
 core-files-config-dangling = it's a symlink to { $path }, which doesn't exist
 
-## Copying a whole prefix. It's put together in a staging directory first,
+## Copying a whole prefix. It's put together in a staging folder first,
 ## then moved to $path, its destination.
 
-core-files-stage = failed to create staging directory in { $path }
+core-files-stage = failed to create a staging folder in { $path }
 core-files-no-parent = destination has no parent: { $path }
 # $what is what was asked for: clone or import.
 core-files-copy-appeared-review =

@@ -257,6 +257,7 @@ pub enum UpdateError {
     LaterRelease {
         name: String,
         kind: JournalKind,
+        gog_id: u64,
     },
     CantCompare {
         name: String,
@@ -297,9 +298,12 @@ impl UpdateError {
             Self::Options { why } => why.clone(),
             Self::NotGalaxy { windows: false, .. } => text!("core-gog-update-no-branches"),
             Self::NotGalaxy { windows: true, .. } => text!("core-gog-update-no-branches-move"),
-            Self::LaterRelease { name, kind } => {
-                text!("core-gog-update-later", work = apply::kind_key(*kind), name)
-            }
+            Self::LaterRelease { name, kind, gog_id } => text!(
+                "core-gog-update-later",
+                work = apply::kind_key(*kind),
+                name,
+                gog_id
+            ),
             Self::CantCompare { name, why } => text!("core-gog-update-cant", name, why),
             Self::NoInstaller { name, why } => text!("core-gog-update-cant", name, why),
             Self::Layers {

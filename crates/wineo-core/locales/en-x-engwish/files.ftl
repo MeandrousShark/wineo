@@ -25,10 +25,10 @@ core-files-config-moved = it now leads to { $now } instead of the wocked { $lock
 core-files-config-became-link = it became a symlink to { $path } duwing the wite, so nothing was witten; twy again
 core-files-config-dangling = it's a symlink to { $path }, which doesn't exist
 
-## Copying a whole prefix. It's put together in a staging directory first,
+## Copying a whole prefix. It's put together in a staging folder first,
 ## then moved to $path, its destination.
 
-core-files-stage = faiwed to cweate staging diwectowy in { $path }
+core-files-stage = faiwed to cweate a staging fowder in { $path }
 core-files-no-parent = destination has no pawent: { $path }
 # $what is what was asked for: clone or import.
 core-files-copy-appeared-review =

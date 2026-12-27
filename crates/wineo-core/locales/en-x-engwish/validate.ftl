@@ -180,10 +180,10 @@ core-validate-trash-finalizing = twash entwy { $id } has pending wecovewy (finaw
 # $phase is where it stopped.
 core-validate-trash-interrupted =
     { $phase ->
-        [removing] twash entwy { $id } has intewwupted Wemoving; wecover with `wineo validate --fix`
-        [trashed] twash entwy { $id } has intewwupted Twashed; wecover with `wineo validate --fix`
-        [restoring] twash entwy { $id } has intewwupted Westowing; wecover with `wineo validate --fix`
-       *[pruning] twash entwy { $id } has intewwupted Pwuning; wecover with `wineo validate --fix`
+        [removing] wemoving twash entwy { $id } was intewwupted; wecover with `wineo validate --fix`
+        [trashed] wowk on twash entwy { $id } was intewwupted; wecover with `wineo validate --fix`
+        [restoring] westowing twash entwy { $id } was intewwupted; wecover with `wineo validate --fix`
+       *[pruning] pwuning twash entwy { $id } was intewwupted; wecover with `wineo validate --fix`
     }
 core-validate-trash-markers = pending twash mawkers cannot be inspected: { $error }
 core-validate-trash-storage = twash stowage cannot be inspected: { $error }

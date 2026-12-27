@@ -68,7 +68,7 @@ core-download-archive-too-large = awchive exceeds advewtised size
 # $expected is how many bytes there should be.
 core-download-archive-short =
     { $count ->
-        [one] incompwete awchive: expected { $expected } bytes, weceived { $received }
+        [one] incompwete awchive: expected { $expected } byte, weceived { $received }
        *[other] incompwete awchive: expected { $expected } bytes, weceived { $received }
     }
 core-download-checksum-mismatch = awchive checksum mismatch ({ $digest })

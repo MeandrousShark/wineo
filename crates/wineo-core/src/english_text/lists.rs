@@ -4,7 +4,7 @@ use std::path::Path;
 
 use super::each;
 use crate::config::{normalize_title, title_problem, validate_tags, validate_winetricks};
-use crate::text::Text;
+use crate::text::{Text, count, text};
 
 fn strings(values: &[&str]) -> Vec<String> {
     values.iter().map(|value| (*value).to_owned()).collect()
@@ -15,6 +15,82 @@ fn refused<T, E: std::fmt::Display>(result: Result<T, E>) -> String {
     match result {
         Ok(_) => panic!("not refused"),
         Err(why) => why.to_string(),
+    }
+}
+
+/// The singulars nothing else here reaches.
+#[test]
+fn one_of_anything_is_singular() {
+    let (one, label) = (1_u64, "Game");
+    for (text, english) in [
+        (
+            text!(
+                "core-download-archive-short",
+                expected = one,
+                count = count(one),
+                received = 0
+            ),
+            "incomplete archive: expected 1 byte, received 0",
+        ),
+        (
+            text!(
+                "core-gog-installer-pieces",
+                count = count(one),
+                label,
+                files = one
+            ),
+            "Game's Linux installer comes in 1 file, which wineo can't unpack.",
+        ),
+        (
+            text!(
+                "core-gog-setup-programs",
+                count = count(one),
+                label,
+                programs = one
+            ),
+            "Game's Windows installer has 1 setup program, so wineo can't tell which to run.",
+        ),
+        (
+            text!("core-library-repair-all", count = count(one), entries = one),
+            "Recovered all 1 recognized entry.",
+        ),
+    ] {
+        assert_eq!(text.to_string(), english);
+    }
+}
+
+/// One word for each thing: a staging folder, an ID, and canceled.
+#[test]
+fn the_same_words_are_used_everywhere() {
+    let (path, id) = ("/a", "x");
+    for (text, english) in [
+        (text!("core-import-canceled"), "import canceled"),
+        (
+            text!("core-art-stage", path),
+            "failed to create a staging folder in /a",
+        ),
+        (
+            text!("core-files-stage", path),
+            "failed to create a staging folder in /a",
+        ),
+        (
+            text!("core-gog-package-operation", operation = id),
+            "x isn't a valid operation ID",
+        ),
+        (
+            text!("core-gog-folder-state-operation", operation = id),
+            "invalid GOG operation ID x",
+        ),
+        (
+            text!("core-gog-galaxy-record-operation"),
+            "invalid operation ID",
+        ),
+        (
+            text!("core-gog-galaxy-setup-build", build = id),
+            "GOG's build ID x isn't one setup can be given",
+        ),
+    ] {
+        assert_eq!(text.to_string(), english);
     }
 }
 
@@ -228,7 +304,7 @@ fn links_a_copied_runner_needs_are_counted() {
     assert!(lines(0, true).is_empty());
     assert_eq!(
         lines(1, false),
-        ["1 external link remain required by the copied runner"]
+        ["1 external link remains required by the copied runner"]
     );
     assert_eq!(
         lines(2, true),

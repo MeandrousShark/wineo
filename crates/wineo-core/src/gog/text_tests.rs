@@ -173,25 +173,26 @@ core-gog-setup-exit-code = CODE { $code }
 /// Every kind has words of its own, so none falls to another's.
 #[test]
 fn an_unfinished_operation_is_named_by_its_kind() {
-    for (kind, word) in [
-        (JournalKind::Install, "install"),
-        (JournalKind::Update, "update"),
-        (JournalKind::Reinstall, "reinstall"),
-        (JournalKind::Repair, "repair"),
+    for (kind, word, command) in [
+        (JournalKind::Install, "install", "import gog --game 7"),
+        (JournalKind::Update, "update", "update g"),
+        (JournalKind::Reinstall, "reinstall", "update g"),
+        (JournalKind::Repair, "repair", "update g"),
     ] {
         let error = UpdateError::LaterRelease {
             name: "g".into(),
             kind,
+            gog_id: 7,
         };
         assert_eq!(
             error.to_string(),
-            format!("g has an unfinished GOG {word}, which galaxy::plan_update finishes.")
+            format!("g has an unfinished GOG {word}. Finish it with `wineo {command}`.")
         );
     }
 }
 
 #[test]
-fn a_folder_with_no_game_says_none() {
+fn a_folder_with_no_game_says_so() {
     assert_eq!(
         MigrateError::IdMismatch {
             folder: "/a".into(),
@@ -199,7 +200,7 @@ fn a_folder_with_no_game_says_none() {
             found: String::new(),
         }
         .to_string(),
-        "/a holds GOG game none, not 10."
+        "/a doesn't hold a GOG game."
     );
     assert_eq!(
         MigrateError::StateOtherGame {
@@ -208,6 +209,6 @@ fn a_folder_with_no_game_says_none() {
             other: String::new(),
         }
         .to_string(),
-        "/a holds the state of GOG game none, not 10."
+        "/a doesn't hold the state of a GOG game."
     );
 }

@@ -20,7 +20,11 @@ epic-downloading = Downwoading
 epic-repairing = Wepaiwing
 epic-downloading-of = Downwoading { $index } of { $total }
 epic-repairing-of = Wepaiwing { $index } of { $total }
-epic-stalled = No downwoad pwogwess for { $minutes } minutes. It keeps twying; pwess Ctrl+C to stop, and wun the same command again to wesume owo
+epic-stalled =
+    No downwoad pwogwess for { $minutes ->
+        [one] { $minutes } minute
+       *[other] { $minutes } minutes
+    }. It keeps twying; pwess Ctrl+C to stop, and wun the same command again to wesume owo
 epic-forgot = Fowgot Epic game { $app }. Its fiwes are still in { $path }.
 
 ## Listing.

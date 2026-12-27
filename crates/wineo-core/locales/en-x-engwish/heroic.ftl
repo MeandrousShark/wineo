@@ -131,7 +131,7 @@ core-heroic-runner-incompatible = { $path } is not a compatibwe { $kind } buiwd
 # $total is the number of links in digits, and $count the same number.
 core-heroic-runner-links =
     { $count ->
-        [one] { $total } extewnal link wemain wequiwed by the copied wunner
+        [one] { $total } extewnal link wemains wequiwed by the copied wunner
        *[other] { $total } extewnal links wemain wequiwed by the copied wunner
     }
 core-heroic-runner-link = { $source } -> { $target }

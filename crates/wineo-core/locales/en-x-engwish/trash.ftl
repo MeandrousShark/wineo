@@ -87,9 +87,9 @@ core-trash-pending =
 # $phase is where it stopped: removing, restoring, or pruning.
 core-trash-interrupted =
     { $phase ->
-        [removing] twash entwy { $id } has intewwupted Wemoving for { $name }; wecover with `wineo validate --fix`
-        [restoring] twash entwy { $id } has intewwupted Westowing for { $name }; wecover with `wineo validate --fix`
-       *[pruning] twash entwy { $id } has intewwupted Pwuning for { $name }; wecover with `wineo validate --fix`
+        [removing] wemoving twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+        [restoring] westowing twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
+       *[pruning] pwuning twash entwy { $id } for { $name } was intewwupted; wecover with `wineo validate --fix`
     }
 
 ## Files and folders that aren't what the trash recorded.

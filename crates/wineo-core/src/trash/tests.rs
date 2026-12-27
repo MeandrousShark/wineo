@@ -754,9 +754,9 @@ fn expect_scan(paths: &Paths, expected: &[(&str, Result<(), String>)]) {
 
 #[test]
 fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
-    for (phase, intent) in [
-        (Phase::Restoring, Intent::Restore),
-        (Phase::Pruning, Intent::Prune),
+    for (phase, intent, work) in [
+        (Phase::Restoring, Intent::Restore, "restoring"),
+        (Phase::Pruning, Intent::Prune, "pruning"),
     ] {
         let f = Fixture::new();
         f.config("game", "kind = 'native'\n");
@@ -765,7 +765,7 @@ fn a_shared_scan_reports_restore_and_prune_work_to_its_owner_only() {
         manifest.phase = phase;
         write_manifest(&f.paths, &manifest).unwrap();
         let interrupted = format!(
-            "trash entry {} has interrupted {phase:?} for game; recover with `wineo validate --fix`",
+            "{work} trash entry {} for game was interrupted; recover with `wineo validate --fix`",
             entry.id
         );
         expect_scan(
@@ -807,7 +807,7 @@ fn a_shared_scan_keeps_an_early_blocker_ahead_of_a_later_corrupt_manifest() {
     fs::write(&manifest_path, "not toml").unwrap();
     let corrupt = read_manifest(&f.paths, &second.id).unwrap_err().to_string();
     let blocked = format!(
-        "trash entry {} has interrupted Removing for {}; recover with `wineo validate --fix`",
+        "removing trash entry {} for {} was interrupted; recover with `wineo validate --fix`",
         first.id, first.name
     );
     expect_scan(
