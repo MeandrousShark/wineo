@@ -25,22 +25,33 @@ Stable environment identity (plan 0071) with the GameCube adapter as a
 controller (plan 0072) in 1.10.0, the Epic Games library (plan 0073)
 with Update installed runners (plan 0074) in 1.11.0, Completion status
 and notes (plan 0076) in 1.12.0, Localization (plan 0075) with Hooks
-in the app and a `started` hook (plan 0077) in 1.13.0, and macOS with
-CrossOver (plan 0078) with Shakespearean English in 1.14.0. The rest get a
-plan when they come up, and the rows below have the details.
+in the app and a `started` hook (plan 0077) in 1.13.0, macOS with
+CrossOver (plan 0078) with Shakespearean English in 1.14.0, and Signed Mac
+downloads (plan 0080), Fixed-name downloads (plan 0081), Settings from the
+keyboard (plan 0082), Button hints on the game panel (plan 0083), Engwish with
+core structured errors (plan 0084), and Per-game emulator settings (plan 0085)
+in 1.15.0. The rest get a plan when they come up, and the rows below have the
+details.
 
-All five are for 1.15.0, in this order (maintainer, 2026-12-23):
+For 1.16.0 (maintainer, 2026-12-25). Plans 0087, 0088, 0090, and 0091 are
+approved, and the small fixes need none. Plan 0086, an HDR switch, was moved out
+of 1.16.0 on 2026-12-26: the maintainer's monitors claim HDR but can't show it,
+so it waits for their new one and has no release yet. 1.16.0 is
+published about five days after 1.15.0 is fully published, meaning every
+package destination and not only the GitHub Release (maintainer, 2026-12-26,
+card 1268). Once it's accepted, it's installed locally on the maintainer's
+machine and published when the five days are up.
+Plan 0089, a GOG login window, was dropped on 2026-12-26: a throwaway browser
+window has no password manager, and the maintainer doesn't want a built-in
+browser either. Pasting the address stays the way to log in:
 
-1. Fixed-name downloads (plan 0081, approved): install or update from a link
-   that never changes.
-2. Settings from the keyboard (plan 0082, approved): reach and use every switch,
-   dropdown, and button in Settings with Tab, Space, and the arrows.
-3. Button hints on the game panel (plan 0083, approved): the panel's buttons show
-   the controller button that presses them.
-4. Signed Mac downloads (plan 0080, approved): install wineo on a Mac without
-   building it.
-5. Engwish, with core structured errors (plan 0084, approved): cute uwu English
-   everywhere, and core's messages ready for any language.
+1. The game panel's other buttons from a controller (plan 0087).
+2. A choice of button icons, and a switch that swaps A and B on Nintendo
+   controllers (plan 0088).
+3. Clean up leftovers no environment owns (plan 0090).
+4. English (UK) (plan 0091).
+5. Small fixes: the whole reason when a remove fails, and Update from the
+   poster badge.
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
@@ -55,7 +66,8 @@ Europe and South America are in. The maintainer checks Engwish, English
 fix them through issues. A real language nobody has checked says so: a
 note under the Language row when it's picked, and a "Checked by" column in
 `docs/languages.md`. Both come with the first real language that needs them;
-Shakespearean English goes without (maintainer, 2026-12-22).
+Shakespearean English goes without (maintainer, 2026-12-22). Engwish is the last silly
+language (maintainer, 2026-12-26); from here on the run is real languages only.
 
 ## Backlog
 
@@ -84,7 +96,6 @@ the first 1.x releases from 1.0 on:
 
 | Feature | Category | Priority | Depends on | Why | Notes |
 |---|---|---:|---|---|---|
-| Embedded GOG login window | UX | **2** | 0049 | Log in to GOG without copying the success address back | From 0049 acceptance (2026-10-12). GOG's login only redirects to `embed.gog.com/on_login_success`, so today you copy that address from the browser and paste it into wineo. Heroic and Minigalaxy open the login page in their own browser window and catch the redirect there. iced can't show web pages, so this needs a WebKitGTK webview (for example `wry`) in a small helper window: a large GTK dependency for a one-time login, and more to bring to a macOS port. Watching the clipboard for the address was turned down for privacy. Needs a plan. |
 | Launch variables | Core | **4** | 0046 | Write paths in targets that work anywhere | Variables like `{install_dir}` or `{prefix}` in a target's `exe`, `args`, and `cwd`. From the Playnite comparison (2026-10-14). Parked by the maintainer (2026-12-02): drafted beside the `started` hook, which is plan 0077, and taken out after review found the design unworkable as written. Details in the [sketch](sketches/launch-variables.md). |
 | Clean up leftovers no environment owns | Core | **2** | 0028, 0030 | Find and remove prefixes and GOG folder records left behind after an environment is gone | `validate` warnings and fixes for prefixes and GOG folder records that nothing owns anymore. Details in the [sketch](sketches/leftover-cleanup.md). |
 | Crisper small icons and hairlines at fractional scales | UX | **2** | wineo-gui | Keep the filter check, the exclude x, other small marks, and 1 px dividers even on a 1.25 or 1.5 scaled display | From 0062 acceptance (2026-11-04): on a 1.25 scale the Filters popup's check and x look pixelly. Each icon goes through `library_menu::icon`, which iced 0.14 rasterizes once per physical size and draws with nearest sampling and linear-light blending, so a 12 px mark becomes a 15 px bitmap with a stroke under 2 px; a screenshot looked blockier still, not yet explained. Reproduce headless in Xvfb with `WINIT_X11_SCALE_FACTOR=1.25` before changing anything. Candidates: shapes tuned to whole pixels, drawing the marks on a `canvas`, or a fix upstream. The thinner icons (the chevron, the tab's x) may need it too; check them in the same repro (maintainer). From 0064 acceptance (2026-11-14): list dividers look unevenly bright, some twice the others. `ui::separator` is a 1 px quad, and iced's crisp snapping rounds each edge to whole physical pixels, so at 1.25 a divider becomes 1 or 2 px depending on its y; integer scales are fine. A page-local unsnapped separator was rejected for consistency; the fix is app-wide (the window scale in the separator, or upstream). |
@@ -137,18 +148,15 @@ the first 1.x releases from 1.0 on:
 | Per-game settings for more emulators | Compatibility | **4** | 0085 | The same for RPCS3, PPSSPP, and xemu | Left out of plan 0085 (maintainer, 2026-12-25). Each takes a config file for one run, but it looks like a whole config and not only the changes. Cemu, DuckStation, melonDS, and mGBA have no such option that was found, and Azahar is unchecked. |
 | Emulated games on macOS | Compatibility | **4** | 0078 | Import ROMs and play them on a Mac | Left out of plan 0078, and backlogged by the maintainer (2026-12-21). Dolphin and RetroArch have Mac versions; RetroArch keeps its config and cores under `~/Library/Application Support/RetroArch`, not where wineo looks today. Priority set by the primary session; the maintainer may move it. |
 | Game launchers on macOS | UX | **4** | 0078 | A small `.app` for a game, to open it from the Dock or Spotlight | Left out of plan 0078 (Q18). It's what a desktop entry does on Linux. Priority set by the primary session; the maintainer may move it. |
-| Signed Mac downloads | Distribution | **2** | 0078 | Install wineo on a Mac without building it | Left out of plan 0078 (Q13), then queued by the maintainer (2026-12-22), who has the Apple Developer account that signing and notarizing need. To settle in the plan: where it's signed (a script on the maintainer's Mac keeps Apple's keys out of CI), what the download holds (the app, and the `wineo` command too), whether a Homebrew cask follows, and whether the hardened runtime notarizing requires still lets wineo start CrossOver. |
-| Fixed-name downloads | Distribution | **2** | 0059 | Install or update on Debian without typing a version | For 1.15.0 (maintainer, 2026-12-22). Upload a second copy of the deb and the tarball under names that never change, such as `wineo_latest_amd64.deb`, so GitHub's `releases/latest/download/` link always gives the newest. Keep the versioned files, list the copies in `SHA256SUMS`, and update the asset lists in `release.yml` and `publish-packages.sh` together. The README changes with that release, since the link doesn't work before it. |
+| HDR switch for one game | Compatibility | **2** | A monitor with real HDR | Turn HDR on for a Windows, Dolphin, or RetroArch game without knowing each one's setting | Plan 0086, a draft. First for 1.16.0 (maintainer, 2026-12-25), then moved out on 2026-12-26 with no release named: the maintainer's LG monitors report HDR but lack the black levels and brightness for it, and colors look wrong, so the hand trial can't be judged on them. It waits for their new monitor. Windows games need Wayland on, plus `PROTON_ENABLE_HDR` on GE-Proton or `DXVK_HDR` on Wine, which Heroic imports already set. Dolphin has `Graphics.Enhancements.HDROutput`, not confirmed on Linux. RetroArch 1.22.2 has `video_hdr_enable`, and newer code has `video_hdr_mode`. The desktop has to be in HDR too. Try each by hand before planning. |
 | Copy GOG game folders with snapshots, clones, and portable copies | Portability/Data | **4** | 0049 | Take a GOG or Epic game's files along when its environment is snapshotted, cloned, or copied to a portable folder | Left out of plan 0049 (question 13). Today those copy the environment and prefix, and the GOG game folder stays where it is, shared by the copies and protected by its owner's folder state. Copying it needs a second folder state, its own owner, and rules for updates of the copy. Needs a plan. Epic has the same gap (plan 0073, Scope limits): a copy drops `epic_id` and shares the folder. |
 | GOG games in portable roots | Portability/Data | **4** | 0049 | Migrate and update GOG games inside a `WINEO_PORTABLE_DIR` folder | Left out of plan 0049 (question 17): GOG game folders and their state live in the host root, and `--portable` refuses migrating and updating. Logging in and listing already work there. Needs folder states that travel with the portable folder. Needs a plan. Epic games have the same limit (plan 0073): installing, updating, forgetting, and logging out refuse `--portable`. |
 | Use Heroic's native file list | Compatibility | **4** | 0049 | Know which files a migrated native GOG game shipped before its first update | Left out of plan 0049. heroic-gogdl keeps `.gogdl-linux-manifest` (each file's name, size, CRC32, and whether it's a symlink) in the game folder. Importing it, checked against the folder, would give a migrated game winning files at once, so its first update could tell your changes from GOG's. Until then the first rebuild overwrites and lists files that differ. |
 | Achievements | UX | **4** | 0052, emulated games | Earn and see achievements for GOG, Epic, and emulated games outside Steam | Parked by the maintainer (2026-10-14): GOG through comet and RetroAchievements. Details in the [sketch](sketches/achievements.md). |
 | Controller fullscreen mode | UX | **4** | 0066 | A whole controller-first mode for the couch, like Playnite's Fullscreen or Steam's Big Picture | Beyond plan 0066's coverflow picker: every page reachable from a gamepad. From the Playnite comparison (2026-10-14). Plan 0066 drives only the Library from a pad. Its acceptance (2026-11-14) found the expected way in: Left from the first column moves into the sidebar, Up and Down pick a page, A opens it, and Right or B comes back, which needs every page to answer B so a pad is never stranded (maintainer: full controller support later, partial for now). |
-| Engwish | UX | **3** | 0075, core structured errors | Cute uwu English for the desktop app and terminal, translated all the way | From the maintainer (2026-12-11), who tests it themselves. Engwish gets the full treatment a real language would, so it proves every part can be translated: page, tab, section, and field names, state words, and core's errors, validate messages, and warnings too (Pirate English keeps those English). Product names, titles, paths, and text saved as data stay as they are. So it needs core structured errors first. |
 | English (UK) | UX | **4** | 0075 | British spelling and wording, which the maintainer can check fully | From the maintainer (2026-12-11): after Engwish and Shakespearean English, before German. Plan 0075 resolves `en-GB` to en-US today; this gives it its own catalog. |
 | German | UX | **4** | 0075, core structured errors | The first real language, which the maintainer can roughly check | From the maintainer (2026-11-24); comes after English (UK) (2026-12-11). Its plan decides whether `WINEO_LANGUAGE` becomes a promised name (plan 0075, Q9). |
 | More real languages | UX | **4** | German | One a release, written by the agents, until the popular languages of Europe and South America are in | From the maintainer (2026-12-11), in this order: Spanish (Latin American, `es-419`, not Spain's), Russian (early, so a Cyrillic script tests fonts and text layout before the rest), Brazilian Portuguese, French (France, `fr-FR`), French (Canada, `fr-CA`, mostly a pass over France's), Italian, Polish. Then the run ends. Each is marked unchecked until a native speaker reviews it. |
-| Core structured errors | Core | **3** | 0075 | Core returns errors that each front end phrases in its own language | Plan 0075 keeps core's errors English and wraps them. A real language needs core to hand back what went wrong, not a sentence, so the CLI and the desktop app can word it. Ships with Engwish, whose full treatment includes errors (maintainer, 2026-12-11). |
 | Epic overlay and cloud saves | Compatibility | **4** | 0073 | Show Epic's overlay and sync cloud saves for Epic games | Left out of plan 0073 (Scope limits). The probe found a real case: Rocket League sat at its title screen because its own Epic login wanted the overlay to show a "corrective action" (new terms), then fell back to a browser tab, which needs the desktop session bus. Priority set by the primary session; the maintainer may move it. |
 | Epic games from other launchers | Compatibility | **4** | 0073 | Install Epic games that Ubisoft Connect or the EA app manage, or that need an account there | Plan 0073 lists them (`third_party`, `needs_linking`) and refuses installing them (Q18 A). Would need setting up the other launcher in the prefix. Priority set by the primary session; the maintainer may move it. |
 | Epic prerequisite installers | Compatibility | **4** | 0073 | Run an Epic game's prerequisite installers, like Epic's online services or Easy Anti-Cheat's | Plan 0073 names them in the install review and never runs them. Legendary's pre-launch command comes only from its own `config.ini`, which wineo never sets, so there's nothing to run there. Priority set by the primary session; the maintainer may move it. |
@@ -164,6 +172,16 @@ the first 1.x releases from 1.0 on:
 | Pick a template for store installs | UX | **4** | 0073 | A `--template` flag for `import epic --game` and GOG installs | Plan 0073 Q21 C: new store installs use the built-in `gaming` template, `--runner` still wins, and a user `templates/gaming.toml` shadows it. No flag to pick another template yet. Priority set by the primary session; the maintainer may move it. |
 | Icons from the exe | UX | **3** | 0073 | Read a desktop entry's icon straight out of the Windows exe, without Wine or a shortcut | Plan 0073 Q23. Today the exe's icon comes only through winemenubuilder and a Start Menu shortcut whose target is a Windows path, so store installs (exe saved as a Unix path) never get one: GOG relies on its icon art, Epic on a SteamGridDB key. Reading the PE's icon resources would cover store, native, and hand-made environments. Priority set by the primary session; the maintainer may move it. |
 | Tests that flake under heavy load | Testing | **3** | | Make the tests that failed only under a shared machine's load pass reliably | Seen during plan 0073's stress runs, not reproduced alone: `supervisor::tests::signal_only_requests_to_close_go_through_the_same_gate`, `epic::own_copy::tests::older_copies_go_only_when_nothing_runs_from_them` (likely a lock held by a child forked from another test thread), two `gog::update::apply::tests::windows` tests, and `prompt::tests::a_signal_while_a_secret_is_read_restores_echo` (once in a full gate, 2026-12-01; passed 5 of 5 alone). Reproduce each under load before calling it fixed. Priority set by the primary session; the maintainer may move it. |
+| Help that knows the game | UX | **3** | 0085 | `wineo set NAME --help` shows the settings that fit that game, like its emulator's option names | Asked for during plan 0085's acceptance (2026-12-26). `wineo set --help` is one text for every environment, so 1.15.0 only adds a general tip about `emulation.options` to it. Help that reads the named environment would show Dolphin's names for a Dolphin game and RetroArch's for a RetroArch game, and could do the same for Wine and Proton settings. Clap prints help before wineo reads any environment, so it needs its own handling. Backlogged by the maintainer; priority set by the primary session, and the maintainer may move it. |
+
+### Only if you really want to
+
+Below "someday". Nothing here is planned, and nobody should propose building it;
+it's kept so the idea and the maintainer's answer aren't lost.
+
+| Feature | Category | Depends on | Why | Notes |
+|---|---|---|---|---|
+| Latin | UX | 0075, core structured errors | A language nobody uses day to day, so a silly one that's also real | From the maintainer (2026-12-26), while accepting Engwish: "Latin could technically be a silly language since no one really uses it but i'm good." Nobody here could check it. Engwish is the last silly language: Pig Latin was raised and turned down in the same breath ("i never liked that one, so probably not"), and Wingdings and Ancient Egyptian were jokes. |
 
 ## 1.0
 
