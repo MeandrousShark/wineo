@@ -70,6 +70,8 @@ trash-deleted = Deweted { $name } ({ $id }) fowever.
 trash-delete-failed = Faiwed to dewete { $name } ({ $id }): { $error }
 trash-restored = Bwought back enviwonment { $name } fwom twash { $id } ^w^
 trash-recovered = Wecovewed { $name }.
+# Recovering an interrupted delete finishes it.
+trash-recover-deleted = Deweted { $name }.
 trash-none-selected = No twash entwies sewected.
 trash-review-failed = Could not weview twash entwy { $id }: { $error }
 

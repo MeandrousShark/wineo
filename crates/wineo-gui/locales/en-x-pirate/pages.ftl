@@ -70,6 +70,8 @@ trash-deleted = Scuttled { $name } ({ $id }) forever.
 trash-delete-failed = Failed to scuttle { $name } ({ $id }): { $error }
 trash-restored = Hauled environment { $name } back from trash { $id }.
 trash-recovered = Salvaged { $name }.
+# Recovering an interrupted delete finishes it.
+trash-recover-deleted = Scuttled { $name }.
 trash-none-selected = Ye've picked no trash entries.
 trash-review-failed = Could not look over trash entry { $id }: { $error }
 

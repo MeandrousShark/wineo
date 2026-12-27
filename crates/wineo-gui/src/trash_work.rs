@@ -30,6 +30,7 @@ pub(crate) fn read(paths: &Paths) -> Result<Snapshot, CoreMessage> {
                 id: entry.id.clone(),
                 name: entry.name.clone(),
                 finished: false,
+                pruning: entry.phase == Phase::Pruning,
             });
         }
     }

@@ -207,9 +207,19 @@ impl Page {
 }
 
 pub(crate) enum Change {
-    Restore { id: String, name: String },
-    Prune { ids: Vec<String> },
-    Recover { id: String, name: String },
+    Restore {
+        id: String,
+        name: String,
+    },
+    Prune {
+        ids: Vec<String>,
+    },
+    Recover {
+        id: String,
+        name: String,
+        /// Whether recovering finishes a delete.
+        deletes: bool,
+    },
 }
 
 impl Change {
@@ -314,21 +324,22 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             trash_work::restore(app.change_generation, app.paths.clone(), id)
         }
         Event::Recover(id) if app.trash_action_allowed() => {
-            let Some(entry) = app
-                .trash_page
-                .snapshot()
-                .unwrap()
-                .pending
-                .iter()
-                .find(|entry| entry.id == id)
-            else {
+            let snapshot = app.trash_page.snapshot().unwrap();
+            let Some(entry) = snapshot.pending.iter().find(|entry| entry.id == id) else {
                 return Task::none();
             };
             let name = entry.name.clone();
+            // A delete that stopped before it began leaves the entry as it was.
+            let deletes = snapshot
+                .entries
+                .iter()
+                .find(|entry| entry.id == id)
+                .map_or(entry.pruning, |entry| entry.phase == Phase::Pruning);
             app.trash_page.clear_feedback();
             app.begin_trash_change(Change::Recover {
                 id: id.clone(),
                 name,
+                deletes,
             });
             trash_work::recover(app.change_generation, app.paths.clone(), id)
         }
@@ -363,14 +374,19 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             ) {
                 return Task::none();
             }
-            let Some(removal::Change::Trash(Change::Recover { id, name })) = app.change.take()
+            let Some(removal::Change::Trash(Change::Recover { id, name, deletes })) =
+                app.change.take()
             else {
                 unreachable!()
             };
             match result {
                 Ok(notes) => {
                     app.trash_page.notice = Some(Saying::said(move || {
-                        tr!("trash-recovered", name = name.as_str())
+                        if deletes {
+                            tr!("trash-recover-deleted", name = name.as_str())
+                        } else {
+                            tr!("trash-recovered", name = name.as_str())
+                        }
                     }));
                     app.trash_page.notes = notes;
                 }
