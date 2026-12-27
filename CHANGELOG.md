@@ -4,6 +4,44 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.15.0 - 2026-12-26
+
+Signed Mac downloads (plan 0080, done), and Engwish, with every error ready to translate (plan 0084, done).
+
+New in this release:
+
+- wineo for Apple Silicon Macs as a signed download, so there's nothing to build. See [macOS](docs/macos.md).
+- English (Engwish) in the desktop app and the terminal, picked in Settings or with `wineo set --global language=en-x-engwish`. It's the first language with wineo's errors translated too. See [Languages](docs/languages.md).
+- One Dolphin or RetroArch game can have its own resolution (Dolphin), renderer, aspect ratio, VSync, or any other setting of the emulator's, in its Settings or with `wineo set` (plan 0085, done). See [Settings for one game](docs/emulators.md#settings-for-one-game).
+- Downloads with names that never change, for installing or updating with the same link every time (plan 0081, done).
+- All of Settings works from the keyboard: Tab, Space, and the arrows reach every switch, dropdown, and button (plan 0082, done).
+- The game panel's buttons show the controller button that presses them while you're using a controller (plan 0083, done).
+
+Behavior changes:
+
+- `import gog --list` lists a half-finished install as unfinished.
+- An error the app shows changes with the language, along with the rest of the page.
+- Many error and progress messages are reworded: counts of one read right ("1 second", "1 file"), and none names a piece of wineo's code. Scripts that match message text may need a look; fields and issue codes are unchanged.
+- The app's Extra options and `wineo set --help` say how to name an emulator's own setting.
+- Engwish has more faces: errors pout, and things kept safe or finished get a happy one. Messages about losing something still have none.
+
+Fixes:
+
+- A failed snapshot rollback names the right place for your original prefix.
+- A GOG install retried in another folder gives one direction, not two.
+- A GOG update that needs a login first also says how to finish it afterwards.
+- Starting an Epic update while another runs only says the game is in use.
+- Recover on an interrupted permanent delete says "Deleted", since that's what it did.
+- The app shows a failed after hook's warning.
+- Refusing a GOG Galaxy build with a bad link names the right link.
+- A DLC named like its base game no longer shows the base game's change in a Galaxy review.
+- A portable copy's warning about rescued notes isn't lost, and its list of what it left behind misses nothing.
+- A clone that can't take a lock at the end says what it left behind.
+- A portable folder's GOG list no longer shows the host library's unfinished installs.
+- On a Mac, a hook's last output is kept when it leaves something running.
+- A held arrow key in Settings stays with the control it started on.
+- Stopping a game wineo lost track of no longer gives up when an unrelated program exits at the same moment.
+
 ## 1.14.0 - 2026-12-22
 
 wineo on Apple Silicon Macs, with your own copy of CrossOver (plan 0078, done), and Shakespearean English.
