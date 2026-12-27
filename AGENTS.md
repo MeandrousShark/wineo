@@ -49,6 +49,7 @@ The primary session reads `docs/workflow.md` at the start of each session.
 
 ## Releases
 
+- Up to one feature (minor) release a week, with no deadlines and no promise of a weekly release. wineo is a hobby project, so weeks or months can pass without one. A bigger release takes as long as it takes, and isn't cut down to fit a week. Patch releases come out whenever they're needed.
 - Coding subagents may stage and commit their own logical changes. Only the primary session handles release work: pushes, merges, version bumps, changelogs, tags, releases, publishing, and deployments. Never delegate it.
 - The version lives in `[workspace.package]` in `Cargo.toml`, and wineo stays on `0.x` until the maintainer calls it stable.
 - Marking a plan `Status: done` bumps the minor version (`0.2.0` to `0.3.0`). Fixes that land between plans bump the patch version.
