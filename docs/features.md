@@ -72,7 +72,8 @@ Europe and South America are in. The maintainer checks Engwish, English
 fix them through issues. A real language nobody has checked says so: a
 note under the Language row when it's picked, and a "Checked by" column in
 `docs/languages.md`. Both come with the first real language that needs them;
-Shakespearean English goes without (maintainer, 2026-12-22).
+Shakespearean English goes without (maintainer, 2026-12-22). Engwish is the last silly
+language (maintainer, 2026-12-26); from here on the run is real languages only.
 
 ## Backlog
 
@@ -177,6 +178,15 @@ the first 1.x releases from 1.0 on:
 | Icons from the exe | UX | **3** | 0073 | Read a desktop entry's icon straight out of the Windows exe, without Wine or a shortcut | Plan 0073 Q23. Today the exe's icon comes only through winemenubuilder and a Start Menu shortcut whose target is a Windows path, so store installs (exe saved as a Unix path) never get one: GOG relies on its icon art, Epic on a SteamGridDB key. Reading the PE's icon resources would cover store, native, and hand-made environments. Priority set by the primary session; the maintainer may move it. |
 | Tests that flake under heavy load | Testing | **3** | | Make the tests that failed only under a shared machine's load pass reliably | Seen during plan 0073's stress runs, not reproduced alone: `supervisor::tests::signal_only_requests_to_close_go_through_the_same_gate`, `epic::own_copy::tests::older_copies_go_only_when_nothing_runs_from_them` (likely a lock held by a child forked from another test thread), two `gog::update::apply::tests::windows` tests, and `prompt::tests::a_signal_while_a_secret_is_read_restores_echo` (once in a full gate, 2026-12-01; passed 5 of 5 alone). Reproduce each under load before calling it fixed. Priority set by the primary session; the maintainer may move it. |
 | Help that knows the game | UX | **3** | 0085 | `wineo set NAME --help` shows the settings that fit that game, like its emulator's option names | Asked for during plan 0085's acceptance (2026-12-26). `wineo set --help` is one text for every environment, so 1.15.0 only adds a general tip about `emulation.options` to it. Help that reads the named environment would show Dolphin's names for a Dolphin game and RetroArch's for a RetroArch game, and could do the same for Wine and Proton settings. Clap prints help before wineo reads any environment, so it needs its own handling. Backlogged by the maintainer; priority set by the primary session, and the maintainer may move it. |
+
+### Only if you really want to
+
+Below "someday". Nothing here is planned, and nobody should propose building it;
+it's kept so the idea and the maintainer's answer aren't lost.
+
+| Feature | Category | Depends on | Why | Notes |
+|---|---|---|---|---|
+| Latin | UX | 0075, core structured errors | A language nobody uses day to day, so a silly one that's also real | From the maintainer (2026-12-26), while accepting Engwish: "Latin could technically be a silly language since no one really uses it but i'm good." Nobody here could check it. Engwish is the last silly language: Pig Latin was raised and turned down in the same breath ("i never liked that one, so probably not"), and Wingdings and Ancient Egyptian were jokes. |
 
 ## 1.0
 
