@@ -94,6 +94,7 @@ core-error-prefix-layout[needed=wine-one]
 core-error-program-not-found
 core-error-art-format
 core-error-icon-decode
+core-error-exe-not-found
 
 # files.ftl
 core-files-config-dangling
