@@ -15,7 +15,7 @@ prompt-review-keys-many = Pwess Enter to { $action }, or pick numbers. { $keys }
 
 # The label a menu's answer is typed after.
 prompt-choice = Choice
-prompt-not-a-choice = Oh noes, `{ $answer }` is not one of the choices
+prompt-not-a-choice = Oh noes, `{ $answer }` is not one of the choices >.<
 prompt-not-numbers = `{ $answer }` is not one of the choices. Pick numbers wike 1 3 or 2-4
 # $count is how many numbered entries the menu has.
 prompt-numbers-between = Pwease pick numbers between 1 and { $count }

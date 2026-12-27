@@ -14,13 +14,13 @@ new-proton-prefix = Cweating a Proton pwefix in { $dir }. The fiwst umu wun awso
 new-wine-prefix = Cweating a wine pwefix in { $dir }, this takes a few seconds ^w^
 new-bottle = Cweating a CrossOver bottwe in { $dir }, this takes about ten seconds ^w^
 new-exe-not-found = Cweated enviwonment { $name }, but { $exe } was not found. Add a tawget with: wineo setup { $name }
-new-exe-missing = Oh noes, { $exe } was not found.
-new-created = Cweated enviwonment { $name }
-new-created-target = Cweated enviwonment { $name } with tawget { $name }
+new-exe-missing = Oh noes, { $exe } was not found ;w;
+new-created = Cweated enviwonment { $name } ^w^
+new-created-target = Cweated enviwonment { $name } with tawget { $name } uwu
 new-created-adopted = Cweated enviwonment { $name } using the existing pwefix at { $path }
 new-created-target-adopted = Cweated enviwonment { $name } with tawget { $name }, using the existing pwefix at { $path }
-new-created-native = Cweated native enviwonment { $name }
-new-created-native-target = Cweated native enviwonment { $name } with tawget { $name }
+new-created-native = Cweated native enviwonment { $name } :3
+new-created-native-target = Cweated native enviwonment { $name } with tawget { $name } ^w^
 
 ## The installer. $code is its exit code; $error is core's English.
 

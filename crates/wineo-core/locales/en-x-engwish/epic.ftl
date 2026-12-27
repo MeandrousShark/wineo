@@ -95,10 +95,10 @@ core-epic-output-field-at =
 ## The Epic login, and the games it owns.
 
 core-epic-logged-out = Not logged in to Epic. Log in with wineo import epic --login.
-core-epic-login-rejected = Epic didn't accept that login. Log in again and paste the new code.
+core-epic-login-rejected = Epic didn't accept that login. Log in again and paste the new code >.<
 # $detail is what Legendary said, in English.
 core-epic-login-rejected-why = Epic didn't accept that login ({ $detail }). Log in again and paste the new code.
-core-epic-login-not-a-code = That isn't an Epic login code. Paste the code, or the whole page Epic showed.
+core-epic-login-not-a-code = That isn't an Epic login code. Paste the code, or the whole page Epic showed ;w;
 core-epic-logout-failed = Couldn't log out of Epic: Legendary still has { $account } logged in.
 core-epic-owned-failed = Couldn't get owned Epic games: { $error }
 core-epic-owned-unsaved = Couldn't keep the wist of owned Epic games safe: { $error }
@@ -247,7 +247,7 @@ core-epic-forget-still-recorded = Legendary still has { $app } in its wecowds af
 ## Starting a game when Epic can't be asked.
 
 core-epic-offline-no-answer = Epic didn't answer, so { $name } stawts offline. Online featuwes may not wowk ;w;
-core-epic-offline-logged-out = Not logged in to Epic, so { $name } stawts offline. Online featuwes may not wowk.
+core-epic-offline-logged-out = Not logged in to Epic, so { $name } stawts offline. Online featuwes may not wowk ;w;
 core-epic-offline-no-legendary = Legendary isn't instawwed, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-offline-no-python = Legendary needs Python 3.10 or newer, so { $name } stawts offline. Online featuwes may not wowk.
 core-epic-offline-unusable = Legendary can't be used, so { $name } stawts offline. Online featuwes may not wowk.

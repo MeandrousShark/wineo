@@ -130,7 +130,7 @@ downloads-check-canceled = Peek cancewed.
 downloads-canceled = Downwoad cancewed.
 downloads-nothing-to-update = Nothing to update ^w^
 downloads-up-to-date = Evewything is up to date ^w^
-downloads-no-releases = Oh noes, no suppowted stabwe weweases found.
+downloads-no-releases = Oh noes, no suppowted stabwe weweases found ;w;
 downloads-deleted = Deweted { $name }. { $size } fweed.
 downloads-installed = Instawwed { $names } ^w^
 downloads-already = Awweady instawwed: { $names }.
@@ -279,8 +279,8 @@ tools-asking-epic = Asking Epic...
 tools-installing = Instawwing { $verbs }...
 tools-installing-step = Instawwing { $verb } ({ $position } of { $total })...
 tools-warning = Heads up: { $note }
-tools-choose-program-error = Choose a pwogwam.
-tools-add-verb-error = Add a vewb or awgument.
+tools-choose-program-error = Choose a pwogwam >.<
+tools-add-verb-error = Add a vewb or awgument >.<
 tools-exec-exited-zero = Pwogwam exited with code 0. Other pwogwams may still be wunning in the pwefix.
 tools-exec-exited = Pwogwam exited with code { $code }. Other pwogwams may still be wunning in the pwefix.
 tools-winetricks-finished = Winetricks finished, yay!
@@ -312,7 +312,7 @@ portable-unchanged = The souwce enviwonment is unchanged.
 portable-warning = Heads up: { $warning }
 portable-another = Copy to another fowder...
 portable-source-failed = The souwce enviwonment could not be woaded ;w;
-portable-choose-error = Choose a powtabwe fowder.
+portable-choose-error = Choose a powtabwe fowder >.<
 portable-waiting = Waiting for the souwce to become idwe...
 portable-canceled-waiting = powtabwe copy cancewed whiwe waiting for the souwce to become idwe
 portable-rechecking = Checking that the weview is still cuwwent...
@@ -392,7 +392,7 @@ art-select-artwork = Sewect { $kind ->
         [hero] hewo
        *[logo] wogo
     } awtwowk
-art-no-matches = No matches found
+art-no-matches = No matches found ;w;
 art-picker-title = { $kind ->
         [icon] icon
         [grid] gwid
@@ -464,8 +464,8 @@ checkup-summary = Summawy
 checkup-none-found = No pwobwems found :3
 checkup-none-in =
     { $count ->
-        [one] No pwobwems in { $count } enviwonment.
-       *[other] No pwobwems in { $count } enviwonments.
+        [one] No pwobwems in { $count } enviwonment :3
+       *[other] No pwobwems in { $count } enviwonments :3
     }
 checkup-errors =
     { $count ->
@@ -501,8 +501,8 @@ checkup-force-stopping = Fowce stopping...
 checkup-nothing-fixed = Nothing was fixed.
 checkup-fixed =
     { $count ->
-        [one] Fixed { $count } pwobwem.
-       *[other] Fixed { $count } pwobwems.
+        [one] Fixed { $count } pwobwem ^w^
+       *[other] Fixed { $count } pwobwems ^w^
     }
 checkup-fix-failed = ewwor: { $fix } faiwed: { $error }
 checkup-warning = wawning: { $warning }

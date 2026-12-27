@@ -68,9 +68,7 @@ core-epic-output-field[kind=text]
 core-epic-output-field-at[kind=object]
 core-epic-output-field-at[kind=text]
 core-epic-logged-out
-core-epic-login-rejected
 core-epic-login-rejected-why
-core-epic-login-not-a-code
 core-epic-logout-failed
 core-epic-owned-failed
 core-epic-busy[work=update]
@@ -87,8 +85,6 @@ core-epic-check-failed[work=update]
 core-error-env-assignment
 core-error-setting-unknown
 core-error-setting-read-only
-core-error-theme-name-taken
-core-error-preset-name-taken
 core-error-theme-unknown
 core-error-busy-config
 core-error-busy-steam-app
@@ -98,7 +94,6 @@ core-error-prefix-layout[needed=wine-one]
 core-error-program-not-found
 core-error-art-format
 core-error-icon-decode
-core-error-exe-not-found
 
 # files.ftl
 core-files-config-dangling

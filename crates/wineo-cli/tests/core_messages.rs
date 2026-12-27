@@ -213,3 +213,19 @@ fn a_failed_launchs_log_is_english_in_engwish() {
     // Only the screen's is in Engwish.
     assert_ne!(worded[0], plain[0]);
 }
+
+#[test]
+fn an_engwish_error_and_success_end_in_a_face_instead_of_a_full_stop() {
+    let f = Fixture::new();
+    let [_, worded] = in_engwish(&f, &["start", "nope"]).map(|output| stderr(&output));
+    assert_eq!(worded, "ewwor: enviwonment `nope` does not exist >.<\n");
+
+    f.environment("game", "");
+    let mut command = f.wineo();
+    command
+        .env("WINEO_LANGUAGE", ENGWISH)
+        .args(["notes", "set", "game", "hello"]);
+    let output = command.output().unwrap();
+    assert_success(&output);
+    assert_eq!(stdout(&output), "Kept the notes for game safe ^w^\n");
+}

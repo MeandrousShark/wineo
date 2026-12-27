@@ -49,7 +49,7 @@ core-gog-reason-wrong-range = GOG's downwoad sewver sent the wong pawt of the fi
 ## What was pasted after logging in isn't a login.
 
 core-gog-paste-empty = Nothing was pasted.
-core-gog-paste-not-a-login = That isn't the addwess GOG's login ended on, or a login code.
+core-gog-paste-not-a-login = That isn't the addwess GOG's login ended on, or a login code ;w;
 core-gog-paste-no-code = That addwess has no login code. Log in again and paste the addwess you land on.
 
 ## Heroic, another launcher. $origin is which kind of it: native, flatpak, or
@@ -89,7 +89,7 @@ core-gog-heroic-place =
 ## The GOG login. Everything after a colon is a command to type.
 
 core-gog-account-logged-out = Log in to GOG again, pwease: wineo import gog --login.
-core-gog-account-code-rejected = GOG didn't accept that login. Log in again and paste the new addwess.
+core-gog-account-code-rejected = GOG didn't accept that login. Log in again and paste the new addwess ;-;
 core-gog-account-unreadable = The saved GOG login can't be wead. Log in again: wineo import gog --login.
 core-gog-account-changed = The GOG login changed whiwe it was being wenewed. Twy again.
 core-gog-account-switched = Another GOG account logged in whiwe this was wunning. Twy again.
@@ -207,8 +207,8 @@ core-gog-game = GOG game { $gog_id }
 ## says how the game starts, and $gog_id, $found, $expected, and $other are
 ## games' numbers on GOG.
 
-core-gog-migrate-running = { $name } is wunning. Stop it befowe migwating, pwease.
-core-gog-migrate-no-folder = Heroic's game fowder { $folder } doesn't exist.
+core-gog-migrate-running = { $name } is wunning. Stop it befowe migwating, pwease >.<
+core-gog-migrate-no-folder = Heroic's game fowder { $folder } doesn't exist ;w;
 core-gog-migrate-no-info = { $folder } has no { $file }.
 core-gog-migrate-id-mismatch = { $folder } howds GOG game { $found }, not { $expected }.
 core-gog-migrate-id-none = { $folder } doesn't howd a GOG game.

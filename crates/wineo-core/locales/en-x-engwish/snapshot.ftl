@@ -6,7 +6,7 @@
 ## Before anything is written.
 
 core-snapshot-label-invalid = invawid snapshot wabel `{ $label }`
-core-snapshot-exists = snapshot `{ $label }` awweady exists
+core-snapshot-exists = snapshot `{ $label }` awweady exists >.<
 core-snapshot-prefix-moved = configuwed pwefix woot changed duwing inspection
 # $names is a list of environments.
 core-snapshot-shared =

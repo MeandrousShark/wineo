@@ -2,19 +2,19 @@
 
 start-started = Stawted { $name } :3
 start-binary-not-found = faiwed to find the wineo binawy
-start-steam-already-running = { $name } is awweady wunning (stawted fwom Steam).
+start-steam-already-running = { $name } is awweady wunning (stawted fwom Steam) >.<
 start-steam-requested = Asked Steam to stawt { $name } :3
 start-steam-adopted = Stawted { $name } (Steam had awweady waunched it).
-start-already-running = { $name } is awweady wunning
-start-already-running-options = { $name } is awweady wunning, so the options weren't appwied. Pass them to `wineo restart` instead
+start-already-running = { $name } is awweady wunning >.<
+start-already-running-options = { $name } is awweady wunning, so the options weren't appwied. Pass them to `wineo restart` instead ;w;
 stop-waiting-after-force = Waiting for the after hook, wun stop --force again to kill it.
 stop-waiting-after = Waiting for the after hook :3
 stop-before-canceled = The befowe hook was cancewed.
 stop-after-killed = The after hook was kiwwed.
 stop-after-finished = The after hook finished, yay!
-stop-stopped = Stopped { $name }
+stop-stopped = Stopped { $name } :3
 stop-not-running = { $name } is not wunning owo
-restart-restarted = Westawted { $name }
+restart-restarted = Westawted { $name } ^w^
 
 ## run and exec. $launcher is what starts a program, like wine or Steam.
 

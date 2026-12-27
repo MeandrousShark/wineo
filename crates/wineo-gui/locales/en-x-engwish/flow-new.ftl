@@ -116,19 +116,19 @@ new-choose-executable = Choose an executabwe or instawwer
 new-native-installer = Native enviwonments cannot wun a Windows instawwer
 new-name-no-letters = Name needs wetters or digits.
 new-name-too-long = Name is too long.
-new-name-taken = An enviwonment named { $name } awweady exists. Open its Settings fwom the wibwawy.
-new-not-exe-or-msi = Choose an .exe or .msi instawwer
+new-name-taken = An enviwonment named { $name } awweady exists. Open its Settings fwom the wibwawy >.<
+new-not-exe-or-msi = Choose an .exe or .msi instawwer >.<
 new-installer-not-found = Instawwer { $path } was not found
 new-prefix-occupied = { $path } is occupied and is not a compatibwe pwefix
-new-runner-not-installed = Wunner { $runner } isn't instawwed
-new-component-not-installed = { $provider } isn't instawwed
+new-runner-not-installed = Wunner { $runner } isn't instawwed ;w;
+new-component-not-installed = { $provider } isn't instawwed ;w;
 new-no-provider = No downwoad pwovider for { $component }
 
 ## A missing runner or component, with its downloads. $build is a build's
 ## own name.
 
 new-runner-unavailable = Wunner { $runner } is unavaiwabwe. Choose a pwovider to downwoad its watest wewease:
-new-runner-missing = { $runner } isn't instawwed.
+new-runner-missing = { $runner } isn't instawwed ;-;
 new-component-missing-latest = Missing { $provider } watest wewease. Downwoad it befowe cweating this enviwonment?
 new-component-missing-build = Missing { $provider } exact buiwd { $build }. Downwoad it befowe cweating this enviwonment?
 new-download-ge-proton = Downwoad GE-Proton
