@@ -164,7 +164,7 @@ core-trash-remove-library = Can't wemove { $name } fwom library.toml: { $error }
 
 ## Restoring an environment, or undoing a removal that stopped partway.
 
-core-trash-restore-exists = enviwonment `{ $name }` awweady exists
+core-trash-restore-exists = enviwonment `{ $name }` awweady exists ;w;
 core-trash-restore-collision = westowe cowwision at { $path }
 core-trash-restore-collision-kept = westowe cowwision at { $path }; wetained copy stays at { $kept }
 core-trash-restore-missing = paywoad missing at both { $path } and { $kept }

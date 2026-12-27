@@ -53,11 +53,11 @@ wizard-sets-nothing = sets nothing
 wizard-name-native = Used in commands wike `wineo start <name>`.
 wizard-name-wine = Used in commands wike `wineo start <name>` and as the pwefix fowder name.
 wizard-name-label = Instaww name
-wizard-name-exists = { $name } awweady exists.
+wizard-name-exists = { $name } awweady exists >.<
 wizard-name-set-up = Set up { $name } instead
 wizard-name-another = Pick another name
 wizard-location-label = Pwefix wocation
-wizard-location-not-empty = Not empty, and not a wine pwefix.
+wizard-location-not-empty = Not empty, and not a wine pwefix >.<
 # $path is what was typed.
 wizard-location-unusable = { $path } can't be used: { $error }
 wizard-location-existing = Using the existing pwefix there.
@@ -100,7 +100,7 @@ wizard-how-installer-label = Instawwer
 wizard-how-exe-label = Executabwe
 wizard-enter-path = Enter a path
 wizard-unix-path-only = Use a Unix path, the pwefix doesn't exist yet.
-wizard-path-missing = `{ $path }` does not exist
+wizard-path-missing = `{ $path }` does not exist ;w;
 
 ## Art.
 

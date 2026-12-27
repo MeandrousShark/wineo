@@ -9,9 +9,9 @@ desktop-strays =
         [one] { $count } entwy bewong to an enviwonment that no longer exists. Wemove with `wineo validate`:
        *[other] { $count } entwies bewong to an enviwonment that no longer exists. Wemove with `wineo validate`:
     }
-desktop-added = Added a desktop entwy for { $target } in { $name }
+desktop-added = Added a desktop entwy for { $target } in { $name } ^w^
 desktop-added-no-icon = Added a desktop entwy for { $target } in { $name }, with no icon owo
-desktop-updated = Updated the desktop entwy for { $target } in { $name }
+desktop-updated = Updated the desktop entwy for { $target } in { $name } :3
 desktop-removed = Wemoved the desktop entwy for { $target } in { $name }
 desktop-icon-unreadable = Oh noes, icon awt for { $target } in { $name } could not be wead
 # $reason is core's English.

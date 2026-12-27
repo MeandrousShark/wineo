@@ -68,7 +68,7 @@ runner-switch-warned = { $name } moved to { $to }, but: { $error }
 runner-switch-stale = That changed, so nothing moved owo
 panel-unresolved = an instawwer did not finish cweanwy
 panel-lost-run = wineo lost twack of the wast wun
-panel-install-interrupted = Its instaww was intewwupted. Finish it befowe pwaying, pwease.
+panel-install-interrupted = Its instaww was intewwupted. Finish it befowe pwaying, pwease ;w;
 panel-update-interrupted = Its wast update was intewwupted. Finish it befowe pwaying ;w;
 panel-gog-blocked-install = { $owner }'s game fowder is mid-instaww. Use Finish instaww on { $owner }.
 panel-gog-blocked-update = { $owner }'s game fowder is mid-update. Use Finish update on { $owner }.
@@ -149,7 +149,7 @@ bar-new-tag = New tag
 
 ## The prompt when closing the window with work still running.
 
-close-question = An opewation is still wunning. Stop it and cwose wineo?
+close-question = An opewation is still wunning. Stop it and cwose wineo? >w<
 close-finishing = Finishing changes...
 close-canceling = Stopping and waiting for cweanup...
 close-notes-still-saving = Still saving notes. Fowce stop cwoses without them.
@@ -194,9 +194,9 @@ chip-clear-all = Cwear all fiwters
 ## Saved filter presets. $name is a preset's name, and $error what went
 ## wrong, from wineo's core, in English.
 
-preset-save-as = Keep safe as pweset
+preset-save-as = Keep the pweset safe
 preset-name = Pweset name
-preset-name-taken = The name { $name } is taken.
+preset-name-taken = The name { $name } is taken ;w;
 preset-update = Update "{ $name }"
 preset-rename = Wename
 preset-delete = Dewete

@@ -103,7 +103,6 @@ import-steam-column-app-id
 import-steam-column-title
 import-steam-column-size
 import-steam-column-state
-import-steam-not-found
 import-steam-key-check-failed
 import-heroic-origin-native
 import-heroic-kind-native
@@ -194,7 +193,6 @@ roms-which-game
 roms-choice-all
 
 # library.ftl
-tag-added
 tag-does-not-have
 notes-unchanged
 notes-not-utf8
@@ -233,9 +231,6 @@ picker-enter-desktop-name
 prompt-choice
 answer-yes-key
 answer-no-key
-
-# run.ftl
-stop-stopped
 
 # setup.ftl
 setup-build-skip
@@ -336,7 +331,6 @@ wizard-settings-accept
 wizard-runner-system
 wizard-how-nothing
 wizard-enter-path
-wizard-path-missing
 wizard-art-yes
 wizard-art-no
 wizard-field-kind

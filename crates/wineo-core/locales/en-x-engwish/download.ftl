@@ -43,7 +43,7 @@ core-download-release-url = invawid wewease URL
 core-download-other-tag = upstweam wetuwned a diffewent wewease tag
 core-download-draft = dwaft weweases are not suppowted
 core-download-no-archive = wewease has no suppowted Linux x86_64 awchive
-core-download-no-stable = no suppowted stabwe { $provider } wewease found
+core-download-no-stable = no suppowted stabwe { $provider } wewease found ;w;
 # $build is what the release installs, and $wanted what was asked for.
 core-download-other-build = wewease { $tag } instawws `{ $build }`, not wequested buiwd `{ $wanted }`
 core-download-archives-ambiguous = ambiguous suppowted awchives in { $provider } wewease { $tag }

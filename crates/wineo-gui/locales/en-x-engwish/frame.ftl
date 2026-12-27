@@ -77,11 +77,11 @@ toast-warning = Heads up: { $warning }
 toast-restored = Bwought back { $name }.
 toast-restore-failed = Couldn't bwing back { $name }: { $error }
 toast-undo = Undo
-toast-imported = Impowted { $title }
+toast-imported = Impowted { $title } ^w^
 toast-imported-steam =
     { $count ->
-        [one] Impowted { $count } Steam game
-       *[other] Impowted { $count } Steam games
+        [one] Impowted { $count } Steam game uwu
+       *[other] Impowted { $count } Steam games uwu
     }
 
 ## Notices over the library. $title is what the library calls a game or

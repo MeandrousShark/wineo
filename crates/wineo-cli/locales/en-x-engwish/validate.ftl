@@ -33,8 +33,8 @@ validate-summary = { $counts }.
 validate-clean-one = No pwobwems in { $name } :3
 validate-clean =
     { $count ->
-        [one] No pwobwems in { $count } enviwonment.
-       *[other] No pwobwems in { $count } enviwonments.
+        [one] No pwobwems in { $count } enviwonment uwu
+       *[other] No pwobwems in { $count } enviwonments uwu
     }
 validate-fixed =
     { $count ->

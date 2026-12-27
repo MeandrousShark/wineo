@@ -21,7 +21,7 @@ core-launch-setting-path = { $name } stawts without its emuwator settings: Retro
 ## A game Steam starts.
 
 core-launch-steam-env = { $name } is a Steam game, so set enviwonment vawiabwes in its Steam waunch options.
-core-launch-steam-not-installed = Steam wists { $name } as not instawwed.
+core-launch-steam-not-installed = Steam wists { $name } as not instawwed ;-;
 core-launch-steam-installing = Steam is still instawwing { $name }.
 core-launch-steam-uninstalling = Steam is uninstawwing { $name }.
 core-launch-steam-library = Steam's wibwawy at { $path } isn't avaiwabwe.

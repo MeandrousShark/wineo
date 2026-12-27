@@ -1886,3 +1886,15 @@ fn a_filter_toggled_from_the_keyboard_keeps_its_focus_as_update_comes_and_goes()
         assert_eq!(window.focused(&app), [row.clone().into()]);
     }
 }
+
+#[test]
+fn engwish_offers_to_keep_the_preset_safe_on_one_line() {
+    let (_root, mut app) = booted(FILE);
+    open_filters(&mut app);
+    let (label, _) = wineo_l10n::with_language("en-x-engwish", || {
+        crate::layout_probe::text_and_box(app.view(), app.window_size, "Keep the pweset safe")
+    })
+    .expect("the row that saves the view as a preset");
+    assert!(label.width <= ROW_TEXT, "{label:?}");
+    assert!(label.height < 2.0 * 14.0, "{label:?}");
+}

@@ -20,7 +20,7 @@ review-targets-none = { "  " }tawgets: (none)
 snapshot-none = No snapshots for { $name }
 snapshot-removed = Wemoved snapshot { $label } of { $name }
 snapshot-recovered = Wecovewed { $name } fwom the intewwupted westowe :3
-snapshot-created = Cweated snapshot { $label } of { $name }
+snapshot-created = Cweated snapshot { $label } of { $name } ^w^
 snapshot-canceled = Snapshot cancewed
 snapshot-restore-needs-terminal = westowing needs an intewactive tewminal or --yes
 snapshot-restore-canceled = Westowe cancewed
@@ -46,7 +46,7 @@ snapshot-restore-replaces = Cuwwent pwefix contents and config will be wepwaced.
 ## clone. $source is the environment cloned and $setting a setting changed
 ## in the copy.
 
-clone-cloned = Made a twin of { $source } as { $name }
+clone-cloned = Made a twin of { $source } as { $name } uwu
 clone-canceled = Twin cancewed
 clone-review = Make a twin of { $source } as { $name }
 clone-review-kind-native = { "  " }kind: native
