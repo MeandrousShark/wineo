@@ -1052,6 +1052,21 @@ fn the_first_stage_of_a_64_bit_client_holds_the_pipe_without_being_ready() {
 }
 
 #[test]
+fn a_pipe_holder_that_exits_while_its_looked_at_is_not_ready() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let (install, mut reader, _) = client_table(home, true);
+    fs::write(home.join(".steam/steam.pid"), "8\n").unwrap();
+    // Its open files were read, and then it was gone.
+    reader
+        .fds_by_pid
+        .insert(8, vec![home.join(".steam/steam.pipe")]);
+    let state = |pids| scan_client_state(&reader, pids, &install).unwrap();
+    assert_eq!(state(vec![7]), ClientState::Starting);
+    assert_eq!(state(Vec::new()), ClientState::Absent);
+}
+
+#[test]
 fn the_pipe_matches_through_a_symlinked_home() {
     let temp = tempfile::tempdir().unwrap();
     let real = temp.path().join("real");

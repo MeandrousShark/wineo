@@ -126,11 +126,12 @@ fn scan_client_state<R: ProcessReader>(
     if let Some(dir) = &dir
         && let Some(pid) = pipe_holder(reader, dir)?
     {
-        return Ok(if is_bootstrap(reader, install, pid)? {
-            ClientState::Starting
-        } else {
-            ClientState::Ready
-        });
+        match takes_launches(reader, install, pid)? {
+            Some(true) => return Ok(ClientState::Ready),
+            Some(false) => return Ok(ClientState::Starting),
+            // Gone since it was seen holding the pipe.
+            None => {}
+        }
     }
     Ok(match (scan_client(reader, pids, install)?, dir) {
         (false, _) => ClientState::Absent,
@@ -192,26 +193,32 @@ fn pipe_holder<R: ProcessReader>(reader: &R, steam_dir: &Path) -> io::Result<Opt
 /// number of a file descriptor after it.
 const RUNTIME_CLIENT_ARG: &[u8] = b"-steam-lifetime-fd=";
 
-/// Whether the pipe's holder is only the first stage of a start. The 64-bit
-/// client runs once outside Steam's runtime, holding the pipe for a moment,
-/// and then starts itself again inside it. A launch sent to the first stage
-/// is lost with it. If Steam ever drops the argument, a launch costs the wait
+/// Whether the pipe's holder is more than the first stage of a start. The
+/// 64-bit client runs once outside Steam's runtime, holding the pipe for a
+/// moment, and then starts itself again inside it. A launch sent to the first
+/// stage is lost with it. None when the process can't be looked at anymore. If Steam ever drops the argument, a launch costs the wait
 /// for a starting client and still goes out.
-fn is_bootstrap<R: ProcessReader>(reader: &R, install: &Install, pid: u32) -> io::Result<bool> {
+fn takes_launches<R: ProcessReader>(
+    reader: &R,
+    install: &Install,
+    pid: u32,
+) -> io::Result<Option<bool>> {
     let clients: Vec<PathBuf> = install_binaries(install, "steam")
         .into_iter()
         .filter(|path| path.parent().is_some_and(|dir| dir.ends_with("steamrt64")))
         .collect();
-    Ok(client_candidate(reader, pid)?.is_some_and(|process| {
-        process
-            .exe
-            .as_deref()
-            .is_some_and(|exe| matches_path(exe, &clients))
-            && !process
-                .arguments
-                .iter()
-                .any(|argument| argument.starts_with(RUNTIME_CLIENT_ARG))
-    }))
+    let Some(process) = client_candidate(reader, pid)? else {
+        return Ok(None);
+    };
+    // A process on its way out has no exe link anymore.
+    let Some(exe) = process.exe.as_deref() else {
+        return Ok(None);
+    };
+    let second_stage = process
+        .arguments
+        .iter()
+        .any(|argument| argument.starts_with(RUNTIME_CLIENT_ARG));
+    Ok(Some(second_stage || !matches_path(exe, &clients)))
 }
 
 fn scan_client<R: ProcessReader>(

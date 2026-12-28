@@ -282,8 +282,9 @@ request is handed off. When Steam isn't running, wineo starts it first with
 Steam ignores `-silent` when the launch comes in the same cold start. Ready
 means what `steam` itself checks before handing a command to a running
 client: the process in `~/.steam/steam.pid` holds `~/.steam/steam.pipe` open.
-Steam's 64-bit client starts in two stages, and the first holds that pipe for
-a moment before it hands over, so wineo waits for the second.
+Steam's 64-bit client starts in two stages, and the first holds the pipe for a
+moment before it hands over, so for that client only the second stage counts,
+the process with `-steam-lifetime-fd` in its arguments.
 Flatpak Steam counts as ready once its client process is up. A Steam that's
 still starting, say one opened a moment ago, gets the same wait and no second
 start.
@@ -307,8 +308,8 @@ start.
 That keeps the library window closed, unless Steam has shaders to process
 before the launch: it shows that progress inside the library window and
 starts the game only after it, and wineo can't turn it off. Turning off
-Shader Pre-Caching in Steam's settings may avoid it. Steam does this for even
-a moment of shaders, and often right after a client or game update. A Steam that's already
+Shader Pre-Caching in Steam's settings may avoid it. Steam opens the
+window even when that takes less than a second. A Steam that's already
 open stays as it is, and Steam may still show its own launch progress:
 
 ```
