@@ -1013,6 +1013,59 @@ fn the_client_is_ready_only_once_its_pid_file_process_holds_the_pipe() {
     assert_eq!(state(false, None), Absent);
 }
 
+/// The arguments are the ones the December 2026 client ran with.
+#[test]
+fn the_first_stage_of_a_64_bit_client_holds_the_pipe_without_being_ready() {
+    use ClientState::{Ready, Starting};
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let state = |dir: &str, arguments: &[&str]| {
+        let (install, mut reader, pids) = client_table(home, true);
+        fs::write(home.join(".steam/steam.pid"), "7\n").unwrap();
+        let exe = install.root.join(dir).join("steam");
+        let mut command = vec![exe.as_os_str().as_bytes().to_vec()];
+        command.extend(
+            arguments
+                .iter()
+                .map(|argument| argument.as_bytes().to_vec()),
+        );
+        reader.exe_by_pid.insert(7, exe);
+        reader.arguments_by_pid.insert(7, command);
+        reader
+            .fds_by_pid
+            .insert(7, vec![home.join(".steam/steam.pipe")]);
+        scan_client_state(&reader, pids, &install).unwrap()
+    };
+    assert_eq!(
+        state("steamrt64", &["-srt-logger-opened", "-silent"]),
+        Starting
+    );
+    assert_eq!(
+        state(
+            "steamrt64",
+            &["-steam-lifetime-fd=3", "-srt-logger-opened", "-silent"]
+        ),
+        Ready
+    );
+    // The older client has one stage and never gets the argument.
+    assert_eq!(state("ubuntu12_32", &["-silent"]), Ready);
+}
+
+#[test]
+fn a_pipe_holder_that_exits_while_its_looked_at_is_not_ready() {
+    let temp = tempfile::tempdir().unwrap();
+    let home = temp.path();
+    let (install, mut reader, _) = client_table(home, true);
+    fs::write(home.join(".steam/steam.pid"), "8\n").unwrap();
+    // Its open files were read, and then it was gone.
+    reader
+        .fds_by_pid
+        .insert(8, vec![home.join(".steam/steam.pipe")]);
+    let state = |pids| scan_client_state(&reader, pids, &install).unwrap();
+    assert_eq!(state(vec![7]), ClientState::Starting);
+    assert_eq!(state(Vec::new()), ClientState::Absent);
+}
+
 #[test]
 fn the_pipe_matches_through_a_symlinked_home() {
     let temp = tempfile::tempdir().unwrap();
@@ -1123,7 +1176,7 @@ fn a_real_process_holding_the_pipe_is_ready() {
         assert!(Instant::now() < deadline, "the client didn't start");
         std::thread::sleep(Duration::from_millis(10));
     }
-    assert!(pipe_held(&Proc, &dot).unwrap());
+    assert_eq!(pipe_holder(&Proc, &dot).unwrap(), Some(child.id()));
     let install = Install {
         kind: InstallKind::Native,
         root: temp.path().join(".steam/root"),
@@ -1132,11 +1185,11 @@ fn a_real_process_holding_the_pipe_is_ready() {
 
     // This test process is alive but doesn't hold the pipe.
     fs::write(&pid_file, format!("{}\n", std::process::id())).unwrap();
-    assert!(!pipe_held(&Proc, &dot).unwrap());
+    assert_eq!(pipe_holder(&Proc, &dot).unwrap(), None);
     // Once the client is gone, its pid file names nothing.
     fs::write(&pid_file, format!("{}\n", child.id())).unwrap();
     drop(child);
-    assert!(!pipe_held(&Proc, &dot).unwrap());
+    assert_eq!(pipe_holder(&Proc, &dot).unwrap(), None);
 }
 
 /// Kills a test process's group even when an assertion panics first.

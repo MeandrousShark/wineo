@@ -124,9 +124,14 @@ fn scan_client_state<R: ProcessReader>(
         InstallKind::Flatpak => None,
     };
     if let Some(dir) = &dir
-        && pipe_held(reader, dir)?
+        && let Some(pid) = pipe_holder(reader, dir)?
     {
-        return Ok(ClientState::Ready);
+        match takes_launches(reader, install, pid)? {
+            Some(true) => return Ok(ClientState::Ready),
+            Some(false) => return Ok(ClientState::Starting),
+            // Gone since it was seen holding the pipe.
+            None => {}
+        }
     }
     Ok(match (scan_client(reader, pids, install)?, dir) {
         (false, _) => ClientState::Absent,
@@ -153,12 +158,12 @@ fn steam_dir(install: &Install) -> Option<PathBuf> {
 
 /// The test `steam.sh` uses to forward a command to a running client: the pid
 /// in `steam.pid` holds `steam.pipe` open. Client processes come up before
-/// that, including a bootstrap that restarts itself, and a launch sent to
-/// them is lost or cold-starts Steam with its library window open.
-fn pipe_held<R: ProcessReader>(reader: &R, steam_dir: &Path) -> io::Result<bool> {
+/// that, and a launch sent to them is lost or cold-starts Steam with its
+/// library window open. Returns the pid that passed.
+fn pipe_holder<R: ProcessReader>(reader: &R, steam_dir: &Path) -> io::Result<Option<u32>> {
     let text = match fs::read(steam_dir.join("steam.pid")) {
         Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
     let Some(pid) = std::str::from_utf8(&text)
@@ -166,12 +171,12 @@ fn pipe_held<R: ProcessReader>(reader: &R, steam_dir: &Path) -> io::Result<bool>
         .and_then(|text| text.trim().parse::<u32>().ok())
         .filter(|pid| *pid > 0)
     else {
-        return Ok(false);
+        return Ok(None);
     };
     let links = match reader.fd_links(pid) {
         Ok(Some(links)) => links,
-        Ok(None) => return Ok(false),
-        Err(error) if permission_denied(&error) => return Ok(false),
+        Ok(None) => return Ok(None),
+        Err(error) if permission_denied(&error) => return Ok(None),
         Err(error) => return Err(error),
     };
     let pipe = steam_dir.join("steam.pipe");
@@ -180,7 +185,40 @@ fn pipe_held<R: ProcessReader>(reader: &R, steam_dir: &Path) -> io::Result<bool>
     let canonical = fs::canonicalize(&pipe).ok();
     Ok(links
         .iter()
-        .any(|link| *link == pipe || canonical.as_ref() == Some(link)))
+        .any(|link| *link == pipe || canonical.as_ref() == Some(link))
+        .then_some(pid))
+}
+
+/// Steam gives this to the client it starts inside its runtime, with the
+/// number of a file descriptor after it.
+const RUNTIME_CLIENT_ARG: &[u8] = b"-steam-lifetime-fd=";
+
+/// Whether the pipe's holder is more than the first stage of a start. The
+/// 64-bit client runs once outside Steam's runtime, holding the pipe for a
+/// moment, and then starts itself again inside it. A launch sent to the first
+/// stage is lost with it. None when the process can't be looked at anymore. If Steam ever drops the argument, a launch costs the wait
+/// for a starting client and still goes out.
+fn takes_launches<R: ProcessReader>(
+    reader: &R,
+    install: &Install,
+    pid: u32,
+) -> io::Result<Option<bool>> {
+    let clients: Vec<PathBuf> = install_binaries(install, "steam")
+        .into_iter()
+        .filter(|path| path.parent().is_some_and(|dir| dir.ends_with("steamrt64")))
+        .collect();
+    let Some(process) = client_candidate(reader, pid)? else {
+        return Ok(None);
+    };
+    // A process on its way out has no exe link anymore.
+    let Some(exe) = process.exe.as_deref() else {
+        return Ok(None);
+    };
+    let second_stage = process
+        .arguments
+        .iter()
+        .any(|argument| argument.starts_with(RUNTIME_CLIENT_ARG));
+    Ok(Some(second_stage || !matches_path(exe, &clients)))
 }
 
 fn scan_client<R: ProcessReader>(
