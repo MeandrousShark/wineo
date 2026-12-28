@@ -4,6 +4,13 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.15.1 - 2026-12-27
+
+Fixes:
+
+- A Steam game starts again when Steam wasn't running. Steam's client now starts in two stages, and wineo could send the launch to the first one, where it was lost.
+- A malformed D-Bus message can no longer cut wineo off from the keyring, the tray, and other desktop services (RUSTSEC-2026-0724).
+
 ## 1.15.0 - 2026-12-26
 
 Signed Mac downloads (plan 0080, done), and Engwish, with every error ready to translate (plan 0084, done).
