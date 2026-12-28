@@ -122,7 +122,7 @@ static int announce(const char *dot_steam) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 5) return 2;
+    if (argc != 5 && argc != 6) return 2;
     alarm(600);
     struct sigaction action = {0};
     action.sa_handler = reap;
@@ -132,6 +132,14 @@ int main(int argc, char **argv) {
     if (mkfifo(argv[1], 0600) && errno != EEXIST) return 3;
     const char *dot_steam = getenv("WINEO_TEST_STEAM_DOT_DIR");
     if (dot_steam && !announce(dot_steam)) return 6;
+    // The first stage of a two-stage start: ready to look at, and gone once
+    // the test lets it go, without ever taking a request.
+    const char *stage = getenv("WINEO_TEST_STEAM_FIRST_STAGE");
+    if (stage) {
+        struct timespec tick = {.tv_sec = 0, .tv_nsec = 10000000};
+        for (int i = 0; i < 2000 && !access(stage, F_OK); i++) nanosleep(&tick, NULL);
+        return 0;
+    }
     for (;;) {
         int input = open(argv[1], O_RDONLY);
         if (input < 0) { if (errno == EINTR) continue; return 4; }
@@ -208,9 +216,15 @@ static int start_client(const char *root, const char *fifo, const char *request_
     snprintf(reaper_pids, sizeof(reaper_pids), "%s/steam-reaper-pids", root);
     snprintf(pid_file, sizeof(pid_file), "%s/steam-client-pid", root);
     if (mkfifo(fifo, 0600) && errno != EEXIST) return 7;
+    // Like the 64-bit client, which runs once outside Steam's runtime and
+    // then starts itself again inside it, with one more argument.
+    char stage[PATH_MAX];
+    snprintf(stage, sizeof(stage), "%s/steam-first-stage", root);
+    int staged = !access(stage, F_OK);
+    if (staged) snprintf(client, sizeof(client), "%s/.local/share/Steam/steamrt64/steam", root);
     char relaunch[PATH_MAX];
     snprintf(relaunch, sizeof(relaunch), "%s/steam-silent-relaunch", root);
-    int relaunching = !access(relaunch, F_OK);
+    int relaunching = staged || !access(relaunch, F_OK);
     for (int round = 0; round < 2; round++) {
         pid_t child = fork();
         if (child < 0) return 8;
@@ -223,7 +237,9 @@ static int start_client(const char *root, const char *fifo, const char *request_
             char announce_hold[PATH_MAX];
             snprintf(announce_hold, sizeof(announce_hold), "%s/steam-announce-hold", root);
             setenv("WINEO_TEST_STEAM_ANNOUNCE_HOLD", announce_hold, 1);
-            execl(client, client, fifo, reaper, child_pid, reaper_pids, (char *)NULL);
+            if (staged && round == 0) setenv("WINEO_TEST_STEAM_FIRST_STAGE", stage, 1);
+            const char *second = staged && round == 1 ? "-steam-lifetime-fd=3" : NULL;
+            execl(client, client, fifo, reaper, child_pid, reaper_pids, second, (char *)NULL);
             _exit(127);
         }
         char line[64];
@@ -232,7 +248,7 @@ static int start_client(const char *root, const char *fifo, const char *request_
         if (!relaunching) return 0;
         // The client ends itself within ten minutes, so this wait is bounded.
         while (waitpid(child, NULL, 0) < 0 && errno == EINTR) {}
-        if (round == 0) {
+        if (round == 0 && !staged) {
             struct timespec gap = {.tv_sec = 2, .tv_nsec = 0};
             nanosleep(&gap, NULL);
         }
@@ -533,6 +549,19 @@ impl SteamFixture {
     /// the client again once, 2 s after it exits.
     pub fn relaunch_client_once(&self) {
         fs::write(self.f.root.path().join("steam-silent-relaunch"), "").unwrap();
+    }
+
+    /// Makes the fake `steam -silent` start its client in two stages, as the
+    /// 64-bit one does. The first holds the pipe until `end_first_stage`.
+    pub fn start_in_two_stages(&self) {
+        let dir = self.root.join("steamrt64");
+        fs::create_dir_all(&dir).unwrap();
+        compile(&dir.join("steam"), CLIENT);
+        fs::write(self.f.root.path().join("steam-first-stage"), "").unwrap();
+    }
+
+    pub fn end_first_stage(&self) {
+        fs::remove_file(self.f.root.path().join("steam-first-stage")).unwrap();
     }
 
     /// Lets the client of `starting` become ready for a launch.

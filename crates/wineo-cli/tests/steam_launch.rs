@@ -321,6 +321,29 @@ fn a_client_relaunching_itself_under_our_silent_start_gets_no_second_start() {
 }
 
 #[test]
+fn a_launch_waits_out_the_first_stage_of_a_two_stage_start() {
+    let s = SteamFixture::cold();
+    s.start_in_two_stages();
+    s.config("");
+    assert_success(&s.run(&["start", "civ", "--target", "steam"]));
+    let first = s.client_pid();
+    let pid_file = s.f.root.path().join(".steam/steam.pid");
+    wait_for("the first stage to hold the pipe", || {
+        fs::read_to_string(&pid_file).is_ok_and(|pid| pid.trim() == first.to_string())
+    });
+    // Many polls of the helper's 250 ms wait pass here, so a launch that
+    // took the first stage for the client would already be sent.
+    thread::sleep(Duration::from_millis(1000));
+    assert_eq!(dispatches(&s), ["-silent"]);
+    s.end_first_stage();
+    wait_for("the launch", || s.dispatch_count() == 2);
+    assert_eq!(dispatches(&s), ["-silent", "-applaunch 289070"]);
+    claimed_pid(&s);
+    assert_success(&s.run(&["stop", "civ"]));
+    s.f.wait_for_run_end("civ", "stopped");
+}
+
+#[test]
 fn the_launch_is_sent_when_the_wait_for_the_client_runs_out() {
     let s = SteamFixture::cold();
     s.make_silent_start_inert();
