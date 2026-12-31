@@ -116,6 +116,27 @@ impl<'a> StatusOutput<'a> {
     }
 }
 
+/// One environment of `list`: its status, and what only a list says beside it.
+#[derive(Serialize)]
+pub struct ListedOutput<'a> {
+    #[serde(flatten)]
+    pub status: StatusOutput<'a>,
+    /// As it's written, or the name.
+    pub title: &'a str,
+    /// Null when the config can't be read.
+    pub source: Option<&'static str>,
+    /// Null when it can't be read.
+    pub playtime_seconds: Option<i64>,
+    pub last_played: Option<Timestamp>,
+    pub added: Option<Timestamp>,
+}
+
+#[derive(Serialize)]
+pub struct ListOutput<'a> {
+    pub environments: Vec<ListedOutput<'a>>,
+    pub errors: &'a [CollectionError],
+}
+
 #[derive(Serialize)]
 pub struct RunnerOutput<'a> {
     pub configured: &'a str,

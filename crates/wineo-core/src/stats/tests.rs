@@ -1135,3 +1135,44 @@ fn a_config_a_load_refuses_still_says_a_game_is_steam_without_tags() {
             .contains("snapshot recover")
     );
 }
+
+#[test]
+fn totals_are_the_same_as_a_summarys() {
+    let tz = LocalZone::new();
+    let now: Timestamp = "2026-09-16T12:00:00Z".parse().unwrap();
+    let session = |start: &str, seconds: i64| {
+        format!(
+            "{{\"target\":\"game\",\"started_at\":\"{start}\",\"ended_at\":\"{start}\",\"seconds\":{seconds},\"end\":\"exited\"}}\n"
+        )
+    };
+    let imported = "{\"imported\":{\"source\":\"heroic\",\"seconds\":7000,\"first_played\":null,\"last_played\":\"2026-09-10T00:00:00Z\"}}\n";
+    let played = session("2026-09-01T00:00:00Z", 60) + &session("2026-08-01T00:00:00Z", 5);
+    let live = Running {
+        target: "game".to_owned(),
+        started_at: "2026-09-16T11:00:00Z".parse().unwrap(),
+    };
+    for text in [
+        String::new(),
+        played.clone(),
+        imported.to_owned(),
+        format!("{played}{imported}"),
+        format!("{played}torn\n"),
+    ] {
+        let log = parse(Path::new("/log"), &text);
+        for running in [None, Some(&live)] {
+            let summary = summarize(&log, running, now, &tz);
+            assert_eq!(
+                totals(&log, running, now),
+                Totals {
+                    seconds: Some(summary.seconds),
+                    last_played: summary.last_played,
+                },
+                "{text} with {running:?}"
+            );
+        }
+    }
+    let log = parse(Path::new("/log"), &format!("{played}{imported}torn\n"));
+    assert_eq!(log.sessions.len(), 2);
+    assert!(log.imported.is_some());
+    assert_eq!(log.warnings.len(), 1);
+}
