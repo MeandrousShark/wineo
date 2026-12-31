@@ -52,13 +52,15 @@ fn a_request_still_marked_as_out_costs_the_whole_gap() {
     assert_eq!(state.gap_left(GAP, now()), GAP);
 }
 
-fn paused(own: Option<SignedDuration>, everything: Option<SignedDuration>) -> State {
-    State {
-        paused_until: own
-            .map(|own| ("steam".to_owned(), now() + own))
+fn paused(slowed: Option<SignedDuration>, unreachable: Option<SignedDuration>) -> State {
+    let steam = |wait: Option<SignedDuration>| {
+        wait.map(|wait| ("steam".to_owned(), now() + wait))
             .into_iter()
-            .collect(),
-        no_connection_until: everything.map(|everything| now() + everything),
+            .collect()
+    };
+    State {
+        paused_until: steam(slowed),
+        unreachable_until: steam(unreachable),
         ..State::default()
     }
 }
@@ -68,7 +70,7 @@ fn a_pause_ends_by_itself_and_one_too_long_to_be_real_is_over() {
     let hours = SignedDuration::from_hours;
     let minutes = SignedDuration::from_mins;
     let second = SignedDuration::from_secs(1);
-    for (own, everything, left) in [
+    for (slowed, unreachable, left) in [
         (None, None, None),
         (Some(hours(1)), None, Some(hours(1))),
         (Some(hours(24)), None, Some(hours(24))),
@@ -84,12 +86,12 @@ fn a_pause_ends_by_itself_and_one_too_long_to_be_real_is_over() {
         (Some(hours(1)), Some(hours(2)), Some(hours(1))),
     ] {
         assert_eq!(
-            paused(own, everything).paused_until(Source::Steam, now()),
+            paused(slowed, unreachable).paused_until(Source::Steam, now()),
             left.map(|left| now() + left),
-            "{own:?} {everything:?}"
+            "{slowed:?} {unreachable:?}"
         );
     }
-    let steam = paused(Some(hours(1)), None);
+    let steam = paused(Some(hours(1)), Some(minutes(10)));
     assert_eq!(steam.paused_until(Source::GamesDb, now()), None);
 }
 
@@ -118,6 +120,26 @@ fn a_source_from_a_newer_wineo_keeps_its_pause() {
 }
 
 #[test]
+fn a_clock_set_back_doesnt_stretch_the_wait_for_a_connection() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::from_lookup(|key| (key == "HOME").then(|| root.path().into())).unwrap();
+    let turns = Turns::new(&paths, Duration::ZERO);
+    let start = turns
+        .take(Source::Steam, &mut || true, &mut |_| {}, &Token::new())
+        .unwrap();
+    let Start::Go(turn) = start else {
+        panic!("no turn");
+    };
+    let now = Timestamp::now();
+    let until = again::no_connection_until(now);
+    turn.end(now, Some(Pause::NoConnection(Source::Steam, until)));
+    let state = turns.read().unwrap();
+    assert_eq!(state.paused_until(Source::Steam, now), Some(until));
+    let back = now - SignedDuration::from_hours(3);
+    assert_eq!(state.paused_until(Source::Steam, back), None);
+}
+
+#[test]
 fn a_pause_made_unreal_by_the_clock_stays_gone_when_its_set_forward_again() {
     let root = tempfile::tempdir().unwrap();
     let paths = Paths::from_lookup(|key| (key == "HOME").then(|| root.path().into())).unwrap();
@@ -127,7 +149,7 @@ fn a_pause_made_unreal_by_the_clock_stays_gone_when_its_set_forward_again() {
     let forward = back + SignedDuration::from_hours(48);
     let saved = State {
         paused_until: [("steam".to_owned(), forward + SignedDuration::from_hours(1))].into(),
-        no_connection_until: Some(forward + SignedDuration::from_mins(5)),
+        unreachable_until: [("github".to_owned(), forward + SignedDuration::from_mins(5))].into(),
         ..State::default()
     };
     files::write_atomic(&turns.state, encode(&saved)).unwrap();

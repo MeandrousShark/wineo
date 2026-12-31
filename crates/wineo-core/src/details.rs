@@ -102,7 +102,7 @@ pub enum Outcome {
     SlowDown {
         until: Timestamp,
     },
-    /// No source is asked before `until`.
+    /// The source couldn't be reached, and isn't asked before `until`.
     NoConnection {
         until: Timestamp,
     },
@@ -202,14 +202,14 @@ impl Online {
                     let until = again::slow_down_until(said.as_deref(), now);
                     (
                         Outcome::SlowDown { until },
-                        Some(Pause::Source(request.source, until)),
+                        Some(Pause::SlowDown(request.source, until)),
                     )
                 }
                 Ok(Fetched::NoConnection) => {
                     let until = again::no_connection_until(now);
                     (
                         Outcome::NoConnection { until },
-                        Some(Pause::Everything(until)),
+                        Some(Pause::NoConnection(request.source, until)),
                     )
                 }
                 Ok(Fetched::Done(outcome)) => (outcome, None),

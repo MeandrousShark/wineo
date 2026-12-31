@@ -30,9 +30,12 @@ struct State {
     /// Set while a request is out. Found under the lock, it means that its
     /// sender died, so when that request ended isn't known.
     sending: bool,
-    no_connection_until: Option<Timestamp>,
-    /// By source id. A map, so a source a newer wineo added stays.
+    /// Sources that said to slow down, by id. A map, so a source a newer
+    /// wineo added stays.
     paused_until: BTreeMap<String, Timestamp>,
+    /// Sources that couldn't be reached. Apart from the others, since these
+    /// pauses are shorter, and so is what a changed clock may make of them.
+    unreachable_until: BTreeMap<String, Timestamp>,
 }
 
 impl State {
@@ -49,15 +52,14 @@ impl State {
     }
 
     fn paused_until(&self, source: Source, now: Timestamp) -> Option<Timestamp> {
-        let own = self
-            .paused_until
-            .get(source.id())
-            .copied()
-            .filter(|until| is_ahead(*until, again::DAY, now));
-        let everything = self
-            .no_connection_until
-            .filter(|until| is_ahead(*until, again::NO_CONNECTION, now));
-        own.max(everything)
+        let ahead = |pauses: &BTreeMap<String, Timestamp>, longest| {
+            pauses
+                .get(source.id())
+                .copied()
+                .filter(|until| is_ahead(*until, longest, now))
+        };
+        ahead(&self.paused_until, again::DAY)
+            .max(ahead(&self.unreachable_until, again::NO_CONNECTION))
     }
 
     /// Drops pauses further ahead than their rule allows, which are from
@@ -67,15 +69,14 @@ impl State {
         let real = |until: Timestamp, longest| until.duration_since(now) <= longest;
         self.paused_until
             .retain(|_, until| real(*until, again::DAY));
-        self.no_connection_until = self
-            .no_connection_until
-            .filter(|until| real(*until, again::NO_CONNECTION));
+        self.unreachable_until
+            .retain(|_, until| real(*until, again::NO_CONNECTION));
     }
 }
 
 pub(super) enum Pause {
-    Source(Source, Timestamp),
-    Everything(Timestamp),
+    SlowDown(Source, Timestamp),
+    NoConnection(Source, Timestamp),
 }
 
 pub(super) enum Start {
@@ -181,10 +182,14 @@ impl Turn {
         self.state.sending = false;
         self.state.last_end = Some(now);
         match pause {
-            Some(Pause::Source(source, until)) => {
+            Some(Pause::SlowDown(source, until)) => {
                 self.state.paused_until.insert(source.id().into(), until);
             }
-            Some(Pause::Everything(until)) => self.state.no_connection_until = Some(until),
+            Some(Pause::NoConnection(source, until)) => {
+                self.state
+                    .unreachable_until
+                    .insert(source.id().into(), until);
+            }
             None => {}
         }
         // The answer is here and worth keeping even if this fails. The file

@@ -471,7 +471,7 @@ fn slow_down_can_give_a_date() {
 }
 
 #[test]
-fn no_connection_pauses_every_source() {
+fn no_connection_pauses_its_source_and_no_other() {
     let f = Fixture::new();
     let refused = wineo_gog::fake::refused();
     let before = Timestamp::now();
@@ -482,18 +482,15 @@ fn no_connection_pauses_every_source() {
     assert!(waits >= SignedDuration::from_mins(10), "{waits}");
     assert!(waits < SignedDuration::from_mins(12), "{waits}");
     let server = Server::start(|_, _| ok(b"x"));
-    for source in [
-        Source::Steam,
-        Source::GamesDb,
-        Source::ProtonDb,
-        Source::GitHub,
-    ] {
-        assert_eq!(
-            ask(&f.online(&server.base), source),
-            Outcome::Paused { until }
-        );
-    }
+    let online = f.online(&server.base);
+    assert_eq!(ask(&online, Source::GamesDb), Outcome::Paused { until });
     assert_eq!(server.count(), 0);
+    for source in [Source::Steam, Source::ProtonDb, Source::GitHub] {
+        body(ask(&online, source));
+    }
+    // And the pause outlives the requests in between.
+    assert_eq!(ask(&online, Source::GamesDb), Outcome::Paused { until });
+    assert_eq!(server.count(), 3);
 }
 
 #[test]
