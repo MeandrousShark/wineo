@@ -4,6 +4,9 @@
 //! Requests go out one at a time on the whole computer, 2 seconds apart, and
 //! each hop of a redirect is a request of its own. What a source answers says
 //! how long it's left alone.
+//!
+//! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
+//! comes back.
 
 use std::time::{Duration, Instant};
 
@@ -15,10 +18,15 @@ use crate::paths::Paths;
 use crate::text::{Text, text};
 
 mod again;
+mod ask;
 mod request;
+mod saved;
+mod steam;
 mod turn;
 
 pub use again::{ask_again, is_due};
+pub use ask::{Answered, End, Report};
+pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};
@@ -126,6 +134,7 @@ pub enum Wait {
 
 /// Sends requests for game details.
 pub struct Online {
+    paths: Paths,
     client: reqwest::Client,
     address: Address,
     turns: Turns,
@@ -144,6 +153,7 @@ impl Online {
 
     fn at(paths: &Paths, address: Address, gap: Duration, time_limit: Duration) -> Result<Self> {
         Ok(Self {
+            paths: paths.clone(),
             client: request::client(&address)?,
             address,
             turns: Turns::new(paths, gap),

@@ -262,6 +262,7 @@ fn portable_layout_keeps_host_data_and_runtime_on_the_host() {
     );
     assert_eq!(paths.host_data(), Path::new(DATA));
     assert_eq!(paths.art_cache_dir(), at(CACHE, "art"));
+    assert_eq!(paths.details_dir(), at(CACHE, "details"));
     assert_eq!(paths.gog_download_cache(), at(CACHE, "gog-downloads"));
     let state = at(STATE, ".portable");
     assert!(paths.runtime_dir("hades").starts_with(&state));

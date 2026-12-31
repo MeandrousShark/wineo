@@ -1,0 +1,355 @@
+//! What's kept of a game's details: one small file for each store id, and for
+//! Steam each language, in the host's cache folder.
+//!
+//! Tags and genres are kept as the source has them. What wineo makes of them
+//! is worked out when a file is read, so a better list needs no new request.
+
+use std::fs::File;
+use std::io::Read as _;
+use std::path::PathBuf;
+
+use jiff::Timestamp;
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use wineo_gog::gamesdb::{self, Named};
+
+use super::{Outcome, SIZE_LIMIT, again};
+use crate::config::{EnvironmentConfig, Kind, Launcher};
+use crate::files;
+use crate::library;
+use crate::paths::Paths;
+use crate::text::{Message, Text};
+
+/// A file holds less than the answer it came from, so none wineo wrote is
+/// this large.
+const FILE_LIMIT: usize = 2 * SIZE_LIMIT;
+const SUMMARY_MAX_CHARS: usize = 4000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Store {
+    Steam,
+    Gog,
+    Epic,
+}
+
+impl Store {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Steam => "steam",
+            Self::Gog => "gog",
+            Self::Epic => "epic",
+        }
+    }
+}
+
+/// A game's id in its store, checked to be one that can be asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct StoreId {
+    store: Store,
+    id: String,
+}
+
+impl StoreId {
+    pub fn steam(number: u32) -> Self {
+        Self {
+            store: Store::Steam,
+            id: number.to_string(),
+        }
+    }
+
+    /// None for an id that can't be asked for: a Steam one that isn't digits
+    /// or doesn't fit, and an empty one, `.`, or `..` from the other stores.
+    pub fn new(store: Store, id: &str) -> Option<Self> {
+        if store == Store::Steam {
+            // `parse` takes a plus sign too.
+            let digits = id.bytes().all(|byte| byte.is_ascii_digit());
+            return digits.then(|| id.parse().ok()).flatten().map(Self::steam);
+        }
+        let id = Self {
+            store,
+            id: id.to_owned(),
+        };
+        id.gamesdb_url().is_some().then_some(id)
+    }
+
+    /// The id a game's details are looked up by. Only its store's own counts,
+    /// so a clone and a Heroic game may have none.
+    pub fn of(config: &EnvironmentConfig) -> Option<Self> {
+        if let Kind::Proxied(proxied) = &config.kind {
+            return match proxied.launcher {
+                Launcher::Steam => Self::new(Store::Steam, &proxied.app_id),
+            };
+        }
+        let id = |store, id: &Option<String>| Self::new(store, id.as_deref()?);
+        id(Store::Gog, &config.gog_id).or_else(|| id(Store::Epic, &config.epic_id))
+    }
+
+    pub fn store(&self) -> Store {
+        self.store
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.id
+    }
+
+    pub(super) fn gamesdb_url(&self) -> Option<String> {
+        gamesdb::url(self.platform(), &self.id)
+    }
+
+    pub(super) fn platform(&self) -> gamesdb::Platform {
+        match self.store {
+            Store::Steam => gamesdb::Platform::Steam,
+            Store::Gog => gamesdb::Platform::Gog,
+            Store::Epic => gamesdb::Platform::Epic,
+        }
+    }
+
+    /// The languages this store's games are kept in. GamesDB has only
+    /// English.
+    pub(super) fn languages(&self) -> &'static [Language] {
+        match self.store {
+            Store::Steam => &Language::ALL,
+            Store::Gog | Store::Epic => &[Language::English],
+        }
+    }
+}
+
+/// A language details are asked for in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Language {
+    #[serde(rename = "en")]
+    English,
+    #[serde(rename = "de")]
+    German,
+}
+
+impl Language {
+    pub const ALL: [Self; 2] = [Self::English, Self::German];
+
+    /// The one for wineo's language `tag`, or English when wineo has no
+    /// other for it.
+    pub fn for_tag(tag: &str) -> Self {
+        match tag.split('-').next() {
+            Some("de") => Self::German,
+            _ => Self::English,
+        }
+    }
+
+    pub fn tag(self) -> &'static str {
+        match self {
+            Self::English => "en",
+            Self::German => "de",
+        }
+    }
+
+    /// Steam's name for it.
+    pub(super) fn steam_name(self) -> &'static str {
+        match self {
+            Self::English => "english",
+            Self::German => "german",
+        }
+    }
+}
+
+/// What a source said about a game. Names are as they came, so whatever
+/// shows one takes out what shouldn't be shown.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Record {
+    /// GamesDB has two, the store's own first.
+    pub titles: Vec<String>,
+    pub summary: Option<String>,
+    pub developers: Vec<String>,
+    pub publishers: Vec<String>,
+    /// GamesDB's.
+    pub genres: Vec<Named>,
+    pub themes: Vec<Named>,
+    /// The game's Steam numbers from GamesDB, mistakes included.
+    pub steam_ids: Vec<String>,
+    /// Steam's number for what it is: 0 for a game, 4 for DLC.
+    pub kind: Option<u32>,
+    /// Steam's tags, the most voted first.
+    pub tags: Vec<u32>,
+    /// When it first came out.
+    pub released: Option<Date>,
+    /// The first day it was on Steam, early access included.
+    pub on_steam: Option<Date>,
+}
+
+impl Record {
+    pub(super) fn from_gamesdb(release: gamesdb::Release) -> Self {
+        Self {
+            titles: [release.title, release.game_title]
+                .into_iter()
+                .flatten()
+                .collect(),
+            summary: release.summary.and_then(|text| summary(&text)),
+            developers: release.developers,
+            publishers: release.publishers,
+            genres: release.genres,
+            themes: release.themes,
+            steam_ids: release.steam_ids,
+            released: release.first_release.and_then(|day| day.parse().ok()),
+            ..Self::default()
+        }
+    }
+
+    /// Whether there's nothing in it to use. A title says nothing new.
+    fn is_empty(&self) -> bool {
+        *self
+            == Self {
+                titles: self.titles.clone(),
+                kind: self.kind,
+                ..Self::default()
+            }
+    }
+}
+
+/// A source's text as it's kept: cleaned as notes are, without characters
+/// that change which way text runs, and cut. None when nothing is left.
+pub(super) fn summary(text: &str) -> Option<String> {
+    let text = library::clean_notes(&text.replace(turns_text, ""))?;
+    let cut: String = text.chars().take(SUMMARY_MAX_CHARS).collect();
+    Some(cut.trim_end().to_owned())
+}
+
+pub(super) fn turns_text(c: char) -> bool {
+    matches!(
+        c,
+        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
+/// What came back about one game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum Said {
+    Known(Box<Record>),
+    Unknown,
+    Failed(Text),
+}
+
+impl Said {
+    /// A record with nothing to use is as good as none.
+    pub(super) fn about(record: Record) -> Self {
+        if record.is_empty() {
+            Self::Unknown
+        } else {
+            Self::Known(Box::new(record))
+        }
+    }
+}
+
+/// The last good answer about a game.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GoodCopy {
+    pub fetched: Timestamp,
+    pub record: Record,
+}
+
+/// What asking about a game has come to so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Saved {
+    /// None when no answer has had anything in it.
+    pub copy: Option<GoodCopy>,
+    /// How many times in a row asking has failed since an answer. With 0 and
+    /// no copy, the source doesn't know the game.
+    pub failures: u32,
+    pub ask_again: Timestamp,
+}
+
+impl Saved {
+    pub fn is_due(&self, now: Timestamp) -> bool {
+        again::is_due(self.ask_again, self.failures, now)
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct Contents {
+    store: Store,
+    id: String,
+    language: Language,
+    #[serde(flatten)]
+    saved: Saved,
+}
+
+/// The id only as a hash, since an Epic one can hold anything.
+fn path(paths: &Paths, id: &StoreId, language: Language) -> PathBuf {
+    let hash = Sha256::digest(id.id.as_bytes());
+    let mut name = format!("{}-{hash:x}", id.store.as_str());
+    if id.store == Store::Steam {
+        name = format!("{name}-{}", language.tag());
+    }
+    paths.details_dir().join(name + ".json")
+}
+
+/// What's saved for `id`. A file that can't be read, is too large, or is
+/// about something else is the same as none. Never goes online.
+pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
+    let path = path(paths, id, language);
+    // Opening a pipe would wait for somebody to write to it.
+    if !path.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    let limit = FILE_LIMIT as u64 + 1;
+    File::open(path)
+        .ok()?
+        .take(limit)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() > FILE_LIMIT {
+        return None;
+    }
+    let contents: Contents = serde_json::from_slice(&bytes).ok()?;
+    (contents.store == id.store && contents.id == id.id && contents.language == language)
+        .then_some(contents.saved)
+}
+
+/// Saves what came back. A good copy stays through a failure and an answer
+/// with nothing in it. Also gives back why it couldn't be written.
+pub(super) fn keep(
+    paths: &Paths,
+    id: &StoreId,
+    language: Language,
+    said: Said,
+    now: Timestamp,
+) -> (Saved, Option<Message>) {
+    let (old, failed_before) =
+        load(paths, id, language).map_or((None, 0), |saved| (saved.copy, saved.failures));
+    let (copy, failures, outcome) = match said {
+        Said::Known(record) => {
+            let copy = GoodCopy {
+                fetched: now,
+                record: *record,
+            };
+            // For when to ask again, an answer is an answer.
+            (Some(copy), 0, Outcome::Unknown)
+        }
+        Said::Unknown => (old, 0, Outcome::Unknown),
+        Said::Failed(reason) => (
+            old,
+            failed_before.saturating_add(1),
+            Outcome::Failed(reason),
+        ),
+    };
+    let contents = Contents {
+        store: id.store,
+        id: id.id.clone(),
+        language,
+        saved: Saved {
+            copy,
+            failures,
+            ask_again: again::ask_again(&outcome, failures, now).unwrap_or(now),
+        },
+    };
+    let bytes = serde_json::to_vec(&contents).expect("text, numbers, and times are JSON");
+    let unsaved = files::write_atomic(&path(paths, id, language), bytes)
+        .err()
+        .map(|error| Message::of(&error.into()));
+    (contents.saved, unsaved)
+}
+
+#[cfg(test)]
+mod tests;

@@ -401,6 +401,12 @@ impl Paths {
         self.cache.join("epic-owned.json")
     }
 
+    /// What was looked up about games: one file for each store id, on the
+    /// host like any cache.
+    pub fn details_dir(&self) -> PathBuf {
+        self.cache.join("details")
+    }
+
     /// Held for each request for game details, so one goes out at a time on
     /// the whole computer. Not in the cache folder, which can be deleted
     /// while a request is out.

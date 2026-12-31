@@ -19,6 +19,7 @@ pub struct Seen {
     pub over: Option<Instant>,
 }
 
+#[derive(Clone)]
 pub struct Reply {
     bytes: Vec<u8>,
     before: Duration,
