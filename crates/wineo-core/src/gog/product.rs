@@ -103,7 +103,7 @@ fn load_at(
     now: i64,
 ) -> Result<Details, LoadError> {
     let path = paths.gog_product_cache(id);
-    let cached = read_cache(&path).filter(|cache| cache.product.id == id);
+    let cached = cached(paths, id);
     if !refresh
         && let Some(cache) = &cached
         && now
@@ -145,6 +145,15 @@ fn fallback(cached: Option<Cache>, error: wineo_gog::Error) -> Result<Details, L
         }),
         None => Err(LoadError(error)),
     }
+}
+
+/// The details saved for a product, however old. Never goes online.
+pub fn saved(paths: &Paths, id: u64) -> Option<Product> {
+    Some(cached(paths, id)?.product)
+}
+
+fn cached(paths: &Paths, id: u64) -> Option<Cache> {
+    read_cache(&paths.gog_product_cache(id)).filter(|cache| cache.product.id == id)
 }
 
 /// A cache that is missing or unreadable is the same as none.

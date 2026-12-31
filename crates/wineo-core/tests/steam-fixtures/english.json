@@ -1,0 +1,273 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "item_type": 0,
+    "id": 1145360,
+    "success": 1,
+    "visible": true,
+    "name": "Hades",
+    "appid": 1145360,
+    "type": 0,
+    "tagids": [
+     42804,
+     3959,
+     1646,
+     492,
+     16094,
+     19,
+     1716,
+     4182,
+     1756,
+     1742,
+     1720,
+     122,
+     4711,
+     5851,
+     4026,
+     6815,
+     4231,
+     4166,
+     44868,
+     1759
+    ],
+    "basic_info": {
+     "short_description": "Defy the god of the dead as you hack and slash out of the Underworld in this rogue-like dungeon crawler from the creators of Bastion, Transistor, and Pyre.",
+     "publishers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ],
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1600353507,
+     "original_steam_release_date": 1575997560
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 70,
+    "success": 1,
+    "visible": true,
+    "name": "Half-Life",
+    "appid": 70,
+    "type": 0,
+    "tagids": [
+     1663,
+     1693,
+     6691,
+     3942,
+     4182,
+     3859,
+     1774,
+     19,
+     3839,
+     1673,
+     15954,
+     1742,
+     4166,
+     4345,
+     4004,
+     1669,
+     21,
+     4106,
+     4026,
+     1775
+    ],
+    "basic_info": {
+     "short_description": "",
+     "publishers": [
+      {
+       "name": "Valve"
+      }
+     ],
+     "developers": [
+      {
+       "name": "Valve"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 911499840,
+     "original_release_date": 0,
+     "mac_release_date": 1277313840,
+     "linux_release_date": 1360175040
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 6910,
+    "success": 1,
+    "visible": true,
+    "name": "Deus Ex: Game of the Year Edition",
+    "appid": 6910,
+    "type": 0,
+    "tagids": [
+     4115,
+     122,
+     1687,
+     9204,
+     1693,
+     1663,
+     3942,
+     19,
+     4182,
+     5030,
+     1742,
+     1756,
+     6276,
+     3839,
+     5372,
+     4166,
+     1669,
+     4231,
+     1774,
+     21
+    ],
+    "basic_info": {
+     "short_description": "The year is 2052. The world's economies are close to collapse and the gap between the insanely wealthy and the desperately poor grows ever wider. Worst of all,...",
+     "publishers": [
+      {
+       "name": "Eidos Interactive Corp."
+      }
+     ],
+     "developers": [
+      {
+       "name": "Ion Storm"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1175151600,
+     "original_release_date": 961657200
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 892970,
+    "success": 1,
+    "visible": true,
+    "name": "Valheim",
+    "appid": 892970,
+    "type": 0,
+    "tagids": [
+     1100689,
+     1662,
+     3843,
+     1695,
+     3859,
+     1643,
+     1702,
+     7332,
+     3834,
+     1685,
+     21,
+     4026,
+     16094,
+     3810,
+     6730,
+     1697,
+     19,
+     4182,
+     492,
+     493
+    ],
+    "basic_info": {
+     "short_description": "A collaborative exploration and survival game for 1-10 players, set in a procedurally generated afterlife inspired by Viking culture. Battle, build, and...",
+     "publishers": [
+      {
+       "name": "Coffee Stain Publishing"
+      }
+     ],
+     "developers": [
+      {
+       "name": "Iron Gate AB"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1788958595,
+     "original_release_date": 0,
+     "original_steam_release_date": 1612277769,
+     "release_from_early_access_date": 1788937200,
+     "release_from_early_access_style": 1
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 378648,
+    "success": 1,
+    "visible": true,
+    "name": "The Witcher 3: Wild Hunt - Blood and Wine",
+    "appid": 378648,
+    "type": 4,
+    "tagids": [
+     122,
+     1695,
+     1742,
+     4166,
+     21,
+     4182,
+     6650,
+     1684,
+     1756,
+     6426,
+     1697,
+     19,
+     4604,
+     12095,
+     4231,
+     12686,
+     4172,
+     4057,
+     6971,
+     4345
+    ],
+    "basic_info": {
+     "short_description": "Become professional monster slayer Geralt of Rivia and explore Toussaint, a remote land untouched by war, where you will unravel the horrifying secret behind a...",
+     "publishers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ],
+     "developers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1464645600
+    }
+   },
+   {
+    "item_type": 0,
+    "id": 753,
+    "success": 1,
+    "visible": true,
+    "name": "Steam Community Items",
+    "appid": 753,
+    "type": 14,
+    "basic_info": {
+     "short_description": "",
+     "publishers": [],
+     "developers": []
+    },
+    "release": {}
+   },
+   {
+    "item_type": 0,
+    "id": 999999999,
+    "success": 15,
+    "visible": false,
+    "name": "",
+    "appid": 0
+   }
+  ]
+ }
+}

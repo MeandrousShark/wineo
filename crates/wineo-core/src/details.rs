@@ -4,6 +4,10 @@
 //! Requests go out one at a time on the whole computer, 2 seconds apart, and
 //! each hop of a redirect is a request of its own. What a source answers says
 //! how long it's left alone.
+//!
+//! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
+//! comes back, and `show` says what there is to show of it, without going
+//! online.
 
 use std::time::{Duration, Instant};
 
@@ -15,10 +19,20 @@ use crate::paths::Paths;
 use crate::text::{Text, text};
 
 mod again;
+mod ask;
+mod clean;
+mod genre;
 mod request;
+mod saved;
+mod show;
+mod steam;
 mod turn;
 
 pub use again::{ask_again, is_due};
+pub use ask::{Answered, End, Report};
+pub use genre::{Genre, Genres};
+pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
+pub use show::{Day, Details, Links, Shown, genres, show};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};
@@ -126,6 +140,7 @@ pub enum Wait {
 
 /// Sends requests for game details.
 pub struct Online {
+    paths: Paths,
     client: reqwest::Client,
     address: Address,
     turns: Turns,
@@ -144,6 +159,7 @@ impl Online {
 
     fn at(paths: &Paths, address: Address, gap: Duration, time_limit: Duration) -> Result<Self> {
         Ok(Self {
+            paths: paths.clone(),
             client: request::client(&address)?,
             address,
             turns: Turns::new(paths, gap),
@@ -164,6 +180,22 @@ impl Online {
         waiting: &mut dyn FnMut(Wait),
         cancel: &Token,
     ) -> Result<Outcome> {
+        self.ask_and_settle(request, wanted, waiting, &mut |_| None, cancel)
+    }
+
+    /// `ask`, with `settle` run on the answer before the next request may go
+    /// out, so what it saves is there for that one's check. It says whether
+    /// this counts as the source working or failing, or None for neither. It
+    /// isn't run when the source has to wait, or for a request that wasn't
+    /// sent or was canceled.
+    fn ask_and_settle(
+        &self,
+        request: &Request<'_>,
+        wanted: &mut dyn FnMut() -> bool,
+        waiting: &mut dyn FnMut(Wait),
+        settle: &mut dyn FnMut(&Outcome) -> Option<bool>,
+        cancel: &Token,
+    ) -> Result<Outcome> {
         let mut url = self.address.place(request.url)?;
         let mut time_left = self.time_limit;
         let mut told = false;
@@ -172,11 +204,12 @@ impl Online {
                 waiting(wait);
             }
         };
-        for _ in 0..=MAX_REDIRECTS {
+        let mut redirects = 0;
+        loop {
             let start = self
                 .turns
                 .take(request.source, wanted, &mut waiting, cancel)?;
-            let turn = match start {
+            let mut turn = match start {
                 Start::Go(turn) => turn,
                 Start::Paused(until) => return Ok(Outcome::Paused { until }),
                 Start::NotNeeded => return Ok(Outcome::NotNeeded),
@@ -188,15 +221,22 @@ impl Online {
             let now = Timestamp::now();
             let (outcome, pause) = match fetched {
                 Ok(Fetched::Redirect(to)) => {
-                    turn.end(now, None);
-                    if to.origin() != url.origin() {
-                        return Ok(Outcome::Failed(text!("core-details-other-server")));
-                    }
-                    if time_left.is_zero() {
-                        return Ok(Outcome::Failed(text!("core-details-too-slow")));
-                    }
-                    url = to;
-                    continue;
+                    let refused = if to.origin() != url.origin() {
+                        Some(text!("core-details-other-server"))
+                    } else if redirects == MAX_REDIRECTS {
+                        Some(text!("core-details-redirects"))
+                    } else if time_left.is_zero() {
+                        Some(text!("core-details-too-slow"))
+                    } else {
+                        None
+                    };
+                    let Some(reason) = refused else {
+                        turn.end(now, None);
+                        url = to;
+                        redirects += 1;
+                        continue;
+                    };
+                    (Outcome::Failed(reason), None)
                 }
                 Ok(Fetched::SlowDown { said }) => {
                     let until = again::slow_down_until(said.as_deref(), now);
@@ -218,10 +258,15 @@ impl Online {
                     return Err(error);
                 }
             };
+            if pause.is_none()
+                && outcome != Outcome::Canceled
+                && let Some(worked) = settle(&outcome)
+            {
+                turn.record(request.source, worked, now);
+            }
             turn.end(now, pause);
             return Ok(outcome);
         }
-        Ok(Outcome::Failed(text!("core-details-redirects")))
     }
 }
 

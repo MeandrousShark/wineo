@@ -1,0 +1,36 @@
+{
+ "id": "51730176570009941",
+ "platform_id": "gog",
+ "external_id": "1207664663",
+ "first_release_date": "2015-05-19T00:00:00+0000",
+ "title": {
+  "*": "The Witcher 3: Wild Hunt",
+  "en-US": "The Witcher 3: Wild Hunt"
+ },
+ "type": "spam",
+ "summary": {
+  "*": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild Hunt, the RPG epic with a mature, non-linear story that reacts to your decisions, a vast open world with a living ecosystem, dynamic and tactical combat, and stunning visuals, is available on GOG.com!\n<br><br>\n\n<p class=\"module\" style=\"padding: 15px; margin-top: 5px;\">\n<span style=\"font-weight: 600; display: block; padding-bottom: 2px;\"><a href=\"http://www.gog.com/game/the_witcher_3_wild_hunt_expansion_pass\">The Witcher 3: Wild Hunt - Expansion Pass also available!</a></span>\n\n\nThe Expansion Pass secures your access to two epic adventures set in the vibrant world of monster hunter Geralt of Rivia.\n</p>\n\n<div class=\"tw3-section\">\n<strong class=\"tw3-title\">BONUS: Extended soundtrack with 4 bonus tracks</strong>\n<p>Experience additional 11 minutes of music composed by Marcin Przybyłowicz and the Polish folk-metal band Percival (named after one of the characters from The Witcher novels)</p>\n</div>  \n\n</div>\n",
+  "en-US": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild Hunt, the RPG epic with a mature, non-linear story that reacts to your decisions, a vast open world with a living ecosystem, dynamic and tactical combat, and stunning visuals, is available on GOG.com!\n<br><br>\n\n<p class=\"module\" style=\"padding: 15px; margin-top: 5px;\">\n<span style=\"font-weight: 600; display: block; padding-bottom: 2px;\"><a href=\"http://www.gog.com/game/the_witcher_3_wild_hunt_expansion_pass\">The Witcher 3: Wild Hunt - Expansion Pass also available!</a></span>\n\n\nThe Expansion Pass secures your access to two epic adventures set in the vibrant world of monster hunter Geralt of Rivia.\n</p>\n\n<div class=\"tw3-section\">\n<strong class=\"tw3-title\">BONUS: Extended soundtrack with 4 bonus tracks</strong>\n<p>Experience additional 11 minutes of music composed by Marcin Przybyłowicz and the Polish folk-metal band Percival (named after one of the characters from The Witcher novels)</p>\n</div>  \n\n</div>\n"
+ },
+ "game": {
+  "id": "51730176591549567",
+  "first_release_date": null,
+  "title": {
+   "*": "The Witcher 3: Wild Hunt",
+   "en-US": "The Witcher 3: Wild Hunt"
+  },
+  "summary": {
+   "*": "<i>A truly next-generation role playing game...</i>"
+  },
+  "developers": [],
+  "publishers": [],
+  "genres": [],
+  "themes": [],
+  "releases": [
+   {
+    "platform_id": "gog",
+    "external_id": "1207664663"
+   }
+  ]
+ }
+}

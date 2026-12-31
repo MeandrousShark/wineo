@@ -1,0 +1,107 @@
+{
+ "id": "51295399087917566",
+ "platform_id": "steam",
+ "external_id": "331670",
+ "first_release_date": "2014-11-26T00:00:00+0000",
+ "title": {
+  "*": "The Jackbox Party Pack",
+  "en-US": "The Jackbox Party Pack"
+ },
+ "type": "game",
+ "summary": {
+  "*": "This collection includes five same-room multiplayer party games. \r\nA trivia game YOU DON’T KNOW JACK 2015 (1-4 players). \r\nA bluffing game Fibbage XL (2-8...",
+  "en-US": "The team behind \"You Don't Know Jack\" presents five guffaw-inducing party games in one pack! You're gonna need more than one party for this. Your phones or..."
+ },
+ "game": {
+  "id": "51295399091630277",
+  "first_release_date": "2014-11-18T00:00:00+0000",
+  "title": {
+   "*": "The Jackbox Party Pack",
+   "en-US": "The Jackbox Party Pack"
+  },
+  "summary": {
+   "*": "This collection includes five same-room multiplayer party games. \r\nA trivia game YOU DON’T KNOW JACK 2015 (1-4 players). \r\nA bluffing game Fibbage XL (2-8...",
+   "en-US": "The team behind \"You Don't Know Jack\" presents five guffaw-inducing party games in one pack! You're gonna need more than one party for this. Your phones or..."
+  },
+  "developers": [
+   {
+    "id": "57483466268972324",
+    "name": "Jackbox Games",
+    "slug": "jackbox-games"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "57483466268972324",
+    "name": "Jackbox Games",
+    "slug": "jackbox-games"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51071904337940794",
+    "name": {
+     "*": "Strategy",
+     "en-US": "Strategy"
+    },
+    "slug": "strategy"
+   },
+   {
+    "id": "51121492616405278",
+    "name": {
+     "*": "Indie",
+     "en-US": "Indie"
+    },
+    "slug": "indie"
+   },
+   {
+    "id": "51141224673762034",
+    "name": {
+     "*": "Puzzle",
+     "en-US": "Puzzle"
+    },
+    "slug": "puzzle"
+   },
+   {
+    "id": "51141226167068316",
+    "name": {
+     "*": "Quiz/Trivia",
+     "en-US": "Quiz/Trivia"
+    },
+    "slug": "quiz-trivia"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51141224799400616",
+    "name": {
+     "*": "Comedy",
+     "en-US": "Comedy"
+    },
+    "slug": "comedy"
+   },
+   {
+    "id": "51141226196252910",
+    "name": {
+     "*": "Party",
+     "en-US": "Party"
+    },
+    "slug": "party"
+   },
+   {
+    "id": "51141226475791283",
+    "name": {
+     "*": "Kids",
+     "en-US": "Kids"
+    },
+    "slug": "kids"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "steam",
+    "external_id": "331670"
+   }
+  ]
+ }
+}

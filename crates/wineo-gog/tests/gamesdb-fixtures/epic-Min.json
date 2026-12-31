@@ -1,0 +1,120 @@
+{
+ "id": "52216715336344542",
+ "platform_id": "epic",
+ "external_id": "Min",
+ "first_release_date": null,
+ "title": {
+  "*": "Hades",
+  "en-US": "Hades"
+ },
+ "type": "game",
+ "summary": {
+  "*": "A rogue-lite hack and slash dungeon crawler in which Zagreus, son of Hades the Greek god of the dead, attempts to escape his home and his oppressive father by...",
+  "en-US": "A rogue-lite hack and slash dungeon crawler in which Zagreus, son of Hades the Greek god of the dead, attempts to escape his home and his oppressive father by..."
+ },
+ "game": {
+  "id": "51813465380088086",
+  "first_release_date": "2020-09-17T00:00:00+0000",
+  "title": {
+   "*": "Hades",
+   "en-US": "Hades"
+  },
+  "summary": {
+   "*": "A rogue-lite hack and slash dungeon crawler in which Zagreus, son of Hades the Greek god of the dead, attempts to escape his home and his oppressive father by...",
+   "en-US": "A rogue-lite hack and slash dungeon crawler in which Zagreus, son of Hades the Greek god of the dead, attempts to escape his home and his oppressive father by..."
+  },
+  "developers": [
+   {
+    "id": "51141472501705429",
+    "name": "Supergiant Games",
+    "slug": "supergiant-games"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "51141472501705429",
+    "name": "Supergiant Games",
+    "slug": "supergiant-games"
+   },
+   {
+    "id": "53547318242511479",
+    "name": "Netflix",
+    "slug": "netflix"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51071842242881003",
+    "name": {
+     "*": "Role-playing (RPG)",
+     "en-US": "Role-playing (RPG)"
+    },
+    "slug": "role-playing-rpg"
+   },
+   {
+    "id": "51071842251704278",
+    "name": {
+     "*": "Adventure",
+     "en-US": "Adventure"
+    },
+    "slug": "adventure"
+   },
+   {
+    "id": "51121492616405278",
+    "name": {
+     "*": "Indie",
+     "en-US": "Indie"
+    },
+    "slug": "indie"
+   },
+   {
+    "id": "51141225346251857",
+    "name": {
+     "*": "Hack and slash/Beat 'em up",
+     "en-US": "Hack and slash/Beat 'em up"
+    },
+    "slug": "hack-and-slash-beat-em-up"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51071842231533391",
+    "name": {
+     "*": "Action",
+     "en-US": "Action"
+    },
+    "slug": "action"
+   },
+   {
+    "id": "51071842246739768",
+    "name": {
+     "*": "Fantasy",
+     "en-US": "Fantasy"
+    },
+    "slug": "fantasy"
+   },
+   {
+    "id": "51141227910729860",
+    "name": {
+     "*": "Drama",
+     "en-US": "Drama"
+    },
+    "slug": "drama"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "epic",
+    "external_id": "Min"
+   },
+   {
+    "platform_id": "test",
+    "external_id": "Min"
+   },
+   {
+    "platform_id": "steam",
+    "external_id": "1145360"
+   }
+  ]
+ }
+}

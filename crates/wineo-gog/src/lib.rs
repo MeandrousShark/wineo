@@ -19,6 +19,7 @@ mod chunks;
 mod client;
 mod download;
 mod error;
+pub mod gamesdb;
 mod json;
 mod manifest;
 mod owned;

@@ -1,0 +1,99 @@
+{
+ "id": "51152785567632515",
+ "platform_id": "steam",
+ "external_id": "570",
+ "first_release_date": "2013-07-09T00:00:00+0000",
+ "title": {
+  "*": "Dota 2",
+  "en-US": "Dota 2"
+ },
+ "type": "game",
+ "summary": {
+  "*": "Dota 2 is a multiplayer online battle arena video game and the stand-alone sequel to the Defense of the Ancients (DotA) mod. \r\n \r\n \r\n \r\nEach match of Dota 2...",
+  "en-US": "Dota 2 is a multiplayer online battle arena video game and the stand-alone sequel to the Defense of the Ancients (DotA) mod. With regular updates that ensure a..."
+ },
+ "game": {
+  "id": "51152785575669513",
+  "first_release_date": "2013-07-09T00:00:00+0000",
+  "title": {
+   "*": "Dota 2",
+   "en-US": "Dota 2"
+  },
+  "summary": {
+   "*": "Dota 2 is a multiplayer online battle arena video game and the stand-alone sequel to the Defense of the Ancients (DotA) mod. \r\n \r\n \r\n \r\nEach match of Dota 2...",
+   "en-US": "Dota 2 is a multiplayer online battle arena video game and the stand-alone sequel to the Defense of the Ancients (DotA) mod. With regular updates that ensure a..."
+  },
+  "developers": [
+   {
+    "id": "53396922841589322",
+    "name": "Valve",
+    "slug": "valve"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "53396922841589322",
+    "name": "Valve",
+    "slug": "valve"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51071904337940794",
+    "name": {
+     "*": "Strategy",
+     "en-US": "Strategy"
+    },
+    "slug": "strategy"
+   },
+   {
+    "id": "53317399587899020",
+    "name": {
+     "*": "MOBA",
+     "en-US": "MOBA"
+    },
+    "slug": "moba"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51071842231533391",
+    "name": {
+     "*": "Action",
+     "en-US": "Action"
+    },
+    "slug": "action"
+   },
+   {
+    "id": "51071842246739768",
+    "name": {
+     "*": "Fantasy",
+     "en-US": "Fantasy"
+    },
+    "slug": "fantasy"
+   },
+   {
+    "id": "51141225108229618",
+    "name": {
+     "*": "Warfare",
+     "en-US": "Warfare"
+    },
+    "slug": "warfare"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "steam",
+    "external_id": "570"
+   },
+   {
+    "platform_id": "steam",
+    "external_id": "205790"
+   },
+   {
+    "platform_id": "test",
+    "external_id": "570"
+   }
+  ]
+ }
+}
