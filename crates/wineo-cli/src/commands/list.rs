@@ -210,7 +210,11 @@ fn listed<'a>(game: &'a Game, genres: &SavedGenres) -> ListedOutput<'a> {
         },
         title: &environment.title,
         source: environment.source.as_ref().and_then(Source::id),
-        playtime_seconds: game.seconds,
+        // Steam may have playtime for a game whose config can't say it's
+        // Steam's, so a zero isn't known to be one.
+        playtime_seconds: game
+            .seconds
+            .filter(|seconds| *seconds > 0 || game.environment.source.is_some()),
         last_played: game.last_played,
         added: game.added,
     }

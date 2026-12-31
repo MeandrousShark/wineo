@@ -107,7 +107,7 @@ fn a_list_keeps_the_games_it_can_read_and_says_why_not_the_rest() {
         &f,
         &run(&f, &["list", "--json"]),
         0,
-        "{\"environments\":[{\"name\":\"broken\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":null,\"genres\":[],\"title\":\"broken\",\"source\":null,\"playtime_seconds\":0,\"last_played\":null,\"added\":null},{\"name\":\"game\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":\"native\",\"genres\":[],\"title\":\"game\",\"source\":\"native\",\"playtime_seconds\":0,\"last_played\":null,\"added\":null}],\"errors\":[]}\n",
+        "{\"environments\":[{\"name\":\"broken\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":null,\"genres\":[],\"title\":\"broken\",\"source\":null,\"playtime_seconds\":null,\"last_played\":null,\"added\":null},{\"name\":\"game\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":\"native\",\"genres\":[],\"title\":\"game\",\"source\":\"native\",\"playtime_seconds\":0,\"last_played\":null,\"added\":null}],\"errors\":[]}\n",
         "warning: library.toml can't be read (line 2: string values must be quoted, expected literal string)\n",
     );
     fs::remove_file(f.config_dir().join("library.toml")).unwrap();
