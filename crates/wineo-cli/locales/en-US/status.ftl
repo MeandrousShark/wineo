@@ -96,6 +96,10 @@ list-progress-or-without-match = No environments with progress { $keys }, or wit
 list-tagged-progress-match = No environments tagged { $tags } with progress { $keys } match "{ $typed }".
 list-tagged-without-progress-match = No environments tagged { $tags } without progress match "{ $typed }".
 list-tagged-progress-or-without-match = No environments tagged { $tags } with progress { $keys }, or without progress, match "{ $typed }".
+list-genre = No environments with genre { $keys }.
+list-without-genre = No environments without a genre.
+# With --genre beside another filter.
+list-no-filtered-match = No environments match all of these filters.
 
 ## stats. Column and field labels line up with each other. $time and $total
 ## are durations, like 3 h 5 m, and $day a day, like today.

@@ -247,3 +247,12 @@ wizard-field-kind
 
 # setup.ftl: the glossary's Run wording, "Run it", which en-US also uses.
 setup-run-it
+
+# details.ftl
+details-about
+details-developer
+details-publisher
+details-genres
+details-released
+details-on-steam
+details-store-page

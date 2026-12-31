@@ -151,6 +151,8 @@ enum Command {
     Prune(commands::prune::Args),
     /// Show whether environments are running
     Status(commands::status::Args),
+    /// Show what a game is about, looking it up online when nothing is saved
+    Details(commands::details::Args),
     /// Show playtime
     Stats(commands::stats::Args),
     /// List environments and their state
@@ -290,6 +292,7 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Trash(args) => commands::trash::run(&paths, args),
         Command::Prune(args) => commands::prune::run(&paths, args),
         Command::Status(args) => commands::status::run(&paths, args),
+        Command::Details(args) => commands::details::run(&paths, args),
         Command::Stats(args) => commands::stats::run(&paths, args),
         Command::List(args) => commands::list::run(&paths, args),
         Command::Validate(args) => commands::validate::run(&paths, args, verbose),

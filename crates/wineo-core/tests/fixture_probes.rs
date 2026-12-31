@@ -1247,6 +1247,31 @@ fn shell_state(fake_ps: Option<&str>, pid: &str, with_ps: bool) -> (i32, String)
     )
 }
 
+/// A process can go between the opening of its `stat` and the reading, which
+/// then gives nothing. The `read` here makes that happen every time.
+#[test]
+#[cfg(target_os = "linux")]
+fn the_shell_probe_takes_a_process_reaped_mid_read_for_gone() {
+    for (read, expected) in [
+        ("kill -9 $pid; wait $pid 2>/dev/null; return 1", 1),
+        ("return 1", 2),
+    ] {
+        let script = format!(
+            "{}sleep 60 & pid=$!\nread() {{ {read}; }}\nstate_of $pid\ncode=$?\n\
+             kill -9 $pid 2>/dev/null\nexit $code",
+            runners::STATE_OF
+        );
+        let output = Command::new("sh")
+            .args(["-c", &script])
+            .env_remove("FAKE_PROBE_WITH_PS")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(expected), "{read}: {output:?}");
+        assert!(output.stdout.is_empty(), "{read}: {output:?}");
+    }
+}
+
 /// The shell probe's `ps` answers: gone only on exit 1 with both streams
 /// empty, a state only on exit 0, a clean stderr, and one documented state.
 #[test]

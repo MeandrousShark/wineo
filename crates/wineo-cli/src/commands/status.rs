@@ -2,6 +2,7 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use wineo_core::config::GlobalConfig;
+use wineo_core::details::{self, Details, clean_name};
 use wineo_core::emulator::{Key, one_line};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -10,8 +11,8 @@ use wineo_core::runtime::{RunKind, RunMode, RunState, State};
 use wineo_core::stats::Source;
 use wineo_core::view::NamedOutput;
 
-use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, label_line};
-use super::{json, library_state};
+use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, SavedGenres, label_line};
+use super::{details as looked_up, json, library_state};
 use wineo_core::time::{LocalZone, Zone, absolute};
 
 use crate::language::{self, tr};
@@ -48,11 +49,23 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 eprintln!("{}", language::message(&warning).whole());
             }
             let report = report?;
+            let now = Timestamp::now();
+            // The title is only for a link, which isn't shown here.
+            let shown = details::show(
+                paths,
+                &environment.config,
+                &name,
+                looked_up::language(),
+                now,
+            );
             if args.json {
                 let configured = environment.config.wine().map(|wine| wine.runner.as_str());
-                json::print(&NamedOutput::new(&report, configured))?;
+                json::print(&NamedOutput::new(&report, configured, &shown))?;
             } else {
-                print!("{}", render(&report, Timestamp::now(), &LocalZone::new()));
+                print!("{}", render(&report, now, &LocalZone::new()));
+                for line in shown.known().into_iter().flat_map(details_lines) {
+                    println!("{line}");
+                }
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -76,7 +89,8 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
     )?;
     let gathered = table::format_overview(overview, now, &tz);
     if json_output {
-        json::print(&gathered.json())?;
+        let genres = SavedGenres::read(paths, gathered.store_ids());
+        json::print(&gathered.json(&genres))?;
     } else {
         gathered.print_errors();
         if gathered.rows.is_empty() {
@@ -97,6 +111,9 @@ fn running(paths: &Paths, json_output: bool) -> anyhow::Result<ExitCode> {
 /// Renders the full `status <name>` block, including its trailing newline.
 fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let mut lines = vec![header(report, now, tz)];
+    let steam_title = |title: Option<&str>| {
+        title.map(|title| clean_name(title).unwrap_or_else(|| report.name.clone()))
+    };
     if report.bottle_busy {
         lines.push(format!("{:LABEL_INDENT$}{}", "", tr!("status-bottle-busy")));
     }
@@ -115,12 +132,12 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     }
     if let Some(run) = &report.status.run {
         let target_detail = match &report.kind {
-            KindReport::Proxied { title, .. } => title.as_deref(),
-            KindReport::Wine | KindReport::Native => report.target_exe.as_deref(),
+            KindReport::Proxied { title, .. } => steam_title(title.as_deref()),
+            KindReport::Wine | KindReport::Native => report.target_exe.clone(),
         };
         lines.push(label_line(
             &tr!("status-target"),
-            &target_value(run, target_detail),
+            &target_value(run, target_detail.as_deref()),
         ));
     }
     match &report.kind {
@@ -135,8 +152,8 @@ fn render(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
             lines.push(label_line(&tr!("status-kind"), "proxied"));
             lines.push(label_line(&tr!("status-launcher"), launcher.as_str()));
             lines.push(label_line(&tr!("status-app-id"), app_id));
-            if let Some(title) = title {
-                lines.push(label_line(&tr!("status-title"), title));
+            if let Some(title) = steam_title(title.as_deref()) {
+                lines.push(label_line(&tr!("status-title"), &title));
             }
         }
     }
@@ -357,10 +374,21 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     }
 }
 
+/// What's saved of a game's details, with only the start of the summary.
+fn details_lines(details: &Details) -> Vec<String> {
+    let about = details.summary.as_deref().and_then(notes_value);
+    about
+        .map(|about| (tr!("details-about"), about))
+        .into_iter()
+        .chain(looked_up::rows(details))
+        .map(|(label, value)| label_line(&label, &value))
+        .collect()
+}
+
 /// How much of the first line of the notes `status` shows.
 const NOTES_LINE_MAX_CHARS: usize = 60;
 
-/// The first line of the notes, cut, and how many lines follow it. Blank
+/// The first line of the notes or a summary, cut, and how many lines follow it. Blank
 /// lines at either end, which only a hand edit can leave, aren't counted.
 fn notes_value(notes: &str) -> Option<String> {
     let notes = wineo_core::library::clean_notes(notes)?;

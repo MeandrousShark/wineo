@@ -8,6 +8,7 @@ use serde::Serialize;
 use crate::components::{Builds, Component, LATEST};
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind, Launcher, Target};
 use crate::desktop;
+use crate::details::StoreId;
 use crate::environment::Environment;
 use crate::error::{IoContext, Result};
 use crate::install::{self, Wanted};
@@ -260,6 +261,21 @@ pub fn title(
     }
 }
 
+/// `title` for one environment, with Steam's name for a Steam game.
+pub fn title_of(paths: &Paths, global: &GlobalConfig, environment: &Environment) -> String {
+    let kind = kind_report(paths, global, &environment.config.kind);
+    let steam_name = match &kind {
+        KindReport::Proxied { title, .. } => Some(title.as_deref()),
+        KindReport::Wine | KindReport::Native => None,
+    };
+    title(
+        &environment.name,
+        &environment.config,
+        steam_name,
+        crate::launch::default_target(environment).ok(),
+    )
+}
+
 fn display_title(
     name: &str,
     targets: &BTreeMap<String, Target>,
@@ -292,6 +308,8 @@ pub struct OverviewEnvironment {
     pub emulation: Option<crate::config::Emulation>,
     /// From the library the overview was given, like `EnvironmentReport`'s.
     pub progress: Option<Progress>,
+    /// What its details are looked up by, for whoever shows some of them.
+    pub store_id: Option<StoreId>,
 }
 
 /// An environment that could not be included in an overview.
@@ -748,6 +766,7 @@ fn overview_from(
                                 tags: tags.clone(),
                                 emulation: environment.config.emulation.clone(),
                                 progress,
+                                store_id: StoreId::of(&environment.config),
                             });
                         }
                     }
@@ -766,6 +785,7 @@ fn overview_from(
                         hooks: None,
                         emulation: None,
                         progress,
+                        store_id: None,
                     }),
                 }
             }

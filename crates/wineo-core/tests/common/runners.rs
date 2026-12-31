@@ -242,6 +242,8 @@ macro_rules! state_of {
             printf "can't read /proc/%s/stat\n" "$1" >&2
             return 2
         fi
+        # Reaped after the file was opened, it reads as empty.
+        [ -n "$s" ] || [ -e "/proc/$1" ] || return 1
         # The name may hold spaces and parentheses, so the state is the
         # first field after the last ")".
         s=${s##*)}

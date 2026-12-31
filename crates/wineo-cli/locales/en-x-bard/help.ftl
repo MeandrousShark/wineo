@@ -361,6 +361,13 @@ help-status = Reveal whether environments are running
 help-status--name = Environment to reveal, every running environment if left off
 help-status--json = Write out machine-readable JSON
 
+## wineo details
+help-details = Reveal what a game is about, seeking it online when nought is saved
+help-details--name = Environment to reveal
+help-details--refresh = Ask anew this instant, and heed not the saved copy
+help-details--missing = Seek tidings of every game that hath nought saved
+help-details--json = Write out machine-readable JSON
+
 ## wineo stats
 help-stats = Reveal playtime
 help-stats--name = Environment to reveal, every environment's overview if left off
@@ -374,6 +381,7 @@ help-stats--import-heroic = Mend every environment's Heroic playtime and exit
 help-list = Call the roll of environments and their state
 help-list--tags = Reveal environments with every given tag
 help-list--progress = Reveal environments with any of the given progress values, or `none` for those lacking one
+help-list--genres = Reveal environments with every given genre, or `none` for those lacking one
 help-list--json = Write out machine-readable JSON
 help-list--search = Reveal environments whose title, name, or a tag matcheth these words
 

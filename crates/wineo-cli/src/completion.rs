@@ -8,6 +8,7 @@ use clap_complete::CompletionCandidate;
 use crate::commands::import_roms;
 use wineo_core::components::{Builds, Component};
 use wineo_core::config::GlobalConfig;
+use wineo_core::details::Genre;
 use wineo_core::emulator::Emulator;
 use wineo_core::environment::{self, Environment};
 use wineo_core::leftover;
@@ -280,6 +281,26 @@ pub fn list_progress_values(current: &OsStr) -> Vec<CompletionCandidate> {
         .chain(["none"])
         .filter(|key| key.starts_with(prefix))
         .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `list --genre`: every genre's key, then `none`.
+pub fn list_genres(current: &OsStr) -> Vec<CompletionCandidate> {
+    let Some(prefix) = current.to_str() else {
+        return Vec::new();
+    };
+    Genre::ALL
+        .into_iter()
+        .map(|genre| {
+            CompletionCandidate::new(genre.key()).help(Some(genre.name().to_string().into()))
+        })
+        .chain([CompletionCandidate::new("none")])
+        .filter(|candidate| {
+            candidate
+                .get_value()
+                .to_str()
+                .is_some_and(|key| key.starts_with(prefix))
+        })
         .collect()
 }
 

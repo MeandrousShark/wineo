@@ -34,6 +34,8 @@ pub use test_script::{
     KillOnDrop, describe, has_word, kill_if, kill_owned, process_arguments, process_command_line,
     process_exists, process_running, process_state, processes_in, processes_in_explained, tempdir,
 };
+#[path = "../../../wineo-core/src/details/tests/server.rs"]
+pub mod details_server;
 #[cfg(target_os = "linux")]
 pub mod epic;
 pub mod gog_api;
@@ -158,6 +160,7 @@ impl Fixture {
             .env_remove("WINEO_TEST_STEAM_API")
             .env_remove("WINEO_TEST_GOG_API")
             .env_remove("WINEO_TEST_RELEASES_API")
+            .env_remove("WINEO_TEST_DETAILS_API")
             // Output is compared as it is, whatever colors the caller asks
             // for; tests of color set these themselves.
             .env_remove("CLICOLOR")
