@@ -78,6 +78,9 @@ fn a_tag_goes_and_its_words_stay() {
         ("a<img src=x/>b", "ab"),
         ("<!DOCTYPE html><?xml version='1'?><html>a</html>", "a"),
         ("a<!-- <b> > \" -->b", "ab"),
+        ("<!-->a<!-- c -->b", "ab"),
+        ("a<!--->b<!-- c -->d", "abd"),
+        ("a<!-->b", "ab"),
         // Named after no element it starts like.
         ("a<p-x z>b<br-x>c", "abc"),
         ("<b></b>", ""),
@@ -110,6 +113,9 @@ fn a_script_or_a_style_goes_with_its_text() {
         ("a<script>x</script>b<script>y</script>c", "abc"),
         ("a</script>b", "ab"),
         ("a<scripted>b", "ab"),
+        ("a<script_x>b</script_x>c", "abc"),
+        ("a<script>x = \"</script\" + \">\"; y</script>b", "ab"),
+        ("a<script/>x</script\t>b", "ab"),
     ]);
 }
 

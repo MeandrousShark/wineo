@@ -91,8 +91,13 @@ fn without_tags(html: &str) -> (String, bool) {
         text.push_str(&rest[..start]);
         rest = &rest[start..];
         if !no_comment_end && let Some(comment) = rest.strip_prefix("<!--") {
-            if let Some(end) = comment.find("-->") {
-                rest = &comment[end + 3..];
+            // `<!-->` and `<!--->` are whole comments.
+            let after = comment
+                .strip_prefix('>')
+                .or_else(|| comment.strip_prefix("->"))
+                .or_else(|| Some(&comment[comment.find("-->")? + 3..]));
+            if let Some(after) = after {
+                rest = after;
                 had_tags = true;
                 continue;
             }
@@ -157,7 +162,7 @@ impl<'a> Tag<'a> {
         let limit = inside.find('<').unwrap_or(inside.len());
         let end = tag_end(&inside[..limit])?;
         let length = named
-            .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+            .find(|c: char| c.is_ascii_whitespace() || matches!(c, '/' | '>'))
             .unwrap_or(named.len());
         let tag = Self {
             name: &named[..length],
