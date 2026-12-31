@@ -60,8 +60,10 @@ plans are approved, and building goes on in a branch until 1.16.0 is out:
    (plan 0094), and a Library filter by genre.
 2. ProtonDB ratings, in the app and the terminal, and a warning before starting
    a game whose anti-cheat doesn't work on Linux (plan 0100).
-3. Crisper small icons and hairlines at fractional scales.
-4. German, built last so it covers the new text (plan 0101).
+3. A `wineo list` that's readable with a large library: titles, sources,
+   playtime, sorting, and more filters (plan 0102).
+4. Crisper small icons and hairlines at fractional scales.
+5. German, built last so it covers the new text (plan 0101).
 
 IGDB as a source is left for later.
 
