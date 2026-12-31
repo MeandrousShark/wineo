@@ -1,0 +1,84 @@
+{
+ "id": "56685574016581524",
+ "platform_id": "steam",
+ "external_id": "2195250",
+ "first_release_date": "2023-09-22T00:00:00+0000",
+ "title": {
+  "*": "EA Sports FC 24",
+  "en-US": "EA Sports FC 24"
+ },
+ "type": "game",
+ "summary": {
+  "*": "EA Sports FC 24 is a football simulation game and the first entry in the series following the rebranding from the FIFA name. It features licensed leagues and...",
+  "en-US": "EA Sports FC 24 is a football simulation game and the first entry in the series following the rebranding from the FIFA name. It features licensed leagues and..."
+ },
+ "game": {
+  "id": "56674085000861305",
+  "first_release_date": "2023-09-29T00:00:00+0000",
+  "title": {
+   "*": "EA Sports FC 24",
+   "en-US": "EA Sports FC 24"
+  },
+  "summary": {
+   "*": "EA Sports FC 24 is a football simulation game and the first entry in the series following the rebranding from the FIFA name. It features licensed leagues and...",
+   "en-US": "EA Sports FC 24 is a football simulation game and the first entry in the series following the rebranding from the FIFA name. It features licensed leagues and..."
+  },
+  "developers": [
+   {
+    "id": "51152845915875625",
+    "name": "EA Romania",
+    "slug": "ea-romania"
+   },
+   {
+    "id": "53510132875749938",
+    "name": "EA Vancouver",
+    "slug": "ea-vancouver"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "51141230359434752",
+    "name": "EA Sports",
+    "slug": "ea-sports"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51141224676321623",
+    "name": {
+     "*": "Sport",
+     "en-US": "Sport"
+    },
+    "slug": "sport"
+   },
+   {
+    "id": "51141224846123521",
+    "name": {
+     "*": "Simulator",
+     "en-US": "Simulator"
+    },
+    "slug": "simulator"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51141225039087308",
+    "name": {
+     "*": "Non-fiction",
+     "en-US": "Non-fiction"
+    },
+    "slug": "non-fiction"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "steam",
+    "external_id": "2195250"
+   },
+   {
+    "platform_id": "bethesda",
+    "external_id": "2195250"
+   }
+  ]
+ }
+}

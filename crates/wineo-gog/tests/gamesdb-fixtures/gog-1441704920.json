@@ -1,0 +1,94 @@
+{
+ "id": "51437513395811616",
+ "platform_id": "gog",
+ "external_id": "1441704920",
+ "first_release_date": "2001-09-26T00:00:00+0000",
+ "title": {
+  "*": "Quake III Arena",
+  "en-US": "Quake III Arena"
+ },
+ "type": "game",
+ "summary": {
+  "*": "Quake III: Gold brings you the most lethal duo on the planet in an Arena collection guaranteed to leave you black, blue and begging for more. Welcome to the...",
+  "en-US": "Quake III Arena is a first-person shooter built around competitive multiplayer combat. Unlike earlier entries in the Quake series, it has no story-driven..."
+ },
+ "game": {
+  "id": "51154083546159148",
+  "first_release_date": "1999-12-02T00:00:00+0000",
+  "title": {
+   "*": "Quake III Arena",
+   "en-US": "Quake III Arena"
+  },
+  "summary": {
+   "*": "Quake III Arena is a first-person shooter built around competitive multiplayer combat. Unlike earlier entries in the Quake series, it has no story-driven...",
+   "en-US": "Quake III Arena is a first-person shooter built around competitive multiplayer combat. Unlike earlier entries in the Quake series, it has no story-driven..."
+  },
+  "developers": [
+   {
+    "id": "51142022368184287",
+    "name": "id Software",
+    "slug": "id-software"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "51141225805908519",
+    "name": "Activision",
+    "slug": "activision"
+   },
+   {
+    "id": "51141225824715507",
+    "name": "Electronic Arts",
+    "slug": "electronic-arts"
+   },
+   {
+    "id": "51141228401665124",
+    "name": "Sega",
+    "slug": "sega"
+   },
+   {
+    "id": "51152759342305118",
+    "name": "Loki Software",
+    "slug": "loki-software"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51141224821260861",
+    "name": {
+     "*": "Shooter",
+     "en-US": "Shooter"
+    },
+    "slug": "shooter"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51071842231533391",
+    "name": {
+     "*": "Action",
+     "en-US": "Action"
+    },
+    "slug": "action"
+   },
+   {
+    "id": "51141225463821636",
+    "name": {
+     "*": "Science fiction",
+     "en-US": "Science fiction"
+    },
+    "slug": "science-fiction"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "steam",
+    "external_id": "2200"
+   },
+   {
+    "platform_id": "gog",
+    "external_id": "1441704920"
+   }
+  ]
+ }
+}

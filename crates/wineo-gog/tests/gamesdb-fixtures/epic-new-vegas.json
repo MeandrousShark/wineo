@@ -1,0 +1,111 @@
+{
+ "id": "56540118764714744",
+ "platform_id": "epic",
+ "external_id": "5daeb974a22a435988892319b3a4f476",
+ "first_release_date": null,
+ "title": {
+  "*": "Fallout: New Vegas",
+  "en-US": "Fallout: New Vegas"
+ },
+ "type": "game",
+ "summary": {
+  "*": "Welcome back to New Vegas! \r\n \r\nWith the Ultimate Edition, Bethesda Softworks offers you the chance to double-down and get the complete package of New Vegas...",
+  "en-US": "Welcome back to New Vegas!\n\nWith the introduction of the Ultimate Edition Bethesda Softworks presents the definitive edition of Fallout: New Vegas. This..."
+ },
+ "game": {
+  "id": "51152851744634822",
+  "first_release_date": "2012-02-07T00:00:00+0000",
+  "title": {
+   "*": "Fallout: New Vegas",
+   "en-US": "Fallout: New Vegas"
+  },
+  "summary": {
+   "*": "Welcome back to New Vegas! \r\n \r\nWith the Ultimate Edition, Bethesda Softworks offers you the chance to double-down and get the complete package of New Vegas...",
+   "en-US": "Welcome back to New Vegas!\n\nWith the introduction of the Ultimate Edition Bethesda Softworks presents the definitive edition of Fallout: New Vegas. This..."
+  },
+  "developers": [
+   {
+    "id": "51141416983524598",
+    "name": "Obsidian Entertainment",
+    "slug": "obsidian-entertainment"
+   }
+  ],
+  "publishers": [
+   {
+    "id": "51464195918462220",
+    "name": "Bethesda Softworks",
+    "slug": "bethesda-softworks"
+   }
+  ],
+  "genres": [
+   {
+    "id": "51071842242881003",
+    "name": {
+     "*": "Role-playing (RPG)",
+     "en-US": "Role-playing (RPG)"
+    },
+    "slug": "role-playing-rpg"
+   },
+   {
+    "id": "51141224821260861",
+    "name": {
+     "*": "Shooter",
+     "en-US": "Shooter"
+    },
+    "slug": "shooter"
+   }
+  ],
+  "themes": [
+   {
+    "id": "51071842227872529",
+    "name": {
+     "*": "Open world",
+     "en-US": "Open world"
+    },
+    "slug": "open-world"
+   },
+   {
+    "id": "51071842231533391",
+    "name": {
+     "*": "Action",
+     "en-US": "Action"
+    },
+    "slug": "action"
+   },
+   {
+    "id": "51141225463821636",
+    "name": {
+     "*": "Science fiction",
+     "en-US": "Science fiction"
+    },
+    "slug": "science-fiction"
+   },
+   {
+    "id": "51141226418224461",
+    "name": {
+     "*": "Survival",
+     "en-US": "Survival"
+    },
+    "slug": "survival"
+   }
+  ],
+  "releases": [
+   {
+    "platform_id": "steam",
+    "external_id": "22380"
+   },
+   {
+    "platform_id": "steam",
+    "external_id": "22490"
+   },
+   {
+    "platform_id": "epic",
+    "external_id": "5daeb974a22a435988892319b3a4f476"
+   },
+   {
+    "platform_id": "steam",
+    "external_id": "steam_22380"
+   }
+  ]
+ }
+}

@@ -1,0 +1,37 @@
+{
+ "id": "51730176570009941",
+ "platform_id": "gog",
+ "external_id": "1207664663",
+ "first_release_date": "2015-05-19T00:00:00+0000",
+ "title": {
+  "*": "The Witcher 3: Wild Hunt",
+  "en-US": "The Witcher 3: Wild Hunt"
+ },
+ "type": "spam",
+ "summary": {
+  "*": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild...",
+  "en-US": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild..."
+ },
+ "game": {
+  "id": "51730176591549567",
+  "first_release_date": null,
+  "title": {
+   "*": "The Witcher 3: Wild Hunt",
+   "en-US": "The Witcher 3: Wild Hunt"
+  },
+  "summary": {
+   "*": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild...",
+   "en-US": "<a href=\"https://www.gog.com/game/thronebreaker_the_witcher_tales\" style=\"background-image: none;\"><img src=\"https://items.gog.com/thronebreaker_the%20_witcher_tales/promos/thronebreaker_game_description_banner_ENG_c.png\" style=\"margin: 0px 0px 15px 0px; width: 100%;\"></a>\n\n<i>A truly next-generation role playing game combining a mature, non-linear story with a vast open world. </i>\n<br><br>\nThe Witcher 3: Wild..."
+  },
+  "developers": [],
+  "publishers": [],
+  "genres": [],
+  "themes": [],
+  "releases": [
+   {
+    "platform_id": "gog",
+    "external_id": "1207664663"
+   }
+  ]
+ }
+}
