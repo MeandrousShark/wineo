@@ -252,6 +252,57 @@ fn a_game_that_fails_in_an_answer_for_several_doesnt_count_against_steam() {
     assert!(!f.state().contains("in_a_row"));
 }
 
+/// Two failures alone, so the next one would make Steam wait.
+fn after_two_failures(
+    reply: impl Fn(&[u32]) -> Reply + Send + Sync + 'static,
+) -> (Fixture, Server) {
+    let f = Fixture::new();
+    let server = Server::start(move |target, _| {
+        let ids = asked(target);
+        if ids[0] >= 100 { broken() } else { reply(&ids) }
+    });
+    for id in [100, 101] {
+        steam_all(&f.online(&server.base), &[id]);
+    }
+    assert!(f.state().contains("\"in_a_row\":2"));
+    (f, server)
+}
+
+#[test]
+fn an_answer_with_no_games_answer_is_a_failed_request() {
+    let answers: [fn(u32) -> Value; 3] = [
+        |_| json!(null),
+        |id| found(id + 50),
+        |id| json!({"id": id, "success": 2}),
+    ];
+    for answer in answers {
+        let (f, server) = after_two_failures(move |ids| {
+            items(&ids.iter().copied().map(answer).collect::<Vec<_>>())
+        });
+        let (end, reports) = steam_all(&f.online(&server.base), &[1, 2, 3]);
+        // The group blames nobody and changes no count. The first one alone
+        // is the third failure in a row.
+        assert_eq!(hours_until(end), 1);
+        assert_eq!(requests(&server)[2..], [vec![1, 2, 3], vec![1]]);
+        assert_eq!(reports.len(), 1);
+        assert_eq!((f.failures(1), f.failures(2)), (Some(1), None));
+        assert!(f.state().contains("\"in_a_row\":3"));
+    }
+}
+
+#[test]
+fn one_answered_game_ends_the_row_and_the_rest_have_failed() {
+    for answered in [found(2), json!({"id": 2, "success": 15})] {
+        let (f, server) =
+            after_two_failures(move |_| items(&[json!({"id": 1, "success": 8}), answered.clone()]));
+        let (end, reports) = steam_all(&f.online(&server.base), &[1, 2, 3]);
+        assert_eq!((end, reports.len()), (End::Done, 3));
+        assert_eq!(server.count(), 3);
+        assert_eq!((f.failures(1), f.failures(3)), (Some(1), Some(1)));
+        assert!(!f.state().contains("in_a_row"));
+    }
+}
+
 #[test]
 fn a_game_that_fails_while_its_group_waits_leaves_the_group() {
     let f = Fixture::new();

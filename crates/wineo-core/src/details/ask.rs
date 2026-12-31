@@ -160,16 +160,21 @@ impl Online {
             let said = match said {
                 Ok(said) => said,
                 Err(reason) if is_alone => vec![(group[0], Said::Failed(reason))],
-                Err(_) => {
-                    is_split = true;
-                    return None;
-                }
+                Err(_) => Vec::new(),
             };
-            let failed = is_alone && matches!(said[0].1, Said::Failed(_));
+            let is_answered = said
+                .iter()
+                .any(|(_, said)| !matches!(said, Said::Failed(_)));
+            // With nothing about any of several games, the request failed,
+            // and there's no telling which of them it was.
+            if !is_answered && !is_alone {
+                is_split = true;
+                return None;
+            }
             for (id, said) in said {
                 reports.push(self.keep(&StoreId::steam(id), language, said));
             }
-            Some(!failed)
+            Some(is_answered)
         };
         let url = steam::url(group, language);
         let outcome = self.ask_and_settle(
