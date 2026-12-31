@@ -6,7 +6,8 @@
 //! how long it's left alone.
 //!
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
-//! comes back.
+//! comes back, and `show` says what there is to show of it, without going
+//! online.
 
 use std::time::{Duration, Instant};
 
@@ -19,14 +20,18 @@ use crate::text::{Text, text};
 
 mod again;
 mod ask;
+mod genre;
 mod request;
 mod saved;
+mod show;
 mod steam;
 mod turn;
 
 pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
+pub use genre::Genre;
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
+pub use show::{Day, Details, Links, Shown, show};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};

@@ -16,3 +16,25 @@ core-details-malformed = the server's answer isn't in the form wineo expects
 core-details-left-out = the server's answer leaves this game out
 # $result is Steam's own number for what happened.
 core-details-result = the server answered with result { $result } for this game
+
+# wineo's own genres, each on its own in a list or a filter.
+core-genre-action = Action
+core-genre-adventure = Adventure
+core-genre-rpg = Role-playing
+core-genre-strategy = Strategy
+core-genre-simulation = Simulation
+core-genre-sports = Sports
+core-genre-racing = Racing
+core-genre-casual = Casual
+core-genre-indie = Indie
+core-genre-mmo = Massively multiplayer
+core-genre-shooter = Shooter
+core-genre-platformer = Platformer
+core-genre-puzzle = Puzzle
+core-genre-fighting = Fighting
+core-genre-hack-and-slash = Hack and slash
+core-genre-arcade = Arcade
+core-genre-music = Music
+core-genre-visual-novel = Visual novel
+core-genre-horror = Horror
+core-genre-survival = Survival

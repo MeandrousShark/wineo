@@ -43,6 +43,12 @@ core-config-value-count
 core-config-value-arch
 core-config-target-not-added
 
+# details.ftl
+core-genre-action
+core-genre-indie
+core-genre-fighting
+core-genre-music
+
 # download.ftl
 core-download-verified-by-github
 core-download-api-not-https
