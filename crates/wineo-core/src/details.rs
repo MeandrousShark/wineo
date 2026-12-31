@@ -20,6 +20,7 @@ use crate::text::{Text, text};
 
 mod again;
 mod ask;
+mod clean;
 mod genre;
 mod request;
 mod saved;
@@ -29,9 +30,9 @@ mod turn;
 
 pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
-pub use genre::Genre;
+pub use genre::{Genre, Genres};
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
-pub use show::{Day, Details, Links, Shown, show};
+pub use show::{Day, Details, Links, Shown, genres, show};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};

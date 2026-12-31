@@ -6,8 +6,6 @@ use tempfile::TempDir;
 use super::*;
 
 const DOTA: &[u8] = include_bytes!("../../../../wineo-gog/tests/gamesdb-fixtures/steam-570.json");
-const WITCHER: &[u8] =
-    include_bytes!("../../../../wineo-gog/tests/gamesdb-fixtures/gog-1207664663.json");
 
 fn setup() -> (TempDir, Paths) {
     let root = tempfile::tempdir().unwrap();
@@ -260,28 +258,40 @@ fn a_time_to_ask_again_from_a_changed_clock_has_come() {
 }
 
 #[test]
-fn a_summary_is_cleaned_and_cut() {
-    for (text, expected) in [
-        ("\r\n \r\nOne\r\rtwo\r\n\n", Some("One\n\ntwo")),
-        ("a\u{1b}[31mb\u{7}\tc\0", Some("a[31mb\tc")),
-        ("a\u{202e}b\u{2066}c\u{200f}\u{61c}", Some("abc")),
-        ("<b>5 < 6 &amp; 7</b>", Some("<b>5 < 6 &amp; 7</b>")),
-        (" \u{202e}\n", None),
-        ("", None),
-    ] {
-        assert_eq!(summary(text).as_deref(), expected, "{text:?}");
-    }
-    let long = "\u{e9}".repeat(SUMMARY_MAX_CHARS);
-    assert_eq!(summary(&long).as_ref(), Some(&long));
-    assert_eq!(summary(&format!("{long}\u{e9}")), Some(long));
-}
-
-/// GOG's own page as the summary, which one real answer has.
-#[test]
-fn markup_stays_text() {
-    let release = gamesdb::parse(WITCHER, gamesdb::Platform::Gog, "1207664663").unwrap();
-    let summary = Record::from_gamesdb(release).summary.unwrap();
-    assert!(summary.starts_with("<a href=") && summary.contains("\n<br><br>\n"));
+fn a_gamesdb_answer_of_blanks_leaves_the_good_copy() {
+    let blank = || Named {
+        id: Some(1),
+        name: " \u{202e}\n".into(),
+    };
+    let release = gamesdb::Release {
+        title: Some(" ".into()),
+        game_title: Some("Real".into()),
+        summary: Some("<br>&nbsp;".into()),
+        developers: vec!["   ".into()],
+        publishers: vec!["\u{1b}".into()],
+        genres: vec![blank()],
+        themes: vec![blank()],
+        first_release: None,
+        steam_ids: Vec::new(),
+    };
+    let record = Record::from_gamesdb(release.clone());
+    let only_titled = Record {
+        titles: vec!["Real".into()],
+        ..Record::default()
+    };
+    assert_eq!(record, only_titled);
+    let (_root, paths) = setup();
+    let id = epic("a");
+    keep(&paths, &id, Language::English, known("good"), now());
+    let (saved, _) = keep(&paths, &id, Language::English, Said::about(record), now());
+    assert_eq!(text_of(Some(saved)).as_deref(), Some("good"));
+    // One name is enough, and stays as it came.
+    let named = Record::from_gamesdb(gamesdb::Release {
+        developers: vec!["   ".into(), " A ".into()],
+        ..release
+    });
+    assert_eq!(named.developers, [" A "]);
+    assert!(matches!(Said::about(named), Said::Known(_)));
 }
 
 #[test]

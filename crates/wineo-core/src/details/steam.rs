@@ -11,7 +11,8 @@ use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::saved::{Language, Record, Said, summary};
+use super::clean;
+use super::saved::{Language, Record, Said, are_names};
 use crate::text::{Text, text};
 
 const ADDRESS: &str = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
@@ -93,17 +94,21 @@ pub(super) fn parse(body: &[u8], ids: &[u32]) -> Result<Vec<(u32, Said)>, Text> 
         .filter(|items| !items.is_empty())
         .ok_or_else(|| text!("core-details-malformed"))?;
     // By `id`, since a game that isn't shown has 0 for its `appid`.
-    let by_id: HashMap<u64, &Value> = items
-        .iter()
-        .filter_map(|item| Some((item.get("id")?.as_u64()?, item)))
-        .collect();
+    let mut by_id: HashMap<u64, Vec<&Value>> = HashMap::new();
+    for item in items {
+        if let Some(id) = item.get("id").and_then(Value::as_u64) {
+            by_id.entry(id).or_default().push(item);
+        }
+    }
     Ok(ids
         .iter()
         .map(|id| {
-            let said = by_id.get(&u64::from(*id)).map_or_else(
-                || Said::Failed(text!("core-details-left-out")),
-                |item| said(item),
-            );
+            let said = match by_id.get(&u64::from(*id)).map(Vec::as_slice) {
+                None | Some([]) => Said::Failed(text!("core-details-left-out")),
+                Some([item]) => said(item),
+                // There's no telling which of them is right.
+                Some(_) => Said::Failed(text!("core-details-malformed")),
+            };
             (*id, said)
         })
         .collect())
@@ -124,22 +129,12 @@ fn record(item: Item) -> Record {
     let info = item.basic_info.unwrap_or_default();
     let release = item.release.unwrap_or_default();
     let names = |companies: Option<Vec<Company>>| {
-        companies
-            .unwrap_or_default()
-            .into_iter()
-            .map(|company| company.name)
-            .filter(|name| !name.is_empty())
-            .collect()
+        let companies = companies.unwrap_or_default().into_iter();
+        are_names(companies.map(|company| company.name))
     };
     Record {
-        titles: item
-            .name
-            .filter(|name| !name.is_empty())
-            .into_iter()
-            .collect(),
-        summary: info
-            .short_description
-            .and_then(|text| summary(&decoded(&text))),
+        titles: are_names(item.name),
+        summary: info.short_description.as_deref().and_then(clean::summary),
         developers: names(info.developers),
         publishers: names(info.publishers),
         kind: item.kind,
@@ -159,62 +154,6 @@ fn record(item: Item) -> Record {
 fn day(seconds: Option<i64>) -> Option<Date> {
     let time = Timestamp::from_second(seconds.filter(|seconds| *seconds > 0)?).ok()?;
     Some(time.to_zoned(TimeZone::UTC).date())
-}
-
-/// `text` with its HTML entities as the characters they stand for, each once,
-/// so `&amp;lt;` is `&lt;`. One that isn't known stays as it is.
-fn decoded(text: &str) -> String {
-    let mut decoded = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(start) = rest.find('&') {
-        decoded.push_str(&rest[..start]);
-        rest = &rest[start..];
-        let entity = rest[1..]
-            .split_once(';')
-            .and_then(|(name, after)| Some((character(name)?, after)));
-        match entity {
-            Some((character, after)) => {
-                decoded.push(character);
-                rest = after;
-            }
-            None => {
-                decoded.push('&');
-                rest = &rest[1..];
-            }
-        }
-    }
-    decoded.push_str(rest);
-    decoded
-}
-
-fn character(name: &str) -> Option<char> {
-    if let Some(number) = name.strip_prefix('#') {
-        let code = match number.strip_prefix(['x', 'X']) {
-            Some(hex) => u32::from_str_radix(hex, 16),
-            None => number.parse(),
-        };
-        return char::from_u32(code.ok()?);
-    }
-    Some(match name {
-        "amp" => '&',
-        "lt" => '<',
-        "gt" => '>',
-        "quot" => '"',
-        "apos" => '\'',
-        "nbsp" => '\u{a0}',
-        "copy" => '\u{a9}',
-        "reg" => '\u{ae}',
-        "trade" => '\u{2122}',
-        "hellip" => '\u{2026}',
-        "bull" => '\u{2022}',
-        "ndash" => '\u{2013}',
-        "mdash" => '\u{2014}',
-        "lsquo" => '\u{2018}',
-        "rsquo" => '\u{2019}',
-        "ldquo" => '\u{201c}',
-        "rdquo" => '\u{201d}',
-        _ => return None,
-    })
 }
 
 #[cfg(test)]

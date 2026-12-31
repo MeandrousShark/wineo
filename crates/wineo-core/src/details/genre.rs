@@ -1,7 +1,10 @@
 //! wineo's own list of genres, and which of Steam's tags and GamesDB's genres
 //! and themes mean each.
 
-use super::saved::{Record, turns_text};
+use wineo_gog::gamesdb::Named;
+
+use super::clean;
+use super::saved::Record;
 use crate::text::{Text, text};
 
 /// The most shown for a game, those wineo doesn't know included.
@@ -173,67 +176,57 @@ impl Genre {
         }
     }
 
-    fn fits(self, record: &Record) -> bool {
+    fn fits(self, tags: &[u32], genres: &[String], themes: &[String]) -> bool {
         let means = self.means();
-        let among =
-            |names: &[&str], name: &str| names.iter().any(|known| known.eq_ignore_ascii_case(name));
-        record
-            .tags
-            .iter()
+        let any = |names: &[String], known| names.iter().any(|name| is_among(known, name));
+        tags.iter()
             .take(self.places())
             .any(|tag| means.tags.contains(tag))
-            || record
-                .genres
-                .iter()
-                .any(|genre| among(means.genres, &genre.name))
-            || record
-                .themes
-                .iter()
-                .any(|theme| among(means.themes, &theme.name))
+            || any(genres, means.genres)
+            || any(themes, means.themes)
     }
 }
 
-/// A game's genres: wineo's own, and then GamesDB's others by their names,
-/// each once. Steam's other tags and GamesDB's other themes, like Fantasy,
-/// are no genres.
-pub(super) fn genres(record: &Record) -> (Vec<Genre>, Vec<String>) {
-    let known: Vec<Genre> = Genre::ALL
-        .into_iter()
-        .filter(|genre| genre.fits(record))
-        .take(MOST)
-        .collect();
-    let is_known = |name: &str| {
-        Genre::ALL.iter().any(|genre| {
-            let names = genre.means().genres;
-            names.iter().any(|known| known.eq_ignore_ascii_case(name))
-        })
-    };
-    let mut others: Vec<String> = Vec::new();
-    for genre in &record.genres {
-        if known.len() + others.len() == MOST {
-            break;
-        }
-        if let Some(name) = shown_name(&genre.name)
-            && !is_known(&name)
-            && !others.contains(&name)
-        {
-            others.push(name);
-        }
-    }
-    (known, others)
+fn is_among(known: &[&str], name: &str) -> bool {
+    known.iter().any(|known| known.eq_ignore_ascii_case(name))
 }
 
-/// A name from a source on one line, with nothing in it that a terminal or
-/// the text around it would act on. None when nothing is left.
-pub(super) fn shown_name(name: &str) -> Option<String> {
-    let spaced: String = name
-        .chars()
-        .filter(|c| !turns_text(*c))
-        .map(|c| if c.is_whitespace() { ' ' } else { c })
-        .filter(|c| !c.is_control())
-        .collect();
-    let name = spaced.trim();
-    (!name.is_empty()).then(|| name.to_owned())
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Genres {
+    pub known: Vec<Genre>,
+    /// Those wineo doesn't know, by GamesDB's names.
+    pub others: Vec<String>,
+}
+
+impl Genres {
+    /// wineo's own, and then GamesDB's others, each once. Steam's other tags
+    /// and GamesDB's other themes, like Fantasy, are no genres.
+    pub(super) fn of(record: &Record) -> Self {
+        let cleaned = |named: &[Named]| -> Vec<String> {
+            let names = named.iter();
+            names.filter_map(|named| clean::name(&named.name)).collect()
+        };
+        let names = cleaned(&record.genres);
+        let themes = cleaned(&record.themes);
+        let known: Vec<Genre> = Genre::ALL
+            .into_iter()
+            .filter(|genre| genre.fits(&record.tags, &names, &themes))
+            .take(MOST)
+            .collect();
+        let mut others: Vec<String> = Vec::new();
+        for name in names {
+            if known.len() + others.len() == MOST {
+                break;
+            }
+            let is_known = Genre::ALL
+                .iter()
+                .any(|genre| is_among(genre.means().genres, &name));
+            if !is_known && !others.contains(&name) {
+                others.push(name);
+            }
+        }
+        Self { known, others }
+    }
 }
 
 #[cfg(test)]

@@ -113,6 +113,40 @@ fn one_game_in_the_wrong_shape_leaves_the_others() {
 }
 
 #[test]
+fn a_game_in_an_answer_twice_has_failed() {
+    let good = json!({"id": 1, "success": 1, "tagids": [19]});
+    let hidden = json!({"id": 1, "success": 15});
+    let other = json!({"id": 2, "success": 15});
+    for pair in [[&good, &hidden], [&hidden, &good], [&good, &good]] {
+        let body = items(json!([pair[0], other, pair[1]]));
+        let said = parse(&body, &[1, 2]).unwrap();
+        let malformed = Said::Failed(text!("core-details-malformed"));
+        assert_eq!(said, [(1, malformed), (2, Said::Unknown)]);
+    }
+}
+
+#[test]
+fn a_name_with_nothing_to_show_is_no_name() {
+    let blank = json!([{"name": " \t"}, {"name": "\u{202e}"}, {"name": ""}]);
+    let game = json!({
+        "id": 1, "success": 1, "name": " ",
+        "basic_info": {
+            "short_description": "<p> </p>", "developers": blank, "publishers": blank,
+        },
+    });
+    assert_eq!(
+        parse(&items(json!([game])), &[1]).unwrap()[0].1,
+        Said::Unknown
+    );
+    let mut named = game;
+    named["basic_info"]["developers"][1] = json!({"name": " A\u{202e} "});
+    // As it came, for whoever compares it.
+    let record = record_of(&items(json!([named])), 1);
+    assert_eq!(record.developers, [" A\u{202e} "]);
+    assert!(record.titles.is_empty() && record.publishers.is_empty());
+}
+
+#[test]
 fn an_answer_about_no_game_is_a_failure_of_the_request() {
     for body in [NO_COUNTRY, b"", b"<html>", b"[]", &items(json!([]))] {
         assert!(parse(body, &[620]).is_err());
@@ -172,22 +206,6 @@ fn dates_are_utc_days_and_the_first_on_steam_counts() {
         (json!({"steam_release_date": -5}), (None, None)),
     ] {
         assert_eq!(released(release.clone()), expected, "{release}");
-    }
-}
-
-#[test]
-fn entities_are_decoded_once() {
-    for (text, expected) in [
-        ("a &quot;b&quot; &amp; c", "a \"b\" & c"),
-        ("&amp;lt;b&amp;gt;", "&lt;b&gt;"),
-        ("&#39;&#x27;&#X41;", "''A"),
-        ("Q&A; &unknown; & &", "Q&A; &unknown; & &"),
-        ("&#xD800;&#99999999999;&#;", "&#xD800;&#99999999999;&#;"),
-        ("&&amp;", "&&"),
-        ("&eacute;", "&eacute;"),
-        ("&trade;&rsquo;", "\u{2122}\u{2019}"),
-    ] {
-        assert_eq!(decoded(text), expected);
     }
 }
 

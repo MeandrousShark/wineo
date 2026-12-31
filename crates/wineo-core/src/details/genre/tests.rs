@@ -36,7 +36,7 @@ fn from_gamesdb(genres: &[&str], themes: &[&str]) -> (Vec<&'static str>, Vec<Str
 }
 
 fn keys(record: &Record) -> (Vec<&'static str>, Vec<String>) {
-    let (known, others) = genres(record);
+    let Genres { known, others } = Genres::of(record);
     (known.into_iter().map(Genre::key).collect(), others)
 }
 
@@ -124,6 +124,15 @@ fn one_genre_from_several_names_shows_once() {
     let (known, others) = from_gamesdb(&["Strategy", "MOBA", "Card", "Card"], &[]);
     assert_eq!(known, ["strategy"]);
     assert_eq!(others, ["Card"]);
+}
+
+/// Known or not is told by the name as it's shown, or it could be neither.
+#[test]
+fn a_name_is_cleaned_before_its_looked_up() {
+    assert_eq!(
+        from_gamesdb(&[" Indie ", "Rac\u{202e}ing\n", " Card "], &["\tHorror"]),
+        (vec!["racing", "indie", "horror"], vec!["Card".into()])
+    );
 }
 
 #[test]

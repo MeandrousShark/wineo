@@ -14,17 +14,15 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use wineo_gog::gamesdb::{self, Named};
 
-use super::{Outcome, SIZE_LIMIT, again};
+use super::{Outcome, SIZE_LIMIT, again, clean};
 use crate::config::{EnvironmentConfig, Kind, Launcher};
 use crate::files;
-use crate::library;
 use crate::paths::Paths;
 use crate::text::{Message, Text};
 
 /// A file holds less than the answer it came from, so none wineo wrote is
 /// this large.
 const FILE_LIMIT: usize = 2 * SIZE_LIMIT;
-const SUMMARY_MAX_CHARS: usize = 4000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -153,8 +151,8 @@ impl Language {
     }
 }
 
-/// What a source said about a game. Names are as they came, so whatever
-/// shows one takes out what shouldn't be shown.
+/// What a source said about a game. Names are as they came, but for those
+/// with nothing in them, so whatever shows one cleans it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Record {
@@ -180,16 +178,17 @@ pub struct Record {
 
 impl Record {
     pub(super) fn from_gamesdb(release: gamesdb::Release) -> Self {
+        let named = |mut named: Vec<Named>| {
+            named.retain(|named| clean::name(&named.name).is_some());
+            named
+        };
         Self {
-            titles: [release.title, release.game_title]
-                .into_iter()
-                .flatten()
-                .collect(),
-            summary: release.summary.and_then(|text| summary(&text)),
-            developers: release.developers,
-            publishers: release.publishers,
-            genres: release.genres,
-            themes: release.themes,
+            titles: are_names([release.title, release.game_title].into_iter().flatten()),
+            summary: release.summary.as_deref().and_then(clean::summary),
+            developers: are_names(release.developers),
+            publishers: are_names(release.publishers),
+            genres: named(release.genres),
+            themes: named(release.themes),
             steam_ids: release.steam_ids,
             released: release.first_release.and_then(|day| day.parse().ok()),
             ..Self::default()
@@ -207,19 +206,12 @@ impl Record {
     }
 }
 
-/// A source's text as it's kept: cleaned as notes are, without characters
-/// that change which way text runs, and cut. None when nothing is left.
-pub(super) fn summary(text: &str) -> Option<String> {
-    let text = library::clean_notes(&text.replace(turns_text, ""))?;
-    let cut: String = text.chars().take(SUMMARY_MAX_CHARS).collect();
-    Some(cut.trim_end().to_owned())
-}
-
-pub(super) fn turns_text(c: char) -> bool {
-    matches!(
-        c,
-        '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
-    )
+/// Those of `names` with something in them to show, each as it came.
+pub(super) fn are_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    names
+        .into_iter()
+        .filter(|name| clean::name(name).is_some())
+        .collect()
 }
 
 /// What came back about one game.

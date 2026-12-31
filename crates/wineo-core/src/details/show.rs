@@ -6,7 +6,8 @@ use jiff::tz::TimeZone;
 use reqwest::Url;
 
 use super::Source;
-use super::genre::{Genre, genres, shown_name};
+use super::clean;
+use super::genre::Genres;
 use super::saved::{GoodCopy, Language, Record, Store, StoreId, load};
 use crate::config::EnvironmentConfig;
 use crate::gog::product;
@@ -31,9 +32,7 @@ pub struct Details {
     pub language: Language,
     pub fetched: Timestamp,
     pub summary: Option<String>,
-    pub genres: Vec<Genre>,
-    /// Those wineo doesn't know, by GamesDB's names.
-    pub other_genres: Vec<String>,
+    pub genres: Genres,
     pub developers: Vec<String>,
     pub publishers: Vec<String>,
     /// None for a game that isn't out yet too.
@@ -76,15 +75,8 @@ pub fn show(
 }
 
 fn details(paths: &Paths, id: &StoreId, language: Language, now: Timestamp) -> Option<Details> {
-    let mut copies: Vec<(Language, GoodCopy)> = id
-        .languages()
-        .iter()
-        .filter_map(|language| Some((*language, load(paths, id, *language)?.copy?)))
-        .collect();
-    // From the newest copy in any language, so the app and the terminal agree
-    // whatever each speaks.
-    let newest = copies.iter().max_by_key(|(_, copy)| copy.fetched)?;
-    let (genres, other_genres) = genres(&newest.1.record);
+    let mut copies = copies(paths, id);
+    let genres = newest_genres(&copies);
     let at = [language, Language::English]
         .iter()
         .find_map(|wanted| copies.iter().position(|(language, _)| language == wanted))?;
@@ -97,7 +89,6 @@ fn details(paths: &Paths, id: &StoreId, language: Language, now: Timestamp) -> O
         language,
         fetched,
         genres,
-        other_genres,
         developers: names(&record.developers),
         publishers: names(&record.publishers),
         day: day(&record, now),
@@ -105,8 +96,30 @@ fn details(paths: &Paths, id: &StoreId, language: Language, now: Timestamp) -> O
     })
 }
 
+/// The game's genres from its newest good copy in any language, so the app
+/// and the terminal agree whatever each speaks. None are known for a game
+/// without a copy. Never goes online.
+pub fn genres(paths: &Paths, id: &StoreId) -> Genres {
+    newest_genres(&copies(paths, id))
+}
+
+fn newest_genres(copies: &[(Language, GoodCopy)]) -> Genres {
+    copies
+        .iter()
+        .max_by_key(|(_, copy)| copy.fetched)
+        .map(|(_, copy)| Genres::of(&copy.record))
+        .unwrap_or_default()
+}
+
+fn copies(paths: &Paths, id: &StoreId) -> Vec<(Language, GoodCopy)> {
+    id.languages()
+        .iter()
+        .filter_map(|language| Some((*language, load(paths, id, *language)?.copy?)))
+        .collect()
+}
+
 fn names(names: &[String]) -> Vec<String> {
-    names.iter().filter_map(|name| shown_name(name)).collect()
+    names.iter().filter_map(|name| clean::name(name)).collect()
 }
 
 fn day(record: &Record, now: Timestamp) -> Option<Day> {
@@ -129,12 +142,7 @@ fn store_page(paths: &Paths, id: &StoreId) -> Option<String> {
             "https://store.steampowered.com/app/{}",
             id.as_str()
         )),
-        Store::Gog => {
-            let slug = product::saved(paths, id.as_str().parse().ok()?)?.slug?;
-            let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
-            (!slug.is_empty() && slug.bytes().all(plain))
-                .then(|| format!("https://www.gog.com/game/{slug}"))
-        }
+        Store::Gog => product::saved(paths, id.as_str().parse().ok()?)?.store_page(),
         Store::Epic => None,
     }
 }

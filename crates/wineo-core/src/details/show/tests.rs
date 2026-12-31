@@ -3,6 +3,7 @@ use std::fs;
 use jiff::SignedDuration;
 use tempfile::TempDir;
 
+use super::super::genre::Genre;
 use super::super::saved::{Said, keep};
 use super::super::steam;
 use super::*;
@@ -92,10 +93,10 @@ fn a_real_answer_shows_whole() {
     assert_eq!(details.developers, ["Supergiant Games"]);
     assert_eq!(details.publishers, ["Supergiant Games"]);
     assert_eq!(
-        details.genres,
+        details.genres.known,
         [Genre::Action, Genre::Rpg, Genre::Indie, Genre::HackAndSlash]
     );
-    assert!(details.other_genres.is_empty());
+    assert!(details.genres.others.is_empty());
     assert_eq!(details.day, Some(Day::OnSteamSince(date(2019, 12, 10))));
     assert!(details.summary.unwrap().starts_with("Defy the god"));
 }
@@ -135,15 +136,30 @@ fn genres_come_from_the_newest_copy_in_both_languages() {
             (Language::German, "deutsch"),
         ] {
             let details = f.details(language).unwrap();
-            assert_eq!(details.genres, [expected]);
+            assert_eq!(details.genres.known, [expected]);
             assert_eq!(details.summary.as_deref(), Some(text));
         }
         // A newer failure is no newer copy.
         let id = StoreId::steam(1145360);
         let failed = Said::Failed(crate::text::Text::plain("no"));
         keep(&f.paths, &id, Language::English, failed, now());
-        assert_eq!(f.details(Language::English).unwrap().genres, [expected]);
+        assert_eq!(
+            f.details(Language::English).unwrap().genres.known,
+            [expected]
+        );
     }
+}
+
+#[test]
+fn genres_need_no_copy_in_a_language_that_shows() {
+    let f = Fixture::new();
+    let id = StoreId::steam(1145360);
+    assert_eq!(genres(&f.paths, &id), Genres::default());
+    f.keep(Language::German, record("deutsch", &[699]), 2);
+    assert_eq!(f.details(Language::English), None);
+    assert_eq!(genres(&f.paths, &id).known, [Genre::Racing]);
+    f.keep(Language::English, record("english", &[19]), 1);
+    assert_eq!(genres(&f.paths, &id).known, [Genre::Action]);
 }
 
 #[test]
