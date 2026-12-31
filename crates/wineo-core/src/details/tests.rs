@@ -1,4 +1,5 @@
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -297,7 +298,8 @@ fn redirects_stop_at_a_limit() {
     let server = Server::start(|_, _| Reply::new(302, &[("Location", "/again")], b""));
     let outcome = ask(&f.online(&server.base), Source::Steam);
     assert_eq!(says(&outcome), "the server redirected too many times");
-    assert_eq!(server.count(), MAX_REDIRECTS + 1);
+    // The first one and five redirects.
+    assert_eq!(server.count(), 6);
 }
 
 #[test]
@@ -541,7 +543,13 @@ fn the_check_runs_once_the_other_request_is_over() {
 fn a_wait_for_the_lock_can_be_canceled() {
     let f = Fixture::new();
     let server = Server::start(|_, _| ok(b"x"));
-    let _held = crate::gog::folder::lock_file(&f.paths.details_lock(), true, &|| false).unwrap();
+    let held = crate::gog::folder::lock_file(&f.paths.details_lock(), true, &|| false).unwrap();
+    // Let go in the end, so a cancel that's ignored fails instead of hanging.
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let holder = thread::spawn(move || {
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+        drop(held);
+    });
     let token = Token::new();
     let canceler = cancel_when(&token, || true);
     let outcome = f
@@ -555,6 +563,8 @@ fn a_wait_for_the_lock_can_be_canceled() {
         .unwrap();
     assert_eq!(outcome, Outcome::Canceled);
     assert!(canceler.join().unwrap().elapsed() < Duration::from_secs(1));
+    drop(done);
+    holder.join().unwrap();
     assert_eq!(server.count(), 0);
 }
 
@@ -670,11 +680,10 @@ fn a_damaged_state_file_is_an_empty_one() {
     assert_eq!(server.count(), 5);
 }
 
-#[test]
-fn nothing_is_sent_when_the_state_cant_be_written() {
-    let f = Fixture::new();
+/// Asks and expects an error that names the state file, with nothing sent.
+#[track_caller]
+fn assert_state_stops_the_request(f: &Fixture) {
     let server = Server::start(|_, _| ok(b"x"));
-    fs::create_dir_all(f.paths.details_turns()).unwrap();
     let error = f
         .online(&server.base)
         .ask(
@@ -687,6 +696,44 @@ fn nothing_is_sent_when_the_state_cant_be_written() {
     let path = f.paths.details_turns().display().to_string();
     assert!(error.to_string().contains(&path), "{error}");
     assert_eq!(server.count(), 0);
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn nothing_is_sent_when_the_state_cant_be_written() {
+    // Root can write anywhere.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let f = Fixture::new();
+    // The lock and the state are there and open fine, but no new file is made
+    // beside them.
+    f.write_state("{}");
+    fs::write(f.paths.details_lock(), "").unwrap();
+    let locks = f.paths.details_lock().parent().unwrap().to_owned();
+    set_mode(&locks, 0o500);
+    assert_state_stops_the_request(&f);
+    set_mode(&locks, 0o700);
+    assert_eq!(f.state(), "{}");
+}
+
+#[test]
+fn nothing_is_sent_when_the_state_cant_be_read() {
+    // Root can read anything.
+    if rustix::process::geteuid().is_root() {
+        return;
+    }
+    let f = Fixture::new();
+    let until = Timestamp::now() + SignedDuration::from_hours(1);
+    let saved = format!("{{\"paused_until\":{{\"steam\":\"{until}\"}}}}");
+    f.write_state(&saved);
+    set_mode(&f.paths.details_turns(), 0o000);
+    assert_state_stops_the_request(&f);
+    set_mode(&f.paths.details_turns(), 0o600);
+    assert_eq!(f.state(), saved);
 }
 
 #[test]

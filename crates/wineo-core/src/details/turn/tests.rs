@@ -111,5 +111,40 @@ fn a_source_from_a_newer_wineo_keeps_its_pause() {
         panic!("no turn");
     };
     turn.end(Timestamp::now(), None);
-    assert_eq!(turns.read().paused_until.get("newer"), Some(&until));
+    assert_eq!(
+        turns.read().unwrap().paused_until.get("newer"),
+        Some(&until)
+    );
+}
+
+#[test]
+fn a_pause_made_unreal_by_the_clock_stays_gone_when_its_set_forward_again() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = Paths::from_lookup(|key| (key == "HOME").then(|| root.path().into())).unwrap();
+    let turns = Turns::new(&paths, Duration::ZERO);
+    // Saved while the clock was two days ahead of now.
+    let back = Timestamp::now();
+    let forward = back + SignedDuration::from_hours(48);
+    let saved = State {
+        paused_until: [("steam".to_owned(), forward + SignedDuration::from_hours(1))].into(),
+        no_connection_until: Some(forward + SignedDuration::from_mins(5)),
+        ..State::default()
+    };
+    files::write_atomic(&turns.state, encode(&saved)).unwrap();
+    for source in [Source::Steam, Source::GitHub] {
+        assert!(saved.paused_until(source, forward).is_some());
+    }
+    // Set back, so neither counts and a request goes out.
+    let start = turns
+        .take(Source::Steam, &mut || true, &mut |_| {}, &Token::new())
+        .unwrap();
+    let Start::Go(turn) = start else {
+        panic!("no turn");
+    };
+    turn.end(Timestamp::now(), None);
+    // And forward again.
+    let state = turns.read().unwrap();
+    for source in [Source::Steam, Source::GitHub] {
+        assert_eq!(state.paused_until(source, forward), None);
+    }
 }

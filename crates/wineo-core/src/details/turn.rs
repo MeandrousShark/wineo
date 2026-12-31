@@ -13,9 +13,11 @@ use serde::{Deserialize, Serialize};
 use super::again::{self, is_ahead};
 use super::{Source, Wait};
 use crate::cancel::Token;
+use crate::error::IoContext;
 use crate::files;
 use crate::gog::folder::{FolderError, lock_file};
 use crate::paths::Paths;
+use crate::text::text;
 
 /// How long a wait goes on at most before it looks at the token again.
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
@@ -56,6 +58,18 @@ impl State {
             .no_connection_until
             .filter(|until| is_ahead(*until, again::NO_CONNECTION, now));
         own.max(everything)
+    }
+
+    /// Drops pauses further ahead than their rule allows, which are from
+    /// before the clock was set back. Kept, they'd count again once it was
+    /// set forward.
+    fn drop_unreal_pauses(&mut self, now: Timestamp) {
+        let real = |until: Timestamp, longest| until.duration_since(now) <= longest;
+        self.paused_until
+            .retain(|_, until| real(*until, again::DAY));
+        self.no_connection_until = self
+            .no_connection_until
+            .filter(|until| real(*until, again::NO_CONNECTION));
     }
 }
 
@@ -116,7 +130,7 @@ impl Turns {
             }
             Err(error) => return Err(error),
         };
-        let mut state = self.read();
+        let mut state = self.read()?;
         let now = Timestamp::now();
         if let Some(until) = state.paused_until(source, now) {
             return Ok(Start::Paused(until));
@@ -133,6 +147,7 @@ impl Turns {
         if !wanted() {
             return Ok(Start::NotNeeded);
         }
+        state.drop_unreal_pauses(Timestamp::now());
         state.sending = true;
         files::write_atomic(&self.state, encode(&state))?;
         Ok(Start::Go(Turn {
@@ -142,13 +157,14 @@ impl Turns {
         }))
     }
 
-    /// A missing or damaged file is an empty one.
-    fn read(&self) -> State {
-        files::read_optional(&self.state)
-            .ok()
-            .flatten()
+    /// A missing or damaged file is an empty one. One that can't be read may
+    /// hold a pause, so that's an error.
+    fn read(&self) -> Result<State> {
+        let bytes = files::read_optional(&self.state)
+            .context(|| text!("core-files-read", path = self.state))?;
+        Ok(bytes
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+            .unwrap_or_default())
     }
 }
 
