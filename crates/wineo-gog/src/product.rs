@@ -80,6 +80,17 @@ pub struct Product {
     pub dlcs: Vec<Product>,
 }
 
+impl Product {
+    /// The product's page in GOG's store. None without a slug that can only
+    /// be one part of the address.
+    pub fn store_page(&self) -> Option<String> {
+        let slug = self.slug.as_deref()?;
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-');
+        (!slug.is_empty() && slug.bytes().all(plain))
+            .then(|| format!("https://www.gog.com/game/{slug}"))
+    }
+}
+
 pub(crate) fn parse_product(json: &Value) -> Result<Product, Error> {
     parse_product_inner(json, true)
         .ok_or_else(|| Error::new(Endpoint::Product, ErrorKind::Malformed))
@@ -264,4 +275,32 @@ pub(crate) fn parse_builds(json: &Value) -> Result<Builds, Error> {
         items,
         has_private_branches: json::flag(json, "has_private_branches"),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn a_store_page_needs_a_plain_slug() {
+        let page = |slug: Value| {
+            let product = parse_product(&json!({"id": 7, "slug": slug})).unwrap();
+            product.store_page()
+        };
+        assert_eq!(
+            page(json!("The_witcher-3")).as_deref(),
+            Some("https://www.gog.com/game/The_witcher-3")
+        );
+        for slug in [
+            "", "..", "../x", "a/b", "a?b", "a#b", "a b", "\u{e9}", "a.b",
+        ] {
+            assert_eq!(page(json!(slug)), None, "{slug}");
+        }
+        assert_eq!(page(json!(null)), None);
+        let mut product = parse_product(&json!({"id": 7})).unwrap();
+        product.slug = Some(String::new());
+        assert_eq!(product.store_page(), None);
+    }
 }

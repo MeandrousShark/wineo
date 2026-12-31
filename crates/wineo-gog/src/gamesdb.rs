@@ -141,10 +141,27 @@ fn named(game: &Value, field: &str) -> Vec<Named> {
         .collect()
 }
 
-/// The day of `2020-09-17T00:00:00+0000`. Every time of day is midnight.
+/// The day of `2020-09-17T00:00:00+0000`, whose time of day is always
+/// midnight. None for anything that isn't a day in the calendar.
 fn day(json: &Value) -> Option<String> {
     let date = json::text(json, "first_release_date")?;
-    date.split('T').next().map(str::to_owned)
+    let day = date.split('T').next()?;
+    let mut parts = day.split('-');
+    let mut number = |digits: usize| {
+        let part = parts.next().filter(|part| part.len() == digits)?;
+        let is_digits = part.bytes().all(|byte| byte.is_ascii_digit());
+        is_digits.then(|| part.parse::<u32>().ok()).flatten()
+    };
+    let (year, month, of_month) = (number(4)?, number(2)?, number(2)?);
+    let is_leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
+    let last = match month {
+        2 if is_leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1..=12 => 31,
+        _ => return None,
+    };
+    (parts.next().is_none() && (1..=last).contains(&of_month)).then(|| day.to_owned())
 }
 
 #[cfg(test)]

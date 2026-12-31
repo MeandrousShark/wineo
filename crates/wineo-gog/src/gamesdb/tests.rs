@@ -109,6 +109,44 @@ fn another_games_answer_and_a_wrong_shape_are_refused() {
 }
 
 #[test]
+fn only_a_day_in_the_calendar_is_one() {
+    let first = |game: &str| {
+        let answer = json!({
+            "platform_id": "gog", "external_id": "1",
+            "first_release_date": "2020-09-17T00:00:00+0000",
+            "game": {"first_release_date": game},
+        });
+        let release = parse(answer.to_string().as_bytes(), Platform::Gog, "1").unwrap();
+        release.first_release.unwrap()
+    };
+    for good in ["1999-12-31", "2000-02-29", "2024-02-29", "2023-04-30"] {
+        assert_eq!(first(good), good);
+        assert_eq!(first(&format!("{good}T00:00:00+0000")), good);
+    }
+    for bad in [
+        "TBD",
+        "T00:00:00",
+        "2019",
+        "2019-01",
+        "2019-1-01",
+        "2019-01-1",
+        "19-01-01",
+        "2019-01-01-01",
+        "2019-01-01 ",
+        "2019-+1-01",
+        "2019-00-01",
+        "2019-13-01",
+        "2019-01-00",
+        "2019-01-32",
+        "2019-04-31",
+        "2019-02-29",
+        "1900-02-29",
+    ] {
+        assert_eq!(first(bad), "2020-09-17", "{bad}");
+    }
+}
+
+#[test]
 fn an_odd_entry_is_left_out_and_the_rest_stay() {
     let answer = json!({
         "platform_id": "gog", "external_id": "1",
