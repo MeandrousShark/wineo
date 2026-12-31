@@ -80,6 +80,7 @@ pub(crate) fn inspect(paths: &Paths) -> Inspection {
             "presets" => inspect_presets(item, &mut inspection),
             "appearance" => inspect_appearance(paths, &mut themes, item, &mut inspection),
             "desktop" => inspect_desktop(item, &mut inspection),
+            "details" => inspect_details(item, &mut inspection),
             "input" => inspect_input(item, &mut inspection),
             "environments" => inspect_environments(item, &mut inspection),
             "steam" => inspect_steam(item, &mut inspection),
@@ -474,6 +475,30 @@ fn inspect_desktop(item: &Item, inspection: &mut Inspection) {
         inspection
             .findings
             .push(invalid(None, &path, &expected, value));
+    }
+}
+
+fn inspect_details(item: &Item, inspection: &mut Inspection) {
+    let Some(table) = item.as_table_like() else {
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["details"]),
+            &table_expected(),
+            item,
+        ));
+        return;
+    };
+    for (key, value) in table.iter() {
+        let path = display_path(&["details", key]);
+        match key {
+            "lookup" | "strip_done" if value.as_bool().is_some() => {}
+            "lookup" | "strip_done" => {
+                inspection
+                    .findings
+                    .push(invalid(None, &path, &bool_expected(), value))
+            }
+            _ => inspection.findings.push(unknown(None, &path)),
+        }
     }
 }
 

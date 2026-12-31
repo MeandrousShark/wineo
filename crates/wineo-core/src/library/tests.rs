@@ -1871,6 +1871,76 @@ fn set_coverflow_fullscreen_writes_one_line_and_skips_no_ops() {
 }
 
 #[test]
+fn details_are_unanswered_until_a_true_or_false() {
+    let fixture = Fixture::new();
+    assert_eq!(load(&fixture.paths).details, Details::default());
+    assert_eq!(Details::default().lookup, None);
+    for (text, lookup, strip_done) in [
+        ("[details]\n", None, false),
+        ("[details]\nlookup = true\n", Some(true), false),
+        (
+            "[details]\nlookup = false\nstrip_done = true\n",
+            Some(false),
+            true,
+        ),
+        // One damaged value costs only itself.
+        (
+            "[details]\nlookup = \"true\"\nstrip_done = true\n",
+            None,
+            true,
+        ),
+        (
+            "[details]\nlookup = true\nstrip_done = 1\n",
+            Some(true),
+            false,
+        ),
+        ("[details]\nlookup = 1\n", None, false),
+        ("details = true\n", None, false),
+    ] {
+        fixture.write(&format!("schema_version = 1\n{text}"));
+        let library = load(&fixture.paths);
+        assert_eq!(library.problem, None, "{text}");
+        assert_eq!(library.details, Details { lookup, strip_done }, "{text}");
+    }
+}
+
+#[test]
+fn set_details_writes_one_field_and_skips_no_ops() {
+    let fixture = Fixture::new();
+    assert!(!set_details_strip_done(&fixture.paths, false).unwrap());
+    assert!(!fixture.paths.library_file().exists());
+    // A no is an answer, so unlike an off switch it's written.
+    assert!(set_details_lookup(&fixture.paths, false).unwrap());
+    assert_eq!(
+        fixture.read(),
+        "schema_version = 1\n\n[details]\nlookup = false\n"
+    );
+
+    let before = "# mine\nschema_version = 1\n\n[details]\n# asked by hand\nlookup   =   \"maybe\" # hm\nnewer = 3\n";
+    fixture.write(before);
+    assert!(set_details_lookup(&fixture.paths, true).unwrap());
+    let answered = before.replace("\"maybe\"", "true");
+    assert_eq!(fixture.read(), answered);
+    assert!(set_details_strip_done(&fixture.paths, true).unwrap());
+    let after = format!("{answered}strip_done = true\n");
+    assert_eq!(fixture.read(), after);
+    assert_eq!(
+        load(&fixture.paths).details,
+        Details {
+            lookup: Some(true),
+            strip_done: true,
+        }
+    );
+
+    let path = fixture.paths.library_file();
+    let inode = fs::metadata(&path).unwrap().ino();
+    assert!(!set_details_lookup(&fixture.paths, true).unwrap());
+    assert!(!set_details_strip_done(&fixture.paths, true).unwrap());
+    assert_eq!(fixture.read(), after);
+    assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+}
+
+#[test]
 fn advanced_settings_defaults_off_and_bad_values_read_as_off() {
     let fixture = Fixture::new();
     assert!(!load(&fixture.paths).view.advanced_settings);

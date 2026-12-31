@@ -185,6 +185,13 @@ core-library-repair-desktop =
         [partly] Desktop settings pawtwy wecovewed.
        *[lost] Desktop settings could not be wecovewed.
     }
+# Whether wineo may look game details up online.
+core-library-repair-details =
+    { $recovery ->
+        [recovered] Game detaiws settings wecovewed.
+        [partly] Game detaiws settings pawtwy wecovewed.
+       *[lost] Game detaiws settings could not be wecovewed.
+    }
 core-library-repair-controller =
     { $recovery ->
         [recovered] Contwowwer settings wecovewed.

@@ -118,6 +118,7 @@ fn backs_up_the_original_and_recovers_every_recognized_entry() {
             view: ViewRecovery::Recovered,
             appearance: ViewRecovery::Absent,
             desktop: ViewRecovery::Absent,
+            details: ViewRecovery::Absent,
             input: ViewRecovery::Absent,
             presets: ViewRecovery::Absent,
             steam: ViewRecovery::Absent,
@@ -181,6 +182,7 @@ fn counts_partly_and_unrecovered_entries_and_skips_invalid_values() {
             view: ViewRecovery::Partly,
             appearance: ViewRecovery::Absent,
             desktop: ViewRecovery::Absent,
+            details: ViewRecovery::Absent,
             input: ViewRecovery::Absent,
             presets: ViewRecovery::Absent,
             steam: ViewRecovery::Absent,
@@ -501,6 +503,7 @@ fn wording_for_no_entries_and_lost_view() {
         view: ViewRecovery::Lost,
         appearance: ViewRecovery::Absent,
         desktop: ViewRecovery::Absent,
+        details: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -519,6 +522,7 @@ fn wording_for_no_entries_and_lost_view() {
         view: ViewRecovery::Absent,
         appearance: ViewRecovery::Absent,
         desktop: ViewRecovery::Absent,
+        details: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -1170,6 +1174,7 @@ fn appearance_wording_for_a_lost_table() {
         view: ViewRecovery::Absent,
         appearance: ViewRecovery::Lost,
         desktop: ViewRecovery::Absent,
+        details: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -1566,6 +1571,7 @@ fn presets_wording_is_after_appearance_and_before_steam() {
         view: ViewRecovery::Absent,
         appearance: ViewRecovery::Recovered,
         desktop: ViewRecovery::Absent,
+        details: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Partly,
         steam: ViewRecovery::Recovered,
@@ -1658,6 +1664,51 @@ fn a_desktop_table_in_the_broken_tail_is_salvaged() {
     assert_eq!(library.problem, None);
     assert!(!library.desktop.tray);
     assert_eq!(library.desktop.close, crate::library::CloseWindow::Tray);
+}
+
+#[test]
+fn repair_keeps_the_details_answer_and_drops_a_damaged_one() {
+    use crate::library::Details;
+    // Read by the parser, continued past the break, and only in the tail.
+    for text in [
+        "[details]\nlookup = false\nstrip_done = true\nnewer = 3\n[broken header\n",
+        "[details]\nlookup = false\nbroken\nstrip_done = true\nnewer = 3\n",
+        "[broken header\n[details]\nlookup = false\nstrip_done = true\nnewer = 3\n",
+    ] {
+        let fixture = Fixture::new();
+        fixture.write(&format!("schema_version = 1\n{text}"));
+        let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        assert_eq!(report.details, ViewRecovery::Recovered, "{text}");
+        assert!(
+            report
+                .to_string()
+                .contains("Game details settings recovered."),
+            "{report}"
+        );
+        let details = Details {
+            lookup: Some(false),
+            strip_done: true,
+        };
+        assert_eq!(load(&fixture.paths).details, details, "{text}");
+        assert!(fixture.read().contains("newer = 3"), "{text}");
+    }
+
+    let fixture = Fixture::new();
+    fixture.write(
+        "schema_version = 1\n[details]\nlookup = \"yes\"\nstrip_done = true\n[broken header\n",
+    );
+    let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(report.details, ViewRecovery::Partly);
+    assert!(!fixture.read().contains("lookup"), "{}", fixture.read());
+
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n[broken header\n[details]\nlookup = 1\n");
+    let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(report.details, ViewRecovery::Lost);
+    assert!(!fixture.read().contains("[details]"), "{}", fixture.read());
+    let mut only_details = report;
+    only_details.dropped_text = false;
+    assert!(!only_details.complete());
 }
 
 #[test]

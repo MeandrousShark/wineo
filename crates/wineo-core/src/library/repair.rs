@@ -20,7 +20,8 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::text::{Text, count, list, text};
 
-/// How much of `[view]`, `[appearance]`, `[desktop]`, or `[input]` came back.
+/// How much of `[view]`, `[appearance]`, `[desktop]`, `[details]`, or
+/// `[input]` came back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewRecovery {
     /// The file had no such table the repair could find.
@@ -54,6 +55,7 @@ pub struct RepairReport {
     pub view: ViewRecovery,
     pub appearance: ViewRecovery,
     pub desktop: ViewRecovery,
+    pub details: ViewRecovery,
     pub input: ViewRecovery,
     /// How much of the saved presets came back, counting every field in
     /// every preset the repair could recognize.
@@ -83,6 +85,7 @@ impl RepairReport {
                 ViewRecovery::Absent | ViewRecovery::Recovered
             )
             && matches!(self.desktop, ViewRecovery::Absent | ViewRecovery::Recovered)
+            && matches!(self.details, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.input, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.presets, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.steam, ViewRecovery::Absent | ViewRecovery::Recovered)
@@ -110,6 +113,9 @@ impl RepairReport {
         }
         if let Some(recovery) = self.desktop.key() {
             sentences.push(text!("core-library-repair-desktop", recovery));
+        }
+        if let Some(recovery) = self.details.key() {
+            sentences.push(text!("core-library-repair-details", recovery));
         }
         if let Some(recovery) = self.input.key() {
             sentences.push(text!("core-library-repair-controller", recovery));
@@ -321,7 +327,7 @@ impl<'a> Lines<'a> {
 /// A header line, or one `key = value` with every line its value spans.
 enum Unit {
     /// None for a header that isn't `[view]`, `[view.list_columns]`, `[appearance]`,
-    /// `[desktop]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
+    /// `[desktop]`, `[details]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
     /// `[presets.<name>]`, or `[environments.<name>]`.
     Header {
         start: usize,
@@ -348,6 +354,7 @@ enum Header {
     ViewListColumns,
     Appearance,
     Desktop,
+    Details,
     Steam,
     SteamGames,
     Input,
@@ -500,6 +507,7 @@ struct Salvaged {
     view: Option<ViewSection>,
     appearance: Option<Section>,
     desktop: Option<Section>,
+    details: Option<Section>,
     steam: Option<SteamSection>,
     input: Option<InputSection>,
     presets: Vec<(String, Section)>,
@@ -817,6 +825,7 @@ enum Current {
     ViewListColumns,
     Appearance,
     Desktop,
+    Details,
     Steam,
     SteamGames,
     Input,
@@ -854,6 +863,10 @@ fn salvage(bytes: &[u8]) -> Salvaged {
                     Some(Header::Desktop) => {
                         salvaged.desktop.get_or_insert_with(Section::default);
                         Current::Desktop
+                    }
+                    Some(Header::Details) => {
+                        salvaged.details.get_or_insert_with(Section::default);
+                        Current::Details
                     }
                     Some(Header::Steam) => {
                         salvaged.steam.get_or_insert_default();
@@ -938,6 +951,11 @@ fn salvage(bytes: &[u8]) -> Salvaged {
                 .as_mut()
                 .expect("desktop section was recorded")
                 .offer(text, valid_desktop_field),
+            Current::Details => salvaged
+                .details
+                .as_mut()
+                .expect("details section was recorded")
+                .offer(text, valid_details_field),
             Current::Steam => {
                 let steam = salvaged.steam.as_mut().expect("steam section was recorded");
                 match lone_field(text) {
@@ -1047,6 +1065,13 @@ impl Salvaged {
                         desktop.read(&key, field, valid_desktop_field);
                     }
                 }
+                ("details", Some(table)) => {
+                    let details = self.details.get_or_insert_with(Section::default);
+                    for (name, field) in table.iter() {
+                        let key = table.key(name).cloned().unwrap_or_else(|| Key::new(name));
+                        details.read(&key, field, valid_details_field);
+                    }
+                }
                 ("steam", Some(table)) => {
                     let steam = self.steam.get_or_insert_default();
                     for (name, field) in table.iter() {
@@ -1109,6 +1134,7 @@ impl Salvaged {
                     Current::Appearance
                 }
                 [desktop] if desktop == "desktop" && self.desktop.is_some() => Current::Desktop,
+                [details] if details == "details" && self.details.is_some() => Current::Details,
                 [steam] if steam == "steam" && self.steam.is_some() => Current::Steam,
                 [steam, games] if steam == "steam" && games == "games" && self.steam.is_some() => {
                     Current::SteamGames
@@ -1175,7 +1201,7 @@ fn last_header(
 }
 
 /// A header line on its own: exactly `[view]`, `[view.list_columns]`, `[appearance]`,
-/// `[desktop]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
+/// `[desktop]`, `[details]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
 /// `[presets.<name>]`, or `[environments.<name>]`.
 fn header(line: &str) -> Option<Header> {
     let document = line.parse::<DocumentMut>().ok()?;
@@ -1199,6 +1225,7 @@ fn header(line: &str) -> Option<Header> {
         }
         "appearance" => table.is_empty().then_some(Header::Appearance),
         "desktop" => table.is_empty().then_some(Header::Desktop),
+        "details" => table.is_empty().then_some(Header::Details),
         "steam" => {
             let mut children = table.iter();
             match (children.next(), children.next()) {
@@ -1311,6 +1338,13 @@ fn valid_desktop_field(key: &str, item: &Item) -> bool {
     }
 }
 
+fn valid_details_field(key: &str, item: &Item) -> bool {
+    match key {
+        "lookup" | "strip_done" => item.as_bool().is_some(),
+        _ => true,
+    }
+}
+
 impl Salvaged {
     fn render(&self) -> String {
         let mut document = DocumentMut::new();
@@ -1323,6 +1357,9 @@ impl Salvaged {
         }
         if let Some(desktop) = self.desktop.as_ref().filter(|table| table.kept > 0) {
             document.insert("desktop", Item::Table(fresh_table(&desktop.table)));
+        }
+        if let Some(details) = self.details.as_ref().filter(|table| table.kept > 0) {
+            document.insert("details", Item::Table(fresh_table(&details.table)));
         }
         if !self.presets.is_empty() {
             let mut presets = Table::new();
@@ -1393,6 +1430,10 @@ impl Salvaged {
                 .map_or(ViewRecovery::Absent, Section::recovery),
             desktop: self
                 .desktop
+                .as_ref()
+                .map_or(ViewRecovery::Absent, Section::recovery),
+            details: self
+                .details
                 .as_ref()
                 .map_or(ViewRecovery::Absent, Section::recovery),
             input: self

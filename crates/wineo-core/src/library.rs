@@ -444,6 +444,16 @@ impl OnStop {
     }
 }
 
+/// Looking up game details online, saved as `[details]`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Details {
+    /// The answer to whether wineo may. None until there is one, and for a
+    /// damaged one, so nothing is looked up without a clear yes.
+    pub lookup: Option<bool>,
+    /// Whether the first lookup's progress strip was hidden or has finished.
+    pub strip_done: bool,
+}
+
 /// A saved zoom, or None for a value that isn't an integer in range.
 fn read_zoom(item: &Item) -> Option<u16> {
     item.as_integer()
@@ -516,6 +526,7 @@ pub struct Library {
     pub view: View,
     pub appearance: Appearance,
     pub desktop: Desktop,
+    pub details: Details,
     pub input: Input,
     pub environments: BTreeMap<String, Entry>,
     /// Saved views by name, A to Z ignoring case.
@@ -859,6 +870,27 @@ pub fn set_desktop(paths: &Paths, desktop: &Desktop) -> Result<bool> {
     })
 }
 
+/// Saves the answer to whether wineo may look game details up.
+pub fn set_details_lookup(paths: &Paths, lookup: bool) -> Result<bool> {
+    edit(paths, |document| {
+        if read_details(document).lookup == Some(lookup) {
+            return false;
+        }
+        store_value(details_table_mut(document), "lookup", Value::from(lookup));
+        true
+    })
+}
+
+pub fn set_details_strip_done(paths: &Paths, done: bool) -> Result<bool> {
+    edit(paths, |document| {
+        if read_details(document).strip_done == done {
+            return false;
+        }
+        store_value(details_table_mut(document), "strip_done", Value::from(done));
+        true
+    })
+}
+
 /// Stamps a new environment's entry with the time and a new id, which it
 /// returns. Notes in an entry it replaces are saved to a file, but only
 /// `fresh_noting` says where, so this one is for tests: a caller that
@@ -1184,6 +1216,7 @@ fn read_library(document: &DocumentMut) -> Library {
         view,
         appearance: read_appearance(document),
         desktop: read_desktop(document),
+        details: read_details(document),
         input: input::read_input(document),
         environments,
         presets: preset::read_presets(document),
@@ -1246,6 +1279,20 @@ fn read_desktop(document: &DocumentMut) -> Desktop {
             .and_then(Item::as_str)
             .and_then(OnStop::parse)
             .unwrap_or(default.on_stop),
+    }
+}
+
+fn read_details(document: &DocumentMut) -> Details {
+    let flag = |field: &str| {
+        document
+            .get("details")
+            .and_then(Item::as_table_like)
+            .and_then(|table| table.get(field))
+            .and_then(Item::as_bool)
+    };
+    Details {
+        lookup: flag("lookup"),
+        strip_done: flag("strip_done").unwrap_or_default(),
     }
 }
 
@@ -1545,6 +1592,10 @@ fn appearance_table_mut(document: &mut DocumentMut) -> &mut dyn TableLike {
 
 fn desktop_table_mut(document: &mut DocumentMut) -> &mut dyn TableLike {
     table_mut(document.as_table_mut(), "desktop")
+}
+
+fn details_table_mut(document: &mut DocumentMut) -> &mut dyn TableLike {
+    table_mut(document.as_table_mut(), "details")
 }
 
 fn environments_table_mut(document: &mut DocumentMut) -> &mut dyn TableLike {
