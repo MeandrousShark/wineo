@@ -13,7 +13,7 @@ use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
     Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
-    edit, notes, read_document, read_zoom, sort_name,
+    edit, notes, read_document, read_zoom,
 };
 use crate::paths::Paths;
 use crate::source::{Platform, Store};
@@ -81,6 +81,7 @@ pub(crate) fn inspect(paths: &Paths) -> Inspection {
             "appearance" => inspect_appearance(paths, &mut themes, item, &mut inspection),
             "desktop" => inspect_desktop(item, &mut inspection),
             "details" => inspect_details(item, &mut inspection),
+            "list" => inspect_list_defaults(item, &mut inspection),
             "input" => inspect_input(item, &mut inspection),
             "environments" => inspect_environments(item, &mut inspection),
             "steam" => inspect_steam(item, &mut inspection),
@@ -153,7 +154,7 @@ fn inspect_view(item: &Item, inspection: &mut Inspection) {
         let path = display_path(&["view", key]);
         let expected = match key {
             "sort" => match value.as_str() {
-                Some(name) if SortKey::from_str(name).is_some() => continue,
+                Some(name) if SortKey::parse(name).is_some() => continue,
                 _ => sort_expected(),
             },
             "descending"
@@ -265,7 +266,7 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
             let path = display_path(&["presets", name, key]);
             let expected = match key {
                 "sort" => match value.as_str() {
-                    Some(name) if SortKey::from_str(name).is_some() => continue,
+                    Some(name) if SortKey::parse(name).is_some() => continue,
                     _ => sort_expected(),
                 },
                 "descending" | "favorites_first" | "show_hidden" if value.as_bool().is_some() => {
@@ -499,6 +500,34 @@ fn inspect_details(item: &Item, inspection: &mut Inspection) {
             }
             _ => inspection.findings.push(unknown(None, &path)),
         }
+    }
+}
+
+fn inspect_list_defaults(item: &Item, inspection: &mut Inspection) {
+    let Some(table) = item.as_table_like() else {
+        inspection.findings.push(invalid(
+            None,
+            &display_path(&["list"]),
+            &table_expected(),
+            item,
+        ));
+        return;
+    };
+    for (key, value) in table.iter() {
+        let path = display_path(&["list", key]);
+        let expected = match key {
+            "sort" if value.as_str().and_then(SortKey::parse).is_some() => continue,
+            "sort" => sort_expected(),
+            "favorites_first" if value.as_bool().is_some() => continue,
+            "favorites_first" => bool_expected(),
+            _ => {
+                inspection.findings.push(unknown(None, &path));
+                continue;
+            }
+        };
+        inspection
+            .findings
+            .push(invalid(None, &path, &expected, value));
     }
 }
 
@@ -755,7 +784,7 @@ pub(super) fn is_offset_datetime(item: &Item) -> bool {
 }
 
 fn sort_expected() -> Text {
-    expected_one_of(SortKey::ALL.map(sort_name))
+    expected_one_of(SortKey::ALL.map(SortKey::as_str))
 }
 
 fn random_expected() -> Text {

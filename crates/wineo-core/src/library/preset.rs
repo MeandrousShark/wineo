@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use toml_edit::{DocumentMut, Entry, Item, Key, Table, TableLike, Value};
 
-use super::{GroupBy, Progress, SortKey, ViewLayout, edit, sort_name, store_value, table_mut};
+use super::{GroupBy, Progress, SortKey, ViewLayout, edit, store_value, table_mut};
 use crate::error::{Error, Result};
 use crate::name::fold_case;
 use crate::paths::Paths;
@@ -130,7 +130,7 @@ fn read_preset(table: &dyn TableLike) -> Preset {
     let text = |field: &str| table.get(field).and_then(Item::as_str);
     let flag = |field: &str| table.get(field).and_then(Item::as_bool).unwrap_or_default();
     Preset {
-        sort: text("sort").and_then(SortKey::from_str).unwrap_or_default(),
+        sort: text("sort").and_then(SortKey::parse).unwrap_or_default(),
         descending: flag("descending"),
         favorites_first: flag("favorites_first"),
         stores: read_list(table.get("stores"), Store::from_id),
@@ -379,8 +379,8 @@ fn write_preset(document: &mut DocumentMut, name: &str, preset: &Preset) -> bool
         table,
         "sort",
         preset.sort,
-        sort_name(preset.sort),
-        SortKey::from_str,
+        preset.sort.as_str(),
+        SortKey::parse,
         fresh,
     );
     changed |= set_flag(table, "descending", preset.descending, fresh);

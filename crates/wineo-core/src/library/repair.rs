@@ -20,8 +20,8 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::text::{Text, count, list, text};
 
-/// How much of `[view]`, `[appearance]`, `[desktop]`, `[details]`, or
-/// `[input]` came back.
+/// How much of `[view]`, `[appearance]`, `[desktop]`, `[details]`,
+/// `[list]`, or `[input]` came back.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ViewRecovery {
     /// The file had no such table the repair could find.
@@ -56,6 +56,7 @@ pub struct RepairReport {
     pub appearance: ViewRecovery,
     pub desktop: ViewRecovery,
     pub details: ViewRecovery,
+    pub list: ViewRecovery,
     pub input: ViewRecovery,
     /// How much of the saved presets came back, counting every field in
     /// every preset the repair could recognize.
@@ -86,6 +87,7 @@ impl RepairReport {
             )
             && matches!(self.desktop, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.details, ViewRecovery::Absent | ViewRecovery::Recovered)
+            && matches!(self.list, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.input, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.presets, ViewRecovery::Absent | ViewRecovery::Recovered)
             && matches!(self.steam, ViewRecovery::Absent | ViewRecovery::Recovered)
@@ -116,6 +118,9 @@ impl RepairReport {
         }
         if let Some(recovery) = self.details.key() {
             sentences.push(text!("core-library-repair-details", recovery));
+        }
+        if let Some(recovery) = self.list.key() {
+            sentences.push(text!("core-library-repair-list", recovery));
         }
         if let Some(recovery) = self.input.key() {
             sentences.push(text!("core-library-repair-controller", recovery));
@@ -327,7 +332,7 @@ impl<'a> Lines<'a> {
 /// A header line, or one `key = value` with every line its value spans.
 enum Unit {
     /// None for a header that isn't `[view]`, `[view.list_columns]`, `[appearance]`,
-    /// `[desktop]`, `[details]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
+    /// `[desktop]`, `[details]`, `[list]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
     /// `[presets.<name>]`, or `[environments.<name>]`.
     Header {
         start: usize,
@@ -355,6 +360,7 @@ enum Header {
     Appearance,
     Desktop,
     Details,
+    List,
     Steam,
     SteamGames,
     Input,
@@ -508,6 +514,7 @@ struct Salvaged {
     appearance: Option<Section>,
     desktop: Option<Section>,
     details: Option<Section>,
+    list: Option<Section>,
     steam: Option<SteamSection>,
     input: Option<InputSection>,
     presets: Vec<(String, Section)>,
@@ -826,6 +833,7 @@ enum Current {
     Appearance,
     Desktop,
     Details,
+    List,
     Steam,
     SteamGames,
     Input,
@@ -867,6 +875,10 @@ fn salvage(bytes: &[u8]) -> Salvaged {
                     Some(Header::Details) => {
                         salvaged.details.get_or_insert_with(Section::default);
                         Current::Details
+                    }
+                    Some(Header::List) => {
+                        salvaged.list.get_or_insert_with(Section::default);
+                        Current::List
                     }
                     Some(Header::Steam) => {
                         salvaged.steam.get_or_insert_default();
@@ -956,6 +968,11 @@ fn salvage(bytes: &[u8]) -> Salvaged {
                 .as_mut()
                 .expect("details section was recorded")
                 .offer(text, valid_details_field),
+            Current::List => salvaged
+                .list
+                .as_mut()
+                .expect("list section was recorded")
+                .offer(text, valid_list_field),
             Current::Steam => {
                 let steam = salvaged.steam.as_mut().expect("steam section was recorded");
                 match lone_field(text) {
@@ -1072,6 +1089,13 @@ impl Salvaged {
                         details.read(&key, field, valid_details_field);
                     }
                 }
+                ("list", Some(table)) => {
+                    let list = self.list.get_or_insert_with(Section::default);
+                    for (name, field) in table.iter() {
+                        let key = table.key(name).cloned().unwrap_or_else(|| Key::new(name));
+                        list.read(&key, field, valid_list_field);
+                    }
+                }
                 ("steam", Some(table)) => {
                     let steam = self.steam.get_or_insert_default();
                     for (name, field) in table.iter() {
@@ -1135,6 +1159,7 @@ impl Salvaged {
                 }
                 [desktop] if desktop == "desktop" && self.desktop.is_some() => Current::Desktop,
                 [details] if details == "details" && self.details.is_some() => Current::Details,
+                [list] if list == "list" && self.list.is_some() => Current::List,
                 [steam] if steam == "steam" && self.steam.is_some() => Current::Steam,
                 [steam, games] if steam == "steam" && games == "games" && self.steam.is_some() => {
                     Current::SteamGames
@@ -1201,7 +1226,7 @@ fn last_header(
 }
 
 /// A header line on its own: exactly `[view]`, `[view.list_columns]`, `[appearance]`,
-/// `[desktop]`, `[details]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
+/// `[desktop]`, `[details]`, `[list]`, `[steam]`, `[steam.games]`, `[input]`, `[input.buttons]`,
 /// `[presets.<name>]`, or `[environments.<name>]`.
 fn header(line: &str) -> Option<Header> {
     let document = line.parse::<DocumentMut>().ok()?;
@@ -1226,6 +1251,7 @@ fn header(line: &str) -> Option<Header> {
         "appearance" => table.is_empty().then_some(Header::Appearance),
         "desktop" => table.is_empty().then_some(Header::Desktop),
         "details" => table.is_empty().then_some(Header::Details),
+        "list" => table.is_empty().then_some(Header::List),
         "steam" => {
             let mut children = table.iter();
             match (children.next(), children.next()) {
@@ -1285,7 +1311,7 @@ fn valid_entry_field(key: &str, item: &Item) -> bool {
 /// reason to drop the list; `validate` is where an unknown id is reported.
 fn valid_preset_field(key: &str, item: &Item) -> bool {
     match key {
-        "sort" => item.as_str().and_then(SortKey::from_str).is_some(),
+        "sort" => item.as_str().and_then(SortKey::parse).is_some(),
         "descending" | "favorites_first" | "show_hidden" => item.as_bool().is_some(),
         // Any text, so a layout or grouping newer than this release survives
         // its repair.
@@ -1305,7 +1331,7 @@ fn valid_list_column_field(key: &str, item: &Item) -> bool {
 
 fn valid_view_field(key: &str, item: &Item) -> bool {
     match key {
-        "sort" => item.as_str().and_then(SortKey::from_str).is_some(),
+        "sort" => item.as_str().and_then(SortKey::parse).is_some(),
         "descending" | "favorites_first" | "poster_only" => item.as_bool().is_some(),
         "zoom" => read_zoom(item).is_some(),
         "random" => item.as_str().and_then(RandomPool::parse).is_some(),
@@ -1345,6 +1371,15 @@ fn valid_details_field(key: &str, item: &Item) -> bool {
     }
 }
 
+/// Any text for the sort, so a key a newer wineo knows survives its repair.
+fn valid_list_field(key: &str, item: &Item) -> bool {
+    match key {
+        "sort" => item.as_str().is_some(),
+        "favorites_first" => item.as_bool().is_some(),
+        _ => true,
+    }
+}
+
 impl Salvaged {
     fn render(&self) -> String {
         let mut document = DocumentMut::new();
@@ -1360,6 +1395,9 @@ impl Salvaged {
         }
         if let Some(details) = self.details.as_ref().filter(|table| table.kept > 0) {
             document.insert("details", Item::Table(fresh_table(&details.table)));
+        }
+        if let Some(list) = self.list.as_ref().filter(|table| table.kept > 0) {
+            document.insert("list", Item::Table(fresh_table(&list.table)));
         }
         if !self.presets.is_empty() {
             let mut presets = Table::new();
@@ -1434,6 +1472,10 @@ impl Salvaged {
                 .map_or(ViewRecovery::Absent, Section::recovery),
             details: self
                 .details
+                .as_ref()
+                .map_or(ViewRecovery::Absent, Section::recovery),
+            list: self
+                .list
                 .as_ref()
                 .map_or(ViewRecovery::Absent, Section::recovery),
             input: self

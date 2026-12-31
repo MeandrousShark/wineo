@@ -247,6 +247,7 @@ fn report(entries: usize, full: usize, partly: usize) -> RepairReport {
         appearance: ViewRecovery::Absent,
         desktop: ViewRecovery::Absent,
         details: ViewRecovery::Absent,
+        list: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,

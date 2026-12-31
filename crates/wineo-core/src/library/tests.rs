@@ -3069,3 +3069,87 @@ fn a_saved_entry_keeps_its_id_and_reads_a_malformed_one_as_none() {
         assert_eq!(entry, without, "{bad}");
     }
 }
+
+#[test]
+fn list_defaults_are_set_read_and_removed() {
+    let fixture = Fixture::new();
+    let text = "schema_version = 1\n\n[view]\nsort = \"added\" # mine\n";
+    fixture.write(text);
+    assert_eq!(load(&fixture.paths).list, ListDefaults::default());
+    // Nothing to remove, so nothing is written.
+    assert!(!set_list_sort(&fixture.paths, None).unwrap());
+    assert!(!set_list_favorites_first(&fixture.paths, None).unwrap());
+    assert_eq!(fixture.read(), text);
+
+    for key in SortKey::ALL {
+        assert!(set_list_sort(&fixture.paths, Some(key)).unwrap(), "{key:?}");
+        assert!(!set_list_sort(&fixture.paths, Some(key)).unwrap());
+        assert_eq!(load(&fixture.paths).list.sort, key);
+        assert_eq!(SortKey::parse(key.as_str()), Some(key));
+    }
+    for on in [false, true] {
+        assert!(set_list_favorites_first(&fixture.paths, Some(on)).unwrap());
+        assert!(!set_list_favorites_first(&fixture.paths, Some(on)).unwrap());
+        assert_eq!(load(&fixture.paths).list.favorites_first, on);
+    }
+    assert_eq!(
+        fixture.read(),
+        format!("{text}\n[list]\nsort = \"tags\"\nfavorites_first = true\n")
+    );
+    // The desktop app's own order is another setting.
+    assert_eq!(load(&fixture.paths).view.sort, SortKey::Added);
+
+    assert!(set_list_sort(&fixture.paths, None).unwrap());
+    assert!(set_list_favorites_first(&fixture.paths, None).unwrap());
+    assert_eq!(load(&fixture.paths).list, ListDefaults::default());
+}
+
+#[test]
+fn damaged_list_defaults_read_as_the_defaults_and_can_be_removed() {
+    for (sort, favorites) in [("3", "\"yes\""), ("\"size\"", "1")] {
+        let fixture = Fixture::new();
+        fixture.write(&format!(
+            "schema_version = 1\n[list]\nsort = {sort}\nfavorites_first = {favorites}\n"
+        ));
+        let library = load(&fixture.paths);
+        assert_eq!(library.problem, None);
+        assert_eq!(library.list, ListDefaults::default());
+        assert!(set_list_sort(&fixture.paths, None).unwrap());
+        assert!(!fixture.read().contains("sort"), "{}", fixture.read());
+        assert!(set_list_favorites_first(&fixture.paths, None).unwrap());
+        assert!(!fixture.read().contains("favorites"), "{}", fixture.read());
+    }
+
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\nlist = 3\n");
+    assert_eq!(load(&fixture.paths).list, ListDefaults::default());
+    assert!(set_list_sort(&fixture.paths, None).unwrap());
+    assert_eq!(fixture.read(), "schema_version = 1\n");
+    fixture.write("schema_version = 1\nlist = 3\n");
+    assert!(set_list_sort(&fixture.paths, Some(SortKey::Added)).unwrap());
+    assert_eq!(load(&fixture.paths).list.sort, SortKey::Added);
+}
+
+#[test]
+fn validate_names_each_bad_list_default() {
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n[list]\nsort = \"size\"\nfavorites_first = 1\nnewer = 2\n");
+    let found: Vec<String> = check::inspect(&fixture.paths)
+        .findings
+        .iter()
+        .map(|finding| finding.message.to_string())
+        .collect();
+    assert_eq!(found.len(), 3, "{found:?}");
+    for (message, named) in found
+        .iter()
+        .zip(["list.sort", "list.favorites_first", "list.newer"])
+    {
+        assert!(message.contains(named), "{found:?}");
+    }
+    assert!(found[0].contains("last-played"), "{found:?}");
+
+    fixture.write("schema_version = 1\n[list]\nsort = \"added\"\nfavorites_first = true\n");
+    assert!(check::inspect(&fixture.paths).findings.is_empty());
+    fixture.write("schema_version = 1\nlist = 3\n");
+    assert_eq!(check::inspect(&fixture.paths).findings.len(), 1);
+}
