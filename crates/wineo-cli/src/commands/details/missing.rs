@@ -95,7 +95,8 @@ struct Work<'a> {
     /// Those that failed before and have to wait.
     later: usize,
     has_problem: bool,
-    /// Nothing more can be saved, so asking on would be for nothing.
+    /// An answer couldn't be saved, so nothing more is asked. Others from the
+    /// same request may still have been, and count.
     is_stuck: bool,
     line: Line,
 }

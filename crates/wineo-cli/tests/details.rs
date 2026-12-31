@@ -4,9 +4,11 @@
 use crate::common;
 
 use std::fs;
+use std::io::{Read, Write};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use rustix::fs::{FlockOperation, OFlags, fcntl_getfl, fcntl_setfl, flock};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
 
@@ -70,7 +72,11 @@ fn timeless(text: &str) -> String {
         let at = at + " again at ".len();
         said.push_str(&rest[..at]);
         said.push_str("WHEN");
-        rest = rest[at..].trim_start_matches(|c: char| c.is_ascii_digit() || " -:".contains(c));
+        let after =
+            rest[at..].trim_start_matches(|c: char| c.is_ascii_digit() || " -:".contains(c));
+        let when = &rest[at..rest.len() - after.len()];
+        assert!(when.contains(':'), "no time in {text}");
+        rest = after;
     }
     said + rest
 }
@@ -608,14 +614,51 @@ fn spawn(f: &Fixture, server: &Server, args: &[&str]) -> KillOnDrop {
     )
 }
 
+/// What a lookup holds while its request is out.
+fn hold_lookups(f: &Fixture) -> fs::File {
+    let locks = f.state_dir().join(".locks");
+    fs::create_dir_all(&locks).unwrap();
+    let lock = fs::File::create(locks.join("details.lock")).unwrap();
+    flock(&lock, FlockOperation::LockExclusive).unwrap();
+    lock
+}
+
+#[track_caller]
+fn wait_until(what: &str, mut is_so: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(20);
+    while !is_so() {
+        assert!(Instant::now() < end, "waited too long for {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The output of a child that has to end by itself soon.
+#[track_caller]
+fn finished(mut child: KillOnDrop) -> Output {
+    wait_until("wineo to end", || child.try_wait().unwrap().is_some());
+    child.wait_with_output().unwrap()
+}
+
+/// The names `list` finds.
+#[track_caller]
+fn listed(f: &Fixture, server: &Server, args: &[&str]) -> Vec<String> {
+    let mut all = vec!["list", "--json"];
+    all.extend(args);
+    let listed = json(&run(f, server, &all));
+    let found = listed["environments"].as_array().unwrap();
+    let name = |game: &Value| game["name"].as_str().unwrap().to_owned();
+    found.iter().map(name).collect()
+}
+
 #[test]
 fn ctrl_c_during_missing_keeps_what_was_done() {
     let f = Fixture::new();
     gog(&f, "a", "1");
     gog(&f, "b", "2");
-    let server = Server::start(|_, before| {
-        let wait = if before == 0 { 0 } else { 30 };
-        release("1", "Words.").after(Duration::from_secs(wait))
+    // Its own answer, which would be saved if it were still waited for.
+    let server = Server::start(|target, before| {
+        let wait = if before == 0 { 0 } else { 5 };
+        release(target.rsplit('/').next().unwrap(), "Words.").after(Duration::from_secs(wait))
     });
     let child = spawn(&f, &server, &["details", "--missing"]);
     server.wait_for(2);
@@ -680,6 +723,8 @@ fn status_and_list_never_go_online() {
     steam(&f, "hades", 1145360);
     gog(&f, "game", "1");
     let server = Server::start(|_, _| ok(HADES));
+    // Nor do they wait for whoever does.
+    let _lock = hold_lookups(&f);
     for args in [
         &["status"][..],
         &["status", "--json"],
@@ -690,9 +735,199 @@ fn status_and_list_never_go_online() {
         &["list", "--genre", "none"],
         &["list", "--genre", "rpg", "--json"],
     ] {
-        assert_success(&run(&f, &server, args));
+        let child = spawn(&f, &server, args);
+        assert_success(&finished(child));
     }
     assert_eq!(server.count(), 0);
+}
+
+#[test]
+fn missing_says_once_when_it_waits_for_another_lookup() {
+    let f = Fixture::new();
+    gog(&f, "a", "1");
+    gog(&f, "b", "2");
+    let server = Server::start(|target, _| release(target.rsplit('/').next().unwrap(), "Words."));
+    let lock = hold_lookups(&f);
+    let err = f.root.path().join("stderr");
+    let child = KillOnDrop::new(
+        command(&f, &server.base, &["details", "--missing"])
+            .stdout(Stdio::piped())
+            .stderr(fs::File::create(&err).unwrap())
+            .spawn()
+            .unwrap(),
+    );
+    let said = || fs::read_to_string(&err).unwrap();
+    wait_until("the line about waiting", || said().ends_with('\n'));
+    drop(lock);
+    let output = finished(child);
+    assert_success(&output);
+    assert_eq!(stdout(&output), "Looked up 2 games.\n");
+    // The gap between its own two isn't worth a line.
+    assert_eq!(said(), "Waiting for a turn to go online...\n");
+}
+
+#[test]
+fn ctrl_c_after_the_last_answer_exits_130_too() {
+    let f = Fixture::new();
+    gog(&f, "a", "1");
+    let server = Server::start(|_, _| status(500));
+    let (read, write) = std::io::pipe().unwrap();
+    // Full, so what's said of the failure waits until this is read.
+    let flags = fcntl_getfl(&write).unwrap();
+    fcntl_setfl(&write, flags | OFlags::NONBLOCK).unwrap();
+    while (&write).write(&[b'x'; 4096]).is_ok() {}
+    while (&write).write(b"x").is_ok() {}
+    fcntl_setfl(&write, flags).unwrap();
+    let child = KillOnDrop::new(
+        command(&f, &server.base, &["details", "--missing"])
+            .stdout(Stdio::piped())
+            .stderr(write)
+            .spawn()
+            .unwrap(),
+    );
+    let turns = f.state_dir().join(".locks/details-turns.json");
+    wait_until("the lookup to end", || {
+        fs::read(&turns).is_ok_and(|text| {
+            let turns: Value = serde_json::from_slice(&text).unwrap();
+            turns["sending"] == false
+        })
+    });
+    interrupt(&child);
+    // For its signal thread, which nothing outside can see.
+    std::thread::sleep(Duration::from_millis(500));
+    let reader = std::thread::spawn(move || {
+        let mut said = Vec::new();
+        let mut read = read;
+        read.read_to_end(&mut said).unwrap();
+        String::from_utf8(said).unwrap()
+    });
+    let output = finished(child);
+    let said = reader.join().unwrap();
+    assert!(said.contains("error: a couldn't be looked up: "), "{said}");
+    assert_eq!(stdout(&output), "");
+    assert_eq!(output.status.code(), Some(130));
+}
+
+#[test]
+fn missing_stops_after_the_request_with_an_answer_it_cant_save() {
+    let f = Fixture::new();
+    steam(&f, "a", 10);
+    steam(&f, "b", 20);
+    gog(&f, "c", "1");
+    // A folder where a's file goes.
+    let hash = "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5";
+    fs::create_dir_all(f.cache_dir().join(format!("details/steam-{hash}-en.json"))).unwrap();
+    let server = Server::start(|_, _| items(&[tagged(10, &[19]), tagged(20, &[122])]));
+    let output = run(&f, &server, &["details", "--missing"]);
+    let said = stderr(&output);
+    let lines: Vec<&str> = said.lines().collect();
+    assert!(
+        lines[0].starts_with("error: the details of a couldn't be saved: "),
+        "{said}"
+    );
+    assert_eq!(lines[1..], ["error: 1 game wasn't looked up."]);
+    assert_eq!(stdout(&output), "Looked up 1 game.\n");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(server.count(), 1);
+    assert_eq!(listed(&f, &server, &["--genre", "rpg"]), ["b"]);
+}
+
+#[test]
+fn a_title_is_printed_without_what_a_terminal_acts_on() {
+    let f = Fixture::new();
+    let titled = |name: &str, title: &str| {
+        let text = "kind = \"proxied\"\nlauncher = \"steam\"\napp_id = \"1145360\"\n";
+        write(&f, name, &format!("{text}title = \"{title}\"\n"));
+    };
+    titled("loud", "Red\\u001b[31m\\u202e\\nGame");
+    titled("blank", "\\u001b \\u202e");
+    let server = Server::start(|_, _| ok(HADES));
+    for (name, shown) in [("loud", "Red[31m Game"), ("blank", "blank")] {
+        let page = stdout(&run(&f, &server, &["details", name]));
+        assert_eq!(page.lines().next(), Some(shown));
+        let status = stdout(&run(&f, &server, &["status", name]));
+        let line = format!("  title       {shown}\n");
+        assert!(status.contains(&line), "{status}");
+    }
+}
+
+#[test]
+fn a_genre_and_a_theme_of_the_same_name_show_once() {
+    let f = Fixture::new();
+    gog(&f, "game", "1441704920");
+    let server = Server::start(|_, _| {
+        let mut answer: Value = serde_json::from_slice(GOG).unwrap();
+        let named = json!([{"id": "1", "name": {"*": "ACTION", "en-US": "ACTION"}, "slug": "x"}]);
+        answer["game"]["genres"] = named;
+        ok(answer.to_string().as_bytes())
+    });
+    let page = stdout(&run(&f, &server, &["details", "game"]));
+    assert!(page.contains("\n  genres        Action\n"), "{page}");
+    let details = &json(&run(&f, &server, &["details", "game", "--json"]))["details"];
+    assert_eq!(details["genres"], json!(["action"]));
+    assert_eq!(details["other_genres"], json!(["ACTION"]));
+}
+
+#[test]
+fn genres_saved_only_in_another_language_show_and_the_wanted_one_is_asked_for() {
+    let f = Fixture::new();
+    steam(&f, "hades", 1145360);
+    let server = Server::start(|_, before| if before == 0 { ok(HADES) } else { status(500) });
+    assert_success(&run(&f, &server, &["details", "hades"]));
+    // The copy a wineo in German would have saved.
+    let hash = "710a20befe2db40c39830a83304b3231d1edc5486612774443fc56b6d23846bd";
+    let path = |tag: &str| {
+        f.cache_dir()
+            .join(format!("details/steam-{hash}-{tag}.json"))
+    };
+    let mut saved: Value = serde_json::from_slice(&fs::read(path("en")).unwrap()).unwrap();
+    saved["language"] = json!("de");
+    fs::write(path("de"), saved.to_string()).unwrap();
+    fs::remove_file(path("en")).unwrap();
+
+    let genres = json!(["action", "rpg", "indie", "hack-and-slash"]);
+    let details = json!({
+        "summary": null, "genres": genres, "other_genres": [], "developers": [],
+        "publishers": [], "released": null, "on_steam_since": null,
+        "store_url": "https://store.steampowered.com/app/1145360",
+        "source": "steam", "language": "de",
+    });
+    let shown = json(&run(&f, &server, &["status", "hades", "--json"]));
+    assert_eq!(shown["details"], details);
+    let shown = stdout(&run(&f, &server, &["status", "hades"]));
+    let line = "\n  genres      Action, Role-playing, Indie, Hack and slash\n";
+    assert!(shown.ends_with(line), "{shown}");
+    assert!(!shown.contains("developer"), "{shown}");
+    assert_eq!(listed(&f, &server, &["--genre", "rpg"]), ["hades"]);
+    assert_eq!(server.count(), 1);
+
+    let page = format!(
+        "hades title
+
+  genres        Action, Role-playing, Indie, Hack and slash
+  store page    https://store.steampowered.com/app/1145360
+  PCGamingWiki  {LINK}hades+title
+"
+    );
+    std::thread::sleep(Duration::from_secs(2));
+    let kept =
+        "warning: this is the saved copy, which couldn't be refreshed: hades couldn't be looked up";
+    check_when(
+        &run(&f, &server, &["details", "hades"]),
+        0,
+        &page,
+        &format!(
+            "{kept}: the server answered 500 Internal Server Error. It can be tried again at WHEN.\n"
+        ),
+    );
+    // It failed and has to wait, which is said each time.
+    let later =
+        format!("{kept} last time. It can be tried again at WHEN, or now with --refresh.\n");
+    check_when(&run(&f, &server, &["details", "hades"]), 0, &page, &later);
+    let output = run(&f, &server, &["details", "hades", "--json"]);
+    assert_eq!(timeless(&stderr(&output)), later);
+    assert_eq!(json(&output)["details"], details);
+    assert_eq!(server.count(), 2);
 }
 
 #[test]
@@ -715,14 +950,7 @@ fn list_filters_by_genre() {
         Server::start(|_, _| items(&[tagged(10, &[122, 19]), tagged(20, &[19]), tagged(30, &[1])]));
     assert_success(&run(&f, &server, &["details", "--missing"]));
     assert_success(&f.run_at_home(&["tag", "add", "co-op", "both"]));
-    let names = |args: &[&str]| -> Vec<String> {
-        let mut all = vec!["list", "--json"];
-        all.extend(args);
-        let listed = json(&run(&f, &server, &all));
-        let found = listed["environments"].as_array().unwrap();
-        let name = |game: &Value| game["name"].as_str().unwrap().to_owned();
-        found.iter().map(name).collect()
-    };
+    let names = |args: &[&str]| listed(&f, &server, args);
     assert_eq!(names(&["--genre", "action"]), ["action", "both"]);
     assert_eq!(names(&["--genre", "action", "--genre", "rpg"]), ["both"]);
     assert_eq!(names(&["--genre", "none"]), ["plain", "unsorted"]);

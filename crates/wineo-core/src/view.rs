@@ -163,9 +163,7 @@ impl<'a> LookedUpOutput<'a> {
     pub fn new(shown: &'a Shown) -> Self {
         Self {
             details: shown
-                .details
-                .as_ref()
-                .filter(|details| !details.is_empty())
+                .known()
                 .map(|details| DetailsOutput::new(details, shown.links.store.as_deref())),
         }
     }

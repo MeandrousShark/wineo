@@ -1,5 +1,7 @@
+use std::collections::HashMap;
+
 use jiff::Timestamp;
-use wineo_core::details::{self, StoreId};
+use wineo_core::details::{self, Genres, StoreId};
 use wineo_core::library::Progress;
 use wineo_core::operation::Operation;
 use wineo_core::paths::Paths;
@@ -68,6 +70,30 @@ impl Row {
     }
 }
 
+/// The games' saved genres, read once so that a filter and what's printed
+/// agree while another wineo is looking games up.
+#[derive(Default)]
+pub struct SavedGenres {
+    by_id: HashMap<StoreId, Genres>,
+    /// For a game without an id.
+    none: Genres,
+}
+
+impl SavedGenres {
+    pub fn read<'a>(paths: &Paths, ids: impl Iterator<Item = &'a StoreId>) -> Self {
+        Self {
+            by_id: ids
+                .map(|id| (id.clone(), details::genres(paths, id)))
+                .collect(),
+            none: Genres::default(),
+        }
+    }
+
+    pub fn of(&self, id: Option<&StoreId>) -> &Genres {
+        id.and_then(|id| self.by_id.get(id)).unwrap_or(&self.none)
+    }
+}
+
 pub struct Gathered {
     pub rows: Vec<Row>,
     pub errors: Vec<CollectionError>,
@@ -88,8 +114,11 @@ impl Gathered {
         }
     }
 
-    /// Reads each game's saved genres, which only this shows.
-    pub fn json(&self, paths: &Paths) -> CollectionOutput<'_> {
+    pub fn store_ids(&self) -> impl Iterator<Item = &StoreId> {
+        self.rows.iter().filter_map(|row| row.store_id.as_ref())
+    }
+
+    pub fn json(&self, genres: &SavedGenres) -> CollectionOutput<'_> {
         CollectionOutput {
             environments: self
                 .rows
@@ -98,12 +127,7 @@ impl Gathered {
                     hooks: row.hooks.clone(),
                     emulation: row.emulation.as_ref(),
                     progress: row.progress,
-                    genres: Some(
-                        row.store_id
-                            .as_ref()
-                            .map(|id| genre_keys(&details::genres(paths, id)))
-                            .unwrap_or_default(),
-                    ),
+                    genres: Some(genre_keys(genres.of(row.store_id.as_ref()))),
                     ..StatusOutput::new(
                         &row.name,
                         &row.status,
@@ -271,6 +295,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use jiff::tz::TimeZone;
+    use wineo_core::details::Genre;
     use wineo_core::runtime::{RunMode, RunState, RunStatus};
 
     use super::*;
@@ -371,6 +396,43 @@ mod tests {
             lost: false,
         };
         assert_eq!(time_column(&inactive, now, &tz), "");
+    }
+
+    #[test]
+    fn genres_are_read_once() {
+        let root = tempfile::tempdir().unwrap();
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| root.path().into())).unwrap();
+        // What a wineo looking games up may do at any time.
+        let hash = "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5";
+        let file = paths.details_dir().join(format!("steam-{hash}-en.json"));
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let saved = serde_json::json!({
+            "store": "steam", "id": "10", "language": "en", "failures": 0,
+            "ask_again": "2027-01-15T12:00:00Z",
+            "copy": {"fetched": "2027-01-15T12:00:00Z", "record": {"tags": [122]}},
+        });
+        std::fs::write(&file, saved.to_string()).unwrap();
+        let status = Status {
+            state: State::Inactive,
+            run: None,
+            lost: false,
+        };
+        let now = Timestamp::UNIX_EPOCH;
+        let tz = jiff::tz::TimeZone::UTC;
+        let row = |name, id| Row {
+            store_id: id,
+            ..Row::new(name, &status, None, false, &[], now, &tz)
+        };
+        let gathered = Gathered {
+            rows: vec![row("game", Some(StoreId::steam(10))), row("plain", None)],
+            errors: Vec::new(),
+        };
+        let genres = SavedGenres::read(&paths, gathered.store_ids());
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(genres.of(Some(&StoreId::steam(10))).known, [Genre::Rpg]);
+        let shown = gathered.json(&genres).environments;
+        assert_eq!(shown[0].genres, Some(vec!["rpg"]));
+        assert_eq!(shown[1].genres, Some(Vec::new()));
     }
 
     #[test]

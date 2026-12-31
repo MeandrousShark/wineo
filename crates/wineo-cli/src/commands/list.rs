@@ -1,14 +1,14 @@
 use std::process::ExitCode;
 
 use jiff::Timestamp;
-use wineo_core::details::{self, Genre};
+use wineo_core::details::Genre;
 use wineo_core::library::Progress;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, OverviewFilter};
 use wineo_core::search::{Field, Search};
 use wineo_core::time::LocalZone;
 
-use super::table;
+use super::table::{self, SavedGenres};
 use super::{details as looked_up, json, library_state};
 use crate::language::tr;
 
@@ -81,13 +81,15 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .environments
             .retain(|environment| progress.contains(&environment.progress));
     }
+    let saved = if genres.is_empty() && !args.json {
+        SavedGenres::default()
+    } else {
+        let games = overview.environments.iter();
+        SavedGenres::read(paths, games.filter_map(|game| game.store_id.as_ref()))
+    };
     if !genres.is_empty() {
         overview.environments.retain(|environment| {
-            let known = environment
-                .store_id
-                .as_ref()
-                .map(|id| details::genres(paths, id).known)
-                .unwrap_or_default();
+            let known = &saved.of(environment.store_id.as_ref()).known;
             genres.iter().all(|wanted| match wanted {
                 Some(genre) => known.contains(genre),
                 None => known.is_empty(),
@@ -108,7 +110,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     }
     let gathered = table::format_overview(overview, now, &tz);
     if args.json {
-        json::print(&gathered.json(paths))?;
+        json::print(&gathered.json(&saved))?;
     } else {
         gathered.print_errors();
         for line in table::render(&gathered.rows) {

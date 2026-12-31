@@ -1,6 +1,7 @@
 //! `wineo details`: what the stores say about a game, looked up when nothing
 //! is saved yet.
 
+use std::collections::HashSet;
 use std::process::ExitCode;
 
 use anyhow::{anyhow, bail};
@@ -103,6 +104,12 @@ fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
             }
             Err(error) => problem = Some(error),
         }
+    } else if let Need::Later(at) = need {
+        problem = Some(anyhow!(tr!(
+            "details-failed-before",
+            name = name,
+            when = when(at)
+        )));
     }
     // Only for where Steam is, which names a Steam game.
     let global = GlobalConfig::load(paths).unwrap_or_default();
@@ -115,14 +122,8 @@ fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
         fresh.as_ref(),
         Timestamp::now(),
     );
-    let Some(details) = shown.details.as_ref().filter(|details| !details.is_empty()) else {
-        return Err(match (problem, need) {
-            (Some(problem), _) => problem,
-            (None, Need::Later(at)) => {
-                anyhow!(tr!("details-failed-before", name = name, when = when(at)))
-            }
-            (None, _) => anyhow!(tr!("details-none", name = name)),
-        });
+    let Some(details) = shown.known() else {
+        return Err(problem.unwrap_or_else(|| anyhow!(tr!("details-none", name = name))));
     };
     if let Some(problem) = problem {
         warn(
@@ -137,6 +138,7 @@ fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
         })?;
         return Ok(ExitCode::SUCCESS);
     }
+    let title = details::clean_name(&title).unwrap_or_else(|| name.to_owned());
     println!("{}", style::title(title));
     if let Some(summary) = &details.summary {
         println!("{summary}");
@@ -180,6 +182,24 @@ fn ask_one(
 /// Asks the source of `ids`, which are all from one store, until all have been
 /// asked about or the source has to wait. The callbacks are core's.
 fn ask(
+    online: &Online,
+    ids: &[StoreId],
+    language: Language,
+    wanted: &mut dyn FnMut(&StoreId) -> bool,
+    waiting: &mut dyn FnMut(Wait),
+    report: &mut dyn FnMut(Report),
+    token: &Token,
+) -> anyhow::Result<End> {
+    let end = ask_all(online, ids, language, wanted, waiting, report, token);
+    // Core says so only before an answer. Ctrl+C may also come while the
+    // last one is saved.
+    if token.is_canceled() {
+        return Ok(End::Canceled);
+    }
+    end
+}
+
+fn ask_all(
     online: &Online,
     ids: &[StoreId],
     language: Language,
@@ -251,13 +271,12 @@ fn when(at: Timestamp) -> String {
 /// What's known besides the summary, each with its label. A row with nothing
 /// to show is left out.
 pub fn rows(details: &Details) -> Vec<(String, String)> {
-    let mut genres: Vec<String> = details
-        .genres
-        .known
-        .iter()
-        .map(|genre| language::text(&genre.name()))
-        .collect();
+    let known = details.genres.known.iter();
+    let mut genres: Vec<String> = known.map(|genre| language::text(&genre.name())).collect();
     genres.extend(details.genres.others.iter().cloned());
+    // GamesDB may have a genre and a theme of the same name.
+    let mut seen = HashSet::new();
+    genres.retain(|genre| seen.insert(genre.to_lowercase()));
     let mut rows: Vec<(String, String)> = [
         (tr!("details-developer"), &details.developers),
         (tr!("details-publisher"), &details.publishers),

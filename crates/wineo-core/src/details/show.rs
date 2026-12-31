@@ -65,7 +65,20 @@ pub struct Links {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Shown {
     pub details: Option<Details>,
+    /// Nothing but the genres, when the only copy is in a language that
+    /// isn't shown. They're the same in any.
+    pub only_genres: Option<Details>,
     pub links: Links,
+}
+
+impl Shown {
+    /// What there is to show, if anything.
+    pub fn known(&self) -> Option<&Details> {
+        self.details
+            .as_ref()
+            .or(self.only_genres.as_ref())
+            .filter(|details| !details.is_empty())
+    }
 }
 
 /// What to show for a game called `title`: the copy in `language`, or else
@@ -91,10 +104,13 @@ pub fn show_with(
     now: Timestamp,
 ) -> Shown {
     let id = StoreId::of(config);
+    let (details, only_genres) = id
+        .as_ref()
+        .map(|id| details(paths, id, language, fresh, now))
+        .unwrap_or_default();
     Shown {
-        details: id
-            .as_ref()
-            .and_then(|id| details(paths, id, language, fresh, now)),
+        details,
+        only_genres,
         links: Links {
             store: id.as_ref().and_then(|id| store_page(paths, id)),
             pcgamingwiki: search(title),
@@ -102,13 +118,14 @@ pub fn show_with(
     }
 }
 
+/// `Shown::details` and `Shown::only_genres`, of which there's at most one.
 fn details(
     paths: &Paths,
     id: &StoreId,
     language: Language,
     fresh: Option<&Saved>,
     now: Timestamp,
-) -> Option<Details> {
+) -> (Option<Details>, Option<Details>) {
     let mut copies = copies(paths, id);
     if let Some(copy) = fresh.and_then(|saved| saved.copy.clone()) {
         let language = id.kept_in(language);
@@ -116,15 +133,30 @@ fn details(
         copies.push((language, copy));
     }
     let genres = newest_genres(&copies);
+    let source = match id.store() {
+        Store::Steam => Source::Steam,
+        Store::Gog | Store::Epic => Source::GamesDb,
+    };
     let at = [language, Language::English]
         .iter()
-        .find_map(|wanted| copies.iter().position(|(language, _)| language == wanted))?;
+        .find_map(|wanted| copies.iter().position(|(language, _)| language == wanted));
+    let Some(at) = at else {
+        let newest = copies.iter().max_by_key(|(_, copy)| copy.fetched);
+        let only_genres = newest.map(|(language, copy)| Details {
+            source,
+            language: *language,
+            fetched: copy.fetched,
+            summary: None,
+            genres,
+            developers: Vec::new(),
+            publishers: Vec::new(),
+            day: None,
+        });
+        return (None, only_genres);
+    };
     let (language, GoodCopy { fetched, record }) = copies.swap_remove(at);
-    Some(Details {
-        source: match id.store() {
-            Store::Steam => Source::Steam,
-            Store::Gog | Store::Epic => Source::GamesDb,
-        },
+    let details = Details {
+        source,
         language,
         fetched,
         genres,
@@ -132,7 +164,8 @@ fn details(
         publishers: names(&record.publishers),
         day: day(&record, now),
         summary: record.summary,
-    })
+    };
+    (Some(details), None)
 }
 
 /// The game's genres from its newest good copy in any language, so the app

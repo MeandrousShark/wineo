@@ -53,7 +53,7 @@ pub(super) fn summary(text: &str) -> Option<String> {
 
 /// A name from a source on one line, with nothing in it that a terminal or
 /// the text around it would act on. None when nothing is left.
-pub(super) fn name(name: &str) -> Option<String> {
+pub fn name(name: &str) -> Option<String> {
     let spaced: String = name
         .chars()
         .filter(|c| !turns_text(*c))
