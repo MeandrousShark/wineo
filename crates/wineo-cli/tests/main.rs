@@ -43,6 +43,7 @@ mod import_steam;
 mod imports;
 mod language;
 mod launch_hooks;
+mod leftover;
 mod library_lifecycle;
 mod lifecycle;
 mod macos_refusals;

@@ -2,64 +2,95 @@
 
 use std::fs::{self, File};
 use std::io::{self, Read};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 
+use crate::cancel::Token;
 use crate::text::fail;
 
 use super::identity::{identity, parent, sync};
+use super::not_canceled;
 
 /// Marks digests written in the unambiguous encoding. Older manifests hold
 /// bare v1 digests, which `digest_matches` still checks the old way.
 const DIGEST_V2: &str = "v2:";
 
-/// A digest of a payload tree. Every name and symlink target is length
+/// What a digest reads at one path.
+pub(crate) enum Part {
+    Link(PathBuf),
+    File(File),
+    /// The paths of what's in it, sorted.
+    Folder(Vec<PathBuf>),
+}
+
+/// Opens what's at `path`, or gives None for a kind no payload can have. A
+/// tree where this works for everything is one `digest` can read.
+pub(crate) fn part(path: &Path, meta: &fs::Metadata) -> io::Result<Option<Part>> {
+    Ok(Some(if meta.is_symlink() {
+        Part::Link(fs::read_link(path)?)
+    } else if meta.is_file() {
+        Part::File(File::open(path)?)
+    } else if meta.is_dir() {
+        let mut children = fs::read_dir(path)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect::<io::Result<Vec<_>>>()?;
+        children.sort();
+        Part::Folder(children)
+    } else {
+        return Ok(None);
+    }))
+}
+
+pub(super) fn digest(path: &Path) -> Result<String> {
+    digest_until(path, &Token::new())
+}
+
+/// A digest of a payload tree, unless `token` stops it. Every name and symlink target is length
 /// prefixed and every file is hashed on its own, so no two different trees
 /// produce the same input, as v1's plain concatenation could.
-pub(super) fn digest(path: &Path) -> Result<String> {
+pub(super) fn digest_until(path: &Path, token: &Token) -> Result<String> {
     let mut hash = Sha256::new();
-    fn visit(path: &Path, hash: &mut Sha256) -> Result<()> {
+    fn visit(path: &Path, token: &Token, hash: &mut Sha256) -> Result<()> {
+        not_canceled(token)?;
         let meta = fs::symlink_metadata(path)?;
-        if meta.file_type().is_symlink() {
-            let target = fs::read_link(path)?;
-            let target = target.as_os_str().as_encoded_bytes();
-            hash.update(b"l");
-            hash.update((target.len() as u64).to_le_bytes());
-            hash.update(target);
-        } else if meta.is_file() {
-            let mut file_hash = Sha256::new();
-            let mut file = File::open(path)?;
-            let mut buffer = [0u8; 65536];
-            loop {
-                let count = file.read(&mut buffer)?;
-                if count == 0 {
-                    break;
+        match part(path, &meta)? {
+            Some(Part::Link(target)) => {
+                let target = target.as_os_str().as_encoded_bytes();
+                hash.update(b"l");
+                hash.update((target.len() as u64).to_le_bytes());
+                hash.update(target);
+            }
+            Some(Part::File(mut file)) => {
+                let mut file_hash = Sha256::new();
+                let mut buffer = [0u8; 65536];
+                loop {
+                    not_canceled(token)?;
+                    let count = file.read(&mut buffer)?;
+                    if count == 0 {
+                        break;
+                    }
+                    file_hash.update(&buffer[..count]);
                 }
-                file_hash.update(&buffer[..count]);
+                hash.update(b"f");
+                hash.update(file_hash.finalize());
             }
-            hash.update(b"f");
-            hash.update(file_hash.finalize());
-        } else if meta.is_dir() {
-            let mut children = fs::read_dir(path)?
-                .map(|entry| entry.map(|entry| entry.path()))
-                .collect::<io::Result<Vec<_>>>()?;
-            children.sort();
-            hash.update(b"d");
-            hash.update((children.len() as u64).to_le_bytes());
-            for child in children {
-                let name = child.file_name().unwrap().as_encoded_bytes();
-                hash.update((name.len() as u64).to_le_bytes());
-                hash.update(name);
-                visit(&child, hash)?;
+            Some(Part::Folder(children)) => {
+                hash.update(b"d");
+                hash.update((children.len() as u64).to_le_bytes());
+                for child in children {
+                    let name = child.file_name().unwrap().as_encoded_bytes();
+                    hash.update((name.len() as u64).to_le_bytes());
+                    hash.update(name);
+                    visit(&child, token, hash)?;
+                }
             }
-        } else {
-            fail!("core-trash-payload-unsupported", path);
+            None => fail!("core-trash-payload-unsupported", path),
         }
         Ok(())
     }
-    visit(path, &mut hash)?;
+    visit(path, token, &mut hash)?;
     Ok(format!("{DIGEST_V2}{:x}", hash.finalize()))
 }
 

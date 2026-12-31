@@ -82,3 +82,5 @@ core-gog-folder-changed = { $name }'s GOG folders changed while locking; retry
 # Mistakes in wineo itself.
 core-gog-folder-wrong-lock = state for { $folder } written under the wrong lock
 core-gog-folder-shared-lock = GOG folder state changed under a shared lock
+# $path is a trash entry, or a file that says one is unfinished.
+core-gog-folder-trash-unknown = { $path } can't be read or isn't finished, so wineo can't tell whether the trash still needs this. Run wineo validate.

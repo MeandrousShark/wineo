@@ -36,6 +36,7 @@ pub mod key_store;
 #[cfg(any(target_os = "macos", test))]
 mod keychain;
 pub mod launch;
+pub mod leftover;
 pub mod library;
 pub(crate) mod library_lifecycle;
 pub mod log;

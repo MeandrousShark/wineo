@@ -171,8 +171,12 @@ struct Port {
     /// The main stick's axes as last sent.
     stick_sent: [f32; 2],
     c_center: [u8; 2],
-    /// The C-stick, settled like a stick into left, right, or neither.
+    /// The C-stick, settled like a stick into one direction or none.
     c_stick: Stick,
+    /// Its up and down as last sent: 1, -1, or 0 for neither.
+    c_sent: f32,
+    /// Up or down in the first report, so it counts only once let go.
+    c_blocked: bool,
     rests: [u8; 2],
     /// Each trigger's travel past the press threshold, held until it drops
     /// below the release one.
@@ -191,6 +195,8 @@ impl Port {
             stick_sent: [0.0; 2],
             c_center: center(first.c_stick),
             c_stick: Stick::default(),
+            c_sent: 0.0,
+            c_blocked: false,
             rests: first.triggers.map(rest),
             latched: [false; 2],
             sent: BTreeSet::new(),
@@ -225,6 +231,16 @@ impl Port {
             .into_iter()
             .filter(|raw| !self.blocked.contains(raw))
             .collect();
+        let c_value = match self.c_stick.pressed {
+            Some(Direction::Up) => 1.0,
+            Some(Direction::Down) => -1.0,
+            _ => 0.0,
+        };
+        self.c_blocked = c_value != 0.0 && (first || self.c_blocked);
+        if !self.c_blocked && c_value != self.c_sent {
+            self.c_sent = c_value;
+            events.push(PadEvent::RightStick(id, Axis::Y, c_value));
+        }
     }
 
     /// Every button down in `report`, the derived ones included.
@@ -260,23 +276,21 @@ impl Port {
         down
     }
 
-    /// The C-stick's direction, by `Pads`' stick rule. Up and down do
-    /// nothing, so they never take over from a side still past the release
-    /// threshold: wobbling across a diagonal can't press a side twice.
+    /// The C-stick's direction, by `Pads`' stick rule. Left and right press
+    /// the triggers, while up and down go out as the right stick's, so
+    /// neither pair takes over from the other until it's below the release
+    /// threshold: wobbling across a diagonal can't press a side twice, or
+    /// jump through the library from the panel.
     fn c_direction(&mut self, report: &PortReport) -> Option<Direction> {
         self.c_stick.x = stick_travel(report.c_stick[0], self.c_center[0]);
         self.c_stick.y = stick_travel(report.c_stick[1], self.c_center[1]);
         let (was, now) = self.c_stick.settle();
-        if let Some(side @ (Direction::Left | Direction::Right)) = was
-            && matches!(now, Some(Direction::Up | Direction::Down))
+        let sideways = |direction| matches!(direction, Direction::Left | Direction::Right);
+        if let (Some(was), Some(now)) = (was, now)
+            && sideways(was) != sideways(now)
+            && self.c_stick.along(was) >= STICK_RELEASE
         {
-            let along = match side {
-                Direction::Left => -self.c_stick.x,
-                _ => self.c_stick.x,
-            };
-            if along >= STICK_RELEASE {
-                self.c_stick.pressed = Some(side);
-            }
+            self.c_stick.pressed = Some(was);
         }
         self.c_stick.pressed
     }
@@ -431,6 +445,7 @@ pub(crate) async fn run<T: Transport>(
         state,
         out,
         current: None,
+        unconfirmed: BTreeSet::new(),
     };
     let mut want = *wanted.borrow_and_update();
     let mut try_now = want;
@@ -539,6 +554,9 @@ struct Reader {
     state: watch::Sender<State>,
     out: mpsc::UnboundedSender<Report>,
     current: Option<State>,
+    /// Ports disconnected by ending a hold, until the next one's first report
+    /// says which still have a controller.
+    unconfirmed: BTreeSet<PadId>,
 }
 
 impl Reader {
@@ -563,7 +581,7 @@ impl Reader {
         self.set(State::Held);
         let mut decoder = Decoder::default();
         let ended = {
-            let session = session(&mut device, &mut decoder, &self.out);
+            let session = session(&mut device, &mut decoder, &mut self.unconfirmed, &self.out);
             tokio::pin!(session);
             loop {
                 tokio::select! {
@@ -586,6 +604,9 @@ impl Reader {
         };
         drop(device);
         for event in decoder.release() {
+            if let PadEvent::Disconnected(id) = event {
+                self.unconfirmed.insert(id);
+            }
             let _ = self.out.send(Report::Pad(event));
         }
         ended
@@ -596,6 +617,7 @@ impl Reader {
 async fn session<D: Device>(
     device: &mut D,
     decoder: &mut Decoder,
+    unconfirmed: &mut BTreeSet<PadId>,
     out: &mpsc::UnboundedSender<Report>,
 ) -> Ended {
     // Nyko's and some other adapters need it; Mayflash's refuse it, which
@@ -607,7 +629,14 @@ async fn session<D: Device>(
     loop {
         match device.read().await {
             Ok(bytes) => {
-                for event in decoder.report(&bytes) {
+                let mut events = decoder.report(&bytes);
+                if let Some(ports) = parse(&bytes) {
+                    let gone = std::mem::take(unconfirmed).into_iter().filter(|id| {
+                        matches!(id, PadId::Adapter(port) if ports[usize::from(*port)].is_none())
+                    });
+                    events.extend(gone.map(PadEvent::Disconnected));
+                }
+                for event in events {
                     if out.send(Report::Pad(event)).is_err() {
                         return Ended::Closed;
                     }

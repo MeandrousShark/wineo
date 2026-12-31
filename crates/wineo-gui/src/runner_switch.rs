@@ -58,6 +58,19 @@ pub(crate) struct Switch {
 }
 
 impl Switch {
+    /// An offer for `name`, found for the error it already answers.
+    #[cfg(test)]
+    pub(crate) fn offer_for_test(&mut self, name: &str) {
+        self.found = Some(Found {
+            offer: Offer {
+                name: name.to_owned(),
+                from: "crossover-preview".to_owned(),
+                to: "crossover".to_owned(),
+            },
+            config: String::new(),
+        });
+    }
+
     fn clear(&mut self) {
         self.generation = self.generation.wrapping_add(1);
         self.asked = None;

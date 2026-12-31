@@ -29,6 +29,9 @@ panel-install = Bring hither
 panel-stop = Cease
 panel-force-stop = Slay it
 panel-cancel = Forbear
+# In place of Stop, Force stop, or Cancel for a few seconds after a controller
+# presses it, for a second press. At most as long as each of them.
+panel-sure = Truly?
 panel-finish-install = End the install
 panel-finish-update = End the mending
 panel-launch-target = Target to send forth:

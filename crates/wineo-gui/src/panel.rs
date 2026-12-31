@@ -11,7 +11,7 @@ use wineo_core::error::Error;
 use wineo_core::gog::update::galaxy::present::Wording;
 use wineo_core::hooks::Phase;
 use wineo_core::launch::LaunchEvent;
-use wineo_core::library::PadAction;
+use wineo_core::library::{PadAction, PadButton};
 use wineo_core::operation::Operation as CoreOperation;
 use wineo_core::runtime::State;
 use wineo_core::steam_install;
@@ -19,9 +19,12 @@ use wineo_core::winetricks::WinetricksEvent;
 
 use crate::artwork;
 use crate::focus_button;
+use crate::gog_library::Badge;
+use crate::grid::BadgePress;
 use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::logview::{self, LogView};
+use crate::panel_buttons::{Asks, PanelButton, Spot};
 use crate::prefix_facts::{Facts, Live};
 use crate::theme::Palette;
 use crate::ui::{self, PickListStyle, ScrollStyle, secondary_button};
@@ -36,26 +39,28 @@ pub(crate) const HEADER_MARGIN: f32 = 16.0;
 pub(crate) const STAR_GAP: f32 = 12.0;
 /// Between the close button and the panel's edges.
 pub(crate) const CLOSE_MARGIN: f32 = 12.0;
-const PANEL_SWITCH_ID: &str = "panel-switch-runner";
+pub(crate) const PANEL_SWITCH_ID: &str = "panel-switch-runner";
 pub(crate) const LOG_ID: &str = "panel-log";
 const LOG_LINES: usize = 2000;
 pub(crate) const PANEL_PLAY_ID: &str = "panel-play";
-const PANEL_INSTALL_ID: &str = "panel-install";
+pub(crate) const PANEL_INSTALL_ID: &str = "panel-install";
 /// How strongly art for a game that isn't installed is dimmed, on its card
 /// and in its panel.
 pub(crate) const DIMMED_OPACITY: f32 = 0.45;
-const PANEL_STOP_ID: &str = "panel-stop";
-const PANEL_LOG_ID: &str = "panel-log";
-const PANEL_SETTINGS_ID: &str = "panel-settings";
-const PANEL_ART_ID: &str = "panel-art";
+pub(crate) const PANEL_STOP_ID: &str = "panel-stop";
+pub(crate) const PANEL_LOG_ID: &str = "panel-log";
+pub(crate) const PANEL_SETTINGS_ID: &str = "panel-settings";
+pub(crate) const PANEL_ART_ID: &str = "panel-art";
 pub(crate) const PANEL_ACTIONS_ID: &str = "panel-actions";
 pub(crate) const PANEL_VERSION_ID: &str = "panel-version";
 pub(crate) const PANEL_UPDATE_ID: &str = "panel-update";
-const PANEL_CANCEL_ID: &str = "panel-cancel";
-const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
-const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
-const HOOK_CONFIRM_ID: &str = "hook-stop-confirm";
-const PANEL_CLEANUP_ID: &str = "panel-cleanup";
+pub(crate) const PANEL_CANCEL_ID: &str = "panel-cancel";
+pub(crate) const PANEL_FORCE_STOP_ID: &str = "panel-force-stop";
+pub(crate) const HOOK_CANCEL_ID: &str = "hook-stop-cancel";
+pub(crate) const HOOK_CONFIRM_ID: &str = "hook-stop-confirm";
+pub(crate) const PANEL_CLEANUP_ID: &str = "panel-cleanup";
+/// Everything under the header, while no log or checkup fills the panel.
+pub(crate) const PANEL_SCROLL_ID: &str = "panel-scroll";
 /// Stop turns into Force stop only after this long, so a double-click on
 /// Stop can't kill a game that was about to close.
 pub(crate) const FORCE_STOP_DELAY: Duration = Duration::from_secs(3);
@@ -190,13 +195,11 @@ impl LogBuffer {
             .follow(|| Self::render(&self.lines, &self.pending))
     }
     #[must_use]
-    pub(crate) fn scrolled(&mut self, viewport: scrollable::Viewport) -> bool {
-        self.view.scrolled(
-            viewport.absolute_offset().y,
-            viewport.bounds().height,
-            viewport.content_bounds().height,
-            || Self::render(&self.lines, &self.pending),
-        )
+    pub(crate) fn scrolled(&mut self, reached: logview::Reached) -> bool {
+        self.view
+            .scrolled(reached.offset, reached.height, reached.content, || {
+                Self::render(&self.lines, &self.pending)
+            })
     }
     pub(crate) fn has_text(&self) -> bool {
         !self.lines.is_empty() || !self.pending.is_empty()
@@ -285,13 +288,35 @@ impl App {
     }
 
     /// The badge a poster and a list row show for store work.
-    pub(crate) fn store_badge(&self, card: &Card) -> Option<crate::gog_library::Badge> {
+    pub(crate) fn store_badge(&self, card: &Card) -> Option<Badge> {
         if card.refused.is_some() {
             return None;
         }
         crate::gog_library::badge(card.gog.as_ref(), self.gog_updates.status(&card.name)).or_else(
             || crate::epic_library::badge(card.epic.as_ref(), self.epic_updates.status(&card.name)),
         )
+    }
+
+    /// What a press on `card`'s `badge` does. Update available does what the
+    /// panel's button does, GOG's before Epic's.
+    pub(crate) fn badge_press(&self, card: &Card, badge: Badge, hovered: bool) -> BadgePress {
+        if badge != Badge::UpdateAvailable {
+            return BadgePress::Card;
+        }
+        let update = if self.gog_update_action(&card.name) {
+            Message::GogUpdate(card.name.clone())
+        } else if self.epic_update_action(&card.name) {
+            Message::EpicUpdate(card.name.clone())
+        } else {
+            return BadgePress::Nothing;
+        };
+        // Only the hovered card's badge can look any different, and asking for
+        // every card on every frame would add up.
+        if hovered && !self.gog_update_enabled_with(&self.facts, card) {
+            BadgePress::Nothing
+        } else {
+            BadgePress::Update(Box::new(update))
+        }
     }
 
     /// Whether the menu offers Update for an Epic game: the background check
@@ -336,6 +361,104 @@ fn busy_notice(card: &Card, operation_busy: bool) -> Option<(String, bool)> {
 }
 
 impl App {
+    /// What stands in Play's place on `card`'s panel. A game that can't run
+    /// here has only a label there, and one that can't be read has nothing.
+    pub(crate) fn main_button(&self, card: &Card) -> Option<PanelButton> {
+        if card.error.is_some() || card.refused.is_some() {
+            return None;
+        }
+        let updates = || self.gog_update_enabled_with(&self.facts, card);
+        let (spot, enabled, message) = if card.installable() {
+            let enabled = install_enabled(card, self.steam_request.is_some());
+            (Spot::Install, enabled, Message::Install)
+        } else if card.epic_unfinished() {
+            let finish = Message::EpicUpdate(card.name.clone());
+            (Spot::EpicFinish, updates(), finish)
+        } else if card.finish_update() {
+            let finish = Message::GogUpdate(card.name.clone());
+            (Spot::GogFinish, updates(), finish)
+        } else {
+            let enabled = play_enabled(
+                card,
+                self.drawn_operation_busy(card),
+                self.drawn_target(card),
+            );
+            (Spot::Play, enabled, Message::Play)
+        };
+        Some(PanelButton {
+            spot,
+            enabled,
+            message,
+        })
+    }
+
+    pub(crate) fn stop_button_enabled(&self, card: &Card) -> bool {
+        let operation_busy = self.drawn_operation_busy(card);
+        let own_start = self.operation.as_ref().is_some_and(|operation| {
+            operation.name == card.name && operation.kind == OperationKind::Start
+        });
+        let own_starting = card.state == State::Starting && own_start;
+        let own_hook = (matches!(card.busy_holder, Some(CoreOperation::Hook(_)))
+            || self.after_hook_active(card))
+            && own_start;
+        self.force_stop_ready(card, self.pad_now())
+            || (self.after_hook_active(card) && !operation_busy)
+            || self.own_stop_waiting_on_after(card)
+            || own_hook
+            || own_starting
+            || stop_enabled(card, operation_busy)
+    }
+
+    /// Whether Epic's Update row has a button. The menu's Update goes to GOG
+    /// when GOG has one, so Epic's row only offers it when GOG doesn't.
+    pub(crate) fn epic_row_offers(&self, card: &Card) -> bool {
+        card.refused.is_none()
+            && self.epic_update_action(&card.name)
+            && !self.gog_update_action(&card.name)
+    }
+
+    pub(crate) fn gog_row_offers(&self, card: &Card) -> bool {
+        card.refused.is_none() && self.gog_update_action(&card.name)
+    }
+
+    /// Whether our own start of `card` can be canceled, and if so whether it
+    /// has been already, which makes the next one a force stop.
+    pub(crate) fn start_cancel(&self, card: &Card) -> Option<bool> {
+        self.operation
+            .as_ref()
+            .filter(|operation| {
+                operation.name == card.name
+                    && operation.kind == OperationKind::Start
+                    && card.state != State::Starting
+                    && card.busy_holder != Some(CoreOperation::Hook(Phase::After))
+                    && !operation.after_hook
+            })
+            .map(|operation| operation.cancelled)
+    }
+
+    /// Clean up under the panel's error, when no notice has one already.
+    fn error_clean_up(&self, card: &Card, error: &PanelError) -> bool {
+        error.cleanup
+            && !card.needs_cleanup()
+            && card.busy_holder.is_none()
+            && !self.drawn_operation_busy(card)
+    }
+
+    pub(crate) fn clean_up_shown(&self, card: &Card) -> bool {
+        busy_notice(card, self.drawn_operation_busy(card)).is_some_and(|(_, cleanup)| cleanup)
+            || self
+                .panel_error
+                .as_ref()
+                .is_some_and(|error| self.error_clean_up(card, error))
+    }
+
+    pub(crate) fn switch_button_shown(&self, card: &Card) -> bool {
+        self.panel_error.is_some()
+            && self.switch_shown().is_some()
+            && !self.runner_switch_running()
+            && !self.drawn_operation_busy(card)
+    }
+
     pub(crate) fn chosen_target<'a>(&'a self, card: &'a Card) -> Option<&'a str> {
         self.target.as_deref().or(card.default_target.as_deref())
     }
@@ -532,6 +655,25 @@ impl App {
                     && operation.after_hook
             })
     }
+    /// What Stop would do now, for a controller's second press. None while
+    /// an after hook runs, since that has a question of its own.
+    pub(crate) fn stop_asks(&self, card: &Card) -> Option<Asks> {
+        if self.after_hook_active(card) {
+            return None;
+        }
+        if self.force_stop_ready(card, self.pad_now()) {
+            return Some(Asks::Force);
+        }
+        let own_start = self.operation.as_ref().filter(|operation| {
+            operation.name == card.name && operation.kind == OperationKind::Start
+        });
+        Some(match own_start {
+            Some(start) if matches!(card.busy_holder, Some(CoreOperation::Hook(_))) => {
+                Asks::cancel(start.cancelled)
+            }
+            _ => Asks::Stop,
+        })
+    }
     /// Our own Stop waits on the after hook with no deadline, so it mustn't
     /// lock out the Stop that offers to kill that hook.
     fn own_stop_waiting_on_after(&self, card: &Card) -> bool {
@@ -562,7 +704,7 @@ impl App {
         else {
             return Task::none();
         };
-        if self.force_stop_ready(card, Instant::now()) {
+        if self.force_stop_ready(card, self.pad_now()) {
             let name = card.name.clone();
             if let Some(operation) = &mut self.operation {
                 operation.cancelled = true;
@@ -644,7 +786,7 @@ impl App {
             installing: false,
             after_hook: false,
         });
-        let at = Instant::now() + FORCE_STOP_DELAY;
+        let at = self.pad_now() + FORCE_STOP_DELAY;
         self.force_stop_at = Some((name.clone(), at));
         self.clear_panel_messages(&name);
         Task::batch([
@@ -880,19 +1022,35 @@ impl App {
             .filter_map(|(art, kind)| art.map(|art| ((art.clone(), kind), dimmed)))
             .collect()
     }
-    /// One of the panel's buttons that a controller can press, with its
-    /// badge once the panel has stopped sliding.
-    fn with_badge<'a>(
+    /// The panel's button for `spot`, with the ring and the confirm badge
+    /// while a controller has it highlighted. Otherwise Play and the star
+    /// have the badge of the button that presses them from the library, once
+    /// the panel has stopped sliding.
+    pub(crate) fn at_spot<'a>(
         &self,
         button: Element<'a, Message>,
-        action: PadAction,
+        spot: Spot,
     ) -> Element<'a, Message> {
-        let hint = self
-            .panel_motion
+        let action = match spot {
+            Spot::Star => PadAction::Favorite,
+            _ => PadAction::Confirm,
+        };
+        let highlighted = self.highlighted() == Some(spot);
+        let hint = if highlighted {
+            self.pad_button(PadAction::Confirm)
+        } else if spot == Spot::Star || spot.is_main() {
+            self.still_hint(action)
+        } else {
+            None
+        };
+        crate::pad::badge::badge(button, action, hint, highlighted, self.palette)
+    }
+
+    fn still_hint(&self, action: PadAction) -> Option<(crate::pad::Style, PadButton)> {
+        self.panel_motion
             .interactive()
             .then(|| self.panel_hint(action))
-            .flatten();
-        crate::pad::badge::badge(button, action, hint, self.palette)
+            .flatten()
     }
 
     pub(crate) fn panel<'a>(&'a self, card: &'a Card) -> Element<'a, Message> {
@@ -977,12 +1135,18 @@ impl App {
             );
         }
         banner_layers = banner_layers.push(
-            container(self.with_badge(close.into(), PadAction::Back))
-                .width(Fill)
-                .height(hero_height)
-                .align_right(Fill)
-                .align_top(Fill)
-                .padding(CLOSE_MARGIN),
+            container(crate::pad::badge::badge(
+                close.into(),
+                PadAction::Back,
+                self.still_hint(PadAction::Back),
+                false,
+                palette,
+            ))
+            .width(Fill)
+            .height(hero_height)
+            .align_right(Fill)
+            .align_top(Fill)
+            .padding(CLOSE_MARGIN),
         );
         let mut body = column![banner_layers].spacing(0).width(Fill);
         let mut heading = column![ui::page_title(&card.display_title, palette)].spacing(4);
@@ -991,7 +1155,7 @@ impl App {
         }
         let heading = crate::ends::ends(
             heading.width(Fill),
-            self.with_badge(self.favorite_star(card), PadAction::Favorite),
+            self.at_spot(self.favorite_star(card), Spot::Star),
             STAR_GAP,
             crate::ends::MIN_LEFT,
         );
@@ -1004,42 +1168,38 @@ impl App {
         let mut actions = row![].spacing(8).align_y(Center);
         let mut target_picker: Option<Element<'_, Message>> = None;
         if card.error.is_none() {
-            let play = if card.refused.is_some() {
-                crate::linux_only::panel_label(palette)
-            } else if card.installable() {
-                panel_action_button(
-                    tr!("panel-install"),
-                    palette.primary,
-                    install_enabled(card, self.steam_request.is_some()),
-                    Message::Install,
-                    PANEL_INSTALL_ID,
-                )
-            } else if let Some(epic) = card.epic.as_ref().filter(|_| card.epic_unfinished()) {
-                panel_action_button(
-                    epic.finish_label(),
-                    palette.primary,
-                    self.gog_update_enabled_with(&self.facts, card),
-                    Message::EpicUpdate(card.name.clone()),
-                    PANEL_PLAY_ID,
-                )
-            } else if let Some(gog) = card.gog.as_ref().filter(|_| card.finish_update()) {
-                panel_action_button(
-                    gog.finish_label(),
-                    palette.primary,
-                    self.gog_update_enabled_with(&self.facts, card),
-                    Message::GogUpdate(card.name.clone()),
-                    PANEL_PLAY_ID,
-                )
-            } else {
-                panel_action_button(
-                    card.launch_button_label(),
-                    palette.primary,
-                    play_enabled(card, operation_busy, target),
-                    Message::Play,
-                    PANEL_PLAY_ID,
-                )
+            let play = match self.main_button(card) {
+                None => crate::linux_only::panel_label(palette),
+                Some(PanelButton {
+                    spot,
+                    enabled,
+                    message,
+                }) => {
+                    let (label, id) = match spot {
+                        Spot::Install => (tr!("panel-install"), PANEL_INSTALL_ID),
+                        Spot::EpicFinish => (
+                            card.epic
+                                .as_ref()
+                                .map(crate::epic_library::EpicCard::finish_label)
+                                .unwrap_or_default(),
+                            PANEL_PLAY_ID,
+                        ),
+                        Spot::GogFinish => (
+                            card.gog
+                                .as_ref()
+                                .map(crate::gog_library::GogCard::finish_label)
+                                .unwrap_or_default(),
+                            PANEL_PLAY_ID,
+                        ),
+                        _ => (card.launch_button_label(), PANEL_PLAY_ID),
+                    };
+                    self.at_spot(
+                        panel_action_button(label, palette.primary, enabled, message, id),
+                        spot,
+                    )
+                }
             };
-            actions = actions.push(self.with_badge(play, PadAction::Confirm));
+            actions = actions.push(play);
             if card.targets.len() > 1 {
                 target_picker = Some(
                     row![
@@ -1058,33 +1218,25 @@ impl App {
                 );
             }
         }
-        let own_starting = card.state == State::Starting
-            && self.operation.as_ref().is_some_and(|operation| {
-                operation.name == card.name && operation.kind == OperationKind::Start
-            });
-        let own_hook = (matches!(card.busy_holder, Some(CoreOperation::Hook(_)))
-            || self.after_hook_active(card))
-            && self.operation.as_ref().is_some_and(|operation| {
-                operation.name == card.name && operation.kind == OperationKind::Start
-            });
-        let force_ready = self.force_stop_ready(card, Instant::now());
-        let enabled = force_ready
-            || (self.after_hook_active(card) && !operation_busy)
-            || self.own_stop_waiting_on_after(card)
-            || own_hook
-            || own_starting
-            || stop_enabled(card, operation_busy);
-        actions = actions.push(panel_action_button(
-            if force_ready {
-                tr!("panel-force-stop")
+        let label = if self.force_stop_ready(card, self.pad_now()) {
+            tr!("panel-force-stop")
+        } else {
+            tr!("panel-stop")
+        };
+        let width = panel_action_width(&label);
+        let stop = action_button_of(
+            if self.asks_sure(Spot::Stop) {
+                tr!("panel-sure")
             } else {
-                tr!("panel-stop")
+                label
             },
+            width,
             palette.danger,
-            enabled,
+            self.stop_button_enabled(card),
             Message::Stop,
             PANEL_STOP_ID,
-        ));
+        );
+        actions = actions.push(self.at_spot(stop, Spot::Stop));
         let has_log = self.log_source(card).is_some();
         let mut inner = column![].spacing(8).width(Fill);
         let version_visible = self.version_visible();
@@ -1151,15 +1303,13 @@ impl App {
                 && !card.epic_unfinished()
                 && let Some(status) = self.epic_updates.status(&card.name)
             {
-                // The menu's Update goes to GOG when GOG has one, so Epic's row only
-                // offers it when GOG doesn't.
-                let offered =
-                    self.epic_update_action(&card.name) && !self.gog_update_action(&card.name);
                 inner = inner.push(update_row(
                     &crate::epic_library::status_label(status),
-                    offered.then(|| Message::EpicUpdate(card.name.clone())),
+                    self.epic_row_offers(card)
+                        .then(|| Message::EpicUpdate(card.name.clone())),
                     self.gog_update_enabled_with(&self.facts, card),
                     palette,
+                    |button| self.at_spot(button, Spot::EpicUpdate),
                 ));
                 if let Some(reason) = &status.reason {
                     inner = inner.push(
@@ -1170,9 +1320,15 @@ impl App {
                 }
             }
             if crate::version_picker::has_version(card) {
+                let change = panel_secondary_button(
+                    tr!("panel-version-change"),
+                    palette,
+                    PANEL_VERSION_ID,
+                    Message::Version(crate::version_picker::Event::Open(card.name.clone())),
+                );
                 inner = inner.push(version_row(
                     self.version_value(card),
-                    Message::Version(crate::version_picker::Event::Open(card.name.clone())),
+                    self.at_spot(change, Spot::Version),
                     palette,
                 ));
             }
@@ -1182,10 +1338,11 @@ impl App {
             {
                 inner = inner.push(update_row(
                     &crate::gog_library::status_label(status),
-                    self.gog_update_action(&card.name)
+                    self.gog_row_offers(card)
                         .then(|| Message::GogUpdate(card.name.clone())),
                     self.gog_update_enabled_with(&self.facts, card),
                     palette,
+                    |button| self.at_spot(button, Spot::GogUpdate),
                 ));
                 if let Some(reason) = &status.reason {
                     inner = inner.push(
@@ -1237,31 +1394,28 @@ impl App {
             inner = inner.push(actions);
             let mut extra = row![].spacing(8);
             if has_log {
-                extra = extra.push(panel_log_button(
-                    tr!("panel-log"),
-                    palette,
-                    PANEL_LOG_ID,
-                    Message::OpenLog,
-                ));
+                let log =
+                    panel_log_button(tr!("panel-log"), palette, PANEL_LOG_ID, Message::OpenLog);
+                extra = extra.push(self.at_spot(log, Spot::Log));
             }
-            extra = extra.push(panel_secondary_button(
-                tr!("panel-settings"),
-                palette,
-                PANEL_SETTINGS_ID,
-                Message::OpenSettings,
-            ));
-            extra = extra.push(panel_secondary_button(
-                tr!("panel-art"),
-                palette,
-                PANEL_ART_ID,
-                Message::OpenArt,
-            ));
-            extra = extra.push(panel_secondary_button(
-                tr!("panel-actions"),
-                palette,
-                PANEL_ACTIONS_ID,
-                Message::PanelContext(card.name.clone()),
-            ));
+            for (label, spot, id, message) in [
+                (
+                    tr!("panel-settings"),
+                    Spot::Settings,
+                    PANEL_SETTINGS_ID,
+                    Message::OpenSettings,
+                ),
+                (tr!("panel-art"), Spot::Art, PANEL_ART_ID, Message::OpenArt),
+                (
+                    tr!("panel-actions"),
+                    Spot::Actions,
+                    PANEL_ACTIONS_ID,
+                    Message::PanelContext(card.name.clone()),
+                ),
+            ] {
+                let button = panel_secondary_button(label, palette, id, message);
+                extra = extra.push(self.at_spot(button, spot));
+            }
             inner = inner.push(extra);
         } else if version_visible && card.finish_update() {
             // The view can't change anything until the operation finishes,
@@ -1280,27 +1434,22 @@ impl App {
                 .spacing(8)
                 .align_y(Center),
             );
-            if operation.kind == OperationKind::Start
-                && card.state != State::Starting
-                && card.busy_holder != Some(CoreOperation::Hook(Phase::After))
-                && !operation.after_hook
-            {
-                let label = if operation.cancelled {
-                    tr!("panel-force-stop")
+            if let Some(cancelled) = self.start_cancel(card) {
+                let (label, id, spot) = if cancelled {
+                    (
+                        tr!("panel-force-stop"),
+                        PANEL_FORCE_STOP_ID,
+                        Spot::ForceCancel,
+                    )
                 } else {
-                    tr!("panel-cancel")
+                    (tr!("panel-cancel"), PANEL_CANCEL_ID, Spot::Cancel)
                 };
-                let id = if operation.cancelled {
-                    PANEL_FORCE_STOP_ID
+                let cancel = if self.asks_sure(spot) {
+                    sure_button(&label, id, Message::CancelStart, palette)
                 } else {
-                    PANEL_CANCEL_ID
+                    panel_secondary_button(label, palette, id, Message::CancelStart)
                 };
-                inner = inner.push(panel_secondary_button(
-                    label,
-                    palette,
-                    id,
-                    Message::CancelStart,
-                ));
+                inner = inner.push(self.at_spot(cancel, spot));
             }
         }
         if self.steam_request.as_deref() == Some(&card.name) {
@@ -1321,12 +1470,7 @@ impl App {
         if let Some((notice, cleanup)) = busy_notice(card, operation_busy) {
             inner = inner.push(text(notice).size(12).color(palette.muted));
             if cleanup {
-                inner = inner.push(panel_secondary_button(
-                    tr!("panel-clean-up"),
-                    palette,
-                    PANEL_CLEANUP_ID,
-                    Message::CleanUp,
-                ));
+                inner = inner.push(self.at_spot(clean_up_button(palette), Spot::CleanUp));
             }
         }
         if let Some(error) = &self.panel_error {
@@ -1340,28 +1484,20 @@ impl App {
                         .color(palette.foreground),
                 );
             }
-            if error.cleanup
-                && !card.needs_cleanup()
-                && card.busy_holder.is_none()
-                && !operation_busy
-            {
-                box_content = box_content.push(panel_secondary_button(
-                    tr!("panel-clean-up"),
-                    palette,
-                    PANEL_CLEANUP_ID,
-                    Message::CleanUp,
-                ));
+            if self.error_clean_up(card, error) {
+                box_content =
+                    box_content.push(self.at_spot(clean_up_button(palette), Spot::CleanUp));
             }
             if let Some(offer) = self.switch_shown()
-                && !self.runner_switch_running()
-                && !operation_busy
+                && self.switch_button_shown(card)
             {
-                box_content = box_content.push(panel_secondary_button(
+                let switch = panel_secondary_button(
                     tr!("panel-switch-runner", runner = offer.to.as_str()),
                     palette,
                     PANEL_SWITCH_ID,
                     Message::SwitchRunner,
-                ));
+                );
+                box_content = box_content.push(self.at_spot(switch, Spot::SwitchRunner));
             }
             inner = inner.push(
                 container(box_content)
@@ -1379,6 +1515,7 @@ impl App {
         } else {
             body = body.push(
                 scrollable(ui::section(inner, palette))
+                    .id(iced::widget::Id::new(PANEL_SCROLL_ID))
                     .wineo_style(palette)
                     .height(Fill),
             );
@@ -1389,6 +1526,46 @@ impl App {
             .style(move |_| panel_style(palette))
             .into()
     }
+}
+
+/// The Update row. When the Actions menu offers Update, its value is a button
+/// that sends the menu item's message, disabled exactly when that item is.
+/// `drawn` puts the controller's highlight on that button.
+fn update_row(
+    value: &str,
+    offered: Option<Message>,
+    enabled: bool,
+    palette: Palette,
+    drawn: impl FnOnce(Element<'static, Message>) -> Element<'static, Message>,
+) -> Element<'static, Message> {
+    let Some(message) = offered else {
+        return detail_row(&tr!("panel-update"), value, palette);
+    };
+    let content = ui::secondary_button(value.to_owned(), palette)
+        .on_press_maybe(enabled.then(|| message.clone()))
+        .into();
+    // The label keeps its own width, so `ends` stacks the button only when
+    // the two can't share a line.
+    crate::ends::ends(
+        text(tr!("panel-update")).color(palette.muted),
+        drawn(focus_button::control(
+            content,
+            enabled,
+            PANEL_UPDATE_ID,
+            message,
+        )),
+        8.0,
+        160.0,
+    )
+}
+
+fn clean_up_button(palette: Palette) -> Element<'static, Message> {
+    panel_secondary_button(
+        tr!("panel-clean-up"),
+        palette,
+        PANEL_CLEANUP_ID,
+        Message::CleanUp,
+    )
 }
 
 /// The docked panel's frame, which the notes view shares while it stands in
@@ -1413,6 +1590,17 @@ fn panel_action_button(
 ) -> Element<'static, Message> {
     let label = label.into();
     let width = panel_action_width(&label);
+    action_button_of(label, width, color, enabled, message, id)
+}
+
+fn action_button_of(
+    label: String,
+    width: f32,
+    color: Color,
+    enabled: bool,
+    message: Message,
+    id: &'static str,
+) -> Element<'static, Message> {
     let content = ui::accent_control(label, color, enabled, message.clone())
         .width(width)
         .into();
@@ -1441,6 +1629,22 @@ fn panel_secondary_button(
     focus_button::control(content, true, id, message)
 }
 
+/// "Sure?" in place of the secondary button `label`, which keeps its width
+/// so nothing beside it moves.
+pub(crate) fn sure_button(
+    label: &str,
+    id: impl Into<iced::widget::Id>,
+    message: Message,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let text = crate::tile_title::wrapped_size(label, f32::INFINITY, 14.0, iced::Font::DEFAULT);
+    let content = ui::secondary_button(tr!("panel-sure"), palette)
+        .width(text.width + 2.0 * ui::SECONDARY_PADDING_X)
+        .on_press(message.clone())
+        .into();
+    focus_button::control(content, true, id, message)
+}
+
 fn panel_log_button(
     label: String,
     palette: Palette,
@@ -1457,7 +1661,11 @@ fn panel_log_button(
 }
 
 /// The installed version, with Change opening the Version view beside it.
-fn version_row(value: String, change: Message, palette: Palette) -> Element<'static, Message> {
+fn version_row(
+    value: String,
+    change: Element<'static, Message>,
+    palette: Palette,
+) -> Element<'static, Message> {
     crate::ends::ends(
         row![
             text(tr!("panel-version")).color(palette.muted),
@@ -1469,36 +1677,7 @@ fn version_row(value: String, change: Message, palette: Palette) -> Element<'sta
         .spacing(8)
         .align_y(Center)
         .width(Fill),
-        panel_secondary_button(
-            tr!("panel-version-change"),
-            palette,
-            PANEL_VERSION_ID,
-            change,
-        ),
-        8.0,
-        160.0,
-    )
-}
-
-/// The Update row. When the Actions menu offers Update, its value is a button
-/// that sends the menu item's message, disabled exactly when that item is.
-fn update_row(
-    value: &str,
-    offered: Option<Message>,
-    enabled: bool,
-    palette: Palette,
-) -> Element<'static, Message> {
-    let Some(message) = offered else {
-        return detail_row(&tr!("panel-update"), value, palette);
-    };
-    let content = ui::secondary_button(value.to_owned(), palette)
-        .on_press_maybe(enabled.then(|| message.clone()))
-        .into();
-    // The label keeps its own width, so `ends` stacks the button only when
-    // the two can't share a line.
-    crate::ends::ends(
-        text(tr!("panel-update")).color(palette.muted),
-        focus_button::control(content, enabled, PANEL_UPDATE_ID, message),
+        change,
         8.0,
         160.0,
     )
@@ -1995,7 +2174,8 @@ mod tests {
                 let place = |room: f32| {
                     let size = iced::Size::new(room, 100.0);
                     let offered = || Some(Message::GogUpdate("rimworld".to_owned()));
-                    let row = || update_row(&value, offered(), true, Palette::DARK);
+                    let row =
+                        || update_row(&value, offered(), true, Palette::DARK, |button| button);
                     let (label, _) =
                         text_and_box(row(), size, &tr!("panel-update")).expect("the label");
                     let (_, button) = text_and_box(row(), size, &value).expect("the button");

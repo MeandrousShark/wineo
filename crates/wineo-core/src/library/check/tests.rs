@@ -746,11 +746,23 @@ fn a_clean_input_table_has_no_findings() {
     let inspection = inspect_text("[input]\ncontroller = false\n");
     assert_eq!(inspection.findings, []);
     let inspection = inspect_text(
-        "[input]\ncontroller = true\n[input.buttons]\nconfirm = \"b\"\nback = \"a\"\nfavorite = \"rs\"\nlayout = \"view\"\n",
+        "[input]\ncontroller = true\n[input.buttons]\nconfirm = \"b\"\nback = \"a\"\nfavorite = \"rs\"\nlayout = \"view\"\npanel = \"y\"\n",
     );
     assert_eq!(inspection.findings, []);
     let inspection = inspect_text("[input]\n");
     assert_eq!(inspection.findings, []);
+}
+
+/// A file from before the action existed, whose own rs keeps it.
+#[test]
+fn an_older_remap_onto_rs_says_panel_has_no_button() {
+    let inspection = inspect_text("[input.buttons]\nfavorite = \"rs\"\n");
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            "library.toml: input.buttons: panel can't use rs, which favorite uses; panel has no button"
+        ]
+    );
 }
 
 #[test]
@@ -778,6 +790,25 @@ fn the_hint_bar_key_is_known_and_a_wrong_type_warns() {
     assert_eq!(
         messages(&inspection, FindingKind::FieldInvalid),
         ["library.toml: input.hint_bar: expected true or false, found \"false\""]
+    );
+}
+
+#[test]
+fn the_controller_type_and_swap_keys_are_known_and_bad_values_warn() {
+    for kind in ["xbox", "playstation", "nintendo"] {
+        let inspection = inspect_text(&format!(
+            "[input]\ntype = \"{kind}\"\nnintendo_swap_ab = true\n"
+        ));
+        assert_eq!(inspection.findings, [], "{kind}");
+    }
+    let inspection = inspect_text("[input]\ntype = \"steamdeck\"\nnintendo_swap_ab = \"true\"\n");
+    assert_eq!(messages(&inspection, FindingKind::KeyUnknown).len(), 0);
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            "library.toml: input.type: expected one of xbox, playstation, nintendo, found \"steamdeck\"",
+            "library.toml: input.nintendo_swap_ab: expected true or false, found \"true\"",
+        ]
     );
 }
 

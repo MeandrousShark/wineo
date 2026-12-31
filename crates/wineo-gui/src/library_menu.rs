@@ -45,14 +45,15 @@ impl Opening {
     }
 }
 
-/// Asks for the bounds of the button `id`, answered as `reply(request, bounds)`.
+/// Asks where the button `id` is on screen, answered as `reply(request, bounds)`.
 pub(crate) fn request_bounds(
     opening: &mut Opening,
     id: &'static str,
     reply: fn(u64, Option<Rectangle>) -> Message,
 ) -> Task<Message> {
     let request = opening.start();
-    iced::advanced::widget::operate(bounds_of(id)).map(move |bounds| reply(request, bounds))
+    iced::advanced::widget::operate(seek(id, |found| Some(found.map(|found| found.bounds))))
+        .map(move |bounds| reply(request, bounds))
 }
 
 impl App {
@@ -118,6 +119,7 @@ impl App {
         self.more_opening.cancel();
         self.tag_opening.cancel();
         self.bulk_progress_opening.cancel();
+        self.action_opening.cancel();
         self.action_menu = None;
     }
 }
@@ -128,21 +130,89 @@ pub(crate) fn anchor_under(button: Rectangle) -> Point {
     Point::new(button.x - 4.0, button.y + button.height)
 }
 
-/// Finds the bounds of the focus control with `id`, if it is on screen.
+/// Finds where the focus control with `id` is laid out, before anything
+/// scrolls it.
+#[cfg(test)]
 pub(crate) fn bounds_of(
-    id: &'static str,
+    id: impl Into<iced::widget::Id>,
 ) -> impl iced::advanced::widget::Operation<Option<Rectangle>> {
-    struct Bounds {
-        id: iced::widget::Id,
-        found: Option<Rectangle>,
+    seek(id, |found| {
+        Some(found.map(|found| found.bounds + found.moved))
+    })
+}
+
+/// Where a focus control is, for `seek`.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Found {
+    /// On screen, scrolling counted.
+    pub(crate) bounds: Rectangle,
+    /// What its scrollable shows of its content.
+    view: Option<Rectangle>,
+    /// How far its scrollable's content is moved.
+    moved: iced::Vector,
+}
+
+impl Found {
+    /// None of it is scrolled out of view, or as much shows as fits.
+    pub(crate) fn in_view(&self) -> bool {
+        let Some(view) = self.view else {
+            return true;
+        };
+        let top = self.bounds.y.max(view.y);
+        let bottom = (self.bounds.y + self.bounds.height).min(view.y + view.height);
+        bottom - top >= self.bounds.height.min(view.height) - 0.5
     }
 
-    impl iced::advanced::widget::Operation<Option<Rectangle>> for Bounds {
+    /// How far down its scrollable's content it is, and how much of that
+    /// shows at once. Scrolling changes neither.
+    pub(crate) fn place(&self) -> (f32, f32) {
+        self.view.map_or((self.bounds.y, 0.0), |view| {
+            (self.bounds.y + self.moved.y - view.y, view.height)
+        })
+    }
+}
+
+/// Finds the focus control with `id` and gives what `answer` makes of it,
+/// or nothing when that's None.
+pub(crate) fn seek<T: 'static>(
+    id: impl Into<iced::widget::Id>,
+    answer: impl Fn(Option<Found>) -> Option<T> + Send + 'static,
+) -> impl iced::advanced::widget::Operation<T> {
+    struct Seek<F> {
+        id: iced::widget::Id,
+        answer: F,
+        /// The scrollable whose content is next: what it shows, and how far
+        /// that's moved.
+        entering: Option<(Rectangle, iced::Vector)>,
+        view: Option<Rectangle>,
+        moved: iced::Vector,
+        found: Option<Found>,
+    }
+
+    impl<T, F: Fn(Option<Found>) -> Option<T> + Send> iced::advanced::widget::Operation<T> for Seek<F> {
         fn traverse(
             &mut self,
-            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<Option<Rectangle>>),
+            operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation<T>),
         ) {
+            // A scrollable reports itself, then traverses its content.
+            let outer = (self.view, self.moved);
+            if let Some((bounds, moved)) = self.entering.take() {
+                self.view = Some(bounds - self.moved);
+                self.moved += moved;
+            }
             operate(self);
+            (self.view, self.moved) = outer;
+        }
+
+        fn scrollable(
+            &mut self,
+            _id: Option<&iced::widget::Id>,
+            bounds: Rectangle,
+            _content_bounds: Rectangle,
+            translation: iced::Vector,
+            _state: &mut dyn iced::advanced::widget::operation::Scrollable,
+        ) {
+            self.entering = Some((bounds, translation));
         }
 
         fn focusable(
@@ -152,17 +222,26 @@ pub(crate) fn bounds_of(
             _state: &mut dyn iced::advanced::widget::operation::Focusable,
         ) {
             if id == Some(&self.id) {
-                self.found = Some(bounds);
+                self.found = Some(Found {
+                    bounds: bounds - self.moved,
+                    view: self.view,
+                    moved: self.moved,
+                });
             }
         }
 
-        fn finish(&self) -> iced::advanced::widget::operation::Outcome<Option<Rectangle>> {
-            iced::advanced::widget::operation::Outcome::Some(self.found)
+        fn finish(&self) -> iced::advanced::widget::operation::Outcome<T> {
+            use iced::advanced::widget::operation::Outcome;
+            (self.answer)(self.found).map_or(Outcome::None, Outcome::Some)
         }
     }
 
-    Bounds {
-        id: iced::widget::Id::new(id),
+    Seek {
+        id: id.into(),
+        answer,
+        entering: None,
+        view: None,
+        moved: iced::Vector::ZERO,
         found: None,
     }
 }
@@ -202,6 +281,7 @@ pub(crate) fn reveal_focused_with(
         id: iced::widget::Id::new(scroll),
         room,
         row: None,
+        control: None,
         view: None,
         entering: false,
         depth: 0,
@@ -220,6 +300,27 @@ pub(crate) fn reveal_row(
         id: iced::widget::Id::new(scroll),
         room: 0.0,
         row: Some(row),
+        control: None,
+        view: None,
+        entering: false,
+        depth: 0,
+        focused: None,
+        first: None,
+    }
+}
+
+/// `reveal_focused_with` for the control `id` instead of the focused one,
+/// for the panel's highlight, which isn't focus either.
+pub(crate) fn reveal_control(
+    scroll: &'static str,
+    id: iced::widget::Id,
+    room: f32,
+) -> impl iced::advanced::widget::Operation {
+    Reveal {
+        id: iced::widget::Id::new(scroll),
+        room,
+        row: None,
+        control: Some(id),
         view: None,
         entering: false,
         depth: 0,
@@ -234,6 +335,8 @@ struct Reveal {
     room: f32,
     /// The container to show, or None for the focused control.
     row: Option<iced::widget::Id>,
+    /// The control to show instead of the focused one.
+    control: Option<iced::widget::Id>,
     /// The viewport, the content, and the current offset.
     view: Option<(Rectangle, Rectangle, f32)>,
     /// The next traversal is into the target scrollable.
@@ -291,7 +394,7 @@ impl iced::advanced::widget::Operation for Reveal {
 
     fn focusable(
         &mut self,
-        _id: Option<&iced::widget::Id>,
+        id: Option<&iced::widget::Id>,
         bounds: Rectangle,
         state: &mut dyn iced::advanced::widget::operation::Focusable,
     ) {
@@ -301,7 +404,11 @@ impl iced::advanced::widget::Operation for Reveal {
         if self.first.is_none_or(|first| bounds.y < first) {
             self.first = Some(bounds.y);
         }
-        if state.is_focused() {
+        let wanted = match &self.control {
+            Some(control) => id == Some(control),
+            None => state.is_focused(),
+        };
+        if wanted {
             self.focused = Some(bounds);
         }
     }

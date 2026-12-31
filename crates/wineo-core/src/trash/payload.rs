@@ -5,12 +5,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 
+use crate::cancel::Token;
 use crate::paths::Paths;
 use crate::text::{Say, fail, text};
 
 #[cfg(test)]
 use super::BEFORE_RETAINED_DROP;
-use super::digest::{contained_in, copy_verified, digest, digest_matches, same_tree};
+use super::digest::{contained_in, copy_verified, digest_matches, digest_until, same_tree};
 use super::identity::{
     check_tree_mounts, create_storage, delete_owned, identity, parent, rename_owned, require,
     require_same_mount_as_parent, sync,
@@ -114,6 +115,7 @@ pub(super) fn make_payload(
     kind: Kind,
     source: &Path,
     destination: &Path,
+    token: &Token,
 ) -> Result<Option<Payload>> {
     let Some(owned) = identity(source)? else {
         return Ok(None);
@@ -135,7 +137,7 @@ pub(super) fn make_payload(
         fail!("core-trash-payload-unmovable", path = source);
     }
     if fs::symlink_metadata(source)?.is_dir() {
-        check_tree_mounts(source)?;
+        check_tree_mounts(source, token)?;
     }
     Ok(Some(Payload {
         kind,
@@ -148,7 +150,7 @@ pub(super) fn make_payload(
         returned_identity: None,
         out_stage: None,
         return_stage: None,
-        digest: digest(source)?,
+        digest: digest_until(source, token)?,
         step: Step::Ready,
         kept: false,
     }))

@@ -12,6 +12,7 @@ use wineo_core::paths::Paths;
 
 use crate::language::{Saying, tr};
 use crate::library::Card;
+use crate::panel_buttons::Spot;
 use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, rescan, ui};
 
@@ -47,6 +48,11 @@ pub(crate) fn row_id(progress: Option<Progress>) -> String {
         "panel-progress-row:{}",
         progress.map_or("none", Progress::as_str)
     )
+}
+
+/// The choice of the row `id`.
+pub(crate) fn choice_of(id: &iced::widget::Id) -> Option<Option<Progress>> {
+    choices().find(|choice| iced::widget::Id::from(row_id(*choice)) == *id)
 }
 
 fn row_ids() -> Vec<String> {
@@ -234,7 +240,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             let Some(name) = app.progress_menu.take() else {
                 return Task::none();
             };
-            let focus = iced::widget::operation::focus(iced::widget::Id::new(BUTTON_ID));
+            let focus = app.refocus(BUTTON_ID);
             Task::batch([focus, app.pick_progress(&name, progress)])
         }
         Event::Saved(saved) => app.progress_saved(saved),
@@ -248,7 +254,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
     match key {
         Key::Named(Named::Escape) => {
             app.progress_menu = None;
-            iced::widget::operation::focus(iced::widget::Id::new(BUTTON_ID))
+            app.refocus(BUTTON_ID)
         }
         Key::Named(Named::Tab | Named::ArrowDown | Named::ArrowUp) => {
             let reverse = *key == Key::Named(Named::ArrowUp)
@@ -454,6 +460,7 @@ impl App {
             BUTTON_ID,
             Message::Progress(Event::ToggleMenu),
         );
+        let control = self.at_spot(control, Spot::Progress);
         let popup = open.then(|| self.progress_popup(card.progress));
         let control =
             crate::dropdown::dropdown(control, popup, Message::Progress(Event::CloseMenu))

@@ -15,11 +15,13 @@ use iced::{Rectangle, Task, Vector};
 use wineo_core::library::{PadAction, PadButton};
 
 use crate::keys::Direction;
+use crate::language::tr;
 use crate::pad::{self, Input};
 use crate::{App, Message, sidebar};
 
 /// The key a pad action stands for, so the pad never does something a key
-/// can't. Back and Fullscreen aren't here: they skip the filter.
+/// can't. Back and Fullscreen aren't here: they skip the filter. Panel has no
+/// key, since Tab is the keyboard's way into the panel.
 pub(crate) fn twin(action: PadAction) -> Option<(Key, Modifiers)> {
     let none = Modifiers::empty();
     Some(match action {
@@ -32,7 +34,7 @@ pub(crate) fn twin(action: PadAction) -> Option<(Key, Modifiers)> {
         PadAction::Last => (Key::Named(Named::End), none),
         PadAction::Layout => (Key::Character("l".into()), crate::modifiers::primary_key()),
         PadAction::Random => (Key::Character("r".into()), none),
-        PadAction::Back | PadAction::Fullscreen => return None,
+        PadAction::Back | PadAction::Fullscreen | PadAction::Panel => return None,
     })
 }
 
@@ -43,6 +45,17 @@ fn arrow(direction: Direction) -> Key {
         Direction::Up => Named::ArrowUp,
         Direction::Down => Named::ArrowDown,
     })
+}
+
+/// Confirm's key and the arrows, which mean something else on the panel's
+/// buttons.
+fn library_only(key: &Key) -> bool {
+    matches!(
+        key,
+        Key::Named(
+            Named::Enter | Named::ArrowLeft | Named::ArrowRight | Named::ArrowUp | Named::ArrowDown
+        )
+    )
 }
 
 /// Back is exactly the mouse Back button (`update_message`), so it backs out
@@ -112,7 +125,8 @@ impl Gate {
 }
 
 impl App {
-    /// The time the pad gate goes by.
+    /// The time the pad gate goes by, and with it what a controller's press
+    /// can turn into: "Sure?" and Force stop.
     pub(crate) fn pad_now(&self) -> Instant {
         #[cfg(test)]
         if let Some(now) = self.pad_clock {
@@ -156,6 +170,12 @@ impl App {
             || self.checkup_visible()
     }
 
+    /// The library isn't what's in front: something is over it, or another
+    /// section is there, whichever it is.
+    pub(crate) fn library_covered(&self) -> bool {
+        self.section != sidebar::Section::Library || self.library_overlay_open()
+    }
+
     /// The gate is open and nothing is closing.
     pub(crate) fn pad_gate_open(&self) -> bool {
         self.pad_gate.is_open() && !self.closing && !self.exiting && self.main_window.is_some()
@@ -164,9 +184,7 @@ impl App {
     /// Whether a pad press other than Back and Start acts: the Library,
     /// with the window really focused and nothing over it.
     pub(crate) fn pad_drives_library(&self) -> bool {
-        self.pad_gate_open()
-            && self.section == sidebar::Section::Library
-            && !self.library_overlay_open()
+        self.pad_gate_open() && !self.library_covered()
     }
 
     /// Closes the gate until the next real focus, since gilrs reads the pad
@@ -176,6 +194,7 @@ impl App {
         self.pads.release_all();
         // A hint says what a press does, and from here none does anything.
         self.pad_hint = None;
+        self.leave_panel_buttons();
     }
 
     pub(crate) fn pad_event(&mut self, event: pad::PadEvent) -> Task<Message> {
@@ -183,12 +202,17 @@ impl App {
             event,
             pad::PadEvent::Connected(..) | pad::PadEvent::Disconnected(_)
         );
-        let disconnect = matches!(event, pad::PadEvent::Disconnected(_));
+        // One for a pad that isn't connected, like a port let go of, takes
+        // nothing a remap row could be waiting on.
+        let disconnect = matches!(
+            event,
+            pad::PadEvent::Disconnected(id) if self.pads.is_connected(id)
+        );
         let input = self.pads.event(event, self.pad_now());
+        if connection {
+            self.follow_pads();
+        }
         if let Some(page) = &mut self.settings {
-            if connection {
-                page.pads = self.pads.names();
-            }
             if disconnect {
                 page.capture = None;
             }
@@ -196,13 +220,24 @@ impl App {
         }
         // A remap row waiting takes the next button before anything else,
         // whichever action it's bound to now and whatever the saved switch
-        // says, since the page's own switch may be on in its draft.
-        if let Some(Input::Button(button, _)) = input
+        // says, since the page's own switch may be on in its draft. The row
+        // goes by the draft's type and swap for the same reason.
+        if let Some(Input::Button(button, detected)) = input
             && self.pad_gate_open()
             && let Some(page) = self.settings.as_mut()
-            && page.take_capture(button)
         {
-            return Task::none();
+            // Off, the tab's rows are locked, and the last button with them.
+            if page.draft_controller() == Some(true)
+                && let Some(pad) = self.pads.last()
+            {
+                page.last_press = Some((pad, button, detected));
+            }
+            let bound = page
+                .draft_input()
+                .map_or(button, |draft| pad::bound(draft, button, detected));
+            if page.take_capture(bound) {
+                return Task::none();
+            }
         }
         if !self.input.controller {
             self.pads.release_all();
@@ -211,6 +246,26 @@ impl App {
         match input {
             Some(input) => self.pad_input(input),
             None => Task::none(),
+        }
+    }
+
+    /// Brings what was worked out from a pad along once pads have come or
+    /// gone, without waiting for a press.
+    fn follow_pads(&mut self) {
+        // The bar never comes up by itself: it changes, or goes with the
+        // last pad being read.
+        if self.pad_hint.is_some() {
+            self.pad_hint = self.pads.read_style();
+        }
+        if let Some(page) = &mut self.settings {
+            page.pads = self.pads.names();
+            page.pad_style = self.pads.recent_style();
+            if page
+                .last_press
+                .is_some_and(|(pad, ..)| !self.pads.here(pad))
+            {
+                page.last_press = None;
+            }
         }
     }
 
@@ -226,12 +281,12 @@ impl App {
         }
     }
 
-    fn pad_input(&mut self, input: Input) -> Task<Message> {
+    pub(crate) fn pad_input(&mut self, input: Input) -> Task<Message> {
         if !self.pad_gate_open() {
             self.pads.release_all();
             return Task::none();
         }
-        let (Input::Button(_, style) | Input::Move(_, style)) = input;
+        let (Input::Button(_, style) | Input::Move(_, style) | Input::Right(_, style)) = input;
         // Hints already up keep the last answer until this press's own, so
         // they don't blink. A click or a key may have moved focus since hints
         // that were cleared, so those start with none.
@@ -266,14 +321,25 @@ impl App {
     }
 
     fn pad_act(&mut self, input: Input) -> Task<Message> {
+        if let Some(task) = self.pad_on_panel(input) {
+            return task;
+        }
         let (key, modifiers) = match input {
             Input::Move(direction, _) => (arrow(direction), Modifiers::empty()),
-            Input::Button(button, _) => match self.input.bindings().action(button) {
-                None => return Task::none(),
-                Some(PadAction::Back) => return self.update(back_message()),
-                Some(PadAction::Fullscreen) => return self.update(start_message()),
-                Some(action) => twin(action).expect("Back and Fullscreen are handled above"),
-            },
+            Input::Right(..) => return self.enter_panel_buttons(),
+            Input::Button(button, detected) => {
+                match self
+                    .input
+                    .bindings()
+                    .action(pad::bound(&self.input, button, detected))
+                {
+                    None => return Task::none(),
+                    Some(PadAction::Panel) => return self.enter_panel_buttons(),
+                    Some(PadAction::Back) => return self.update_from_pad(back_message()),
+                    Some(PadAction::Fullscreen) => return self.update_from_pad(start_message()),
+                    Some(action) => twin(action).expect("the rest have a key"),
+                }
+            }
         };
         if !self.pad_drives_library() {
             return Task::none();
@@ -297,7 +363,11 @@ impl App {
         if text_focused || !self.pad_drives_library() {
             return Task::none();
         }
-        self.update(Message::Key(key, modifiers, iced::event::Status::Ignored))
+        // Pressed for the library just before moving onto the panel.
+        if self.on_panel_buttons() && library_only(&key) {
+            return Task::none();
+        }
+        self.update_from_pad(Message::Key(key, modifiers, iced::event::Status::Ignored))
     }
 
     /// A remap row's click or Enter: waits for the next pad button, for at
@@ -364,6 +434,12 @@ impl App {
             .map(|capture| capture.until)
     }
 
+    /// The hints or the panel's highlight are there for the pointer to end,
+    /// the highlight with hints off too.
+    pub(crate) fn pointer_listened(&self) -> bool {
+        (self.pad_hint.is_some() && self.input.hint_bar) || self.on_panel.is_some()
+    }
+
     /// The hint bar's room under the grid's last row while it shows.
     pub(crate) fn pad_hint_shown(&self) -> bool {
         self.pad_hint.is_some()
@@ -381,13 +457,23 @@ impl App {
     }
 
     pub(crate) fn pad_hint_view(&self) -> Option<iced::Element<'_, Message>> {
-        let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
+        let detected = self.pad_hint.filter(|_| self.pad_hint_shown())?;
         Some(pad::glyph::bar(
             self.pad_hints(),
-            style,
+            pad::kind(&self.input, detected),
             self.palette,
             self.hint_room(),
         ))
+    }
+
+    /// The button to draw for `action` while the hint bar shows, and in whose
+    /// look: the one that does it on the pad pressed last, by the saved
+    /// settings. None when the action has no button or that pad lacks it.
+    pub(crate) fn pad_button(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
+        let detected = self.pad_hint.filter(|_| self.pad_hint_shown())?;
+        let button = self.input.bindings().button(action)?;
+        let (style, button) = pad::drawn(&self.input, button, detected);
+        style.has(button).then_some((style, button))
     }
 
     /// The glyph on the game panel's button for `action`: Confirm's is Play,
@@ -397,10 +483,14 @@ impl App {
     /// press works while the panel slides open, so this doesn't ask about
     /// that; a badge drawn on the button also waits for the slide to end.
     pub(crate) fn panel_hint(&self, action: PadAction) -> Option<(pad::Style, PadButton)> {
-        let style = self.pad_hint.filter(|_| self.pad_hint_shown())?;
-        let button = self.input.bindings().button(action)?;
+        let (style, button) = self.pad_button(action)?;
         let card = self.panel_card()?;
-        if !style.has(button) || !self.pad_drives_library() {
+        if !self.pad_drives_library() {
+            return None;
+        }
+        // On the panel's buttons, Confirm presses the highlighted one and
+        // Back only leaves them.
+        if self.on_panel_buttons() && action != PadAction::Favorite {
             return None;
         }
         // Until the check answers, whether a field has focus isn't known.
@@ -425,18 +515,22 @@ impl App {
 
     /// The bar's hints. A panel a coverflow card hides isn't open to A,
     /// which opens the card's section instead. Beside an open panel, Play
-    /// and Favorite show when the panel's own buttons have their hints. A
+    /// and Favorite show when the panel's own buttons have their hints. On
+    /// those buttons, Press shows while one is highlighted. A
     /// button the last pad lacks is left out, since that pad can't press
     /// it, and a hint left with no button goes too.
     pub(crate) fn pad_hints(&self) -> Vec<pad::glyph::Hint> {
-        let style = self.pad_hint.unwrap_or_default();
+        let detected = self.pad_hint.unwrap_or_default();
+        let style = pad::kind(&self.input, detected);
         let bindings = self.input.bindings();
         let panel_open = self.panel_open && !self.panel_hidden_by_card();
+        let on_panel = self.on_panel_buttons();
         let mut hints = pad::glyph::hints(&bindings, panel_open, self.header_cursor().is_some());
         for hint in &mut hints {
             hint.buttons.retain(|button| {
                 style.has(*button)
                     && match bindings.action(*button) {
+                        Some(PadAction::Confirm) if on_panel => self.highlighted().is_some(),
                         Some(action @ (PadAction::Confirm | PadAction::Favorite)) if panel_open => {
                             self.panel_hint(action).is_some()
                         }
@@ -445,6 +539,19 @@ impl App {
             });
         }
         hints.retain(|hint| !hint.buttons.is_empty());
+        if on_panel {
+            for hint in &mut hints {
+                match bindings.action(hint.buttons[0]) {
+                    Some(PadAction::Confirm) => hint.word = tr!("hint-press"),
+                    Some(PadAction::Back) => hint.word = tr!("hint-library"),
+                    _ => {}
+                }
+            }
+        }
+        // Everything above asks the bindings, so what's pressed comes last.
+        for button in hints.iter_mut().flat_map(|hint| &mut hint.buttons) {
+            *button = pad::drawn(&self.input, *button, detected).1;
+        }
         hints
     }
 
@@ -510,10 +617,11 @@ impl App {
         if let Some(page) = &mut self.settings {
             page.adapter = pad::adapter::State::Absent;
             if dropped {
-                page.pads = self.pads.names();
                 page.capture = None;
-                page.pad_style = self.pads.recent_style();
             }
+        }
+        if dropped {
+            self.follow_pads();
         }
     }
 
@@ -524,11 +632,30 @@ impl App {
             return Task::none();
         }
         match report {
-            pad::adapter::Report::Pad(event) => self.pad_event(event),
+            pad::adapter::Report::Pad(event) => {
+                // Unwanted, a disconnect is the reader letting go. A second
+                // one for the same port says its controller really left.
+                if let pad::PadEvent::Disconnected(id) = event
+                    && !self.adapter_wanted()
+                    && self.pads.park(id)
+                {
+                    self.follow_pads();
+                    return Task::none();
+                }
+                self.pad_event(event)
+            }
             pad::adapter::Report::State(state) => {
+                use pad::adapter::State;
                 self.adapter.shown = state;
                 if let Some(page) = &mut self.settings {
                     page.adapter = state;
+                }
+                // With no adapter for wineo to read, its ports are gone. Busy
+                // means another program has it for now.
+                let gone = matches!(state, State::Absent | State::NoAccess | State::Kernel);
+                let dropped = gone && self.pads.drop_adapter();
+                if self.pads.set_adapter_busy(state == State::Busy) || dropped {
+                    self.follow_pads();
                 }
                 Task::none()
             }

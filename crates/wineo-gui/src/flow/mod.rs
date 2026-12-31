@@ -7,7 +7,7 @@ pub(crate) mod epic_update;
 mod frame;
 mod gog;
 mod gog_install;
-mod gog_update;
+pub(crate) mod gog_update;
 mod heroic;
 mod import_grid;
 pub(crate) mod new;
@@ -252,6 +252,18 @@ impl Page {
     pub(crate) fn clone(paths: Paths, name: String) -> (Self, Task<Event>) {
         let (page, task) = clone::Page::new(paths, name);
         (Self::Clone(Box::new(page)), task.map(Event::from))
+    }
+
+    /// The prefix import, on the prefix at `source` where it is. `name` is
+    /// empty when its folder's won't do.
+    pub(crate) fn use_prefix(
+        paths: Paths,
+        capabilities: Capabilities,
+        source: &std::path::Path,
+        name: &str,
+    ) -> (Self, Task<Event>) {
+        let (page, task) = prefix::Page::in_place(paths, capabilities, source, name);
+        (Self::Prefix(Box::new(page)), task.map(Event::from))
     }
 
     /// The Steam review limited to `ids`, which the library's banner offered.

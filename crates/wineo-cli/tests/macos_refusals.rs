@@ -744,3 +744,46 @@ fn exec_refuses_a_store_game_before_its_runner_or_prefix() {
     }
     assert!(!missing.exists());
 }
+
+/// Every folder and file under `dir`, with what's in the files.
+fn everything(dir: &std::path::Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            found.push((path.clone(), Vec::new()));
+            found.extend(everything(&path));
+        } else {
+            found.push((path.clone(), fs::read(path).unwrap()));
+        }
+    }
+    found.sort();
+    found
+}
+
+/// Prefixes there are CrossOver's, so one in wineo's folder isn't wineo's to
+/// offer or move.
+#[test]
+fn a_prefix_no_environment_uses_is_never_offered_or_moved() {
+    let f = Fixture::new();
+    f.environment("game", "");
+    let prefix = f.paths().default_prefix_root().join("old-game");
+    fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    let before = everything(f.root.path());
+    let checked = mac(&f, &["validate"]);
+    let said = stdout(&checked) + &stderr(&checked);
+    assert!(!said.contains("old-game"), "{said}");
+    refused(
+        &mac(&f, &["rm", "--leftover", "--yes", "old-game"]),
+        ONLY_CROSSOVER,
+        "rm --leftover",
+    );
+    assert_eq!(everything(f.root.path()), before);
+    let listed = on_linux(f.wineo_at_home())
+        .arg("validate")
+        .output()
+        .unwrap();
+    let said = stdout(&listed) + &stderr(&listed);
+    assert!(said.contains("old-game"), "{said}");
+}

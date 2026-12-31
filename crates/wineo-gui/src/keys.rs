@@ -119,7 +119,7 @@ impl App {
     pub(crate) fn close_action_menu(&mut self) -> Task<Message> {
         self.action_menu = None;
         if std::mem::take(&mut self.action_menu_from_panel) {
-            iced::widget::operation::focus(iced::widget::Id::new(crate::panel::PANEL_ACTIONS_ID))
+            self.refocus(crate::panel::PANEL_ACTIONS_ID)
         } else {
             Task::none()
         }
@@ -186,14 +186,8 @@ impl App {
         if self.section != crate::sidebar::Section::Library {
             return Task::none();
         }
-        // The menu is modal: Esc closes it, and no key reaches the grid, the
-        // panel, or a focused button behind it.
         if self.action_menu.is_some() {
-            return if key == Key::Named(Named::Escape) {
-                self.close_action_menu()
-            } else {
-                Task::none()
-            };
+            return self.action_menu_key(&key);
         }
         // Leaving the drop-down's field closes it, keeping the text, so the
         // toolbar's menus can open again and nothing hangs over the grid.
@@ -465,6 +459,7 @@ impl App {
         };
         if let Some(next) = pick(&places, current) {
             self.set_cursor(places.ids[next].clone());
+            self.player_chose(Some(places.ids[next].name()));
         }
         if self.selected != old {
             self.selection_changed();

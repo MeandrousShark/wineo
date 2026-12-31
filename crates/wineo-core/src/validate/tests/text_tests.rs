@@ -36,6 +36,7 @@ core-validate-fix-delete-trash = DELETE { $id }
 core-validate-fix-snapshot = SNAPSHOT { $environment }
 core-validate-fix-forget-gog = FORGET { $folder }
 core-validate-fix-release-gog = RELEASE { $folder } FROM { $owner }
+core-validate-fix-gog-files = GOG FILES { $path }
 core-validate-fix-rename-global = GLOBAL
 core-validate-fix-rename-environment = CONFIG { $name }
 core-validate-fix-rename-template = TEMPLATE { $name }
@@ -149,6 +150,13 @@ core-validate-fix-stray-library = STRAYS
                 owner: game(),
             },
             "RELEASE /g FROM game",
+        ),
+        (
+            Fix::RemoveGogFiles {
+                key: "K".to_owned(),
+                path: "/k".into(),
+            },
+            "GOG FILES /k",
         ),
         (
             Fix::RenameDeprecatedKeys(deprecated::Config::Global),
@@ -582,6 +590,7 @@ core-list-comma = { "/" }
     executable(&tool, "#!/bin/sh\n");
     let exe = tool.display();
     let one = format!("[targets.one]\nexe = '{exe}'\ndesktop = true\ndefault = true\n");
+    fs::remove_dir_all(f.prefix_dir("game")).unwrap();
     f.native("game", &one);
     assert_eq!(said(&f, OWN), ["AN ENTRY one"]);
     f.native(

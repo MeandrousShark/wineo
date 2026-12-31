@@ -352,6 +352,25 @@ impl Page {
                 }
                 Step::none()
             }
+            // Both say how the controller is read, so they're locked without
+            // the Controller switch like the rest.
+            Event::GlobalPadType(_) | Event::GlobalNintendoSwap(_) if matches!(&self.view, View::Global(editor) if !editor.form.draft.input.controller) => {
+                Step::none()
+            }
+            Event::GlobalPadType(kind) => {
+                self.edited();
+                if let View::Global(editor) = &mut self.view {
+                    editor.form.draft.input.pad_type = kind;
+                }
+                Step::none()
+            }
+            Event::GlobalNintendoSwap(on) => {
+                self.edited();
+                if let View::Global(editor) = &mut self.view {
+                    editor.form.draft.input.nintendo_swap_ab = on;
+                }
+                Step::none()
+            }
             Event::GlobalArtKind(kind, on) => {
                 if let View::Global(editor) = &self.view {
                     let fetch = editor.form.draft.art_fetch.with(kind, on);
@@ -539,6 +558,8 @@ impl Page {
                     | Event::GlobalController(_)
                     | Event::GlobalHintBar(_)
                     | Event::GlobalGamecubeAdapter(_)
+                    | Event::GlobalPadType(_)
+                    | Event::GlobalNintendoSwap(_)
                     | Event::ResetButtons
                     | Event::Appearance(_)
                     | Event::EnvKey(..)
@@ -571,6 +592,8 @@ impl Page {
                     | Event::GlobalController(_)
                     | Event::GlobalHintBar(_)
                     | Event::GlobalGamecubeAdapter(_)
+                    | Event::GlobalPadType(_)
+                    | Event::GlobalNintendoSwap(_)
                     | Event::ResetButtons
                     | Event::CaptureButton(_)
                     | Event::Appearance(_)

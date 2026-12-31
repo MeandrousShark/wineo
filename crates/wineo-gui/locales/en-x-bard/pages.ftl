@@ -491,6 +491,19 @@ checkup-delete-title = Destroy unreadable trash entry
 checkup-delete-ask = Destroy trash entry { $id } forever?
 checkup-delete-note = This destroyeth everything it kept. What's done cannot be undone.
 
+## Prefixes no environment uses, each with its own buttons. checkup-unowned
+## stands above them, among problems worded by wineo's core, and $count is how
+## many follow. leftover-move is the other button.
+
+checkup-unowned =
+    { $count ->
+        [one] no environment here useth this prefix:
+       *[other] no environment here useth these { $count } prefixes:
+    }
+checkup-unowned-lost = Its config is lost, so it may not go hence to the trash.
+checkup-unowned-unusable = It cannot be used anew: { $error }
+checkup-use-again = Use anew
+
 ## What the Checkup page reports while it fixes and when it is done.
 
 checkup-fixing = Setting right...
@@ -544,6 +557,7 @@ checkup-fix-delete-trash = Destroy unreadable trash entry { $id }
 checkup-fix-snapshot = Wind back { $environment }'s interrupted snapshot restore
 checkup-fix-forget-gog = Forget the destroyed GOG folder { $folder }
 checkup-fix-release-gog = Strike { $owner } as the owner of { $folder }
+checkup-fix-gog-files = Banish the forsaken GOG files { $path }
 checkup-fix-rename-global = Christen anew the global config's outmoded keys
 checkup-fix-rename-environment = Christen anew { $name }'s outmoded keys
 checkup-fix-rename-template = Christen anew template { $name }'s outmoded keys

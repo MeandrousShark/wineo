@@ -47,6 +47,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "import.ftl"),
     catalog!("en-US", "keys.ftl"),
     catalog!("en-US", "launch.ftl"),
+    catalog!("en-US", "leftover.ftl"),
     catalog!("en-US", "library.ftl"),
     catalog!("en-US", "list.ftl"),
     catalog!("en-US", "operation.ftl"),
@@ -61,6 +62,16 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-US", "target.ftl"),
     catalog!("en-US", "trash.ftl"),
     catalog!("en-US", "validate.ftl"),
+    catalog!("en-GB", "epic.ftl"),
+    catalog!("en-GB", "error.ftl"),
+    catalog!("en-GB", "gog.ftl"),
+    catalog!("en-GB", "gog-update.ftl"),
+    catalog!("en-GB", "import.ftl"),
+    catalog!("en-GB", "keys.ftl"),
+    catalog!("en-GB", "library.ftl"),
+    catalog!("en-GB", "portable.ftl"),
+    catalog!("en-GB", "prefix.ftl"),
+    catalog!("en-GB", "validate.ftl"),
     catalog!("en-x-engwish", "app.ftl"),
     catalog!("en-x-engwish", "art.ftl"),
     catalog!("en-x-engwish", "build.ftl"),
@@ -80,6 +91,7 @@ pub const CATALOGS: &[Catalog] = &[
     catalog!("en-x-engwish", "import.ftl"),
     catalog!("en-x-engwish", "keys.ftl"),
     catalog!("en-x-engwish", "launch.ftl"),
+    catalog!("en-x-engwish", "leftover.ftl"),
     catalog!("en-x-engwish", "library.ftl"),
     catalog!("en-x-engwish", "list.ftl"),
     catalog!("en-x-engwish", "operation.ftl"),
@@ -291,7 +303,7 @@ enum Voice<'a> {
     /// Core's own, which always says something.
     English,
     /// A language's catalogs, where anything missing leaves the whole
-    /// message unsaid.
+    /// message unsaid, unless the language is built on English.
     In(&'a Language),
 }
 
@@ -341,7 +353,14 @@ impl Words {
             }
         }
         match voice {
-            Voice::In(language) => wineo_l10n::message_in(language, id, &values),
+            Voice::In(language) => wineo_l10n::message_in(language, id, &values).or_else(|| {
+                // The rest of such a language is this same English, so a
+                // message in two of them is no mix.
+                language
+                    .partial
+                    .then(|| ENGLISH.format(id, &values))
+                    .flatten()
+            }),
             Voice::English => Some(
                 ENGLISH
                     .format(id, &values)

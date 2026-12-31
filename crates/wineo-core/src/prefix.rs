@@ -292,7 +292,7 @@ pub fn build_plan(
     Ok(BuildPlan::Build)
 }
 
-fn is_empty_dir(dir: &Path) -> bool {
+pub(crate) fn is_empty_dir(dir: &Path) -> bool {
     fs::read_dir(dir).is_ok_and(|mut entries| entries.next().is_none())
 }
 

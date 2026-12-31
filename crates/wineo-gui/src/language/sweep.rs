@@ -62,8 +62,9 @@ pub(crate) fn core_failure() -> wineo_core::text::Message {
     ))
 }
 
-/// Names that stay as they are wherever they show: the app's, and those of
-/// stores, emulators, and other programs, as stores' names from core do.
+/// Names that stay as they are wherever they show: the app's, those of
+/// stores, emulators, and other programs, as stores' names from core do, and
+/// controller makes.
 const PRODUCTS: &[&str] = &[
     "wineo",
     "Dolphin",
@@ -77,6 +78,9 @@ const PRODUCTS: &[&str] = &[
     "mGBA",
     "xemu",
     "Azahar",
+    "Xbox",
+    "PlayStation",
+    "Nintendo",
 ];
 
 /// What stays as it is wherever it shows: what the test supplied, names,

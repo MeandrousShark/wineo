@@ -335,9 +335,11 @@ help-art-rm--kind = Kind of awt
 
 ## wineo rm
 help-rm = Wemove an enviwonment
-help-rm--name = Enviwonment to wemove
+help-rm--name = Enviwonment to wemove, or with --leftover a pwefix's fowder name
 help-rm--include-prefix = Awso move the Wine pwefix and snapshots to twash
 help-rm--force = Wemove it even when its GOG game is mid-update
+help-rm--leftover = Move a pwefix no enviwonment uses to twash
+help-rm--yes = Move it without asking for confiwmation
 
 ## wineo restore
 help-restore = Wetuwn a twash entwy's data to its owiginal name and paths

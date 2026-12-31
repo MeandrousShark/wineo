@@ -436,6 +436,8 @@ fn tab_walks_each_global_tab() {
         "settings-controller",
         "settings-hint-bar",
         "settings-gamecube-adapter",
+        "settings-pad-type",
+        "settings-nintendo-swap",
     ];
     controller.extend(remaps.iter().map(String::as_str));
     controller.push("settings-reset-buttons");
@@ -504,7 +506,12 @@ fn tab_walks_the_macs_shorter_pages() {
     let general = [&dock[..], &ART].concat();
     walks_tab(&mut window, &bar, Tab::General, &general, &[]);
     let remaps = remaps();
-    let mut controller = vec!["settings-controller", "settings-hint-bar"];
+    let mut controller = vec![
+        "settings-controller",
+        "settings-hint-bar",
+        "settings-pad-type",
+        "settings-nintendo-swap",
+    ];
     controller.extend(remaps.iter().map(String::as_str));
     walks_tab(&mut window, &bar, Tab::Controller, &controller, &[]);
     let advanced = [

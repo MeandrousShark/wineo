@@ -122,6 +122,11 @@ fn released(raw: Raw) -> Vec<PadEvent> {
     vec![PadEvent::Released(PORT1, raw)]
 }
 
+/// The C-stick up at 1, down at -1, or neither at 0.
+fn c_move(value: f32) -> PadEvent {
+    PadEvent::RightStick(PORT1, Axis::Y, value)
+}
+
 #[test]
 fn the_parser_reads_the_probes_real_reports() {
     for text in [PROBE_FIRST, PROBE_SECOND] {
@@ -320,12 +325,48 @@ fn the_c_stick_presses_lt_left_and_rt_right_at_the_thresholds() {
 }
 
 #[test]
-fn the_c_stick_up_down_and_a_mostly_vertical_diagonal_press_nothing() {
+fn the_c_stick_up_down_and_a_mostly_vertical_diagonal_are_the_right_stick() {
     let mut decoder = rested();
-    for c in [[132, 255], [132, 0], [82, 200], [190, 60]] {
+    for (c, value) in [
+        ([132, 255], 1.0),
+        ([132, 0], -1.0),
+        ([82, 200], 1.0),
+        ([190, 60], -1.0),
+    ] {
+        assert_eq!(
+            feed(&mut decoder, REST.c(c[0], c[1])),
+            [c_move(value)],
+            "{c:?}"
+        );
         assert!(feed(&mut decoder, REST.c(c[0], c[1])).is_empty(), "{c:?}");
     }
+    assert_eq!(feed(&mut decoder, REST), [c_move(0.0)]);
+}
+
+#[test]
+fn a_c_stick_still_up_never_turns_into_a_side() {
+    let mut decoder = rested();
+    assert_eq!(feed(&mut decoder, REST.c(140, 200)), [c_move(1.0)]);
+    // Right is the stronger, with up at 0.4, between the thresholds.
+    assert!(feed(&mut decoder, REST.c(200, 168)).is_empty());
+    // Up falls under the release, and only then does right press.
+    let mut events = pressed(Raw::RightTrigger);
+    events.push(c_move(0.0));
+    assert_eq!(feed(&mut decoder, REST.c(200, 160)), events);
+}
+
+#[test]
+fn a_c_stick_held_from_before_counts_once_let_go() {
+    let (mut decoder, events) = taken(REST.c(132, 220));
+    assert!(
+        events
+            .iter()
+            .all(|event| !matches!(event, PadEvent::RightStick(..))),
+        "{events:?}"
+    );
+    assert!(feed(&mut decoder, REST.c(132, 220)).is_empty());
     assert!(feed(&mut decoder, REST).is_empty());
+    assert_eq!(feed(&mut decoder, REST.c(132, 220)), [c_move(1.0)]);
 }
 
 #[test]
@@ -352,10 +393,9 @@ fn wobbling_the_c_stick_across_a_diagonal_sends_no_second_press() {
         assert!(feed(&mut decoder, REST.c(c[0], c[1])).is_empty(), "{c:?}");
     }
     // Straight up from there lets go, since left fell under the release.
-    assert_eq!(
-        feed(&mut decoder, REST.c(132, 255)),
-        released(Raw::LeftTrigger)
-    );
+    let mut events = released(Raw::LeftTrigger);
+    events.push(c_move(1.0));
+    assert_eq!(feed(&mut decoder, REST.c(132, 255)), events);
 }
 
 #[test]
@@ -368,10 +408,9 @@ fn a_side_still_past_the_release_keeps_its_press_while_up_dominates() {
     // Left at 36 of 90, 0.4, between the thresholds; up at 0.64 is stronger.
     assert!(feed(&mut decoder, REST.c(96, 190)).is_empty());
     // At 31 of 90, under the release, left lets go.
-    assert_eq!(
-        feed(&mut decoder, REST.c(101, 190)),
-        released(Raw::LeftTrigger)
-    );
+    let mut events = released(Raw::LeftTrigger);
+    events.push(c_move(1.0));
+    assert_eq!(feed(&mut decoder, REST.c(101, 190)), events);
 }
 
 #[test]
@@ -1301,6 +1340,50 @@ async fn a_want_back_before_the_reader_saw_it_go_keeps_the_hold() {
     assert!(reader.held());
     assert_eq!(reader.claims(), 1);
     assert!(reader.sent().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_next_hold_says_which_controllers_left_in_between() {
+    let third = PadId::Adapter(2);
+    let mut reader = harness(Seen::Found, true, |_| {});
+    reader.settle().await;
+    reader
+        .shared
+        .push(Ok(report([Some(REST), None, Some(REST), None])));
+    reader.settle().await;
+    reader.want(false);
+    reader.settle().await;
+    reader.want(true);
+    reader.settle().await;
+    reader.sent();
+
+    // A report that says nothing decides nothing.
+    reader.shared.push(Ok(vec![0; 3]));
+    reader.settle().await;
+    assert!(reader.sent().is_empty());
+    for _ in 0..2 {
+        reader
+            .shared
+            .push(Ok(report([None, None, Some(REST), None])));
+    }
+    reader.settle().await;
+    assert_eq!(
+        pad_events(reader.sent()),
+        [
+            PadEvent::Connected(third, port_info(2)),
+            PadEvent::Disconnected(PORT1)
+        ]
+    );
+
+    // Held again and let go before any report, it's still to be said.
+    for wanted in [false, true, false, true] {
+        reader.want(wanted);
+        reader.settle().await;
+    }
+    reader.sent();
+    reader.shared.push(Ok(report([None; 4])));
+    reader.settle().await;
+    assert_eq!(pad_events(reader.sent()), [PadEvent::Disconnected(third)]);
 }
 
 #[tokio::test(start_paused = true)]

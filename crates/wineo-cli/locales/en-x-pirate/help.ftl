@@ -335,9 +335,11 @@ help-art-rm--kind = Which manner o' art
 
 ## wineo rm
 help-rm = Cast off an environment
-help-rm--name = Environment to cast off
+help-rm--name = Environment to cast off, or with --leftover the name of a prefix's folder
 help-rm--include-prefix = Toss the Wine prefix an' snapshots in the trash too
 help-rm--force = Cast it off even when its GOG game be halfway through a refit
+help-rm--leftover = Toss a prefix no environment sails with in the trash
+help-rm--yes = Toss it without askin' first
 
 ## wineo restore
 help-restore = Bring a trash entry's data back to its old name an' paths

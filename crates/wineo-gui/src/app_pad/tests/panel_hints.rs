@@ -12,8 +12,8 @@ use crate::pad::Style;
 use crate::slot::SectionKey;
 use crate::tools_page::{Event, Kind};
 
-/// On no action by default.
-const UNBOUND: Raw = Raw::RightStick;
+/// On no action in `open_panel`'s app.
+const UNBOUND: Raw = Raw::RightTrigger;
 
 pub(super) const ACTIONS: [PadAction; 3] =
     [PadAction::Confirm, PadAction::Favorite, PadAction::Back];
@@ -50,6 +50,8 @@ fn press(app: &mut App, raw: Raw) -> Task<Message> {
 /// Alpha's panel open and still, with no controller used yet.
 pub(super) fn open_panel() -> (tempfile::TempDir, App) {
     let (home, mut app) = ready();
+    // Leaves Panel unbound and RT on nothing.
+    app.input.buttons.insert(PadAction::Last, PadButton::Rs);
     let _ = app.update(Message::OpenCard("alpha".into()));
     app.panel_motion.snap(true);
     assert!(app.panel_open);
@@ -323,6 +325,7 @@ fn a_second_copy_in_view_keeps_the_hints_and_the_bars_favorite() {
 fn a_panel_a_coverflow_card_hides_has_no_hints() {
     check("hidden by a card", None, [false; 3], || {
         let (home, mut app) = coverflow_ready();
+        app.input.buttons.insert(PadAction::Last, PadButton::Rs);
         tap(&mut app, Raw::DPadRight);
         tap(&mut app, Raw::South);
         app.panel_motion.snap(true);

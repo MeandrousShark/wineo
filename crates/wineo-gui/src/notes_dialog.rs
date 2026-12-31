@@ -14,6 +14,7 @@ use wineo_core::paths::Paths;
 
 use crate::language::{Saying, tr};
 use crate::library::Card;
+use crate::panel_buttons::Spot;
 use crate::theme::Palette;
 use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, rescan, ui};
@@ -320,7 +321,7 @@ impl App {
             return Task::none();
         }
         // Back to the panel's button, if the panel still shows it.
-        focus(PANEL_BUTTON_ID)
+        self.refocus(PANEL_BUTTON_ID)
     }
 
     /// Saves the text against the notes it started from, or with
@@ -451,12 +452,13 @@ impl App {
         let palette = self.palette;
         let open = Message::Notes(Event::Open(card.name.clone()));
         let Some(notes) = &card.notes else {
-            return row![panel_button(tr!("notes-add"), palette, open)].into();
+            let add = panel_button(tr!("notes-add"), palette, open);
+            return row![self.at_spot(add, Spot::Notes)].into();
         };
         column![
             crate::ends::ends(
                 text(tr!("notes-title")).color(palette.muted).width(Fill),
-                panel_button(tr!("notes-edit"), palette, open),
+                self.at_spot(panel_button(tr!("notes-edit"), palette, open), Spot::Notes),
                 8.0,
                 crate::ends::MIN_LEFT,
             ),

@@ -491,6 +491,19 @@ checkup-delete-title = Dewete unweadabwe twash entwy
 checkup-delete-ask = Pewmanentwy dewete twash entwy { $id }?
 checkup-delete-note = This dewetes evewything it kept and can't be undone.
 
+## Prefixes no environment uses, each with its own buttons. checkup-unowned
+## stands above them, among problems worded by wineo's core, and $count is how
+## many follow. leftover-move is the other button.
+
+checkup-unowned =
+    { $count ->
+        [one] no enviwonment here uses this pwefix:
+       *[other] no enviwonment here uses these { $count } pwefixes:
+    }
+checkup-unowned-lost = Its config is missing, so it can't go to the twash fwom here.
+checkup-unowned-unusable = It can't be used again: { $error }
+checkup-use-again = Use again
+
 ## What the Checkup page reports while it fixes and when it is done.
 
 checkup-fixing = Fixing...
@@ -544,6 +557,7 @@ checkup-fix-delete-trash = Dewete unweadabwe twash entwy { $id }
 checkup-fix-snapshot = Roll back { $environment }'s intewwupted snapshot westowe
 checkup-fix-forget-gog = Fowget the deweted GOG fowder { $folder }
 checkup-fix-release-gog = Cwear { $owner } as the owner of { $folder }
+checkup-fix-gog-files = Wemove the weftover GOG fiwes { $path }
 checkup-fix-rename-global = Wename the gwobal config's depwecated keys
 checkup-fix-rename-environment = Wename { $name }'s depwecated keys
 checkup-fix-rename-template = Wename tempwate { $name }'s depwecated keys

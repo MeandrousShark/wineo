@@ -604,3 +604,151 @@ fn a_view_warning_is_under_library_toml_and_an_entry_warning_under_its_environme
         )
     );
 }
+
+/// A prefix in the default folder that no environment uses.
+fn leftover(f: &Fixture, name: &str) -> PathBuf {
+    let prefix = f.paths().default_prefix_root().join(name);
+    fs::create_dir_all(prefix.join("drive_c")).unwrap();
+    fs::write(prefix.join("system.reg"), "WINE REGISTRY Version 2\n").unwrap();
+    prefix
+}
+
+/// A path as a command has it. On a Mac wineo's own folder has a space.
+fn typed(shown: &str) -> String {
+    shown.replace(' ', "\\ ")
+}
+
+#[test]
+fn a_prefix_no_environment_uses_is_listed_with_its_commands_and_never_fixed() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let prefix = leftover(&f, "old-game");
+    let shown = f.shown(&prefix);
+    let typed = typed(&shown);
+    let output = f.run(&["validate", "--fix"]);
+    assert_success(&output);
+    assert_eq!(
+        stdout(&output),
+        format!(
+            "{}\n  warning  no environment here uses the prefix {shown}\n\
+             \x20          Use it again: wineo import prefix {typed} -n old-game --adopt\n\
+             \x20          Move it to the trash: wineo rm --leftover old-game\n\n\
+             1 warning.\n",
+            f.shown(prefix.parent().unwrap())
+        )
+    );
+    assert!(prefix.join("system.reg").exists());
+}
+
+/// The forms validate prints for a name that looks like an option.
+#[test]
+fn a_name_that_starts_with_a_hyphen_is_taken_the_way_its_printed() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let prefix = leftover(&f, "-foo");
+    let printed = stdout(&f.run(&["validate"]));
+    assert!(printed.contains(" -n=-foo --adopt\n"), "{printed}");
+    assert!(
+        printed.contains("wineo rm --leftover -- -foo\n"),
+        "{printed}"
+    );
+    assert_success(&f.run(&[
+        "import",
+        "prefix",
+        prefix.to_str().unwrap(),
+        "-n=-foo",
+        "--adopt",
+        "--arch",
+        "win64",
+        "--runner",
+        "wine",
+    ]));
+    let config = f.paths().environment_config("-foo");
+    assert!(config.exists());
+    assert!(!f.run(&["rm", "-foo"]).status.success());
+    assert!(config.exists());
+    assert_success(&f.run(&["rm", "--", "-foo"]));
+    assert!(!config.exists());
+}
+
+#[test]
+fn json_has_a_prefix_no_environment_uses_and_a_skipped_look() {
+    let f = Fixture::new();
+    f.environment("hades", "");
+    let shown = f.shown(&leftover(&f, "old-game"));
+    let typed = typed(&shown);
+    let problems = || -> Vec<serde_json::Value> {
+        let output = f.run(&["validate", "--json"]);
+        let json: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let problems = json["problems"].as_array().unwrap();
+        let ours =
+            |problem: &&serde_json::Value| problem["code"].as_str().unwrap().starts_with("prefix_");
+        problems.iter().filter(ours).cloned().collect()
+    };
+    let found = problems();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], "prefix_unowned");
+    assert_eq!(found[0]["level"], "warning");
+    assert_eq!(found[0]["area"], "wine");
+    assert_eq!(
+        found[0]["message"],
+        format!(
+            "no environment here uses the prefix {shown}\nUse it again: wineo import prefix {typed} -n old-game --adopt\nMove it to the trash: wineo rm --leftover old-game"
+        )
+    );
+
+    let broken = f.config_dir().join("environments/bad.toml");
+    fs::write(&broken, "[").unwrap();
+    let found = problems();
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0]["code"], "prefix_scan_skipped");
+    assert_eq!(
+        found[0]["message"],
+        format!(
+            "didn't look for prefixes no environment uses: {} can't be read, and it could name one",
+            f.shown(&broken)
+        )
+    );
+}
+
+/// A real bind mount needs a mount namespace. Run with
+/// `cargo test -p wineo-cli --test integration real_bind_mount -- --ignored`;
+/// it needs `unshare` and unprivileged user namespaces, and skips without them.
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore]
+fn a_prefix_used_through_a_real_bind_mount_is_not_listed() {
+    let Some(tools) = crate::snapshot::namespace_tools() else {
+        return;
+    };
+    let f = Fixture::new();
+    let prefix = leftover(&f, "old-game");
+    let mounted = f.root.path().join("mounted");
+    fs::create_dir(&mounted).unwrap();
+    for (source, used) in [
+        (prefix.as_path(), mounted.join("drive_c/x")),
+        (prefix.parent().unwrap(), mounted.join("old-game/drive_c")),
+    ] {
+        let config = f.config_dir().join("environments/tool.toml");
+        fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let text = format!("kind = 'native'\n[env]\nX = '{}'\n", used.display());
+        fs::write(config, text).unwrap();
+        // With the prefix's name in it, a path that isn't there counts too.
+        let unmounted = stdout(&f.run(&["validate"]));
+        assert_eq!(
+            unmounted.contains("no environment here uses"),
+            source == prefix,
+            "{unmounted}"
+        );
+        let output = crate::snapshot::wineo_with_bind_mount(
+            &f,
+            &tools,
+            source,
+            &mounted,
+            &["validate", "--json"],
+        );
+        let text = stdout(&output);
+        assert!(text.starts_with("{\"problems\""), "{text}");
+        assert!(!text.contains("prefix_"), "{text}");
+    }
+}

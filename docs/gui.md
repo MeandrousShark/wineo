@@ -610,8 +610,9 @@ isn't installed, like its card.
 A [GOG game](gog.md) shows an **Update** row in its panel: **Up to date**,
 **Update available**, **Update on GOG**, or **Can't compare**. Games with
 an update, on either track, get an **Update available** badge on their
-poster and **Update** in the Actions and right-click menus, and the
-panel's **Update available** is a button that does the same. **Update**
+poster or list row and **Update** in the Actions and right-click menus.
+Clicking the badge, or the panel's **Update available** button, does the
+same as **Update**; Coverflow covers have no badge. **Update**
 opens a page with the same review as `wineo update NAME`, then progress,
 then what changed and the lists of your files it moved aside, kept, or
 overwrote. On the installer track the review shows versions, the download
@@ -746,7 +747,8 @@ until **Clean up**.
 
 If wine is still running in the prefix, the dialog waits for it to exit,
 and **Cancel** stops the removal without changing anything. Once data starts
-moving, it can't be canceled.
+moving, it can't be canceled. If the removal fails, the dialog gives the
+whole reason.
 
 Afterward, a bar at the bottom says what was removed and what was left in
 place, with **Undo** for 10 seconds. The timer pauses while the pointer is
@@ -808,6 +810,21 @@ interrupted trash work can be recovered here too. An unreadable trash entry
 can be deleted here with **Delete this entry** when that's safe. The summary of the last
 batch stays until you press **Check again** or fix more, even if the batch
 finished while you were on another page.
+
+[Prefixes no environment uses](validate.md#prefixes-no-environment-uses) each
+have their own buttons, and fixing problems never touches them:
+
+- **Use again** opens the import on that prefix, where it is, and makes it an
+  environment.
+- **Move to trash** shows its size, when Windows last changed it, what's in it
+  that isn't Windows' own, and which snapshots go along. Then it asks, like
+  [`wineo rm --leftover`](trash.md#removing-a-leftover-prefix). wineo reads every
+  file before it moves anything, and **Cancel** works until the move starts. If
+  you cancel while it reads, the prefix stays where it is, as an environment in
+  the Library. The bar at the bottom has **Undo** afterward.
+
+One whose config is missing only has **Use again**. When a prefix can't be used
+again or moved, that button isn't there and the page says why.
 
 ## Downloads
 
@@ -1420,13 +1437,18 @@ shows. Then **Use a GameCube adapter**, off by default, reads Nintendo's
 GameCube adapter; the list then shows its controllers as "GameCube
 controller (port 1)", or a line about the adapter when wineo isn't reading
 it or it has no controller plugged in (see
-[GameCube adapter](#gamecube-adapter)). Both switches are locked while
-the first one is off. Below them, each controller action has a row showing its button. Click a
+[GameCube adapter](#gamecube-adapter)). **Controller type** says what's
+printed on your buttons when wineo guesses wrong, **Last button pressed**
+shows how wineo reads the one you just pressed, and **Confirm with the bottom
+button on Nintendo controllers** swaps A and B there (see
+[Nintendo and other layouts](#nintendo-and-other-layouts)). All of these are
+locked while the first switch is off. Below them, each controller action has a row showing its button. Click a
 row, or press Enter or Space on it, and it says "Press a button..." for 5
 seconds; the next controller button takes the action. A button another
 action had swaps with it, so every button stays used once. Any key, click,
 second click on the row, or switch to another tab stops waiting. **Reset to
-defaults** puts every button back. The rows save with the Save bar to
+defaults** puts every button back, and leaves the type and the swap alone.
+The rows save with the Save bar to
 `[input.buttons]` in `library.toml` (see [config files](config-files.md)).
 See [Controller](#controller).
 
@@ -1556,9 +1578,9 @@ same bar as the other tabs' edits, and one **Save** writes them all.
     neither, so it never comes from another font. Monospace text keeps the
     system's font. A family that's been uninstalled falls back to the
     built-in font.
-  - **Language**: **Follow the system** (the default), English,
+  - **Language**: **Follow the system** (the default), English, English (UK),
     English (Pirate), English (Shakespearean), or English (Engwish) (plans
-    0075 and 0084). Picking one switches the whole app at once, and **Save**
+    0075, 0084, and 0091). Picking one switches the whole app at once, and **Save**
     keeps it. When `WINEO_LANGUAGE` names a language
     wineo has, the row is locked and says the variable overrides it. A
     saved tag this version has no catalog for shows as "<tag> (not in this
@@ -1637,6 +1659,14 @@ In the panel's Progress menu:
 | Enter, Space (on the Progress button) | Open the menu on the current value |
 | Arrow keys, Tab, Shift+Tab | Move between values |
 | Enter, Space | Pick the value and save it |
+| Esc | Close the menu, leaving the panel open |
+
+In the panel's Actions menu, which opens on its first entry:
+
+| Key | Does |
+|---|---|
+| Up, Down, Home, End | Move through the entries |
+| Enter | Choose the entry |
 | Esc | Close the menu, leaving the panel open |
 
 In the action bar's Progress menu:
@@ -1753,10 +1783,11 @@ by the layout of the controller you used last.
 | View | Next layout (Ctrl+L) |
 | Start (Menu) | Full screen (F11) |
 | Left stick click | Pick at random (R) |
+| Right stick | With the panel open, move onto its buttons |
+| Right stick click | The same, or back to the library |
 
-On a Nintendo controller, the button printed A confirms and the one printed
-B goes back, wherever they sit. Every button above can be changed in
-[Global settings](#global-settings); movement can't.
+Every button above can be changed in [Global settings](#global-settings);
+moving the sticks and D-pad can't.
 
 After you press a button or move the stick, a bar at the bottom of the
 Library shows what the buttons do: open or play, back, favorite, mark,
@@ -1772,8 +1803,8 @@ right until it fits.
 The open panel shows the same buttons on its own: a small badge on Play, on
 the star, and on the close button. A badge is there only while the button on
 your controller would do that, so a game that can't start has none on Play,
-and the bar leaves Play out too. The panel's other buttons have no controller
-button.
+and the bar leaves Play out too. For the panel's other buttons, see
+[The panel's buttons](#the-panels-buttons).
 
 Moving or clicking the mouse, or pressing a key, hides the bar and the
 badges, and **Show button hints** in [Global settings](#global-settings)
@@ -1785,6 +1816,70 @@ running a tool, or hiding the window stops it until the window has focus
 again or you press a key or click. With Steam running, Steam's desktop
 layout can turn controller presses into keys, which moves twice for each
 press; turn that off in Steam's controller settings.
+
+### The panel's buttons
+
+With a game's panel open, push the right stick, or click it, to move onto the
+panel. On a GameCube controller, push the C-stick up or down. The first push
+lands on Stop if it's there, then on Play or whatever is in its place, then on
+the first button that works. From there both sticks and the D-pad move, A
+presses the highlighted button, and B goes back to the library with the panel
+still open.
+
+- **Stop**, **Force stop**, and **Cancel** change to **Sure?** for 3 seconds,
+  and a second press does it. A click or a key doesn't ask. Stopping during an
+  after hook opens its question, on Cancel.
+- **Log** opens, and the sticks and D-pad scroll it. Scrolling up pauses
+  following new lines until you're back at the bottom. **Actions** and
+  **Progress** open, and you can pick from them.
+- **Update**, **Finish**, **Checkup**, **Settings**, **Art**, notes, and
+  **Version** open too, but on those pages only B does anything. So does an
+  entry in Actions that asks a question, like Remove.
+- If the highlighted button goes away, such as Stop when the game quits,
+  nothing is highlighted and A does nothing until you push again. A press meant
+  for Stop never starts the game. It's the same when wineo selects another game,
+  such as a clone that just finished. If the panel closed too, that push moves in
+  the library.
+- If the mouse wheel scrolled the highlighted button out of view, the first
+  press only scrolls back to it.
+
+Closing a page or menu with B or a key goes back to the button that opened it,
+and closing it with a click goes back to the library.
+
+Moving the mouse, clicking, pressing a key, choosing another game, or leaving
+the window ends it, and so does a shortcut like Ctrl+1 or Ctrl+Z. Enter, Space,
+and Tab work from the highlighted button instead. With nothing highlighted,
+Enter and Space do nothing, like A, and Tab goes back to the library.
+
+After you start something from the controller, wineo stops reading it until its
+window has focus again, so you can't reach Cancel with it right away.
+
+### Nintendo and other layouts
+
+On a Nintendo controller, the button printed A confirms and the one printed
+B goes back, wherever they sit. To confirm with the bottom button instead, as
+on an Xbox controller, turn on **Confirm with the bottom button on Nintendo
+controllers** in [Global settings](#global-settings). A and B then trade
+places, along with anything you put on them, and every hint shows the button
+you really press. X and Y stay.
+
+wineo tells the kind by who made the controller, and treats one it doesn't
+know as an Xbox one. If the buttons it shows aren't the ones on yours, as can
+happen with an 8BitDo controller, choose its **Controller type**. That changes
+the icons and which button counts as A. To check, press a button and compare it
+with **Last button pressed**.
+
+- The type counts for every controller but those on a GameCube adapter. With
+  Nintendo chosen, an Xbox or PlayStation controller beside it has its buttons
+  read the wrong way round.
+- If choosing Nintendo turns the buttons around on a controller that was right
+  before, choose Xbox for the right letters.
+- Nintendo's GameCube controller for Switch Online, connected without the
+  adapter, may have wrong names. Choosing Xbox should at least make its big A
+  confirm. This hasn't been tried.
+
+When the controller you used last is unplugged, the hints follow another one
+that's still connected.
 
 ### GameCube adapter
 
@@ -1802,11 +1897,12 @@ work; they aren't tested.
 | A, B, X, Y | The same as on any controller, by the letter printed on them |
 | L, R | A screenful back or forward |
 | C-stick left, right | First or last game |
+| C-stick up, down | With the panel open, move onto its buttons |
 | Z | Next layout |
 | Start | Full screen |
 
 L and R press halfway down, or at the click on a controller whose triggers
-have little travel. The C-stick does nothing up or down. No button picks at
+have little travel. No button picks at
 random until you give it one: the remap rows work as for any controller,
 and show the buttons as L, R, Z, C left, and C right. A button, trigger, or
 C-stick direction that is already down when wineo starts reading does
@@ -1840,7 +1936,7 @@ SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTRS{idVendor}=="057e", ATTRS{idP
 With a kernel module for the adapter installed, its controllers are
 ordinary game controllers already; wineo leaves the adapter alone and the
 switch does nothing. One adapter is read. Rumble, and using the triggers
-or C-stick as more than buttons, aren't supported.
+or C-stick as more than buttons or directions, aren't supported.
 
 ## Look
 

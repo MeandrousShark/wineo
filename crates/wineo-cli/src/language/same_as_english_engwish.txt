@@ -201,6 +201,10 @@ notes-editor-signaled
 notes-text-kept
 rm-waiting
 rm-snapshots-left
+rm-leftover-items
+rm-leftover-items-none
+rm-leftover-size
+rm-leftover-snapshots-stay
 trash-unreadable-reason
 prune-age-form
 prune-age-positive

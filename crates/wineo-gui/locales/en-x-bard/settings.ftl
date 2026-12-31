@@ -268,6 +268,12 @@ settings-adapter-free = GameCube adapter
 settings-gamecube-controller = GameCube controller (at port { $port })
 settings-adapter-busy = GameCube adapter: in another program's use.
 settings-adapter-no-access = GameCube adapter: access denied. Consult the docs.
+settings-pad-type = Manner of controller
+settings-pad-type-automatic = Of its own accord
+settings-pad-type-note = What is writ upon thy buttons. wineo useth it for the icons, and to know which button is A.
+settings-last-button = Button last pressed
+settings-last-button-none = None as yet
+settings-nintendo-swap-switch = Assent with the nether button on Nintendo controllers
 settings-capture-prompt = Press thou a button...
 settings-unbound = Loosed
 settings-reset-buttons = Put aright to the defaults
@@ -282,6 +288,7 @@ settings-action-last = Last game
 settings-action-layout = Next layout
 settings-action-fullscreen = Full screen
 settings-action-random = Elect at random
+settings-action-panel = Panel
 
 ## Saved keys, and the GOG and Epic logins. $variable is an environment variable's name, $url a web address.
 

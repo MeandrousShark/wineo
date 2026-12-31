@@ -102,6 +102,10 @@ impl App {
     /// Selects the game `name` from outside the grid (a page, a menu, a
     /// flow), off any header, so a collapsed section's card never holds a
     /// selection it doesn't stand for.
+    ///
+    /// This never counts as the player choosing a game, which a press or a
+    /// click on one does where it's handled: a controller on the panel's
+    /// buttons would go on to play what this selected.
     pub(crate) fn select_game(&mut self, name: String) {
         self.leave_header();
         self.selected = Some(name);
@@ -114,6 +118,8 @@ impl App {
         }
     }
 
+    /// Selects `name` and opens its panel, or closes it if it's open. Like
+    /// `select_game`, this isn't the player's own choice.
     pub(crate) fn select_card(&mut self, name: String) -> Task<Message> {
         // A panel a card hides isn't showing this game, so a pick of it
         // shows the panel rather than closing it unseen.

@@ -303,6 +303,7 @@ impl App {
         let select = if self.panel_open && self.selected.as_deref() == Some(&name) {
             Task::none()
         } else {
+            self.leave_panel_buttons();
             self.select_card(name)
         };
         // The dock's motion starts after this update, so the scroll waits

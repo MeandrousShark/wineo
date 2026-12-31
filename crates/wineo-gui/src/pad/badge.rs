@@ -1,7 +1,7 @@
 //! A controller button's glyph as a badge on a panel button's top left
-//! corner.
-//! The badge isn't in the button's layout, so nothing moves or resizes as
-//! it comes and goes, and the wrapper is there without one too: a click
+//! corner, and the ring around one that a controller has highlighted.
+//! Neither is in the button's layout, so nothing moves or resizes as they
+//! come and go, and the wrapper is there without one too: a click
 //! whose press hides the hints would otherwise lose its button before the
 //! release.
 
@@ -17,16 +17,19 @@ use crate::theme::Palette;
 /// that one is centered on the corner.
 const OUTSET: f32 = 10.0;
 
-/// The panel's button for `action`, with `hint`'s badge when there is one.
+/// The panel's button for `action`, with `hint`'s badge when there is one,
+/// and the ring when `highlighted`.
 pub(crate) fn badge<'a, M: 'a>(
     content: Element<'a, M>,
     action: PadAction,
     hint: Option<(Style, PadButton)>,
+    highlighted: bool,
     palette: Palette,
 ) -> Element<'a, M> {
     Element::new(Badge {
         content,
         action,
+        highlighted,
         glyph: hint.map(|(style, button)| super::glyph::glyph_view(style, button, palette, 1.0)),
         place: None,
     })
@@ -35,6 +38,7 @@ pub(crate) fn badge<'a, M: 'a>(
 struct Badge<'a, M> {
     content: Element<'a, M>,
     action: PadAction,
+    highlighted: bool,
     glyph: Option<Element<'a, M>>,
     /// The glyph's layout from the button's corner, kept here so what walks
     /// the panel's layout finds the button alone. None without a glyph, or
@@ -135,6 +139,9 @@ impl<M> Widget<M, Theme, Renderer> for Badge<'_, M> {
             cursor,
             viewport,
         );
+        if self.highlighted {
+            crate::focus_button::draw_ring(renderer, layout.bounds(), theme);
+        }
         let (Some(glyph), Some(place)) = (&self.glyph, &self.place) else {
             return;
         };

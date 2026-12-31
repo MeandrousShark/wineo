@@ -3,8 +3,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use fluent_syntax::ast::{
-    Entry, Expression, InlineExpression, Pattern, PatternElement, Variant, VariantKey,
+    Entry, Expression, Identifier, InlineExpression, Message, Pattern, PatternElement, Resource,
+    Variant, VariantKey,
 };
+use fluent_syntax::serializer::serialize;
 
 use crate::arguments::is_plural;
 use crate::languages::EN_US;
@@ -94,6 +96,215 @@ pub(super) fn choices(catalogs: &[Catalog]) -> Vec<String> {
         }
     }
     problems
+}
+
+/// The starts of words British English spells another way, the American one
+/// first, with or without `un` before them. A British one that begins another
+/// comes after it.
+const SPELLINGS: [(&str, &str); 34] = [
+    ("analyz", "analys"),
+    ("authoriz", "authoris"),
+    ("behavior", "behaviour"),
+    ("canceled", "cancelled"),
+    ("canceling", "cancelling"),
+    ("cataloged", "catalogued"),
+    ("cataloger", "cataloguer"),
+    ("cataloging", "cataloguing"),
+    ("catalog", "catalogue"),
+    ("centered", "centred"),
+    ("centering", "centring"),
+    ("center", "centre"),
+    ("colorization", "colourisation"),
+    ("colorize", "colourise"),
+    ("colorizing", "colourising"),
+    ("color", "colour"),
+    ("customiz", "customis"),
+    ("favor", "favour"),
+    ("finaliz", "finalis"),
+    ("flavor", "flavour"),
+    ("gray", "grey"),
+    ("humor", "humour"),
+    ("initializ", "initialis"),
+    ("labeled", "labelled"),
+    ("labeling", "labelling"),
+    ("license", "licence"),
+    ("maximiz", "maximis"),
+    ("minimiz", "minimis"),
+    ("optimiz", "optimis"),
+    ("organiz", "organis"),
+    ("recogniz", "recognis"),
+    ("reorganiz", "reorganis"),
+    ("signaled", "signalled"),
+    ("synchroniz", "synchronis"),
+];
+
+/// Starts of words that begin like an American one and are British already,
+/// each with why.
+const BRITISH_TOO: [(&str, &str); 7] = [
+    ("catalogu", "it's how British spells catalogue"),
+    ("coloration", "British drops the u here too"),
+    ("colorimet", "British drops the u here too"),
+    ("humorist", "British drops the u here too"),
+    ("humorous", "British drops the u here too"),
+    ("licensed", "only the noun is licence, not the verb"),
+    ("licensee", "British keeps the s"),
+];
+
+/// Starts of words that come of respelling too much, which no English writes.
+const MISSPELLED: [&str; 6] = [
+    "centreing",
+    "colouration",
+    "humourous",
+    "licenced",
+    "licencee",
+    "licencing",
+];
+
+/// Names, typed words, and other phrases that keep their spelling, each with
+/// why. They're taken out of both texts before any spelling is looked at. "To
+/// license" keeps its s in British too, so a message with that verb needs its
+/// phrase here.
+const EXCUSED: [(&str, &str); 3] = [
+    ("Game Boy Color", "a console's name"),
+    ("Neo Geo Pocket Color", "a console's name"),
+    (
+        "authorizationCode",
+        "what Epic's page calls the code to paste",
+    ),
+];
+
+/// Messages a language built on `en-US` words for itself though no spelling in
+/// them differs. `day-date` puts the day before the month.
+const MUST_DIFFER: [&str; 1] = ["day-date"];
+
+/// `tag`, a language built on `en-US`, leaves out only what reads the same in
+/// it, so a message with an American spelling, or in `MUST_DIFFER`, needs its
+/// own. One it has isn't the same as `en-US`'s, and has no American or
+/// misspelled word in any of its forms. It differs by spelling alone, unless
+/// it's in `MUST_DIFFER`, so one whose `en-US` is reworded fails until it
+/// follows.
+pub(super) fn partial(catalogs: &[Catalog], tag: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let own = values_of(catalogs, tag);
+    for (id, (_, english)) in &values_of(catalogs, EN_US.tag) {
+        let Some((file, value)) = own.get(id) else {
+            if MUST_DIFFER.contains(id) {
+                problems.push(format!("{tag}: {id} is missing, and has to differ"));
+            } else if let Some(word) = american(english) {
+                problems.push(format!("{tag}: {id} is missing, and en-US has {word}"));
+            }
+            continue;
+        };
+        if value == english {
+            problems.push(format!("{file}: {id} is the same as en-US; leave it out"));
+        }
+        if let Some(word) = american(value) {
+            problems.push(format!("{file}: {id} still has {word}"));
+        }
+        if let Some(word) = shown_word(value, |word| {
+            MISSPELLED.iter().any(|start| word.starts_with(start))
+        }) {
+            problems.push(format!("{file}: {id} misspells {word}"));
+        }
+        // `en-US`'s is turned back too, for any British word it has.
+        let plain = |pattern| turned_back(&unexcused(&written(pattern)));
+        if !MUST_DIFFER.contains(id) && plain(value) != plain(english) {
+            problems.push(format!(
+                "{file}: {id} differs from en-US by more than spelling"
+            ));
+        }
+    }
+    problems
+}
+
+/// `text` with a mark of its own for each phrase in `EXCUSED`, so one can't
+/// pass for another.
+fn unexcused(text: &str) -> String {
+    EXCUSED
+        .iter()
+        .enumerate()
+        .fold(text.to_owned(), |text, (at, (phrase, _))| {
+            text.replace(phrase, &format!("#{at}#"))
+        })
+}
+
+/// The first word `pattern` shows, in any form, that's spelled the American
+/// way.
+fn american(pattern: &Pattern<&str>) -> Option<String> {
+    shown_word(pattern, |word| {
+        SPELLINGS.iter().any(|(start, _)| word.starts_with(start))
+            && !BRITISH_TOO.iter().any(|(start, _)| word.starts_with(start))
+    })
+}
+
+/// The first word `pattern` shows, in any form, that `wanted` picks, with or
+/// without `un` before it. What's in backticks is typed, so it isn't read,
+/// and nor is what's in `EXCUSED`.
+fn shown_word(pattern: &Pattern<&str>, wanted: impl Fn(&str) -> bool) -> Option<String> {
+    // Joined first, since an argument inside backticks splits the text.
+    let shown = unexcused(&texts(pattern).join(" "));
+    shown
+        .split('`')
+        .step_by(2)
+        .flat_map(|part| part.split(|c: char| !c.is_alphabetic()))
+        .map(str::to_lowercase)
+        .find(|word| wanted(word) || word.strip_prefix("un").is_some_and(&wanted))
+}
+
+/// `pattern` written out one way, however its source is spaced, with all its
+/// words and forms.
+fn written(pattern: &Pattern<&str>) -> String {
+    let message = Message {
+        id: Identifier { name: "written" },
+        value: Some(pattern.clone()),
+        attributes: Vec::new(),
+        comment: None,
+    };
+    serialize(&Resource {
+        body: vec![Entry::Message(message)],
+    })
+}
+
+/// `text` with its British spellings made American, but for what's in
+/// backticks.
+fn turned_back(text: &str) -> String {
+    let parts = text.split('`').enumerate().map(|(at, part)| {
+        if at % 2 == 1 {
+            return part.to_owned();
+        }
+        part.split_inclusive(|c: char| !c.is_alphabetic())
+            .map(|piece| {
+                let end = piece.find(|c: char| !c.is_alphabetic());
+                let (word, after) = piece.split_at(end.unwrap_or(piece.len()));
+                american_word(word) + after
+            })
+            .collect()
+    });
+    parts.collect::<Vec<String>>().join("`")
+}
+
+/// `word` as American English spells it, with its capitals.
+fn american_word(word: &str) -> String {
+    let lower = word.to_ascii_lowercase();
+    let spelled = |from: usize| {
+        SPELLINGS
+            .iter()
+            .find(|(_, british)| lower[from..].starts_with(british))
+            .map(|pair| (from, pair))
+    };
+    let un = || lower.starts_with("un").then(|| spelled(2)).flatten();
+    let Some((from, (american, british))) = spelled(0).or_else(un) else {
+        return word.to_owned();
+    };
+    let (before, rest) = word.split_at(from);
+    let (found, after) = rest.split_at(british.len());
+    let mut american = (*american).to_owned();
+    if found.chars().all(|c| c.is_ascii_uppercase()) {
+        american.make_ascii_uppercase();
+    } else if found.starts_with(|c: char| c.is_ascii_uppercase()) {
+        american[..1].make_ascii_uppercase();
+    }
+    format!("{before}{american}{after}")
 }
 
 /// No translation puts a face, like `>w<`, or a joke, like `yay`, in a message

@@ -6,7 +6,7 @@ use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::paths::Paths;
 use wineo_core::text::{Message, Text};
-use wineo_core::validate::{self, Area, Fix, Level, Note, Problem, Report};
+use wineo_core::validate::{self, Area, Code, Fix, Level, Note, Problem, Report};
 
 use super::{components, json};
 use crate::cancel;
@@ -279,6 +279,8 @@ enum Group {
     Global,
     /// `library.toml` as a whole, not one environment's entry.
     Library,
+    /// The prefix folder, for the prefixes nothing uses.
+    Prefixes,
     Template(String),
     Environment(String),
 }
@@ -291,6 +293,8 @@ impl Group {
             Group::Environment(name.clone())
         } else if problem.area == Area::Library {
             Group::Library
+        } else if matches!(problem.code, Code::PrefixUnowned | Code::PrefixScanSkipped) {
+            Group::Prefixes
         } else {
             Group::Global
         }
@@ -305,6 +309,7 @@ impl Group {
         match self {
             Group::Global => shown(paths.global_config()),
             Group::Library => shown(paths.library_file()),
+            Group::Prefixes => shown(paths.default_prefix_root()),
             Group::Template(name) => shown(paths.templates_dir().join(format!("{name}.toml"))),
             Group::Environment(name) => name.clone(),
         }
@@ -424,7 +429,6 @@ mod tests {
     use std::path::Path;
 
     use wineo_core::components::Component;
-    use wineo_core::validate::{Area, Code};
 
     use super::*;
     use crate::prompt::Script;
@@ -443,6 +447,7 @@ mod tests {
             fix,
             stray: None,
             template: None,
+            unowned: Vec::new(),
         }
     }
 

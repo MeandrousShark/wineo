@@ -1,9 +1,10 @@
+use crate::cancel::Token;
 use crate::test_script::write_script;
 use std::ffi::OsString;
 use std::os::unix::fs::MetadataExt;
 use std::process::Command;
 
-use super::digest::{copy_verified, digest, digest_matches, digest_v1, same_tree};
+use super::digest::{copy_verified, digest, digest_matches, digest_until, digest_v1, same_tree};
 use super::identity::{create_storage, rename_owned, subvolume_property};
 use super::markers::{marker_dir, marker_filename, publish_marker};
 use super::payload::{make_payload, reserve_copy, return_payload};
@@ -579,7 +580,7 @@ fn canceling_removal_during_the_wine_wait_leaves_everything_untouched() {
             (path, bytes, identity)
         })
         .collect();
-    let token = crate::cancel::Token::new();
+    let token = Token::new();
     let mut events = Vec::new();
     let result = remove_with(&f.paths, "game", true, &token, |event| {
         events.push(event);
@@ -606,7 +607,7 @@ fn canceling_removal_during_the_wine_wait_leaves_everything_untouched() {
 fn a_precanceled_remove_does_not_create_trash_storage() {
     let f = Fixture::new();
     f.config("game", "kind = 'native'\n");
-    let token = crate::cancel::Token::new();
+    let token = Token::new();
     token.cancel();
     assert!(remove_with(&f.paths, "game", false, &token, |event| panic!("{event:?}")).is_err());
     assert_eq!(
@@ -621,16 +622,10 @@ fn a_remove_reports_moving_once_before_it_writes() {
     let f = Fixture::new();
     f.config("game", "kind = 'native'\n");
     let mut events = Vec::new();
-    remove_with(
-        &f.paths,
-        "game",
-        false,
-        &crate::cancel::Token::new(),
-        |event| {
-            assert!(!f.paths.trash_dir().exists());
-            events.push(event);
-        },
-    )
+    remove_with(&f.paths, "game", false, &Token::new(), |event| {
+        assert!(!f.paths.trash_dir().exists());
+        events.push(event);
+    })
     .unwrap();
     assert_eq!(events, [RemoveEvent::Moving]);
 }
@@ -987,9 +982,15 @@ fn marker_created_before_manifest_publication_recovers_without_guessing() {
     fs::create_dir(&dir).unwrap();
     sync(&f.paths.trash_dir()).unwrap();
     let source = f.paths.environment_config("game");
-    let payload = make_payload(&f.paths, Kind::Config, &source, &dir.join("config.toml"))
-        .unwrap()
-        .unwrap();
+    let payload = make_payload(
+        &f.paths,
+        Kind::Config,
+        &source,
+        &dir.join("config.toml"),
+        &Token::new(),
+    )
+    .unwrap()
+    .unwrap();
     let manifest = Manifest {
         version: VERSION,
         id: id.into(),
@@ -1658,7 +1659,7 @@ fn interrupted_art_copy_of(
         fs::write(path, text).unwrap();
     }
     let retained = other.path().join("art");
-    let mut payload = make_payload(&f.paths, Kind::Art, &source, &retained)
+    let mut payload = make_payload(&f.paths, Kind::Art, &source, &retained, &Token::new())
         .unwrap()
         .unwrap();
     if payload.source_parent.mount == payload.destination_parent.mount {
@@ -1784,7 +1785,7 @@ fn copied_config(home: &Path, config_home: &Path) -> (Paths, PathBuf, Option<&'s
     let dir = entry_dir(&paths, id).unwrap();
     create_storage(&dir).unwrap();
     let dest = dir.join("config.toml");
-    let mut payload = make_payload(&paths, Kind::Config, &source, &dest)
+    let mut payload = make_payload(&paths, Kind::Config, &source, &dest, &Token::new())
         .unwrap()
         .unwrap();
     if payload.source_parent.mount == payload.destination_parent.mount {
@@ -2010,7 +2011,7 @@ fn removal_recovers_when_both_metadata_copies_survive_a_crash() {
     let dir = entry_dir(&paths, id).unwrap();
     create_storage(&dir).unwrap();
     let dest = dir.join("config.toml");
-    let mut payload = make_payload(&paths, Kind::Config, &source, &dest)
+    let mut payload = make_payload(&paths, Kind::Config, &source, &dest, &Token::new())
         .unwrap()
         .unwrap();
     if payload.identity.device == payload.destination_parent.device {
@@ -2224,7 +2225,7 @@ fn an_absent_config_still_blocks_operations_until_validate_recovers() {
     crate::validate::apply(
         &f.paths,
         fix,
-        &crate::cancel::Token::new(),
+        &Token::new(),
         crate::winetricks::EnsureOutput::Stderr,
         |_| {},
         |_, _| unreachable!(),
@@ -2390,15 +2391,8 @@ mod gog {
         assert!(f.paths.environment_config("rimworld").exists());
         assert!(list(&f.paths).unwrap().is_empty());
 
-        let entry = remove_with_force(
-            &f.paths,
-            "rimworld",
-            false,
-            true,
-            &crate::cancel::Token::new(),
-            |_| {},
-        )
-        .unwrap();
+        let entry =
+            remove_with_force(&f.paths, "rimworld", false, true, &Token::new(), |_| {}).unwrap();
         let state = load(&f.paths, &folder);
         assert_eq!(state.owner, None);
         assert!(state.journal.is_some());
@@ -3154,4 +3148,89 @@ fn a_restore_that_fails_after_saving_the_strays_notes_names_the_file_and_recover
     assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
     assert!(list(&f.paths).unwrap().is_empty());
     assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
+
+#[test]
+fn a_token_stops_a_digest_and_a_mount_walk() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("file");
+    fs::write(&file, "x").unwrap();
+    let empty = dir.path().join("empty");
+    fs::create_dir(&empty).unwrap();
+    let token = Token::new();
+    let whole = digest_until(dir.path(), &token).unwrap();
+    assert_eq!(whole, digest(dir.path()).unwrap());
+    assert_eq!(foreign_mount(dir.path(), &token).unwrap(), None);
+    token.cancel();
+    let stopped = [
+        digest_until(&file, &token).unwrap_err(),
+        digest_until(&empty, &token).unwrap_err(),
+        foreign_mount(dir.path(), &token).unwrap_err(),
+    ];
+    for error in stopped {
+        assert!(matches!(
+            error.downcast_ref::<crate::error::Error>(),
+            Some(crate::error::Error::Canceled(_))
+        ));
+    }
+}
+
+/// A game can have a single file that takes most of the time.
+#[test]
+fn a_token_stops_a_digest_within_a_file() {
+    let mut file = tempfile::NamedTempFile::new().unwrap();
+    // It has no blocks, so it takes no space.
+    file.as_file_mut().set_len(4 << 30).unwrap();
+    let token = Token::new();
+    let error = std::thread::scope(|scope| {
+        scope.spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            token.cancel();
+        });
+        digest_until(file.path(), &token).unwrap_err()
+    });
+    assert!(matches!(
+        error.downcast_ref::<crate::error::Error>(),
+        Some(crate::error::Error::Canceled(_))
+    ));
+}
+
+/// Another removal takes its marker away once it's finished.
+#[test]
+fn a_marker_thats_gone_by_the_time_its_read_isnt_an_error() {
+    let f = Fixture::new();
+    f.config("game", "kind = 'native'\n");
+    set_trash_failpoint(Some("marker.after_publish"));
+    remove(&f.paths, "game", false).unwrap_err();
+    let (path, _) = markers(&f.paths).unwrap().remove(0);
+    let away = path.with_extension("away");
+    let done = std::sync::atomic::AtomicBool::new(false);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..20_000 {
+                fs::rename(&path, &away).unwrap();
+                fs::rename(&away, &path).unwrap();
+            }
+            done.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        let mut failed = None;
+        while !done.load(std::sync::atomic::Ordering::Relaxed) {
+            failed = failed.or(markers(&f.paths).err());
+        }
+        assert!(failed.is_none(), "{failed:?}");
+    });
+    assert_eq!(markers(&f.paths).unwrap().len(), 1);
+}
+
+#[test]
+fn an_ordinary_removal_cant_be_canceled_once_its_reading() {
+    let f = Fixture::new();
+    f.config("game", "kind = 'native'\n");
+    let token = Token::new();
+    let entry = remove_with(&f.paths, "game", false, &token, |event| {
+        assert_eq!(event, RemoveEvent::Moving);
+        token.cancel();
+    })
+    .unwrap();
+    assert_eq!(entry.phase, Phase::Trashed);
 }

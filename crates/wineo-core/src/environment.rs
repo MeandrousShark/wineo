@@ -960,6 +960,19 @@ pub fn names(paths: &Paths) -> Result<Vec<String>> {
     Ok(names)
 }
 
+/// Whether no environment has this name for certain. Fails when that can't be
+/// told, where `names` just leaves it out.
+pub(crate) fn is_absent(paths: &Paths, name: &str) -> Result<bool> {
+    let config = paths.environment_config(name);
+    if crate::files::is_gone(&config) {
+        return Ok(true);
+    }
+    match fs::metadata(&config) {
+        Ok(_) => Ok(false),
+        Err(err) => Err(err).context(|| text!("core-files-inspect", path = config)),
+    }
+}
+
 /// Distinct tags from readable environments, sorted for completion.
 pub fn tags(paths: &Paths) -> Result<Vec<String>> {
     let mut tags = BTreeSet::new();

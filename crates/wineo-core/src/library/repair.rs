@@ -765,11 +765,14 @@ impl InputSection {
     }
 }
 
-/// Only the type: a newer wineo's keys stay, and `validate` is where an
-/// unknown one is reported.
+/// Only the type: a newer wineo's keys and controller types stay, and
+/// `validate` is where an unknown one is reported.
 fn valid_input_field(key: &str, item: &Item) -> bool {
     match key {
-        "controller" | "gamecube_adapter" | "hint_bar" => item.as_bool().is_some(),
+        "controller" | "gamecube_adapter" | "hint_bar" | "nintendo_swap_ab" => {
+            item.as_bool().is_some()
+        }
+        "type" => item.as_str().is_some(),
         _ => true,
     }
 }

@@ -67,6 +67,31 @@ remove-unfinished =
     Removing { $name } didn't finish. Recover it from Trash.
     { $error }
 
+## The question before a prefix no environment uses goes to the trash, from
+## the Checkup page. $name is a folder's name in leftover-title and what the
+## trash will call it in leftover-name, $when is like "3 days ago", $labels
+## are snapshots' names, and $path is a folder. leftover-move is a button.
+
+leftover-title = Move { $name } to the trash?
+leftover-measuring = Measuring it...
+leftover-size = Size: { $size }
+leftover-changed = Last changed by Windows: { $when }
+leftover-items = In it that isn't Windows' own:
+leftover-items-none = In it that isn't Windows' own: didn't find anything
+leftover-items-more = And { $count } more
+leftover-name = Name in the trash: { $name }
+leftover-snapshots = Snapshots that go along: { $labels } in { $path }
+leftover-snapshots-stay = Snapshots that stay: { $path }
+leftover-unchecked = wineo can't check whether other programs, other wineo folders, or your hooks and scripts use it.
+leftover-move = Move to trash
+leftover-checking = Checking it again...
+leftover-reading = Reading it before it moves. A large prefix takes a while.
+leftover-moving = Moving it to the trash...
+# $error is what core says stopped it.
+leftover-stopped =
+    { $error }
+    It's in the Library now. Remove it there, with its prefix, to move it to the trash.
+
 ## The panel's words around what core says when a launch or stop can't
 ## go ahead. $holder is core's own words for what holds the environment,
 ## and $name is an environment's name.

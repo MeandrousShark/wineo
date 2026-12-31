@@ -143,6 +143,30 @@ else
     fail "no game with a custom prefix path"
 fi
 
+# The leftover prefixes (plan 0090): none has a config, only leftover-lost has
+# playtime, and leftover-snapshots has two snapshots, which name it by a path
+# that moves with the folder.
+for name in leftover-plain leftover-lost leftover-snapshots; do
+    if [[ -f $tmp/one/prefixes/$name/system.reg && -d $tmp/one/prefixes/$name/drive_c ]] &&
+        ! grep -rqF "$name" "$tmp/one/config"; then
+        pass
+    else
+        fail "$name isn't a prefix nothing in config/ names"
+    fi
+done
+if [[ $(find "$tmp/one/stats" "$tmp/one/art" -name 'leftover-*') == "$tmp/one/stats/leftover-lost.jsonl" ]]; then
+    pass
+else
+    fail "leftover-lost isn't the only leftover with something kept"
+fi
+snapshots=$tmp/one/prefixes/.wineo-snapshots
+if [[ $(ls -A "$snapshots") == leftover-saga ]] &&
+    [[ $(grep -lF '"prefix":"prefixes/leftover-snapshots"' "$snapshots"/leftover-saga/*/manifest.json | wc -l) -eq 2 ]]; then
+    pass
+else
+    fail "leftover-snapshots doesn't have its two snapshots"
+fi
+
 # The panel banners (plan 0083): three different PNGs, each named in its
 # game's art.toml.
 sums=''
@@ -219,6 +243,22 @@ if [[ $(hook_text "$envs_dir/hooks-native-sleep.toml" started) == *'; sleep 600'
     pass
 else
     fail "hooks-native-sleep doesn't have a sleeping started hook and a running game"
+fi
+# The panel's games (plan 0087): one that ignores a polite stop after filling
+# its log, one that ends by itself, and one whose hooks at both ends are slow.
+stubborn=$tmp/one/games/panel-stubborn.sh
+if sh -n "$stubborn" && grep -qxF "trap '' TERM HUP INT" "$stubborn" &&
+    [[ $(sed '/^exec sleep/d' "$stubborn" | sh | wc -l) -eq 300 ]]; then
+    pass
+else
+    fail "panel-stubborn doesn't ignore a stop and print 300 lines"
+fi
+if grep -qx 'exec sleep 15' "$tmp/one/games/panel-quits.sh"; then pass; else fail "panel-quits doesn't end by itself"; fi
+if [[ $(hook_text "$envs_dir/panel-slow-hooks.toml" before) == *'; sleep 60' &&
+    $(hook_text "$envs_dir/panel-slow-hooks.toml" after) == *'; sleep 120' ]]; then
+    pass
+else
+    fail "panel-slow-hooks' hooks aren't slow"
 fi
 if grep -qxF 'kind = "proxied"' "$envs_dir/hooks-steam-all.toml"; then pass; else fail "hooks-steam-all isn't a Steam game"; fi
 # The several-line hook is over three lines, and the others stay on one.
@@ -448,7 +488,7 @@ fi
 # rm is left out, since only the cleanup uses it, and so is macOS's rename,
 # which the races above cover.
 mkdir "$tmp/stubs" "$tmp/calls" "$tmp/broken"
-tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat base64 awk wc)
+tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat touch base64 awk wc)
 if [[ $system != Darwin ]]; then tools+=(mv); fi
 for tool in "${tools[@]}"; do
     {

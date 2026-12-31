@@ -30,10 +30,12 @@ mod markers;
 mod payload;
 #[cfg(any(test, feature = "test-support"))]
 mod rebind;
+mod references;
 mod remove;
 mod restore;
 mod unreadable;
 
+pub(crate) use digest::{Part, part};
 pub(crate) use identity::foreign_mount;
 #[cfg(test)]
 pub(crate) use identity::set_fake_mounts;
@@ -52,6 +54,8 @@ use markers::{
 use payload::{retained_identity, verified_retained, verify_parents};
 #[cfg(any(test, feature = "test-support"))]
 pub use rebind::rebind_identities;
+pub(crate) use references::{GogClaims, Unknown, out_of_reach, references};
+pub(crate) use remove::{Before, Held, not_canceled, remove_held};
 pub use remove::{RemoveEvent, remove, remove_with, remove_with_force};
 use restore::{complete_entry, restore_locked};
 pub use restore::{epic_owner, restore};
@@ -138,8 +142,9 @@ enum Step {
     Deleted,
 }
 
+/// What a file or folder is recognized by after it was looked at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-struct Identity {
+pub struct Identity {
     device: u64,
     inode: u64,
     #[serde(default)]
@@ -155,7 +160,13 @@ struct Identity {
 }
 
 impl Identity {
-    fn matches(self, current: Self) -> bool {
+    /// The identity of what's at `path`, not following a link. None when
+    /// nothing is there.
+    pub fn of(path: &Path) -> Result<Option<Self>> {
+        identity(path)
+    }
+
+    pub(crate) fn matches(self, current: Self) -> bool {
         self.inode == current.inode
             && self.birth == current.birth
             && match (self.birth, self.fsid, current.fsid) {
@@ -290,6 +301,12 @@ fn entry_dir(paths: &Paths, id: &str) -> Result<PathBuf> {
         fail!("core-trash-id-invalid", id);
     }
     Ok(paths.trash_dir().join(id))
+}
+
+/// Where unfinished work is marked, for tests outside the trash.
+#[cfg(test)]
+pub(crate) fn pending_dir(paths: &Paths) -> PathBuf {
+    markers::marker_dir(paths)
 }
 
 fn raw_entries(paths: &Paths) -> Result<Vec<String>> {
@@ -633,7 +650,7 @@ pub fn set_trash_failpoint(at: Option<&'static str>) {
     TRASH_FAILPOINT.with(|point| point.set(at));
 }
 
-fn failpoint(_at: &str) -> Result<()> {
+pub(crate) fn failpoint(_at: &str) -> Result<()> {
     #[cfg(any(test, feature = "test-support"))]
     TRASH_FAILPOINT.with(|point| -> Result<()> {
         if point.get() == Some(_at) {

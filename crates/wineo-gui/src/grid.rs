@@ -8,13 +8,11 @@ use iced::{Center, Color, ContentFit, Element, Fill, FillPortion, Font, Size, bo
 use crate::grid_motion::{CardText, GridLayout};
 use crate::language::tr;
 use crate::library::Card;
-use crate::library_actions::{Event, Flag};
 use crate::slot::SlotId;
 use crate::theme::Palette;
 use crate::ui::{self, ScrollStyle, secondary_button};
 use crate::wheel;
 use crate::{App, Message, SCROLL_ID, SEARCH_ID, WHEEL_STEP_SCALE};
-use wineo_core::capabilities::Feature;
 
 /// The close prompt once a quit has waited out its deadline on a notes save.
 pub(crate) fn notes_still_saving() -> String {
@@ -45,6 +43,7 @@ const CORNER_PADDING: f32 = 8.0;
 /// its margin, a mark, and the gap the chip and pill keep.
 const MARKS_ROOM: f32 = CORNER_PADDING + crate::library_actions::MARK_SIZE + 4.0;
 const GOG_PILL_PADDING: f32 = 2.0;
+pub(crate) const GOG_PILL_RADIUS: f32 = 8.0;
 pub(crate) const GOG_PILL_SIDE: f32 = 8.0;
 const GOG_BADGE_ICON: f32 = 14.0;
 /// The poster-only title's margin from the art's edges.
@@ -507,10 +506,17 @@ impl App {
         let gog = self.store_badge(card).map(|badge| {
             let color = badge.color(palette);
             let ink = ui::accent_ink(color);
+            let press = self.badge_press(card, badge, hovered);
             if !pill_fits(&badge.label(), room) {
-                return Gog::Badge(gog_badge(color, ink, alpha));
+                return Gog::Badge(badge_face(
+                    gog_badge(ink, alpha),
+                    color,
+                    crate::library_actions::MARK_SIZE / 2.0,
+                    press,
+                ));
             }
-            Gog::Pill(gog_pill(badge, palette, alpha, true).clip(true).into())
+            let pill = gog_pill(badge, palette, alpha, true).clip(true);
+            Gog::Pill(badge_face(pill, color, GOG_PILL_RADIUS, press))
         });
         // Below about 63% three 24 px circles and their margins outgrow the
         // art, so a badge may give up its gap to the marks, never more. A
@@ -1017,179 +1023,33 @@ impl App {
             let [backdrop, menu] = self.bulk_progress_menu_view();
             return page.push(backdrop).push(menu).into();
         }
-        if let Some(name) = &self.action_menu {
+        if let Some(name) = self
+            .action_menu
+            .as_ref()
+            .filter(|_| self.action_menu_drawn())
+        {
+            use crate::action_menu::{Item, Row};
             let palette = self.palette;
-            // A Linux-only game runs nothing here, not even a tool.
-            let wine_actions = self.wine_actions_with(&self.facts, name) && !self.linux_only(name);
-            let snapshots = wine_actions && self.can(Feature::Snapshots);
-            let winetricks = wine_actions && self.can(Feature::Winetricks);
-            let transfer_actions = self.transfer_actions(name);
-            let uninstall_action = self.uninstall_action(name);
-            let update_action = self.gog_update_action(name);
-            let epic_update_action = self.epic_update_action(name);
-            let version_action = self
-                .cards
-                .iter()
-                .any(|card| card.name == *name && crate::version_picker::has_version(card));
             let removal_reason = self.remove_reason_with(&self.facts, name);
-            let card = self.cards.iter().find(|card| card.name == *name);
-            let favorite = card.is_some_and(|card| card.favorite);
-            let hidden = card.is_some_and(|card| card.hidden);
-            let menu_buttons = 6
-                + usize::from(wine_actions)
-                + usize::from(snapshots)
-                + usize::from(winetricks)
-                + usize::from(transfer_actions) * 2
-                + usize::from(uninstall_action)
-                + usize::from(update_action || epic_update_action)
-                + usize::from(version_action);
-            let menu_dividers = 2 + usize::from(wine_actions);
-            let body_content_height =
-                action_menu_body_height(menu_buttons, menu_dividers, removal_reason.as_deref());
+            let items = self.action_menu_items(name, removal_reason.as_deref());
+            let menu_dividers = items
+                .iter()
+                .filter(|item| matches!(item, Item::Divider))
+                .count();
+            let body_content_height = action_menu_body_height(
+                items.len() - menu_dividers,
+                menu_dividers,
+                removal_reason.as_deref(),
+            );
             let menu_height = action_menu_height(self.window_size.height, body_content_height);
             let position = menu_position(self.action_menu_position, self.window_size, menu_height);
-            let mut scroll_items = column![
-                context_menu_button(
-                    Flag::Favorite.action_label(favorite),
-                    palette,
-                    false,
-                    Some(Message::Mark(Event::Toggle(name.clone(), Flag::Favorite))),
-                ),
-                context_menu_button(
-                    Flag::Hidden.action_label(hidden),
-                    palette,
-                    false,
-                    Some(Message::Mark(Event::Toggle(name.clone(), Flag::Hidden))),
-                ),
-                ui::separator(palette),
-                context_menu_button(
-                    tr!("menu-settings"),
-                    palette,
-                    false,
-                    Some(Message::ContextSettings(name.clone())),
-                ),
-                context_menu_button(
-                    tr!("menu-art"),
-                    palette,
-                    false,
-                    Some(Message::ContextArt(name.clone())),
-                ),
-            ]
-            .spacing(ACTION_MENU_SPACING);
-            if update_action {
-                let enabled = self
-                    .cards
-                    .iter()
-                    .find(|card| &card.name == name)
-                    .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-update"),
-                    palette,
-                    false,
-                    enabled.then(|| Message::GogUpdate(name.clone())),
-                ));
+            let mut scroll_items = column![].spacing(ACTION_MENU_SPACING);
+            for item in items {
+                scroll_items = scroll_items.push(match item {
+                    Item::Row(row) => context_menu_row(*row, palette),
+                    Item::Divider => ui::separator(palette).into(),
+                });
             }
-            if epic_update_action && !update_action {
-                let enabled = self
-                    .cards
-                    .iter()
-                    .find(|card| &card.name == name)
-                    .is_some_and(|card| self.gog_update_enabled_with(&self.facts, card));
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-update"),
-                    palette,
-                    false,
-                    enabled.then(|| Message::EpicUpdate(name.clone())),
-                ));
-            }
-            if version_action {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-version"),
-                    palette,
-                    false,
-                    Some(Message::Version(crate::version_picker::Event::Open(
-                        name.clone(),
-                    ))),
-                ));
-            }
-            if uninstall_action {
-                // Steam's own dialog asks before anything is removed.
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-uninstall"),
-                    palette,
-                    false,
-                    self.steam_request
-                        .is_none()
-                        .then(|| Message::Uninstall(name.clone())),
-                ));
-            }
-            if snapshots {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-snapshots"),
-                    palette,
-                    false,
-                    Some(Message::SnapshotsEnvironment(name.clone())),
-                ));
-            }
-            if transfer_actions {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-copy-portable"),
-                    palette,
-                    false,
-                    Some(Message::CopyPortable(name.clone())),
-                ));
-            }
-            if wine_actions {
-                scroll_items = scroll_items
-                    .push(ui::separator(palette))
-                    .push(context_menu_button(
-                        tr!("menu-run-program"),
-                        palette,
-                        false,
-                        Some(Message::OpenTool(
-                            name.clone(),
-                            crate::tools_page::Kind::Exec,
-                        )),
-                    ));
-            }
-            if winetricks {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-winetricks"),
-                    palette,
-                    false,
-                    Some(Message::OpenTool(
-                        name.clone(),
-                        crate::tools_page::Kind::Winetricks,
-                    )),
-                ));
-            }
-            scroll_items = scroll_items
-                .push(context_menu_button(
-                    tr!("menu-check"),
-                    palette,
-                    false,
-                    Some(Message::Checkup(crate::checkup::Event::Open(
-                        crate::checkup::Scope::Environment(name.clone()),
-                    ))),
-                ))
-                .push(ui::separator(palette));
-            if transfer_actions {
-                scroll_items = scroll_items.push(context_menu_button(
-                    tr!("menu-clone"),
-                    palette,
-                    false,
-                    (!self.management_busy() && removal_reason.is_none())
-                        .then(|| Message::CloneEnvironment(name.clone())),
-                ));
-            }
-            scroll_items = scroll_items.push(context_menu_button(
-                tr!("menu-remove"),
-                palette,
-                true,
-                removal_reason
-                    .is_none()
-                    .then(|| Message::Remove(name.clone())),
-            ));
             if let Some(reason) = removal_reason {
                 scroll_items = scroll_items.push(
                     text(reason)
@@ -1208,9 +1068,10 @@ impl App {
                     .align_y(Center)
                     .wrapping(iced::widget::text::Wrapping::None),
                 scrollable(scroll_items)
+                    .id(iced::widget::Id::new(crate::action_menu::SCROLL_ID))
                     .wineo_style(palette)
                     .height(action_menu_scroll_height(menu_height)),
-                context_menu_button(tr!("menu-close"), palette, false, Some(Message::CloseMenu),),
+                context_menu_row(Row::close(), palette),
             ]
             .spacing(ACTION_MENU_SPACING)
             .height(Fill);
@@ -1662,7 +1523,54 @@ enum Gog<'a> {
     Badge(Element<'a, Message>),
 }
 
-/// The GOG pill: `badge`'s label on its semantic color. A poster's wraps
+/// What a press on a store badge does.
+pub(crate) enum BadgePress {
+    /// The card's own, as on its art.
+    Card,
+    Update(Box<Message>),
+    /// Nothing, while the update can't start.
+    Nothing,
+}
+
+/// `face` filled with its badge's `color`. One that offers Update takes the
+/// left press from its card, as the star does, so it never starts the game.
+pub(crate) fn badge_face<'a>(
+    face: container::Container<'a, Message>,
+    color: Color,
+    radius: f32,
+    press: BadgePress,
+) -> Element<'a, Message> {
+    let filled = move |_: &iced::Theme| {
+        container::Style::default()
+            .background(color)
+            .border(border::rounded(radius))
+    };
+    match press {
+        BadgePress::Card => face.style(filled).into(),
+        BadgePress::Update(update) => button(face)
+            .padding(0)
+            .on_press(*update)
+            .style(move |theme: &iced::Theme, status| {
+                // A button reads as disabled until it sees an event, which
+                // a card drawn on its way out never does.
+                let status = match status {
+                    button::Status::Disabled => button::Status::Active,
+                    status => status,
+                };
+                button::Style {
+                    border: border::rounded(radius),
+                    ..ui::accent_style(color, theme.palette().text, status)
+                }
+            })
+            .into(),
+        BadgePress::Nothing => mouse_area(face.style(filled))
+            .on_press(Message::OverlayInput)
+            .interaction(mouse::Interaction::Idle)
+            .into(),
+    }
+}
+
+/// The GOG pill: `badge`'s label, for `badge_face` to fill. A poster's wraps
 /// between words when squeezed; a list row's never wraps.
 pub(crate) fn gog_pill(
     badge: crate::gog_library::Badge,
@@ -1670,20 +1578,13 @@ pub(crate) fn gog_pill(
     alpha: f32,
     wrap: bool,
 ) -> container::Container<'static, Message> {
-    let color = badge.color(palette);
     let mut label = text(badge.label())
         .size(GOG_PILL_SIZE)
-        .color(ui::accent_ink(color).scale_alpha(alpha));
+        .color(ui::accent_ink(badge.color(palette)).scale_alpha(alpha));
     if !wrap {
         label = label.wrapping(iced::widget::text::Wrapping::None);
     }
-    container(label)
-        .padding([GOG_PILL_PADDING, GOG_PILL_SIDE])
-        .style(move |_| {
-            container::Style::default()
-                .background(color)
-                .border(border::rounded(8))
-        })
+    container(label).padding([GOG_PILL_PADDING, GOG_PILL_SIDE])
 }
 
 /// Whether the pill's longest word fits on one line in `room`, the width
@@ -1698,9 +1599,9 @@ fn pill_fits(label: &str, room: f32) -> bool {
     longest <= room - 2.0 * GOG_PILL_SIDE
 }
 
-/// The GOG pill as a round badge like the marks: its color, with a down
-/// arrow in its ink. `color` carries the card's fade already.
-fn gog_badge(color: Color, ink: Color, alpha: f32) -> Element<'static, Message> {
+/// The GOG pill as a round badge like the marks, with a down arrow in its
+/// ink, for `badge_face` to fill.
+fn gog_badge(ink: Color, alpha: f32) -> container::Container<'static, Message> {
     let size = crate::library_actions::MARK_SIZE;
     // The renderer's tint ignores its alpha, so the arrow fades by opacity.
     container(
@@ -1710,12 +1611,6 @@ fn gog_badge(color: Color, ink: Color, alpha: f32) -> Element<'static, Message> 
     .width(size)
     .height(size)
     .center(size)
-    .style(move |_| {
-        container::Style::default()
-            .background(color)
-            .border(border::rounded(size / 2.0))
-    })
-    .into()
 }
 
 /// A card's content as one pointer target.
@@ -1905,18 +1800,21 @@ fn text_height(content: &str, width: f32) -> f32 {
     .height
 }
 
-fn context_menu_button(
-    label: String,
-    palette: Palette,
-    danger: bool,
-    message: Option<Message>,
-) -> iced::widget::Button<'static, Message> {
-    button(text(label).size(14).height(Fill).align_y(Center))
+fn context_menu_row(row: crate::action_menu::Row, palette: Palette) -> Element<'static, Message> {
+    let crate::action_menu::Row {
+        id,
+        label,
+        danger,
+        enabled,
+        message,
+    } = row;
+    let content = button(text(label).size(14).height(Fill).align_y(Center))
         .width(Fill)
         .height(ui::BUTTON_HEIGHT)
         .padding([0, 10])
-        .on_press_maybe(message)
-        .style(move |_, status| context_menu_style(palette, danger, status))
+        .on_press_maybe(enabled.then(|| message.clone()))
+        .style(move |_, status| context_menu_style(palette, danger, status));
+    crate::focus_button::control(content.into(), enabled, id, message)
 }
 
 /// A quiet menu row, with danger for Remove.
@@ -1976,6 +1874,9 @@ mod poster_tests;
 
 #[cfg(test)]
 mod star_tests;
+
+#[cfg(test)]
+mod badge_tests;
 
 #[cfg(test)]
 mod fade_tests;

@@ -491,6 +491,19 @@ checkup-delete-title = Scuttle unreadable trash entry
 checkup-delete-ask = Permanently scuttle trash entry { $id }?
 checkup-delete-note = This scuttles everythin' it kept and can't be undone.
 
+## Prefixes no environment uses, each with its own buttons. checkup-unowned
+## stands above them, among problems worded by wineo's core, and $count is how
+## many follow. leftover-move is the other button.
+
+checkup-unowned =
+    { $count ->
+        [one] no environment here sails with this prefix:
+       *[other] no environment here sails with these { $count } prefixes:
+    }
+checkup-unowned-lost = Its config be missin', so it can't go to the trash from here.
+checkup-unowned-unusable = It can't sail again: { $error }
+checkup-use-again = Sail with it again
+
 ## What the Checkup page reports while it fixes and when it is done.
 
 checkup-fixing = Mendin'...
@@ -544,6 +557,7 @@ checkup-fix-delete-trash = Scuttle unreadable trash entry { $id }
 checkup-fix-snapshot = Wind back { $environment }'s snapshot restore that got cut short
 checkup-fix-forget-gog = Forget the scuttled GOG folder { $folder }
 checkup-fix-release-gog = Clear { $owner } as the owner o' { $folder }
+checkup-fix-gog-files = Heave the leftover GOG files { $path } overboard
 checkup-fix-rename-global = Give the global config's deprecated keys their new names
 checkup-fix-rename-environment = Give { $name }'s deprecated keys their new names
 checkup-fix-rename-template = Give template { $name }'s deprecated keys their new names

@@ -1951,13 +1951,13 @@ fn the_default_buttons_are_the_documented_map() {
         (PadAction::Layout, PadButton::View),
         (PadAction::Fullscreen, PadButton::Start),
         (PadAction::Random, PadButton::Ls),
+        (PadAction::Panel, PadButton::Rs),
     ];
     assert_eq!(expected.len(), PadAction::ALL.len());
     for (action, button) in expected {
         assert_eq!(bindings.button(action), Some(button), "{action:?}");
         assert_eq!(bindings.action(button), Some(action), "{button:?}");
     }
-    assert_eq!(bindings.action(PadButton::Rs), None);
     assert!(Input::default().conflicts().is_empty());
 }
 
@@ -1983,7 +1983,8 @@ fn the_stored_names_parse_back_to_what_they_name() {
             "last",
             "layout",
             "fullscreen",
-            "random"
+            "random",
+            "panel"
         ]
     );
     let buttons: Vec<&str> = PadButton::ALL.map(PadButton::as_str).to_vec();
@@ -2157,6 +2158,37 @@ fn a_default_taken_by_a_remap_leaves_the_later_action_unbound() {
 }
 
 #[test]
+fn an_older_remap_onto_rs_keeps_it_and_leaves_panel_unbound() {
+    for action in PadAction::ALL {
+        if action == PadAction::Panel {
+            continue;
+        }
+        let fixture = Fixture::new();
+        let text = format!(
+            "schema_version = 1\n[input.buttons]\n{} = \"rs\"\n",
+            action.as_str()
+        );
+        fixture.write(&text);
+        let input = load(&fixture.paths).input;
+        let bindings = input.bindings();
+        for each in PadAction::ALL {
+            let wanted = match each {
+                PadAction::Panel => None,
+                each if each == action => Some(PadButton::Rs),
+                each => Some(each.default_button()),
+            };
+            assert_eq!(bindings.button(each), wanted, "{action:?}: {each:?}");
+        }
+        // Saving it again leaves the file as it was.
+        assert!(!set_input(&fixture.paths, &input).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(fixture.paths.library_file()).unwrap(),
+            text
+        );
+    }
+}
+
+#[test]
 fn set_input_writes_only_what_changes() {
     let fixture = Fixture::new();
     assert!(!set_input(&fixture.paths, &Input::default()).unwrap());
@@ -2178,6 +2210,7 @@ fn set_input_writes_only_what_changes() {
         gamecube_adapter: false,
         hint_bar: true,
         buttons: BTreeMap::from([(PadAction::Favorite, PadButton::Rb)]),
+        ..Input::default()
     };
     assert!(set_input(&fixture.paths, &remapped).unwrap());
     assert_eq!(
@@ -2386,6 +2419,78 @@ fn the_default_hint_bar_writes_no_key_and_a_no_op_edit_leaves_the_file_alone() {
     fixture.write(bad);
     assert!(!set_input(&fixture.paths, &Input::default()).unwrap());
     assert_eq!(fixture.read(), bad);
+}
+
+#[test]
+fn the_controller_type_and_swap_default_to_automatic_and_off() {
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n[input]\ncontroller = false\n");
+    let input = load(&fixture.paths).input;
+    assert_eq!(input.pad_type, None);
+    assert!(!input.nintendo_swap_ab);
+    for kind in PadType::ALL {
+        fixture.write(&format!(
+            "schema_version = 1\n[input]\ntype = \"{}\"\nnintendo_swap_ab = true\n",
+            kind.as_str()
+        ));
+        let input = load(&fixture.paths).input;
+        assert_eq!(input.pad_type, Some(kind));
+        assert!(input.nintendo_swap_ab);
+    }
+    // An unknown type, or a value of the wrong type, costs only itself.
+    for bad in ["\"steamdeck\"", "\"Xbox\"", "3"] {
+        fixture.write(&format!(
+            "schema_version = 1\n[input]\ncontroller = false\ntype = {bad}\nnintendo_swap_ab = \"true\"\n"
+        ));
+        let input = load(&fixture.paths).input;
+        assert_eq!(input.pad_type, None, "{bad}");
+        assert!(!input.nintendo_swap_ab, "{bad}");
+        assert!(!input.controller, "{bad}");
+    }
+}
+
+#[test]
+fn set_input_stores_the_controller_type_and_swap_and_drops_automatic() {
+    let fixture = Fixture::new();
+    let chosen = Input {
+        pad_type: Some(PadType::Nintendo),
+        nintendo_swap_ab: true,
+        ..Input::default()
+    };
+    assert!(set_input(&fixture.paths, &chosen).unwrap());
+    assert_eq!(
+        fixture.read(),
+        "schema_version = 1\n\n[input]\ntype = \"nintendo\"\nnintendo_swap_ab = true\n"
+    );
+    assert_eq!(load(&fixture.paths).input, chosen);
+    assert!(!set_input(&fixture.paths, &chosen).unwrap());
+
+    let other = Input {
+        pad_type: Some(PadType::PlayStation),
+        ..chosen.clone()
+    };
+    assert!(set_input(&fixture.paths, &other).unwrap());
+    assert_eq!(load(&fixture.paths).input, other);
+
+    // Automatic is no key at all.
+    assert!(set_input(&fixture.paths, &Input::default()).unwrap());
+    assert_eq!(
+        fixture.read(),
+        "schema_version = 1\n\n[input]\nnintendo_swap_ab = false\n"
+    );
+    assert_eq!(load(&fixture.paths).input, Input::default());
+}
+
+#[test]
+fn saving_something_else_keeps_an_unknown_controller_type() {
+    let fixture = Fixture::new();
+    let text = "schema_version = 1\n\n[input]\ntype = \"steamdeck\" # later\n";
+    fixture.write(text);
+    let mut input = load(&fixture.paths).input;
+    assert!(!set_input(&fixture.paths, &input).unwrap());
+    input.hint_bar = false;
+    assert!(set_input(&fixture.paths, &input).unwrap());
+    assert_eq!(fixture.read(), format!("{text}hint_bar = false\n"));
 }
 
 #[test]

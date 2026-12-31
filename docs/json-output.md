@@ -574,7 +574,7 @@ The codes are stable:
 | `global_config` | `global_config_invalid`, `default_ignored` |
 | `template` | `template_invalid`, `template_unresolved` |
 | `environment_config` | `environment_config_invalid`, `title_invalid`, `unavailable_on_macos` |
-| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused`, `env_managed` |
+| `wine` | `runner_missing`, `build_missing`, `prefix_missing`, `prefix_refused`, `prefix_nested`, `winetricks_missing`, `winetricks_unavailable`, `bottle_shared`, `runner_refused`, `env_managed`, `prefix_unowned`, `prefix_scan_skipped` |
 | `target` | `exe_missing`, `cwd_missing`, `gamemode_missing`, `gamescope_missing`, `mangohud_missing`, `wayland_unsupported` |
 | `native_target` | `native_exe_invalid`, `emulated_rom_missing`, `emulated_emulator_missing`, `emulated_setting_ignored` |
 | `environment` | `target_ambiguous` |
@@ -582,10 +582,14 @@ The codes are stable:
 | `desktop` | `desktop_entry_stray`, `desktop_outdated`, `desktop_portable` |
 | `steam` | `steam_not_found`, `steam_install_missing`, `steam_library_unavailable`, `steam_data_unknown` |
 | `trash` | `trash_interrupted`, `trash_invalid` |
-| `gog` | `gog_state_invalid`, `gog_state_missing`, `gog_folder_missing`, `gog_folder_taken`, `gog_mid_update`, `gog_owner_missing` |
+| `gog` | `gog_state_invalid`, `gog_state_missing`, `gog_folder_missing`, `gog_folder_taken`, `gog_mid_update`, `gog_owner_missing`, `gog_files_stray` |
 | `epic` | `epic_record_invalid`, `epic_record_missing`, `epic_record_mismatch`, `epic_folder_missing`, `epic_unfinished`, `epic_id_taken`, `epic_legendary_missing` |
 | `art` | `art_config_invalid`, `art_file_missing`, `art_target_unknown`, `art_duplicates`, `art_dir_stray` |
 | `library` | `library_invalid`, `library_field_invalid`, `library_key_unknown`, `library_entry_stray`, `theme_invalid` |
+
+`prefix_unowned` is one problem however many prefixes
+[no environment uses](validate.md#prefixes-no-environment-uses), and its
+`message` lists them. Its `environment` and `fix` are `null`.
 
 A native target's working dir, gamemode, gamescope, and MangoHud problems use the `target` area.
 

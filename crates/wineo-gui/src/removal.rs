@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use iced::widget::{Space, checkbox, column, container, mouse_area, row, text};
+use iced::widget::{Space, checkbox, column, container, mouse_area, row, scrollable, text};
 use iced::{Center, Element, Fill, Task, border};
 use wineo_core::cancel::Token;
 #[cfg(test)]
@@ -11,12 +11,17 @@ use wineo_core::trash::{Entry, RemoveEvent};
 
 use crate::language::{self, Saying, tr};
 use crate::prefix_facts::{Facts, Live};
-use crate::ui::{accent_base, secondary_button};
+use crate::ui::{self, ScrollStyle as _, accent_base, secondary_button};
 use crate::{App, Message, focus_button, remove_work, spinner};
+
+pub(crate) mod leftover;
 
 const PREFIX_ID: &str = "remove-prefix";
 const CANCEL_ID: &str = "remove-cancel";
 const REMOVE_ID: &str = "remove-confirm";
+const BODY_ID: &str = "remove-body";
+/// Room the scrollbar floats in, clear of the text.
+const SCROLL_GUTTER: f32 = ui::SCROLLBAR_WIDTH + 6.0;
 pub(crate) const TOAST_WRAPPING: iced::widget::text::Wrapping =
     iced::widget::text::Wrapping::WordOrGlyph;
 
@@ -27,6 +32,9 @@ pub(crate) struct Dialog {
     pub(crate) size: Option<Result<u64, Saying>>,
     pub(crate) measure: Token,
     pub(crate) error: Option<remove_work::RemoveError>,
+    /// Set when it's about a prefix no environment uses, which `name` is the
+    /// folder of.
+    pub(crate) leftover: Option<leftover::Question>,
 }
 
 pub(crate) enum Change {
@@ -124,17 +132,23 @@ impl Toast {
     }
 
     pub(crate) fn new(entry: Entry) -> Self {
+        let name = entry.name.clone();
+        Self::starting(entry, move || tr!("toast-removed", name = name.as_str()))
+    }
+
+    /// The toast for `entry`, whose first sentence is `moved`.
+    fn starting(entry: Entry, moved: impl Fn() -> String + Send + Sync + 'static) -> Self {
         let snapshots_kept = entry.snapshots_left.as_ref().is_some_and(|snapshots| {
             snapshots.is_dir()
                 && std::fs::read_dir(snapshots).is_ok_and(|mut entries| entries.next().is_some())
         });
         let prefix_kept = entry.prefix_left.is_some() && entry.prefix_present == Some(true);
-        let (name, desktop_removed) = (entry.name.clone(), entry.desktop_removed);
+        let desktop_removed = entry.desktop_removed;
         let warnings = entry.warnings.clone();
         // Whole sentences, each its own message, so a language words each
         // one its own way.
         let text = Saying::said(move || {
-            let mut sentences = vec![tr!("toast-removed", name = name.as_str())];
+            let mut sentences = vec![moved()];
             if prefix_kept {
                 sentences.push(tr!("toast-prefix-kept"));
             }
@@ -325,6 +339,10 @@ pub(crate) fn update(app: &mut App, message: Message) -> Task<Message> {
             }
             Task::none()
         }
+        Message::LeftoverReviewed(generation, result) => {
+            app.leftover_reviewed(generation, result);
+            Task::none()
+        }
         Message::ConfirmRemove => app.confirm_remove(),
         Message::CancelRemove => {
             app.cancel_remove();
@@ -497,10 +515,15 @@ impl App {
         if let Some(change) = &self.change {
             return Some(change.reason());
         }
+        // Looked up once, since this runs for each redraw of a big library.
+        let own = self.cards.iter().find(|card| card.name == name);
+        let resolved = |card: &crate::library::Card| facts.resolved(card.prefix.as_deref()?);
+        let prefix = own.and_then(resolved);
         if let Some(other) = self.cards.iter().find(|card| {
             card.name != name
-                && self.same_prefix_with(facts, name, &card.name)
                 && (card.needs_cleanup() || card.active() || card.busy)
+                && prefix.is_some()
+                && resolved(card) == prefix
         }) {
             return Some(if other.needs_cleanup() {
                 tr!("reason-stop-first-clean-up")
@@ -515,7 +538,7 @@ impl App {
         {
             return Some(tr!("reason-stop-first"));
         }
-        let card = self.cards.iter().find(|card| card.name == name)?;
+        let card = own?;
         if card.needs_cleanup() {
             Some(tr!("reason-stop-first-clean-up"))
         } else if card.active()
@@ -531,8 +554,9 @@ impl App {
         }
     }
 
-    pub(crate) fn open_remove(&mut self, name: String) -> Task<Message> {
-        if self.removal.is_some()
+    /// Something is open that the dialog can't go over.
+    pub(crate) fn removal_blocked(&self) -> bool {
+        self.removal.is_some()
             || self.flow.is_some()
             || self.settings.is_some()
             || self.art_page.is_some()
@@ -541,9 +565,21 @@ impl App {
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
-            || self.management_busy()
-            || self.remove_reason(&name).is_some()
-        {
+    }
+
+    /// Data is being moved, which can't be canceled.
+    fn removal_moving(&self) -> bool {
+        matches!(
+            self.change,
+            Some(Change::Remove {
+                phase: Some(RemoveEvent::Moving),
+                ..
+            })
+        )
+    }
+
+    pub(crate) fn open_remove(&mut self, name: String) -> Task<Message> {
+        if self.removal_blocked() || self.management_busy() || self.remove_reason(&name).is_some() {
             return Task::none();
         }
         let Some(card) = self.cards.iter().find(|card| card.name == name) else {
@@ -563,6 +599,7 @@ impl App {
             size: None,
             measure,
             error: None,
+            leftover: None,
         });
         Task::batch([
             task,
@@ -574,6 +611,9 @@ impl App {
         let Some(dialog) = &self.removal else {
             return Task::none();
         };
+        if dialog.leftover.is_some() {
+            return self.confirm_leftover();
+        }
         if self.management_busy() || self.remove_reason(&dialog.name).is_some() {
             return Task::none();
         }
@@ -606,7 +646,7 @@ impl App {
         }
         if let Some(Change::Remove {
             token,
-            phase: None | Some(RemoveEvent::Waiting),
+            phase: None | Some(RemoveEvent::Waiting | RemoveEvent::Reading),
             ..
         }) = &self.change
         {
@@ -649,6 +689,17 @@ impl App {
             return Task::none();
         }
         self.change = None;
+        // The folder's name, when it was a prefix no environment uses. Even
+        // one that failed can be an environment's now.
+        let leftover = self
+            .removal
+            .as_ref()
+            .filter(|dialog| dialog.leftover.is_some())
+            .map(|dialog| dialog.name.clone());
+        let recheck = match &leftover {
+            Some(_) => self.recheck_page(),
+            None => Task::none(),
+        };
         match result {
             Ok(entry) => {
                 self.cancel_remove_dialog();
@@ -658,12 +709,25 @@ impl App {
                     self.close_panel();
                     self.selected = None;
                 }
-                self.toast = Some(Toast::new(entry));
+                self.toast = Some(match &leftover {
+                    Some(folder) => Toast::leftover(entry, folder),
+                    None => Toast::new(entry),
+                });
             }
             Err(remove_work::RemoveError::Canceled) => self.cancel_remove_dialog(),
             Err(error) => {
                 if let Some(dialog) = &mut self.removal {
                     dialog.error = Some(error);
+                    // The keyboard and a controller can't scroll, so bring
+                    // the reason into view for them. A leftover's is all there
+                    // is, so it's read from the start.
+                    let body = iced::widget::Id::new(BODY_ID);
+                    let show = if leftover.is_some() {
+                        let start = iced::widget::scrollable::RelativeOffset::START;
+                        iced::widget::operation::snap_to(body, start)
+                    } else {
+                        iced::widget::operation::snap_to_end(body)
+                    };
                     // Confirm canceled the measurement, so measure again for
                     // the dialog that stays open.
                     if dialog.size.is_none()
@@ -676,12 +740,13 @@ impl App {
                             path,
                             dialog.measure.clone(),
                         );
-                        return Task::batch([measure, self.reload_after_uses_change()]);
+                        return Task::batch([show, measure, self.reload_after_uses_change()]);
                     }
+                    return Task::batch([show, recheck, self.reload_after_uses_change()]);
                 }
             }
         }
-        self.reload_after_uses_change()
+        Task::batch([recheck, self.reload_after_uses_change()])
     }
 
     pub(crate) fn undo_remove(&mut self) -> Task<Message> {
@@ -753,7 +818,8 @@ impl App {
                 }
             }
         }
-        self.reload_after_uses_change()
+        // What came back can be on the page, or no longer belong there.
+        Task::batch([self.recheck_page(), self.reload_after_uses_change()])
     }
 
     fn remove_controls(&self) -> Vec<&'static str> {
@@ -761,16 +827,13 @@ impl App {
         let Some(dialog) = &self.removal else {
             return ids;
         };
+        if dialog.leftover.is_some() {
+            return self.leftover_controls();
+        }
         if self.change.is_none() && dialog.prefix.is_some() {
             ids.push(PREFIX_ID);
         }
-        if !matches!(
-            self.change,
-            Some(Change::Remove {
-                phase: Some(RemoveEvent::Moving),
-                ..
-            })
-        ) {
+        if !self.removal_moving() {
             ids.push(CANCEL_ID);
         }
         if self.change.is_none() && self.remove_reason(&dialog.name).is_none() {
@@ -781,6 +844,9 @@ impl App {
 
     pub(crate) fn remove_view(&self) -> Element<'_, Message> {
         let dialog = self.removal.as_ref().unwrap();
+        if let Some(question) = &dialog.leftover {
+            return self.leftover_view(dialog, question);
+        }
         let palette = self.palette;
         let mut content = column![
             text(tr!("remove-title", name = dialog.name.as_str())).size(22),
@@ -815,15 +881,13 @@ impl App {
                 );
         }
         if let Some(error) = &dialog.error {
-            content = content.push(text(error.shown(&dialog.name)).color(palette.danger));
+            content = content.push(
+                text(error.shown(&dialog.name))
+                    .color(palette.danger)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph),
+            );
         }
-        let moving = matches!(
-            self.change,
-            Some(Change::Remove {
-                phase: Some(RemoveEvent::Moving),
-                ..
-            })
-        );
+        let moving = self.removal_moving();
         let running = self.change.is_some();
         if running {
             content = content.push(
@@ -871,15 +935,8 @@ impl App {
                 Message::ConfirmRemove,
             ));
         }
-        container(content.push(controls))
-            .padding(24)
-            .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
-            .style(move |_| {
-                container::Style::default()
-                    .background(palette.surface)
-                    .border(border::rounded(8).width(1).color(palette.border))
-            })
-            .into()
+        // 112 is what the dialog adds around it and a little margin.
+        self.dialog_frame(content, controls, 112.0)
     }
 
     pub(crate) fn toast_view(&self) -> Element<'_, Message> {
@@ -917,6 +974,34 @@ impl App {
         .on_enter(Message::ToastHover(true))
         .on_exit(Message::ToastHover(false))
         .into()
+    }
+
+    /// A failure lists every cause and a prefix can hold a lot, so `content`
+    /// scrolls and the buttons stay in reach. `around` is the height of
+    /// everything else.
+    fn dialog_frame<'a>(
+        &self,
+        content: iced::widget::Column<'a, Message>,
+        controls: iced::widget::Row<'a, Message>,
+        around: f32,
+    ) -> Element<'a, Message> {
+        let palette = self.palette;
+        let body = container(
+            scrollable(container(content).padding(iced::Padding::ZERO.right(SCROLL_GUTTER)))
+                .id(iced::widget::Id::new(BODY_ID))
+                .wineo_style(palette)
+                .height(iced::Length::Shrink),
+        )
+        .max_height((self.window_size.height - around).clamp(120.0, 480.0));
+        container(column![body, controls].spacing(16))
+            .padding(24)
+            .width((self.window_size.width - 40.0).clamp(280.0, 600.0))
+            .style(move |_| {
+                container::Style::default()
+                    .background(palette.surface)
+                    .border(border::rounded(8).width(1).color(palette.border))
+            })
+            .into()
     }
 }
 

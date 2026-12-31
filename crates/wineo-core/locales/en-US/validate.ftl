@@ -37,6 +37,7 @@ core-validate-fix-delete-trash = Delete unreadable trash entry { $id }
 core-validate-fix-snapshot = Roll back { $environment }'s interrupted snapshot restore
 core-validate-fix-forget-gog = Forget the deleted GOG folder { $folder }
 core-validate-fix-release-gog = Clear { $owner } as the owner of { $folder }
+core-validate-fix-gog-files = Remove the leftover GOG files { $path }
 core-validate-fix-rename-global = Rename the global config's deprecated keys
 core-validate-fix-rename-environment = Rename { $name }'s deprecated keys
 core-validate-fix-rename-template = Rename template { $name }'s deprecated keys
@@ -47,6 +48,7 @@ core-validate-fix-stray-library = Remove library.toml entries for environments t
 ## A fix that couldn't be made.
 
 core-validate-folder-changed = { $folder } changed. Run wineo validate again.
+core-validate-gog-files-changed = { $path } has a record again, or the trash needs it. Run wineo validate again.
 # Mistakes in wineo itself.
 core-validate-alone-snapshot = snapshot recovery must be applied by itself with apply_single
 core-validate-alone-trash = deleting a trash entry must be applied by itself with apply_single
@@ -100,6 +102,39 @@ core-validate-winetricks-missing =
        *[other] winetricks verbs missing: { $verbs }
     }
 core-validate-winetricks-log = cannot read winetricks log: { $error }
+
+## Prefixes no environment uses. $ways are the core-validate-unowned messages
+## that say what to do with one, each on a new line.
+
+core-validate-unowned = no environment here uses the prefix { $path }{ $ways }
+core-validate-unowned-lost = no environment here uses the prefix { $path }, and its config is missing{ $ways }
+# $prefixes are core-validate-unowned-item and core-validate-unowned-item-lost,
+# each on a new line, and $number how many. It's never 1.
+core-validate-unowned-several = no environment here uses these { $number } prefixes:{ $prefixes }
+core-validate-unowned-item = { $path }{ $ways }
+core-validate-unowned-item-lost = { $path }, whose config is missing{ $ways }
+# $path and $name are escaped for a shell. In core-validate-unowned-again $name
+# is `-n` with the name.
+core-validate-unowned-again = Use it again: wineo import prefix { $path } { $name } --adopt
+core-validate-unowned-again-unnamed = Use it again: wineo import prefix { $path } --adopt
+core-validate-unowned-trash = Move it to the trash: wineo rm --leftover { $name }
+core-validate-unowned-unusable = It can't be used again: { $error }
+core-validate-prefix-scan-skipped =
+    { $why ->
+        [unfinished] didn't look for prefixes no environment uses: work on { $path } isn't finished, and it could name one
+        [linked] didn't look for prefixes no environment uses: { $path } is a link to somewhere else
+        [missing] didn't look for prefixes no environment uses: { $path } doesn't exist
+       *[unreadable] didn't look for prefixes no environment uses: { $path } can't be read, and it could name one
+    }
+# $name is an environment, and $argument is that for a shell. $path is where its
+# prefix should be.
+core-validate-prefix-unplugged =
+    didn't look for prefixes no environment uses: { $name } uses one at { $path }, and it isn't there
+    Plug in the disk it's on, or remove the environment: wineo rm { $argument }
+# $name is what the environment was called, and $id is its trash entry.
+core-validate-prefix-unplugged-trash =
+    didn't look for prefixes no environment uses: { $name } in the trash uses one at { $path }, and it isn't there
+    Plug in the disk it's on, or empty that trash entry: wineo prune { $id }
 
 ## A target, and what it needs. $exe is a path as the config has it.
 
@@ -202,6 +237,8 @@ core-validate-gog-taken = { $name }'s GOG game folder { $folder } belongs to { $
 core-validate-gog-mid-update = GOG game folder { $folder } is mid-update. Migrate it again with wineo import gog and finish it.
 core-validate-gog-folder-missing = GOG game folder { $folder } is missing.
 core-validate-gog-folder-unchecked = GOG game folder { $folder } can't be checked: { $error }.
+# Galaxy files wineo kept beside its record of a game folder, which is gone.
+core-validate-gog-files = GOG files { $path } belong to a game folder with no record
 
 ## Epic games, which wineo installs through Legendary, a program of its own.
 ## $app is Epic's id for a game.

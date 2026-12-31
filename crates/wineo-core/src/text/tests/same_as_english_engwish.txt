@@ -197,6 +197,11 @@ core-keys-keychain-not-key
 # launch.ftl
 core-launch-after-hook-failed
 
+# leftover.ftl
+core-leftover-used
+core-leftover-mounted
+core-leftover-name-changed
+
 # library.ftl
 core-library-value-hidden
 core-library-value-added
@@ -295,3 +300,7 @@ core-validate-not-on-macos[feature=winetricks]
 core-validate-runner-download
 core-validate-rom-missing
 core-validate-steam-not-found
+core-validate-unowned-again
+core-validate-unowned-again-unnamed
+core-validate-unowned-item-lost
+core-validate-unowned-unusable

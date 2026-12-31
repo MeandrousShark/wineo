@@ -69,6 +69,9 @@ A few things to know:
   The exit code is then the game's own, not 130.
 - `import heroic --all` stops the whole batch on Ctrl+C. Games already
   imported stay imported.
+- `rm --leftover` can be stopped until the prefix starts to move. Before wineo
+  writes a config for it, that exits 130. After, it exits 1 and the message says
+  what's left.
 - `runners update`, `dxvk update`, and `vkd3d update` stop the whole
   batch on Ctrl+C. Builds already downloaded stay.
 - Answering no at a final confirmation, like `prune`'s or `snapshot

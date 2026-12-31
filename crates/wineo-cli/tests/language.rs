@@ -139,6 +139,19 @@ fn the_setting_beats_the_system_locale_which_applies_when_unset() {
 }
 
 #[test]
+fn a_british_computer_gets_british_spelling() {
+    let f = Fixture::new();
+    let mut command = unpinned(&f);
+    command.env("LC_ALL", "en_GB.UTF-8");
+    let result = run(command, &["set", "--global", "language=de"]);
+    assert_success(&result);
+    assert_eq!(
+        stderr(&result),
+        "warning: this version of wineo has no de catalogue, so it follows the system language instead\n"
+    );
+}
+
+#[test]
 fn an_unreadable_library_file_reads_as_unset_without_a_word() {
     let f = Fixture::new();
     fs::create_dir_all(f.config_dir()).unwrap();
@@ -357,10 +370,12 @@ fn a_well_formed_tag_with_no_catalog_is_written_with_a_warning() {
         "warning: this version of wineo has no de catalog, so it follows the system language instead\n"
     );
     assert_eq!(language_line(&f).as_deref(), Some("language = \"de\""));
-    // Matching a shipped catalog by language isn't worth a warning.
-    let result = run(f.wineo(), &["set", "--global", "language=en-GB"]);
-    assert_success(&result);
-    assert_eq!(stderr(&result), "");
+    // Matching a shipped catalog by language or country isn't worth a warning.
+    for tag in ["language=en-SG", "language=en-AU"] {
+        let result = run(f.wineo(), &["set", "--global", tag]);
+        assert_success(&result);
+        assert_eq!(stderr(&result), "");
+    }
 }
 
 #[test]

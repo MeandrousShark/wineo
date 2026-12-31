@@ -1,4 +1,5 @@
 mod action_bar;
+mod action_menu;
 mod app_art;
 mod app_dock;
 mod app_flow;
@@ -83,6 +84,7 @@ mod open;
 mod order;
 mod pad;
 mod panel;
+mod panel_buttons;
 mod panel_motion;
 mod panel_progress;
 mod picker;
@@ -205,23 +207,32 @@ pub(crate) struct App {
     /// What `pad_now` reads instead of the clock, so tests set the time.
     #[cfg(test)]
     pad_clock: Option<Instant>,
-    /// The hint bar shows, in the labels of the last pad pressed.
+    /// The hint bar shows, for what the last pad pressed was taken for.
     pad_hint: Option<pad::Style>,
     /// Whether a text field has focus, by the last answer since the hints
     /// came up. None until the first.
     pad_text_focused: Option<bool>,
     /// Counts those checks, so only the newest one's answer is kept.
     pad_text_asked: u64,
+    /// Counts the panel's highlights, so an answer about an earlier one is
+    /// dropped.
+    panel_turns: u64,
     /// A held direction's next repeat.
     pad_wake: wake::Wake,
     /// When a remap row waiting for a pad button gives up.
     capture_wake: wake::Wake,
+    /// When a panel button stops asking for a second press.
+    sure_wake: wake::Wake,
     /// The waiting row a press just ended, and when, so the same click's
     /// release on that row stops the wait instead of starting it again.
     capture_pressed_off: Option<(wineo_core::library::PadAction, Instant)>,
     /// A press's text field check is in flight, so a repeat waits for it
     /// rather than queueing another.
     pad_checking: bool,
+    /// The controller is on the game panel's buttons.
+    on_panel: Option<panel_buttons::OnPanel>,
+    /// A pad press is running as the key it stands for.
+    pad_acting: bool,
     /// The GameCube adapter's reader: whether it's wanted, and where it
     /// stands.
     adapter: pad::adapter::Control,
@@ -483,6 +494,8 @@ pub(crate) struct App {
     /// Set on every open: whether the menu came from the panel's Actions
     /// button, so closing it hands focus back there.
     action_menu_from_panel: bool,
+    /// The panel's Actions button is being found, to open the menu under it.
+    action_opening: library_menu::Opening,
     /// The cursor at the last input that could open the action menu.
     menu_anchor: iced::Point,
     action_menu_position: iced::Point,
@@ -606,6 +619,8 @@ pub(crate) enum Message {
     LogFinished(u64, Result<(), Saying>),
     LogAction(iced::widget::text_editor::Action),
     LogScrolled(scrollable::Viewport),
+    /// A controller scrolled the log.
+    LogStepped(logview::Reached),
     LogFollow,
     CopyLog,
     Hover(Option<slot::SlotId>),
@@ -732,6 +747,9 @@ pub(crate) enum Message {
     Context(String),
     /// `Context` from the panel's Actions button, so closing returns focus there.
     PanelContext(String),
+    /// The panel's Actions button, found for the open request with this
+    /// number.
+    ActionsUnder(u64, Option<iced::Rectangle>),
     /// Where the cursor was when an input that can open the action menu arrived.
     MenuAnchor(iced::Point),
     ForceStopDue,
@@ -753,6 +771,10 @@ pub(crate) enum Message {
     Remove(String),
     RemovePrefix(bool),
     RemoveSize(u64, Result<u64, Saying>),
+    LeftoverReviewed(
+        u64,
+        Result<Arc<wineo_core::leftover::Review>, remove_work::RemoveError>,
+    ),
     ConfirmRemove,
     CancelRemove,
     RemoveProgress(u64, wineo_core::trash::RemoveEvent),
@@ -835,8 +857,32 @@ pub(crate) enum Message {
     PadKey(keyboard::Key, keyboard::Modifiers, bool),
     /// Whether a text field has focus, for the hints, tagged with its check.
     PadTextFocus(u64, bool),
-    /// The pointer moved, which hides the controller hints.
+    /// Whether a text field has focus, asked before the controller moves onto
+    /// the panel's buttons, tagged with its highlight.
+    PadPanel(u64, bool),
+    /// The panel's highlighted button is somewhere new in what scrolls,
+    /// tagged with its highlight.
+    PanelPlace(u64, (f32, f32)),
+    /// The panel's highlighted button was pressed, by what, what it asked
+    /// about then, and whether it's in view, tagged with its highlight.
+    PanelPress(
+        u64,
+        panel_buttons::Presser,
+        Option<panel_buttons::Asks>,
+        bool,
+    ),
+    /// The focused row or button of what's over the panel, which the
+    /// controller's confirm chooses.
+    PadChose(panel_buttons::Cover, Option<iced::widget::Id>),
+    /// A panel button may have asked for its second press long enough,
+    /// tagged with its wakeup.
+    SureOver(u64),
+    /// The pointer moved or pressed, which hides the controller hints and
+    /// ends the panel's highlight.
     PointerMoved,
+    /// The pointer's button went down, or came up, while the panel has the
+    /// controller's highlight.
+    PointerClick(bool),
     /// A remap row's wait for a pad button may be over, tagged with its
     /// wakeup.
     CaptureTimeout(u64),
@@ -879,10 +925,14 @@ impl App {
             pad_hint: None,
             pad_text_focused: None,
             pad_text_asked: 0,
+            panel_turns: 0,
             pad_wake: wake::Wake::default(),
             capture_wake: wake::Wake::default(),
+            sure_wake: wake::Wake::default(),
             capture_pressed_off: None,
             pad_checking: false,
+            on_panel: None,
+            pad_acting: false,
             adapter: pad::adapter::Control::default(),
             tray: tray::Tray::default(),
             dock: dock::Dock::default(),
@@ -1046,6 +1096,7 @@ impl App {
             flow_generation: 0,
             action_menu: None,
             action_menu_from_panel: false,
+            action_opening: library_menu::Opening::default(),
             menu_anchor: iced::Point::ORIGIN,
             action_menu_position: iced::Point::ORIGIN,
             window_size: iced::Size::new(1200.0, 800.0),
@@ -1511,15 +1562,14 @@ impl App {
             } else {
                 Subscription::none()
             },
-            // Only the hints have a pointer move to hear.
-            if self.pad_hint.is_some() && self.input.hint_bar {
-                iced::event::listen_with(|event, _, _| {
-                    matches!(
-                        event,
-                        iced::Event::Mouse(iced::mouse::Event::CursorMoved { .. })
-                    )
-                    .then_some(Message::PointerMoved)
-                })
+            // Only the hints and the panel's highlight end with the pointer.
+            if self.pointer_listened() {
+                iced::event::listen_with(|event, _, _| pointer_used(&event))
+            } else {
+                Subscription::none()
+            },
+            if self.on_panel.is_some() {
+                iced::event::listen_with(|event, _, _| pointer_clicked(&event))
             } else {
                 Subscription::none()
             },
@@ -1617,6 +1667,7 @@ impl App {
         {
             self.close_by = Some(Instant::now() + app_window::SORT_SAVE_WAIT);
         }
+        let panel_buttons = self.sync_panel_buttons();
         let focus = if poll_focus {
             self.poll_toast_focus()
         } else {
@@ -1633,6 +1684,7 @@ impl App {
                 .arm(self.pads.repeat_due(), Message::PadRepeat),
             self.capture_wake
                 .arm(self.capture_until(), Message::CaptureTimeout),
+            self.sure_wake.arm(self.sure_until(), Message::SureOver),
         ]);
         let rescaled = if rescaled {
             self.refresh_window_size()
@@ -1640,7 +1692,15 @@ impl App {
             Task::none()
         };
         Task::batch([
-            task, prompt, strip, focus, wakes, rescaled, fullscreen, motion,
+            task,
+            prompt,
+            strip,
+            panel_buttons,
+            focus,
+            wakes,
+            rescaled,
+            fullscreen,
+            motion,
         ])
     }
 
@@ -1662,6 +1722,9 @@ impl App {
         } else {
             message
         };
+        if let Some(task) = self.panel_key(&message, mouse_back) {
+            return task;
+        }
         let Some(message) = self.unrepeated(message) else {
             return Task::none();
         };
@@ -1818,6 +1881,7 @@ impl App {
             message @ (Message::Remove(_)
             | Message::RemovePrefix(_)
             | Message::RemoveSize(..)
+            | Message::LeftoverReviewed(..)
             | Message::ConfirmRemove
             | Message::CancelRemove
             | Message::RemoveProgress(..)
@@ -1843,6 +1907,7 @@ impl App {
             // A card hiding the panel leaves it open for the next game.
             Message::ClosePanel if self.panel_hidden_by_card() => Task::none(),
             Message::ClosePanel => {
+                self.leave_panel_buttons();
                 self.close_panel();
                 Task::none()
             }
@@ -1905,7 +1970,10 @@ impl App {
                 Self::follow_if(self.log_view && self.log_buffer.act(action))
             }
             Message::LogScrolled(viewport) => {
-                Self::follow_if(self.log_view && self.log_buffer.scrolled(viewport))
+                Self::follow_if(self.log_view && self.log_buffer.scrolled(viewport.into()))
+            }
+            Message::LogStepped(reached) => {
+                Self::follow_if(self.log_view && self.log_buffer.scrolled(reached))
             }
             Message::LogFollow => Self::follow_if(self.log_buffer.follow()),
             Message::CopyLog => iced::clipboard::write(self.log_buffer.copy()),
@@ -2230,9 +2298,25 @@ impl App {
                 self.text_focus_answered(asked, focused);
                 Task::none()
             }
+            Message::PadPanel(turn, focused) => self.panel_entered(turn, focused),
+            Message::PanelPlace(turn, place) => self.highlight_placed(turn, place),
+            Message::PanelPress(turn, by, asks, in_view) => {
+                self.panel_pressed(turn, by, asks, in_view)
+            }
+            Message::PadChose(cover, id) => self.pad_chose(cover, id),
+            Message::SureOver(generation) => {
+                // `sync_panel_buttons` does the rest.
+                self.sure_wake.fired(generation);
+                Task::none()
+            }
             Message::CaptureTimeout(generation) => self.capture_timeout(generation),
             Message::PointerMoved => {
                 self.pad_hint = None;
+                self.pointer_leaves_panel();
+                Task::none()
+            }
+            Message::PointerClick(down) => {
+                self.pointer_clicks(down);
                 Task::none()
             }
             // `update_message` turns these into a `Key` or drops them.
@@ -2316,11 +2400,8 @@ impl App {
                 Task::none()
             }
             Message::OverlayInput => Task::none(),
-            Message::PanelContext(name) => {
-                let task = self.update(Message::Context(name));
-                self.action_menu_from_panel = self.action_menu.is_some();
-                task
-            }
+            Message::PanelContext(name) => self.open_panel_actions(name),
+            Message::ActionsUnder(request, bounds) => self.actions_under(request, bounds),
             Message::CloseMenu => self.close_action_menu(),
             Message::ContextSettings(name) => {
                 self.action_menu = None;
@@ -2880,6 +2961,32 @@ fn focus_input(event: iced::Event) -> Option<Message> {
             | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
     )
     .then_some(Message::FocusRecheck)
+}
+
+/// The pointer's button, or a finger, went down or came up.
+fn pointer_clicked(event: &iced::Event) -> Option<Message> {
+    use iced::{Event, mouse, touch};
+    match event {
+        Event::Mouse(mouse::Event::ButtonPressed(_))
+        | Event::Touch(touch::Event::FingerPressed { .. }) => Some(true),
+        Event::Mouse(mouse::Event::ButtonReleased(_))
+        | Event::Touch(touch::Event::FingerLifted { .. } | touch::Event::FingerLost { .. }) => {
+            Some(false)
+        }
+        _ => None,
+    }
+    .map(Message::PointerClick)
+}
+
+/// The mouse moved or was clicked, or a finger came down.
+fn pointer_used(event: &iced::Event) -> Option<Message> {
+    matches!(
+        event,
+        iced::Event::Mouse(
+            iced::mouse::Event::CursorMoved { .. } | iced::mouse::Event::ButtonPressed(_)
+        ) | iced::Event::Touch(iced::touch::Event::FingerPressed { .. })
+    )
+    .then_some(Message::PointerMoved)
 }
 
 pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> Option<Message> {

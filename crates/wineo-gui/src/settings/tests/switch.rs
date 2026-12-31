@@ -116,6 +116,7 @@ fn every_global_switch_flips_from_the_keyboard_and_the_mouse() {
                 "settings-controller",
                 "settings-hint-bar",
                 "settings-gamecube-adapter",
+                "settings-nintendo-swap",
             ],
         ),
         (Tab::Stores, &["settings-auto-import"]),
@@ -139,7 +140,11 @@ fn every_global_switch_flips_from_the_keyboard_and_the_mouse() {
         ),
         (
             Tab::Controller,
-            &["settings-controller", "settings-hint-bar"],
+            &[
+                "settings-controller",
+                "settings-hint-bar",
+                "settings-nintendo-swap",
+            ],
         ),
         (Tab::Advanced, &[ADVANCED_SWITCH_ID]),
     ] {
@@ -217,7 +222,7 @@ fn a_locked_switch_is_not_a_stop() {
     }
     assert_eq!(switches(&mut window).len(), 1);
     window.key(Named::Space);
-    assert_eq!(switches(&mut window).len(), 3);
+    assert_eq!(switches(&mut window).len(), 4);
 }
 
 #[test]

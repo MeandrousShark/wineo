@@ -371,7 +371,7 @@ pub fn inspect_restore_with(
     environment::check_nesting(paths, name, &prefix)?;
     // The old prefix is deleted after the swap, and that would reach into
     // whatever is mounted inside it.
-    if let Some(mount) = crate::trash::foreign_mount(&prefix)? {
+    if let Some(mount) = crate::trash::foreign_mount(&prefix, &Token::new())? {
         fail!("core-snapshot-mount", name, path = mount);
     }
     let current = inspect_prefix(paths, global, &env, &prefix, cancel, &mut progress)?;
@@ -920,6 +920,22 @@ fn read_manifest(
     Ok(manifest)
 }
 
+/// The prefix the snapshot at `path` was taken of, when everything about it
+/// says it's `name`'s.
+pub(crate) fn taken_of(paths: &Paths, path: &Path, name: &str) -> Result<PathBuf> {
+    let label = path.file_name().and_then(|label| label.to_str());
+    let label = label.say(|| text!("core-snapshot-no-parent"))?;
+    ensure_directory(path)?;
+    ensure_regular(&path.join(MANIFEST))?;
+    let manifest: Manifest = serde_json::from_slice(&fs::read(path.join(MANIFEST))?)?;
+    let prefix = match paths.portable_root() {
+        Some(root) => root.join(&manifest.prefix),
+        None => manifest.prefix,
+    };
+    read_manifest(paths, path, name, label, &prefix)?;
+    Ok(prefix)
+}
+
 fn ensure_storage_dirs(parent: &Path) -> Result<()> {
     let root = parent
         .parent()
@@ -1119,7 +1135,7 @@ fn sync_dir(path: &Path) -> Result<()> {
 fn remove_tree(path: &Path) -> Result<()> {
     ensure_directory(path)?;
     // remove_dir_all would empty a mount before failing on its mount point.
-    if let Some(mount) = crate::trash::foreign_mount(path)? {
+    if let Some(mount) = crate::trash::foreign_mount(path, &Token::new())? {
         fail!("core-snapshot-tree-mount", path, mount);
     }
     fs::remove_dir_all(path).say(|| text!("core-files-remove", path))

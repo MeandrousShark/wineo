@@ -29,6 +29,9 @@ panel-install = Instaww
 panel-stop = Stop
 panel-force-stop = Fowce stop
 panel-cancel = Nevewmind
+# In place of Stop, Force stop, or Cancel for a few seconds after a controller
+# presses it, for a second press. At most as long as each of them.
+panel-sure = Suwe?
 panel-finish-install = Finish instaww
 panel-finish-update = Finish update
 panel-launch-target = Waunch tawget:

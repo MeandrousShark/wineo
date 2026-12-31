@@ -864,7 +864,7 @@ pub fn drop_missing_record(
         return Ok(false);
     };
     let path = spot_dir(&art_dir, target).join(kind.file_name(record.format));
-    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+    if fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) || files::cant_tell(&path) {
         return Ok(false);
     }
     art.remove(target, kind);

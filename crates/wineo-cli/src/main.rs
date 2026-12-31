@@ -285,7 +285,7 @@ fn run() -> anyhow::Result<ExitCode> {
         Command::Programs(args) => commands::programs::run(&paths, args),
         Command::Desktop(args) => commands::desktop::run(&paths, args),
         Command::Art(args) => commands::art::run(&paths, args),
-        Command::Rm(args) => commands::rm::run(&paths, args),
+        Command::Rm(args) => commands::rm::run(&paths, args, verbose),
         Command::Restore(args) => commands::restore::run(&paths, args),
         Command::Trash(args) => commands::trash::run(&paths, args),
         Command::Prune(args) => commands::prune::run(&paths, args),

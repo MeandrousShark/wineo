@@ -66,6 +66,10 @@ sort-oldest = Oldest aboard first
 ## $error a message from wineo's core, which stays in English.
 
 toast-removed = Cast { $name } off to the trash.
+# $folder is the folder of a prefix no environment used, and $name what the
+# trash calls it when that's another name.
+toast-leftover-moved = Hauled the prefix { $folder } to the trash.
+toast-leftover-moved-as = Hauled the prefix { $folder } to the trash as { $name }.
 toast-prefix-kept = Prefix kept aboard.
 toast-desktop-entries-removed =
     { $count ->
@@ -100,7 +104,9 @@ notice-sort-not-saved = Couldn't keep the order: { $error }
 
 hint-open = Board
 hint-play = Set sail
+hint-press = Shove it
 hint-back = Back out
+hint-library = Library
 hint-favorite = Treasure
 hint-mark = Mark it
 hint-random = Roll

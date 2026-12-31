@@ -329,6 +329,78 @@ pub(crate) fn editor<'a, Message: Clone + 'a>(
     )
 }
 
+/// How far a log is scrolled, how much of it shows, and how tall it all is.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reached {
+    pub(crate) offset: f32,
+    pub(crate) height: f32,
+    pub(crate) content: f32,
+}
+
+impl From<iced::widget::scrollable::Viewport> for Reached {
+    fn from(viewport: iced::widget::scrollable::Viewport) -> Self {
+        Self {
+            offset: viewport.absolute_offset().y,
+            height: viewport.bounds().height,
+            content: viewport.content_bounds().height,
+        }
+    }
+}
+
+/// Scrolls the log `id` by `y` and says where that got it. iced would say so
+/// itself, but only with the next frame, and a line that comes before that
+/// would snap it back to the end.
+pub(crate) fn scroll_by(
+    id: &'static str,
+    y: f32,
+) -> impl iced::advanced::widget::Operation<Reached> {
+    use iced::advanced::widget::{Operation, operation};
+
+    struct ScrollBy {
+        id: Id,
+        y: f32,
+        reached: Option<Reached>,
+    }
+
+    impl Operation<Reached> for ScrollBy {
+        fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation<Reached>)) {
+            operate(self);
+        }
+
+        fn scrollable(
+            &mut self,
+            id: Option<&Id>,
+            bounds: iced::Rectangle,
+            content_bounds: iced::Rectangle,
+            translation: iced::Vector,
+            state: &mut dyn operation::Scrollable,
+        ) {
+            let most = content_bounds.height - bounds.height;
+            if id != Some(&self.id) || most <= 0.0 {
+                return;
+            }
+            let by = iced::widget::scrollable::AbsoluteOffset { x: 0.0, y: self.y };
+            state.scroll_by(by, bounds, content_bounds);
+            self.reached = Some(Reached {
+                offset: (translation.y + self.y).clamp(0.0, most),
+                height: bounds.height,
+                content: content_bounds.height,
+            });
+        }
+
+        fn finish(&self) -> operation::Outcome<Reached> {
+            self.reached
+                .map_or(operation::Outcome::None, operation::Outcome::Some)
+        }
+    }
+
+    ScrollBy {
+        id: Id::new(id),
+        y,
+        reached: None,
+    }
+}
+
 pub(crate) fn snap_to_end<Message: 'static>(id: &'static str) -> Task<Message> {
     iced::widget::operation::snap_to_end(Id::new(id))
 }

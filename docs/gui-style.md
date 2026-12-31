@@ -427,6 +427,11 @@ chips, and badges keep their sizes at every zoom.
   24 px badge instead: a circle in the pill's color with a 14 px down arrow
   in its ink color. The panel keeps the words. At 60 to 62% with a chip,
   a badge, and a mark, the badge sits flush against the mark.
+- The Update available pill or badge is a button that opens the update
+  review, here and in a list row; the other GOG and Epic pills are plain. It
+  takes the accent button's hover and press at once, and like the star it
+  keeps its press from the card and has no tooltip or Tab stop. While the
+  update can't start it does nothing, with a plain pointer and no hover.
 - A card marked for a bulk action (plan 0062) gets a 25% primary wash over
   its art, under the title overlay and the corner layers, and the selected
   card's border still draws over it. Its check leads the top-left corner: a
@@ -694,6 +699,13 @@ Library's size.
   never moves anything. One that doesn't fit whole, or whose button is partly
   scrolled away, isn't drawn, and none is while the panel slides. It shows
   only when pressing the button now would do what's under it.
+- A panel button highlighted from a controller (plan 0087) has the usual
+  focus ring and the confirm badge in the same corner, which takes the
+  favorite one's place on the star. Moving onto the panel clears keyboard
+  focus, so there's only ever one ring. **Sure?** keeps the width of the
+  button it replaces, so nothing moves, and has to fit in every language.
+- The Actions menu opens under its button, with its first entry focused; a
+  right-click opens the card's menu at the pointer.
 - The bar fits its room and never clips or wraps: a hint that doesn't fit
   goes whole, with every hint after it, and with no room for the first
   the bar isn't drawn. With no panel the room is the window and the bar is

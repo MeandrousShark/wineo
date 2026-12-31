@@ -540,7 +540,7 @@ fn a_restore_fails_closed_on_an_unreadable_gog_state_when_either_config_has_gog_
 
 /// `unshare` and `mount`, when unprivileged user and mount namespaces work.
 #[cfg(target_os = "linux")]
-fn namespace_tools() -> Option<(PathBuf, PathBuf)> {
+pub fn namespace_tools() -> Option<(PathBuf, PathBuf)> {
     let unshare = common::find_on_path("unshare")?;
     let mount = common::find_on_path("mount")?;
     Command::new(&unshare)
@@ -553,7 +553,7 @@ fn namespace_tools() -> Option<(PathBuf, PathBuf)> {
 /// Runs wineo with `args` in a private mount namespace where `source` is
 /// bind-mounted onto `target`.
 #[cfg(target_os = "linux")]
-fn wineo_with_bind_mount(
+pub fn wineo_with_bind_mount(
     f: &Fixture,
     (unshare, mount): &(PathBuf, PathBuf),
     source: &Path,

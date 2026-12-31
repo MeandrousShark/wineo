@@ -268,6 +268,12 @@ settings-adapter-free = GameCube adapter
 settings-gamecube-controller = GameCube contwowwer (powt { $port })
 settings-adapter-busy = GameCube adapter: in use by another pwogwam.
 settings-adapter-no-access = GameCube adapter: no access. See the docs, pwease.
+settings-pad-type = Contwowwer type
+settings-pad-type-automatic = Automatic
+settings-pad-type-note = What's pwinted on your buttons. wineo uses it for the icons and to know which button is A.
+settings-last-button = Wast button pwessed
+settings-last-button-none = None yet
+settings-nintendo-swap-switch = Confiwm with the bottom button on Nintendo contwowwers
 settings-capture-prompt = Pwess a button...
 settings-unbound = Unbound
 settings-reset-buttons = Weset to defauwts
@@ -282,6 +288,7 @@ settings-action-last = Wast game
 settings-action-layout = Next wayout
 settings-action-fullscreen = Full scween
 settings-action-random = Pick at wandom
+settings-action-panel = Panel
 
 ## Saved keys, and the GOG and Epic logins. $variable is an environment variable's name, $url a web address.
 

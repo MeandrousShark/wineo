@@ -141,6 +141,7 @@ fn recovery_report(app: &mut App, environments: &[&str]) {
         .map(|environment| Problem {
             environment: Some((*environment).into()),
             template: None,
+            unowned: Vec::new(),
             stray: None,
             area: Code::SnapshotRestoreInterrupted.area(),
             level: Code::SnapshotRestoreInterrupted.level(),
@@ -416,4 +417,43 @@ fn a_default_app_has_no_stored_facts() {
     let app = app();
     assert!(!app.facts.restore_pending("anything"));
     assert!(app.facts.resolved(Path::new("/nowhere")).is_none());
+}
+
+/// The panel asks this on every update, so it can't look every game up for
+/// each one.
+#[test]
+fn a_big_library_looks_up_only_the_prefixes_it_compares() {
+    struct Counting(std::cell::Cell<usize>);
+    impl Facts for Counting {
+        fn resolved(&self, prefix: &Path) -> Option<Cow<'_, Path>> {
+            self.0.set(self.0.get() + 1);
+            Some(Cow::Owned(prefix.to_owned()))
+        }
+        fn restore_pending(&self, _: &str) -> bool {
+            false
+        }
+    }
+    let root = tempfile::tempdir().unwrap();
+    let mut app = booted(root.path());
+    app.cards = (0..500)
+        .map(|at| {
+            let mut card = card(&format!("game-{at}"), State::Inactive, 0);
+            card.prefix = Some(root.path().join(at.to_string()));
+            card
+        })
+        .collect();
+    let facts = Counting(0.into());
+    assert_eq!(app.remove_reason_with(&facts, "game-499"), None);
+    assert!(facts.0.get() <= 2, "{} looked up", facts.0.get());
+    // One that shares its prefix and runs still counts.
+    app.cards[0].prefix = app.cards[499].prefix.clone();
+    app.cards[0].state = State::Running;
+    app.cards[1].state = State::Running;
+    let reason = app.remove_reason_with(&facts, "game-499");
+    assert_eq!(reason.as_deref(), Some("Stop it first"));
+    assert_eq!(app.remove_reason_with(&facts, "game-498"), None);
+    // Two without a prefix don't share one.
+    app.cards[1].prefix = None;
+    app.cards[498].prefix = None;
+    assert_eq!(app.remove_reason_with(&facts, "game-498"), None);
 }

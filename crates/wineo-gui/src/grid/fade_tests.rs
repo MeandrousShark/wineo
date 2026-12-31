@@ -11,6 +11,7 @@ use wineo_core::runtime::State;
 use super::poster_tests::{art_card, card_node, decoded, mark_chip};
 use super::*;
 use crate::layout_probe::{lay_out, render};
+use crate::library_actions::{Event, Flag};
 
 /// An app on its own throwaway HOME with `names` loaded as art cards, the
 /// ones in `favorites` starred, each art decoded in white.

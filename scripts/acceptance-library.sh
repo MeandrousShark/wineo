@@ -34,6 +34,7 @@
 #   installers/setup.exe            a fake installer the fake runner runs
 #   import/legacy-app/              a standalone fake prefix for Import prefix
 #   prefixes/adopt-me               a prefix with no environment, for New to adopt
+#   prefixes/leftover-*             three more, for Checkup's leftovers (below)
 #   host/                           a throwaway HOME for Add emulated games (below)
 #   hook-markers.log                not written here: the hook games append to it
 #                                   when launched (see Hooks below)
@@ -62,7 +63,7 @@
 # On macOS the library is the same, byte for byte, and host/ is no use there:
 # wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
 # prints no command for it. The native stubs run there (Running Test, the
-# Sleeper games, Hooks On A Native Game). A Wine, Steam, GOG, Epic, Amazon, or
+# Sleeper games, Hooks On A Native Game, the Panel games). A Wine, Steam, GOG, Epic, Amazon, or
 # emulated game can't, and shows "Linux only".
 #
 # Each game below has a `# source:` comment saying what it covers, and the
@@ -107,7 +108,7 @@ usage() {
 Usage: acceptance-library.sh [--] DIR
 
 Writes the standard acceptance-test library into DIR, a WINEO_PORTABLE_DIR
-folder with about eighty games covering every source, tag, favorite, hidden,
+folder with over a hundred games covering every source, tag, favorite, hidden,
 playtime, title, and art case the desktop app shows. DIR must not exist or
 must be an empty folder, and its parent must exist; nothing is deleted or
 overwritten. Then run:
@@ -262,6 +263,41 @@ printf 'WINE REGISTRY Version 2\n' >"$adopt_prefix/user.reg"
 printf 'WINE REGISTRY Version 2\n' >"$adopt_prefix/userdef.reg"
 ln -s ../drive_c "$adopt_prefix/dosdevices/c:"
 
+# Covers leftover prefixes in Checkup, "wineo validate", and "wineo rm
+# --leftover" (plan 0090), with adopt-me above as a fourth and nothing else.
+# Use again needs the "fake" runner picked.
+# - leftover-plain: Use again and Move to trash, with a save in it, last
+#   changed by Windows in 2025.
+# - leftover-lost: its playtime is still there, so its config is missing and
+#   it has only Use again.
+# - leftover-snapshots: its two snapshots go to the trash with it, under the
+#   name they were taken for, leftover-saga.
+leftover_prefix() {
+    local prefix=$root/prefixes/$1
+    mkdir -p "$prefix/dosdevices" "$prefix/drive_c/Games/$1/Saves"
+    printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n' \
+        >"$prefix/system.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/user.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/userdef.reg"
+    ln -s ../drive_c "$prefix/dosdevices/c:"
+    : >"$prefix/drive_c/Games/$1/game.exe"
+    printf 'level 3\n' >"$prefix/drive_c/Games/$1/Saves/one.sav"
+}
+leftover_prefix leftover-plain
+touch -t 202506011200 "$root/prefixes/leftover-plain/"{system,user,userdef}.reg
+leftover_prefix leftover-lost
+printf '{"started_at":"2026-10-01T18:00:00Z","ended_at":"2026-10-01T19:00:00Z"}\n' >"$root/stats/leftover-lost.jsonl"
+leftover_prefix leftover-snapshots
+for label in first-boss before-the-patch; do
+    snapshot=$root/prefixes/.wineo-snapshots/leftover-saga/$label
+    mkdir -p "$snapshot/prefix/drive_c"
+    printf 'WINE REGISTRY Version 2\n\n#arch=win64\n' >"$snapshot/prefix/system.reg"
+    printf 'schema_version = 1\nprefix = "prefixes/leftover-snapshots"\nrunner = "fake"\narch = "win64"\n' \
+        >"$snapshot/config.toml"
+    printf '{"version":1,"environment":"leftover-saga","label":"%s","prefix":"prefixes/leftover-snapshots","layout":"Wine","created_at":"2026-10-01T18:00:00Z"}\n' \
+        "$label" >"$snapshot/manifest.json"
+done
+
 # Eight 600x900 posters (2:3), sized for coverflow, whose middle cover decodes
 # up to 960x1440. Each has its own color, a grid of straight lines and a
 # diagonal (so a left or right tilt visibly bends them), a corner triangle on
@@ -374,6 +410,9 @@ daily() {
 #   prefix_at=PATH           a Wine game's prefix at PATH under DIR instead
 #                            of prefixes/NAME
 #   run=sleep                a native stub that sleeps 600 s instead of exiting
+#   run=short                one that runs for 15 s
+#   run=stubborn             one that prints 300 lines, then stays up 600 s and
+#                            ignores a polite stop
 #   emulator=ID system=ID rom=FILE   an emulated native game's [emulation]
 #                            table; FILE is made empty under roms/
 #   setting='KEY = VALUE'    a line of that table, as TOML; give one per setting
@@ -387,6 +426,8 @@ daily() {
 #                            to hook-markers.log (see hook_marker):
 #                              markers    before, started, and after
 #                              sleep      the same, and started also sleeps 600 s
+#                              slow       the same, and before also sleeps 60 s
+#                                         and after 120 s
 #                              multiline  before over three lines, then started
 #                              own        all three, a default target with its own
 #                                         [hooks] table, and a second target with
@@ -452,10 +493,14 @@ add() {
     [[ -z $prefix_at || $kind == wine ]] || die "bug: $name has a prefix path, which only a Wine game has"
     [[ -z $prefix_at || $prefix_at =~ ^[A-Za-z0-9_/-]+$ ]] || die "bug: $name's prefix path must be plain"
     case $hooks in
-        '' | markers | sleep | multiline | own) ;;
+        '' | markers | sleep | slow | multiline | own) ;;
         *) die "bug: $name has an unknown hooks kind $hooks" ;;
     esac
     [[ $hooks != own || $kind == wine ]] || die "bug: $name has targets with hooks, which only a Wine game has"
+    case $run in
+        '' | sleep | short | stubborn) ;;
+        *) die "bug: $name has an unknown run $run" ;;
+    esac
     prefix_at=${prefix_at:-prefixes/$name}
     games=$((games + 1))
 
@@ -509,6 +554,8 @@ add() {
                 echo 'sleep 1'
                 hook_marker "$name" 'line 3 of 3'
                 echo "'''"
+            elif [[ $hooks == slow ]]; then
+                echo "before = '$(hook_marker "$name"); sleep 60'"
             else
                 echo "before = '$(hook_marker "$name")'"
             fi
@@ -517,7 +564,9 @@ add() {
             else
                 echo "started = '$(hook_marker "$name")'"
             fi
-            if [[ $hooks != multiline ]]; then
+            if [[ $hooks == slow ]]; then
+                echo "after = '$(hook_marker "$name"); sleep 120'"
+            elif [[ $hooks != multiline ]]; then
                 echo "after = '$(hook_marker "$name")'"
             fi
         fi
@@ -608,12 +657,25 @@ add() {
 
     if [[ $kind == native ]]; then
         local script=$root/games/$name.sh
-        if [[ $run == sleep ]]; then
-            # Bounded, so a forgotten run ends by itself.
-            printf '#!/bin/sh\nexec sleep 600\n' >"$script"
-        else
-            printf '#!/bin/sh\nexit 0\n' >"$script"
-        fi
+        # Bounded, so a forgotten run ends by itself.
+        case $run in
+            sleep) printf '#!/bin/sh\nexec sleep 600\n' >"$script" ;;
+            short) printf '#!/bin/sh\nexec sleep 15\n' >"$script" ;;
+            stubborn)
+                cat >"$script" <<'STUBBORN'
+#!/bin/sh
+trap '' TERM HUP INT
+i=1
+while [ "$i" -le 300 ]; do
+    echo "Line $i of 300"
+    i=$((i + 1))
+done
+# It ignores a polite stop too, so only Force stop ends it early.
+exec sleep 600
+STUBBORN
+                ;;
+            *) printf '#!/bin/sh\nexit 0\n' >"$script" ;;
+        esac
         chmod +x "$script"
     fi
 
@@ -1072,6 +1134,22 @@ add banner-dark tags=game title="Dark Banner" favorite added=2026-12-23T10:01:00
 
 # source: Windows; tags: one; panel banner busy at the top right, small blocks in strong colors under the close button and its controller badge
 add banner-busy tags=game title="Busy Banner" added=2026-12-23T10:02:00Z art=5 banner=2
+
+# The panel's buttons from a controller (plan 0087). Push the right stick, or
+# the C-stick up or down, with one of these open. Running Test covers a plain
+# Stop, and Hooks On A Native Game a Stop that also ends its started hook.
+
+# source: Native; tags: one; panel buttons: RUNNING GAME that prints 300 lines to scroll in its log and ignores Stop, so Stop turns into Force stop after 3 s
+add panel-stubborn kind=native tags=game title="Panel Won't Stop (300 log lines)" run=stubborn added=2026-12-26T10:00:00Z
+
+# source: Native; tags: one; panel buttons: RUNNING GAME that quits by itself after 15 s, to press Stop over and over as it goes; it must not start again
+add panel-quits kind=native tags=game title="Panel Quits In 15 Seconds" run=short added=2026-12-26T10:01:00Z
+
+# source: Native; tags: one; panel buttons: before sleeps 60 s, so Cancel is there and Stop cancels the start; after sleeps 120 s once the 15 s game ends, so Stop asks its own question
+add panel-slow-hooks kind=native tags=game title="Panel Slow Hooks" hooks=slow run=short added=2026-12-26T10:02:00Z
+
+# No game has a config that can't be read, since wineo then lists no leftover
+# prefixes. To see one, add a line like "not TOML" to a config by hand.
 
 # Progress and notes (plan 0076). The panel shows a Progress row for a game
 # or for anything that already has a value, and a Notes block for everyone.

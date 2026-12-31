@@ -23,7 +23,18 @@ pub fn to_unix(prefix: &Path, windows_path: &str) -> Option<PathBuf> {
 /// as written below the part that does. None only without the drive.
 pub fn to_unix_lenient(prefix: &Path, windows_path: &str) -> Option<PathBuf> {
     let (drive_root, components) = split(prefix, windows_path)?;
-    let mut current = drive_root;
+    Some(walk(drive_root, components))
+}
+
+/// `to_unix_lenient` without a prefix, for a `Z:` path, which leads to the
+/// whole disk in one that wineo made.
+pub(crate) fn on_whole_disk(windows_path: &str) -> Option<PathBuf> {
+    let on_z = is_windows_path(windows_path) && windows_path.starts_with(['z', 'Z']);
+    on_z.then(|| walk(PathBuf::from("/"), components(windows_path)))
+}
+
+fn walk(root: PathBuf, components: Vec<&str>) -> PathBuf {
+    let mut current = root;
     let mut missing = false;
     for name in components {
         let next = if missing {
@@ -36,7 +47,7 @@ pub fn to_unix_lenient(prefix: &Path, windows_path: &str) -> Option<PathBuf> {
             current.join(name)
         });
     }
-    Some(current)
+    current
 }
 
 /// The drive's root in `prefix` and the path's components below it.
@@ -51,6 +62,11 @@ fn split<'a>(prefix: &Path, windows_path: &'a str) -> Option<(PathBuf, Vec<&'a s
     let drive_link = prefix.join("dosdevices").join(format!("{drive}:"));
     let drive_root = std::fs::canonicalize(drive_link).ok()?;
 
+    Some((drive_root, components(windows_path)))
+}
+
+/// What comes after the drive.
+fn components(windows_path: &str) -> Vec<&str> {
     // Normalize "." and ".." lexically first. ".." past the drive root is
     // simply dropped since Vec::pop on an empty list is a no-op.
     let mut components: Vec<&str> = Vec::new();
@@ -63,7 +79,7 @@ fn split<'a>(prefix: &Path, windows_path: &'a str) -> Option<(PathBuf, Vec<&'a s
             name => components.push(name),
         }
     }
-    Some((drive_root, components))
+    components
 }
 
 /// The `C:` path of a Unix path inside the prefix's `drive_c`, which is how a
@@ -291,5 +307,23 @@ mod tests {
     #[test]
     fn rejects_non_windows_paths() {
         assert_eq!(to_unix(Path::new("/irrelevant"), "/home/x"), None);
+    }
+
+    #[test]
+    fn a_z_path_leads_to_the_whole_disk_without_a_prefix() {
+        let root = tempfile::tempdir().unwrap();
+        let root = root.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("Games")).unwrap();
+        let below = |rest: &str| format!("{}{rest}", root.display()).replace('/', "\\");
+        for drive in ["Z:", "z:"] {
+            let found = on_whole_disk(&format!("{drive}{}", below("/games/New")));
+            assert_names(
+                &found.unwrap(),
+                &root.join("Games/New"),
+                case_insensitive(&root),
+            );
+        }
+        assert_eq!(on_whole_disk("C:\\Games"), None);
+        assert_eq!(on_whole_disk("zebra"), None);
     }
 }

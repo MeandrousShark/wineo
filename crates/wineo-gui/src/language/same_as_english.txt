@@ -26,6 +26,7 @@ sort-tags
 sort-a-to-z
 sort-z-to-a
 toast-undo
+hint-library
 hint-page
 hint-layout
 hint-full-screen
@@ -219,6 +220,7 @@ settings-field-dxvk-root
 settings-field-vkd3d-root
 settings-field-games-root
 settings-action-fullscreen
+settings-action-panel
 settings-legendary
 settings-steamgriddb-key
 settings-steam-key

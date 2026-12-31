@@ -111,6 +111,13 @@ fn every_fix_has_its_label_and_is_that_label_in_json() {
             "Clear game as the owner of /g/a",
         ),
         (
+            Fix::RemoveGogFiles {
+                key: "k".to_owned(),
+                path: "/g/{a}".into(),
+            },
+            "Remove the leftover GOG files /g/{a}",
+        ),
+        (
             Fix::RenameDeprecatedKeys(Config::Global),
             "Rename the global config's deprecated keys",
         ),

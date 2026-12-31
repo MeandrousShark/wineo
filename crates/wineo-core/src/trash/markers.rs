@@ -7,6 +7,7 @@ use std::path::{Component, Path, PathBuf};
 use anyhow::Result;
 use sha2::{Digest, Sha256};
 
+use crate::files::found;
 use crate::paths::{self, Paths};
 use crate::text::{Say, fail, text};
 
@@ -49,7 +50,7 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(err) => return Err(err).say(|| text!("core-trash-reading", path = dir)),
     };
-    let mut found = Vec::new();
+    let mut read = Vec::new();
     for entry in entries {
         let entry = entry?;
         // Atomic marker writes use temporary files. Their old contents are
@@ -59,11 +60,18 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
             continue;
         }
         let path = entry.path();
-        if !entry.file_type()?.is_file() || entry.file_type()?.is_symlink() {
+        // Its work can finish after it was listed.
+        let Some(kind) = found(entry.file_type())? else {
+            continue;
+        };
+        if !kind.is_file() {
             fail!("core-trash-marker-invalid", path);
         }
-        let marker: PendingMarker = toml::from_str(&fs::read_to_string(&path)?)
-            .say(|| text!("core-trash-marker-invalid", path))?;
+        let Some(text) = found(fs::read_to_string(&path))? else {
+            continue;
+        };
+        let marker: PendingMarker =
+            toml::from_str(&text).say(|| text!("core-trash-marker-invalid", path))?;
         if marker.version != VERSION
             || marker.manifest.version != VERSION
             || !id_valid(&marker.manifest.id)
@@ -85,10 +93,10 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
                 }
             }
         }
-        found.push((path, marker));
+        read.push((path, marker));
     }
-    found.sort_by(|left, right| left.0.cmp(&right.0));
-    Ok(found)
+    read.sort_by(|left, right| left.0.cmp(&right.0));
+    Ok(read)
 }
 
 pub(super) fn marker_matches(paths: &Paths, marker: &PendingMarker) -> Result<bool> {
