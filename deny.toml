@@ -12,11 +12,7 @@ all-features = true
 # iced and zbus, so there's nothing here to replace.
 unmaintained = "workspace"
 # Each accepted advisory goes here as { id = "...", reason = "..." }.
-ignore = [
-    # Remove this once the advisory lists 5.19.1 as patched:
-    # https://github.com/rustsec/advisory-db/pull/3841
-    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1 in Cargo.lock has the fix, but the advisory only lists 6.9.0 and later" },
-]
+ignore = []
 
 [licenses]
 # Only licenses that OBS (OSI approved), Launchpad (OSI, FSF, or DFSG
