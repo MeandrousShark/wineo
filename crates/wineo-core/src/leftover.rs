@@ -11,6 +11,7 @@ use std::fs;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::slice;
 
 use crate::config::{EnvironmentConfig, GlobalConfig};
 use crate::crossover::bottle;
@@ -204,6 +205,53 @@ fn follow(path: &Path) -> PathBuf {
         path = paths::resolve(&to);
     }
     path
+}
+
+/// Whether the `pfx` of a trashed prefix can be passed over: it's a link to
+/// the full path the prefix was at, so what it led to is the prefix itself, and
+/// nothing else goes through it. It leads nowhere after the move, and what goes
+/// through it can't be followed anymore. `text` is the prefix's config.
+fn is_loop(kept: &Path, was: &Path, text: &str) -> bool {
+    let pfx = kept.join("pfx");
+    let resolved = paths::resolve(was);
+    // A relative link could have led to anything else, even if it would lead to
+    // `was` from here.
+    let is_own =
+        fs::read_link(&pfx).is_ok_and(|to| to.is_absolute() && (to == was || to == resolved));
+    let Ok(config) = toml::from_str::<serde_json::Value>(text) else {
+        return false;
+    };
+    if !is_own || !is_gone(was) || texts(&config).iter().any(|(_, text)| names_pfx(text)) {
+        return false;
+    }
+    let mut dirs = vec![kept.to_owned()];
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir).and_then(Iterator::collect::<io::Result<Vec<_>>>)
+        else {
+            return false;
+        };
+        for entry in entries {
+            let path = entry.path();
+            match entry.file_type() {
+                Ok(kind) if kind.is_dir() => dirs.push(path),
+                Ok(kind) if kind.is_symlink() && path != pfx => {
+                    let Ok(to) = fs::read_link(&path) else {
+                        return false;
+                    };
+                    if names_pfx(&to.to_string_lossy()) || follow(&path).starts_with(&resolved) {
+                        return false;
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+    }
+    true
+}
+
+fn names_pfx(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("pfx")
 }
 
 #[derive(Clone, Copy)]
@@ -465,10 +513,15 @@ impl Search<'_> {
 
     /// A prefix something uses, with what its drives and user folders link to.
     fn used_prefix(&mut self, dir: &Path) {
-        let hits = self.place_hits(dir);
+        self.used_prefix_in(&[dir.to_owned(), dir.join("pfx")]);
+    }
+
+    /// `used_prefix`, for the prefix at the first of `roots`, looking in each.
+    fn used_prefix_in(&mut self, roots: &[PathBuf]) {
+        let hits = self.place_hits(&roots[0]);
         self.mark(By::Name, hits);
-        for root in [dir.to_owned(), dir.join("pfx")] {
-            self.links(&root, 0);
+        for root in roots {
+            self.links(root, 0);
             self.links(&root.join("dosdevices"), 0);
             self.links(&root.join("drive_c"), 0);
             // As deep as `users/me/AppData/Local/Maker/Game`.
@@ -718,8 +771,18 @@ impl Search<'_> {
                     self.mark(By::Name, hits);
                 }
             }
-            for prefix in &entry.prefixes {
-                self.used_prefix(prefix);
+            // Where it's kept, then where it was. Work begun in another root has
+            // no config here, and can have them in any order.
+            let is_loop = matches!(
+                (&entry.prefixes[..], &entry.config),
+                ([kept, was], Some((_, text))) if entry.moved && is_loop(kept, was, text)
+            );
+            for (index, prefix) in entry.prefixes.iter().enumerate() {
+                if is_loop && index == 0 {
+                    self.used_prefix_in(slice::from_ref(prefix));
+                } else {
+                    self.used_prefix(prefix);
+                }
             }
             // The first is where it's kept now, but work begun in another root
             // can have left it in either place.
