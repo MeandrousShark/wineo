@@ -6,7 +6,7 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use rustix::fs::{FlockOperation, flock};
 use serde::{Deserialize, Serialize};
 
@@ -22,6 +22,9 @@ use crate::text::text;
 /// How long a wait goes on at most before it looks at the token again.
 const CANCEL_CHECK: Duration = Duration::from_millis(50);
 
+/// How many failures in a row make a source wait.
+const FAILURES_TO_PAUSE: u32 = 3;
+
 /// What the state file holds.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,6 +39,29 @@ struct State {
     /// Sources that couldn't be reached. Apart from the others, since these
     /// pauses are shorter, and so is what a changed clock may make of them.
     unreachable_until: BTreeMap<String, Timestamp>,
+    /// Sources whose last requests failed. Kept here so a row of failures
+    /// goes on after a restart.
+    failing: BTreeMap<String, Failing>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Failing {
+    in_a_row: u32,
+    /// Set from the third on.
+    until: Option<Timestamp>,
+}
+
+impl Failing {
+    /// What the wait after a failed game goes by: 1 for the failure that
+    /// first makes the source wait.
+    fn step(&self) -> u32 {
+        self.in_a_row.saturating_sub(FAILURES_TO_PAUSE - 1)
+    }
+
+    fn longest(&self) -> SignedDuration {
+        again::longest_wait(self.step().max(1))
+    }
 }
 
 impl State {
@@ -58,8 +84,27 @@ impl State {
                 .copied()
                 .filter(|until| is_ahead(*until, longest, now))
         };
+        let failing = self.failing.get(source.id()).and_then(|failing| {
+            failing
+                .until
+                .filter(|until| is_ahead(*until, failing.longest(), now))
+        });
         ahead(&self.paused_until, again::DAY)
             .max(ahead(&self.unreachable_until, again::NO_CONNECTION))
+            .max(failing)
+    }
+
+    fn record(&mut self, source: Source, worked: bool, now: Timestamp) {
+        if worked {
+            self.failing.remove(source.id());
+            return;
+        }
+        let failing = self.failing.entry(source.id().into()).or_default();
+        failing.in_a_row = failing.in_a_row.saturating_add(1);
+        failing.until = match failing.step() {
+            0 => None,
+            step => Some(again::failed_until(step, now)),
+        };
     }
 
     /// Drops pauses further ahead than their rule allows, which are from
@@ -71,6 +116,10 @@ impl State {
             .retain(|_, until| real(*until, again::DAY));
         self.unreachable_until
             .retain(|_, until| real(*until, again::NO_CONNECTION));
+        for failing in self.failing.values_mut() {
+            let longest = failing.longest();
+            failing.until = failing.until.filter(|until| real(*until, longest));
+        }
     }
 }
 
@@ -177,6 +226,12 @@ pub(super) struct Turn {
 }
 
 impl Turn {
+    /// Counts a request that worked or failed. Enough failures in a row make
+    /// the source wait, and one that worked ends the row.
+    pub(super) fn record(&mut self, source: Source, worked: bool, now: Timestamp) {
+        self.state.record(source, worked, now);
+    }
+
     /// Records that the request ended at `now`, and lets the next one go.
     pub(super) fn end(mut self, now: Timestamp, pause: Option<Pause>) {
         self.state.sending = false;

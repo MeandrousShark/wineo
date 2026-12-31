@@ -170,3 +170,68 @@ fn a_pause_made_unreal_by_the_clock_stays_gone_when_its_set_forward_again() {
         assert_eq!(state.paused_until(source, forward), None);
     }
 }
+
+fn failing(in_a_row: u32, wait: SignedDuration) -> State {
+    let failing = Failing {
+        in_a_row,
+        until: Some(now() + wait),
+    };
+    State {
+        failing: [("steam".to_owned(), failing)].into(),
+        ..State::default()
+    }
+}
+
+#[test]
+fn a_third_failure_in_a_row_makes_only_its_source_wait_and_longer_each_time() {
+    let mut state = State::default();
+    let wait = |state: &State, source| {
+        let until = state.paused_until(source, now())?;
+        Some(until.duration_since(now()).as_hours())
+    };
+    let steam = |state: &State| wait(state, Source::Steam);
+    for expected in [
+        None,
+        None,
+        Some(1),
+        Some(2),
+        Some(4),
+        Some(8),
+        Some(16),
+        Some(24),
+        Some(24),
+    ] {
+        state.record(Source::Steam, false, now());
+        assert_eq!(steam(&state), expected);
+        assert_eq!(wait(&state, Source::GamesDb), None);
+    }
+    state.record(Source::GamesDb, true, now());
+    assert_eq!(steam(&state), Some(24));
+    state.record(Source::Steam, true, now());
+    assert_eq!(state, State::default());
+}
+
+#[test]
+fn a_wait_after_failures_that_is_too_long_to_be_real_is_over_and_forgotten() {
+    let hour = SignedDuration::from_hours(1);
+    let second = SignedDuration::from_secs(1);
+    for (in_a_row, wait, is_real) in [
+        (3, hour, true),
+        (3, hour + second, false),
+        (4, hour * 2, true),
+        (4, hour * 2 + second, false),
+        (99, hour * 24, true),
+        (99, hour * 24 + second, false),
+    ] {
+        let mut state = failing(in_a_row, wait);
+        assert_eq!(
+            state.paused_until(Source::Steam, now()).is_some(),
+            is_real,
+            "{in_a_row} {wait:?}"
+        );
+        state.drop_unreal_pauses(now());
+        let kept = &state.failing["steam"];
+        // How many there were is still true.
+        assert_eq!((kept.in_a_row, kept.until.is_some()), (in_a_row, is_real));
+    }
+}

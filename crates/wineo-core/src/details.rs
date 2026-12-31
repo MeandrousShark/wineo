@@ -164,6 +164,22 @@ impl Online {
         waiting: &mut dyn FnMut(Wait),
         cancel: &Token,
     ) -> Result<Outcome> {
+        self.ask_and_settle(request, wanted, waiting, &mut |_| None, cancel)
+    }
+
+    /// `ask`, with `settle` run on the answer before the next request may go
+    /// out, so what it saves is there for that one's check. It says whether
+    /// this counts as the source working or failing, or None for neither. It
+    /// isn't run when the source has to wait, or for a request that wasn't
+    /// sent or was canceled.
+    fn ask_and_settle(
+        &self,
+        request: &Request<'_>,
+        wanted: &mut dyn FnMut() -> bool,
+        waiting: &mut dyn FnMut(Wait),
+        settle: &mut dyn FnMut(&Outcome) -> Option<bool>,
+        cancel: &Token,
+    ) -> Result<Outcome> {
         let mut url = self.address.place(request.url)?;
         let mut time_left = self.time_limit;
         let mut told = false;
@@ -172,11 +188,12 @@ impl Online {
                 waiting(wait);
             }
         };
-        for _ in 0..=MAX_REDIRECTS {
+        let mut redirects = 0;
+        loop {
             let start = self
                 .turns
                 .take(request.source, wanted, &mut waiting, cancel)?;
-            let turn = match start {
+            let mut turn = match start {
                 Start::Go(turn) => turn,
                 Start::Paused(until) => return Ok(Outcome::Paused { until }),
                 Start::NotNeeded => return Ok(Outcome::NotNeeded),
@@ -188,15 +205,22 @@ impl Online {
             let now = Timestamp::now();
             let (outcome, pause) = match fetched {
                 Ok(Fetched::Redirect(to)) => {
-                    turn.end(now, None);
-                    if to.origin() != url.origin() {
-                        return Ok(Outcome::Failed(text!("core-details-other-server")));
-                    }
-                    if time_left.is_zero() {
-                        return Ok(Outcome::Failed(text!("core-details-too-slow")));
-                    }
-                    url = to;
-                    continue;
+                    let refused = if to.origin() != url.origin() {
+                        Some(text!("core-details-other-server"))
+                    } else if redirects == MAX_REDIRECTS {
+                        Some(text!("core-details-redirects"))
+                    } else if time_left.is_zero() {
+                        Some(text!("core-details-too-slow"))
+                    } else {
+                        None
+                    };
+                    let Some(reason) = refused else {
+                        turn.end(now, None);
+                        url = to;
+                        redirects += 1;
+                        continue;
+                    };
+                    (Outcome::Failed(reason), None)
                 }
                 Ok(Fetched::SlowDown { said }) => {
                     let until = again::slow_down_until(said.as_deref(), now);
@@ -218,10 +242,15 @@ impl Online {
                     return Err(error);
                 }
             };
+            if pause.is_none()
+                && outcome != Outcome::Canceled
+                && let Some(worked) = settle(&outcome)
+            {
+                turn.record(request.source, worked, now);
+            }
             turn.end(now, pause);
             return Ok(outcome);
         }
-        Ok(Outcome::Failed(text!("core-details-redirects")))
     }
 }
 

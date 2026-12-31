@@ -15,7 +15,7 @@ pub(super) const NO_CONNECTION: SignedDuration = SignedDuration::from_mins(10);
 pub fn ask_again(outcome: &Outcome, failures: u32, now: Timestamp) -> Option<Timestamp> {
     match outcome {
         Outcome::Answer(_) | Outcome::Unchanged | Outcome::Unknown => Some(after(now, MONTH)),
-        Outcome::Failed(_) => Some(after(now, longest_wait(failures.max(1)))),
+        Outcome::Failed(_) => Some(failed_until(failures, now)),
         Outcome::SlowDown { .. }
         | Outcome::NoConnection { .. }
         | Outcome::Paused { .. }
@@ -31,7 +31,12 @@ pub fn is_due(again: Timestamp, failures: u32, now: Timestamp) -> bool {
     !is_ahead(again, longest_wait(failures), now)
 }
 
-fn longest_wait(failures: u32) -> SignedDuration {
+/// `failures` counts the ones in a row, the last one included.
+pub(super) fn failed_until(failures: u32, now: Timestamp) -> Timestamp {
+    after(now, longest_wait(failures.max(1)))
+}
+
+pub(super) fn longest_wait(failures: u32) -> SignedDuration {
     match failures {
         0 => MONTH,
         // 16 hours, the last wait short of a day, comes after five.
