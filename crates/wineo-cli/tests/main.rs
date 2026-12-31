@@ -15,6 +15,7 @@ mod crossover;
 mod crossover_runs;
 mod declarative_winetricks;
 mod desktop_wine;
+mod details;
 mod downloads;
 mod dynamic_completion;
 mod emulator_settings;

@@ -55,6 +55,12 @@ review-snapshots-none
 portable-copied
 portable-review
 
+# details.ftl
+details-about
+details-on-steam
+details-progress
+details-since
+
 # environments.ftl
 programs-add-hint
 templates-add
@@ -90,6 +96,7 @@ gog-which-game
 gog-install-finish-it
 
 # help.ftl
+help-details--refresh
 help-snapshot-create--label
 help-progress-set--value
 help-import-heroic--game

@@ -1127,3 +1127,21 @@ fn import_prefix_as_completes_its_two_answers() {
         ["software"]
     );
 }
+
+#[test]
+fn list_completes_genres_and_details_completes_names() {
+    let root = tempfile::tempdir().unwrap();
+    write_environment(root.path(), "hades", "kind = 'native'\n");
+    let all = complete(root.path(), "fish", &["wineo", "list", "--genre", ""]);
+    let keys = || all.iter().filter(|word| !word.starts_with('-'));
+    let genres = wineo_core::details::Genre::ALL.map(|genre| genre.key());
+    assert!(keys().eq(genres.iter().chain(&["none"])), "{all:?}");
+    assert_eq!(
+        complete(root.path(), "fish", &["wineo", "list", "--genre=ho"]),
+        ["--genre=horror"]
+    );
+    assert_eq!(
+        complete(root.path(), "fish", &["wineo", "details", "h"]),
+        ["hades"]
+    );
+}

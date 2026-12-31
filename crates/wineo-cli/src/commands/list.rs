@@ -1,6 +1,7 @@
 use std::process::ExitCode;
 
 use jiff::Timestamp;
+use wineo_core::details::{self, Genre};
 use wineo_core::library::Progress;
 use wineo_core::paths::Paths;
 use wineo_core::report::{self, OverviewFilter};
@@ -8,7 +9,7 @@ use wineo_core::search::{Field, Search};
 use wineo_core::time::LocalZone;
 
 use super::table;
-use super::{json, library_state};
+use super::{details as looked_up, json, library_state};
 use crate::language::tr;
 
 #[derive(clap::Args)]
@@ -28,6 +29,14 @@ pub struct Args {
         add = clap_complete::ArgValueCompleter::new(crate::completion::list_progress_values)
     )]
     progress: Vec<String>,
+    /// Show environments with every given genre, or `none` for those without
+    /// one
+    #[arg(
+        long = "genre",
+        value_name = "GENRE",
+        add = clap_complete::ArgValueCompleter::new(crate::completion::list_genres)
+    )]
+    genres: Vec<String>,
     /// Print machine-readable JSON
     #[arg(long)]
     json: bool,
@@ -37,7 +46,14 @@ pub struct Args {
 }
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
-    let tags = (!args.tags.is_empty()).then_some(args.tags.as_slice());
+    let genres = args
+        .genres
+        .iter()
+        .map(|value| looked_up::parse_genre(value))
+        .collect::<anyhow::Result<Vec<_>>>()?;
+    // No tags at all still make a config that can't be read an error, since
+    // there's no telling whether its game has the genre.
+    let tags = (!args.tags.is_empty() || !genres.is_empty()).then_some(args.tags.as_slice());
     let progress = args
         .progress
         .iter()
@@ -65,6 +81,19 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             .environments
             .retain(|environment| progress.contains(&environment.progress));
     }
+    if !genres.is_empty() {
+        overview.environments.retain(|environment| {
+            let known = environment
+                .store_id
+                .as_ref()
+                .map(|id| details::genres(paths, id).known)
+                .unwrap_or_default();
+            genres.iter().all(|wanted| match wanted {
+                Some(genre) => known.contains(genre),
+                None => known.is_empty(),
+            })
+        });
+    }
     let typed = args.search.join(" ");
     let typed = typed.trim();
     let search = Search::new(typed);
@@ -79,13 +108,16 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     }
     let gathered = table::format_overview(overview, now, &tz);
     if args.json {
-        json::print(&gathered.json())?;
+        json::print(&gathered.json(paths))?;
     } else {
         gathered.print_errors();
         for line in table::render(&gathered.rows) {
             println!("{line}");
         }
-        if gathered.rows.is_empty() && !progress.is_empty() {
+        if gathered.rows.is_empty() && !genres.is_empty() {
+            let only = args.tags.is_empty() && progress.is_empty() && search.is_empty();
+            println!("{}", no_genre_match(&genres, only));
+        } else if gathered.rows.is_empty() && !progress.is_empty() {
             let tags = (!args.tags.is_empty()).then(|| args.tags.join(&tr!("list-and")));
             let typed = (!search.is_empty()).then_some(typed);
             println!("{}", no_progress_match(tags.as_deref(), &progress, typed));
@@ -117,6 +149,22 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// What `list --genre` says when nothing matched. `only` is whether there was
+/// no other kind of filter.
+fn no_genre_match(genres: &[Option<Genre>], only: bool) -> String {
+    let mut keys: Vec<&str> = Vec::new();
+    for key in genres.iter().flatten().map(|genre| genre.key()) {
+        if !keys.contains(&key) {
+            keys.push(key);
+        }
+    }
+    match (only, keys.is_empty(), genres.contains(&None)) {
+        (true, false, false) => tr!("list-genre", keys = keys.join(&tr!("list-and"))),
+        (true, true, _) => tr!("list-without-genre"),
+        _ => tr!("list-no-filtered-match"),
+    }
 }
 
 /// What `list --progress` says when nothing matched, one whole sentence for

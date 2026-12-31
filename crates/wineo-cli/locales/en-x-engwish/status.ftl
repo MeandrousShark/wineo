@@ -96,6 +96,10 @@ list-progress-or-without-match = No enviwonments with pwogwess { $keys }, or wit
 list-tagged-progress-match = No enviwonments tagged { $tags } with pwogwess { $keys } match "{ $typed }".
 list-tagged-without-progress-match = No enviwonments tagged { $tags } without pwogwess match "{ $typed }".
 list-tagged-progress-or-without-match = No enviwonments tagged { $tags } with pwogwess { $keys }, or without pwogwess, match "{ $typed }".
+list-genre = No enviwonments with genwe { $keys }.
+list-without-genre = No enviwonments without a genwe.
+# With --genre beside another filter.
+list-no-filtered-match = No enviwonments match all of these fiwtews.
 
 ## stats. Column and field labels line up with each other. $time and $total
 ## are durations, like 3 h 5 m, and $day a day, like today.

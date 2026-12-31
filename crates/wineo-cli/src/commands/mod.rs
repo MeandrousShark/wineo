@@ -7,6 +7,7 @@ pub mod completions;
 pub mod components;
 pub mod config;
 pub mod desktop;
+pub mod details;
 pub mod download;
 pub mod exec;
 pub mod external_runners;

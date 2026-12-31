@@ -1,9 +1,11 @@
 use jiff::Timestamp;
+use wineo_core::details::{self, StoreId};
 use wineo_core::library::Progress;
 use wineo_core::operation::Operation;
+use wineo_core::paths::Paths;
 use wineo_core::report::{InstallReport, KindReport, Overview};
 use wineo_core::runtime::{State, Status};
-use wineo_core::view::{CollectionError, CollectionOutput, StatusOutput};
+use wineo_core::view::{CollectionError, CollectionOutput, StatusOutput, genre_keys};
 
 use wineo_core::time::{Zone, clock};
 
@@ -25,6 +27,7 @@ pub struct Row {
     kind: Option<KindReport>,
     emulation: Option<wineo_core::config::Emulation>,
     progress: Option<Progress>,
+    store_id: Option<StoreId>,
 }
 
 impl Row {
@@ -60,6 +63,7 @@ impl Row {
             kind: None,
             emulation: None,
             progress: None,
+            store_id: None,
         }
     }
 }
@@ -84,7 +88,8 @@ impl Gathered {
         }
     }
 
-    pub fn json(&self) -> CollectionOutput<'_> {
+    /// Reads each game's saved genres, which only this shows.
+    pub fn json(&self, paths: &Paths) -> CollectionOutput<'_> {
         CollectionOutput {
             environments: self
                 .rows
@@ -93,6 +98,12 @@ impl Gathered {
                     hooks: row.hooks.clone(),
                     emulation: row.emulation.as_ref(),
                     progress: row.progress,
+                    genres: Some(
+                        row.store_id
+                            .as_ref()
+                            .map(|id| genre_keys(&details::genres(paths, id)))
+                            .unwrap_or_default(),
+                    ),
                     ..StatusOutput::new(
                         &row.name,
                         &row.status,
@@ -126,6 +137,7 @@ pub fn format_overview(overview: Overview, now: Timestamp, tz: &dyn Zone) -> Gat
             row.kind = environment.kind.clone();
             row.emulation = environment.emulation.clone();
             row.progress = environment.progress;
+            row.store_id = environment.store_id.clone();
             if environment.busy.is_none()
                 && !environment.unresolved
                 && !environment.status.lost
@@ -381,6 +393,7 @@ mod tests {
                 kind: None,
                 emulation: None,
                 progress: None,
+                store_id: None,
             },
             Row {
                 name: "photoshop".to_owned(),
@@ -399,6 +412,7 @@ mod tests {
                 kind: None,
                 emulation: None,
                 progress: None,
+                store_id: None,
             },
             Row {
                 name: "winecfg".to_owned(),
@@ -417,6 +431,7 @@ mod tests {
                 kind: None,
                 emulation: None,
                 progress: None,
+                store_id: None,
             },
         ];
         assert_eq!(

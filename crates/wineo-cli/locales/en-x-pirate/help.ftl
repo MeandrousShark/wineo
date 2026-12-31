@@ -361,6 +361,13 @@ help-status = Show whether environments be under way
 help-status--name = Environment to show, every one under way if ye leave it off
 help-status--json = Print JSON for the machines
 
+## wineo details
+help-details = Show what a game be about, askin' the stores when naught be stowed
+help-details--name = Environment to show off
+help-details--refresh = Ask again now 'stead o' usin' the stowed copy
+help-details--missing = Get word o' every game with naught stowed
+help-details--json = Print JSON for the machines
+
 ## wineo stats
 help-stats = Show how long ye've played
 help-stats--name = Environment to show, the lay of every environment if ye leave it off
@@ -374,6 +381,7 @@ help-stats--import-heroic = Refit every environment's Heroic playtime an' be off
 help-list = List environments an' how they fare
 help-list--tags = Show environments with every tag ye give
 help-list--progress = Show environments with any o' the progress values ye give, or `none` for those without one
+help-list--genres = Show environments with every genre ye give, or `none` for those without one
 help-list--json = Print JSON for the machines
 help-list--search = Show environments whose title, name, or a tag matches these here words
 

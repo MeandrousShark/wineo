@@ -1,4 +1,5 @@
 use crate::config::Emulation;
+use crate::details::{Day, Details, Genres, Shown};
 use crate::library::Progress;
 use crate::operation::Operation;
 use crate::report::{ComponentReport, EnvironmentReport, KindReport, Played};
@@ -6,6 +7,7 @@ use crate::runtime::{RunMode, RunState, State, Status};
 use crate::stats::{Longest, Session, Summary, TagBreakdown, TagTotals, TargetSummary};
 use crate::text::{Message, Text};
 use jiff::Timestamp;
+use jiff::civil::Date;
 use serde::Serialize;
 
 #[derive(Serialize)]
@@ -63,6 +65,10 @@ pub struct StatusOutput<'a> {
     /// Present for an environment with `[emulation]`, as its config holds it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub emulation: Option<&'a Emulation>,
+    /// Only in a list, where nothing else of a game's details is. One
+    /// environment's status has them in `details`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub genres: Option<Vec<&'static str>>,
 }
 
 impl<'a> StatusOutput<'a> {
@@ -105,6 +111,7 @@ impl<'a> StatusOutput<'a> {
             install_problem: proxied.and_then(|(_, _, install)| install.problem.as_ref()),
             install_progress: proxied.map(|(_, _, install)| install.progress),
             emulation: None,
+            genres: None,
         }
     }
 }
@@ -141,6 +148,79 @@ pub struct NamedOutput<'a> {
     /// Only for a lost CrossOver run whose bottle `-k0` finds busy.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub bottle_busy: bool,
+    #[serde(flatten)]
+    pub looked_up: LookedUpOutput<'a>,
+}
+
+/// What was looked up about a game, the same in `wineo details --json` and
+/// `wineo status NAME --json`. Each is null when there's nothing.
+#[derive(Serialize)]
+pub struct LookedUpOutput<'a> {
+    pub details: Option<DetailsOutput<'a>>,
+}
+
+impl<'a> LookedUpOutput<'a> {
+    pub fn new(shown: &'a Shown) -> Self {
+        Self {
+            details: shown
+                .details
+                .as_ref()
+                .filter(|details| !details.is_empty())
+                .map(|details| DetailsOutput::new(details, shown.links.store.as_deref())),
+        }
+    }
+}
+
+/// `wineo details NAME --json`'s shape.
+#[derive(Serialize)]
+pub struct NamedDetailsOutput<'a> {
+    pub name: &'a str,
+    #[serde(flatten)]
+    pub looked_up: LookedUpOutput<'a>,
+}
+
+/// The text is the source's, and may be in wineo's language.
+#[derive(Serialize)]
+pub struct DetailsOutput<'a> {
+    pub summary: Option<&'a str>,
+    pub genres: Vec<&'static str>,
+    /// Those wineo has no key for.
+    pub other_genres: &'a [String],
+    pub developers: &'a [String],
+    pub publishers: &'a [String],
+    /// Null too when only the day it came to Steam is known.
+    pub released: Option<Date>,
+    pub on_steam_since: Option<Date>,
+    pub store_url: Option<&'a str>,
+    /// `steam` or `gamesdb`.
+    pub source: &'static str,
+    pub language: &'static str,
+}
+
+impl<'a> DetailsOutput<'a> {
+    fn new(details: &'a Details, store_url: Option<&'a str>) -> Self {
+        let (released, on_steam_since) = match details.day {
+            Some(Day::Released(day)) => (Some(day), None),
+            Some(Day::OnSteamSince(day)) => (None, Some(day)),
+            None => (None, None),
+        };
+        Self {
+            summary: details.summary.as_deref(),
+            genres: genre_keys(&details.genres),
+            other_genres: &details.genres.others,
+            developers: &details.developers,
+            publishers: &details.publishers,
+            released,
+            on_steam_since,
+            store_url,
+            source: details.source.id(),
+            language: details.language.tag(),
+        }
+    }
+}
+
+pub fn genre_keys(genres: &Genres) -> Vec<&'static str> {
+    genres.known.iter().map(|genre| genre.key()).collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -182,7 +262,11 @@ impl From<&Played> for PlayedOutput {
 }
 
 impl<'a> NamedOutput<'a> {
-    pub fn new(report: &'a EnvironmentReport, configured_runner: Option<&'a str>) -> Self {
+    pub fn new(
+        report: &'a EnvironmentReport,
+        configured_runner: Option<&'a str>,
+        shown: &'a Shown,
+    ) -> Self {
         Self {
             status: StatusOutput {
                 hooks: HooksOutput::presence(report.hooks.as_ref()),
@@ -218,6 +302,7 @@ impl<'a> NamedOutput<'a> {
             played: report.played.as_ref().map(PlayedOutput::from),
             notes: report.notes.as_deref(),
             bottle_busy: report.bottle_busy,
+            looked_up: LookedUpOutput::new(shown),
         }
     }
 }

@@ -361,6 +361,13 @@ help-status = Show whether enviwonments are wunning
 help-status--name = Enviwonment to show, evewy wunning enviwonment if left out
 help-status--json = Pwint machine-weadabwe JSON
 
+## wineo details
+help-details = Show what a game is about, wooking it up onwine when nothing is saved
+help-details--name = Enviwonment to show
+help-details--refresh = Ask again now instead of using the saved copy
+help-details--missing = Wook up evewy game that has nothing saved
+help-details--json = Pwint machine-weadabwe JSON
+
 ## wineo stats
 help-stats = Show pwaytime
 help-stats--name = Enviwonment to show, evewy enviwonment's ovewview if left out
@@ -374,6 +381,7 @@ help-stats--import-heroic = Update evewy enviwonment's Heroic pwaytime and exit
 help-list = Wist enviwonments and their state
 help-list--tags = Show enviwonments with evewy given tag
 help-list--progress = Show enviwonments with any of the given pwogwess vawues, or `none` for those without one
+help-list--genres = Show enviwonments with evewy given genwe, or `none` for those without one
 help-list--json = Pwint machine-weadabwe JSON
 help-list--search = Show enviwonments whose title, name, or a tag matches these wowds
 
