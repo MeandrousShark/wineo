@@ -401,6 +401,19 @@ impl Paths {
         self.cache.join("epic-owned.json")
     }
 
+    /// Held for each request for game details, so one goes out at a time on
+    /// the whole computer. Not in the cache folder, which can be deleted
+    /// while a request is out.
+    pub fn details_lock(&self) -> PathBuf {
+        self.host_state.join(".locks").join("details.lock")
+    }
+
+    /// When the last request for game details ended, and which sources wait.
+    /// Only read and written under `details_lock`.
+    pub fn details_turns(&self) -> PathBuf {
+        self.host_state.join(".locks").join("details-turns.json")
+    }
+
     /// Held while an emulated game import checks that its ROM isn't imported
     /// yet and writes the environment. Host-wide, like the GOG folder locks.
     pub fn emulated_rom_lock(&self) -> PathBuf {

@@ -1,0 +1,229 @@
+//! Going online for game details: the one way any of these requests is sent,
+//! for the app and the terminal alike.
+//!
+//! Requests go out one at a time on the whole computer, 2 seconds apart, and
+//! each hop of a redirect is a request of its own. What a source answers says
+//! how long it's left alone.
+
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use jiff::Timestamp;
+
+use crate::cancel::Token;
+use crate::paths::Paths;
+use crate::text::{Text, text};
+
+mod again;
+mod request;
+mod turn;
+
+pub use again::{ask_again, is_due};
+
+use request::{Address, Fetched};
+use turn::{Pause, Start, Turns};
+
+/// From the end of one request to the start of the next.
+const GAP: Duration = Duration::from_secs(2);
+/// What a request gets in all, its redirects included. Waiting for a turn
+/// doesn't count.
+const TIME_LIMIT: Duration = Duration::from_secs(30);
+const SIZE_LIMIT: usize = 1024 * 1024;
+const MAX_REDIRECTS: usize = 5;
+
+/// Whom a request asks. Each is paused on its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Steam,
+    GamesDb,
+    ProtonDb,
+    GitHub,
+}
+
+impl Source {
+    /// The key its pause is saved under.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Steam => "steam",
+            Self::GamesDb => "gamesdb",
+            Self::ProtonDb => "protondb",
+            Self::GitHub => "github",
+        }
+    }
+
+    fn says_slow_down(self, status: u16) -> bool {
+        match status {
+            429 => true,
+            403 => matches!(self, Self::Steam | Self::ProtonDb),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Request<'a> {
+    pub source: Source,
+    /// Has to be HTTPS.
+    pub url: &'a str,
+    /// The saved copy's ETag, so an unchanged answer isn't sent again.
+    pub etag: Option<&'a str>,
+    /// The largest answer taken, in bytes.
+    pub size_limit: usize,
+}
+
+impl<'a> Request<'a> {
+    pub fn new(source: Source, url: &'a str) -> Self {
+        Self {
+            source,
+            url,
+            etag: None,
+            size_limit: SIZE_LIMIT,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answer {
+    pub body: Vec<u8>,
+    pub etag: Option<String>,
+}
+
+/// What came of asking. A reader that can't use an answer turns it into
+/// `Unknown` or `Failed` itself before `ask_again`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Outcome {
+    Answer(Answer),
+    /// The copy the request's ETag names is still right.
+    Unchanged,
+    /// The server doesn't know what was asked for.
+    Unknown,
+    Failed(Text),
+    /// The source said to slow down, and isn't asked before `until`.
+    SlowDown {
+        until: Timestamp,
+    },
+    /// No source is asked before `until`.
+    NoConnection {
+        until: Timestamp,
+    },
+    /// Nothing was sent, since the source is still waiting.
+    Paused {
+        until: Timestamp,
+    },
+    /// Nothing was sent, since the caller's check said no.
+    NotNeeded,
+    Canceled,
+}
+
+/// Why a request isn't sent yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wait {
+    /// Another request is out, maybe another wineo's.
+    Turn,
+    /// The last request only just ended.
+    Gap,
+}
+
+/// Sends requests for game details.
+pub struct Online {
+    client: reqwest::Client,
+    address: Address,
+    turns: Turns,
+    time_limit: Duration,
+}
+
+impl Online {
+    pub fn new(paths: &Paths) -> Result<Self> {
+        #[cfg(debug_assertions)]
+        let test_address = std::env::var("WINEO_TEST_DETAILS_API").ok();
+        #[cfg(not(debug_assertions))]
+        let test_address: Option<String> = None;
+        let address = Address::select(cfg!(debug_assertions), test_address.as_deref())?;
+        Self::at(paths, address, GAP, TIME_LIMIT)
+    }
+
+    fn at(paths: &Paths, address: Address, gap: Duration, time_limit: Duration) -> Result<Self> {
+        Ok(Self {
+            client: request::client(&address)?,
+            address,
+            turns: Turns::new(paths, gap),
+            time_limit,
+        })
+    }
+
+    /// Sends `request` once it's its turn, however long that takes.
+    ///
+    /// `wanted` runs right before each request goes out, while no other can,
+    /// and says whether the answer is still needed and still allowed.
+    /// `waiting` is told once if the request has to wait. An error means that
+    /// the turn couldn't be taken or recorded, and that nothing more was sent.
+    pub fn ask(
+        &self,
+        request: &Request<'_>,
+        wanted: &mut dyn FnMut() -> bool,
+        waiting: &mut dyn FnMut(Wait),
+        cancel: &Token,
+    ) -> Result<Outcome> {
+        let mut url = self.address.place(request.url)?;
+        let mut time_left = self.time_limit;
+        let mut told = false;
+        let mut waiting = |wait| {
+            if !std::mem::replace(&mut told, true) {
+                waiting(wait);
+            }
+        };
+        for _ in 0..=MAX_REDIRECTS {
+            let start = self
+                .turns
+                .take(request.source, wanted, &mut waiting, cancel)?;
+            let turn = match start {
+                Start::Go(turn) => turn,
+                Start::Paused(until) => return Ok(Outcome::Paused { until }),
+                Start::NotNeeded => return Ok(Outcome::NotNeeded),
+                Start::Canceled => return Ok(Outcome::Canceled),
+            };
+            let started = Instant::now();
+            let fetched = request::fetch(&self.client, &url, request, time_left, cancel);
+            time_left = time_left.saturating_sub(started.elapsed());
+            let now = Timestamp::now();
+            let (outcome, pause) = match fetched {
+                Ok(Fetched::Redirect(to)) => {
+                    turn.end(now, None);
+                    if to.origin() != url.origin() {
+                        return Ok(Outcome::Failed(text!("core-details-other-server")));
+                    }
+                    if time_left.is_zero() {
+                        return Ok(Outcome::Failed(text!("core-details-too-slow")));
+                    }
+                    url = to;
+                    continue;
+                }
+                Ok(Fetched::SlowDown { said }) => {
+                    let until = again::slow_down_until(said.as_deref(), now);
+                    (
+                        Outcome::SlowDown { until },
+                        Some(Pause::Source(request.source, until)),
+                    )
+                }
+                Ok(Fetched::NoConnection) => {
+                    let until = again::no_connection_until(now);
+                    (
+                        Outcome::NoConnection { until },
+                        Some(Pause::Everything(until)),
+                    )
+                }
+                Ok(Fetched::Done(outcome)) => (outcome, None),
+                Err(error) => {
+                    turn.end(now, None);
+                    return Err(error);
+                }
+            };
+            turn.end(now, pause);
+            return Ok(outcome);
+        }
+        Ok(Outcome::Failed(text!("core-details-redirects")))
+    }
+}
+
+#[cfg(test)]
+mod tests;
