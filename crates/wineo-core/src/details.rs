@@ -32,7 +32,7 @@ pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
 pub use genre::{Genre, Genres};
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
-pub use show::{Day, Details, Links, Shown, genres, show};
+pub use show::{Day, Details, Links, Shown, genres, show, show_with};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};
@@ -55,8 +55,8 @@ pub enum Source {
 }
 
 impl Source {
-    /// The key its pause is saved under.
-    fn id(self) -> &'static str {
+    /// The key its pause is saved under, and its name in `--json`.
+    pub fn id(self) -> &'static str {
         match self {
             Self::Steam => "steam",
             Self::GamesDb => "gamesdb",

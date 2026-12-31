@@ -104,6 +104,16 @@ impl StoreId {
         }
     }
 
+    /// The language details asked for in `language` are kept in, which is
+    /// English for a store without it.
+    pub fn kept_in(&self, language: Language) -> Language {
+        if self.languages().contains(&language) {
+            language
+        } else {
+            Language::English
+        }
+    }
+
     /// The languages this store's games are kept in. GamesDB has only
     /// English.
     pub(super) fn languages(&self) -> &'static [Language] {

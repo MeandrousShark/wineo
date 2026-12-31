@@ -276,3 +276,82 @@ fn gamesdb_details_show_in_english_whatever_is_asked_for() {
     assert_eq!(details.language, Language::English);
     assert_eq!(details.developers, ["AB"]);
 }
+
+#[test]
+fn what_just_came_goes_before_the_file_and_needs_none() {
+    let f = Fixture::new();
+    let fresh = |text: &str, tag| Saved {
+        copy: Some(GoodCopy {
+            fetched: now(),
+            record: record(text, &[tag]),
+        }),
+        failures: 0,
+        ask_again: now(),
+    };
+    let shown = |config: &EnvironmentConfig, language, saved: Option<&Saved>| {
+        let shown = show_with(&f.paths, config, "Hades", language, saved, now());
+        let details = shown.details.unwrap();
+        (
+            details.language,
+            details.summary.unwrap(),
+            details.genres.known,
+        )
+    };
+    let new = fresh("new", 19);
+    let expected = |language, genre| (language, "new".to_owned(), vec![genre]);
+    // GamesDB's is English whatever was asked for.
+    let gog = config(&format!("{NATIVE}gog_id = \"1\"\n"));
+    assert_eq!(
+        shown(&gog, Language::German, Some(&new)),
+        expected(Language::English, Genre::Action)
+    );
+    f.keep(Language::German, record("old", &[699]), 0);
+    assert_eq!(
+        shown(&hades(), Language::German, Some(&new)),
+        expected(Language::German, Genre::Action)
+    );
+    assert_eq!(shown(&hades(), Language::German, None).1, "old");
+}
+
+#[test]
+fn details_are_empty_when_nothing_in_them_can_be_shown() {
+    let f = Fixture::new();
+    let is_empty = |record: Record| {
+        f.keep(Language::English, record, 0);
+        f.details(Language::English).unwrap().is_empty()
+    };
+    assert!(is_empty(Record {
+        tags: vec![1],
+        ..Record::default()
+    }));
+    let day = Some(date(2020, 1, 2));
+    let names = || vec!["A".to_owned()];
+    for record in [
+        record("text", &[]),
+        Record {
+            tags: vec![19],
+            ..Record::default()
+        },
+        Record {
+            developers: names(),
+            ..Record::default()
+        },
+        Record {
+            publishers: names(),
+            ..Record::default()
+        },
+        Record {
+            released: day,
+            ..Record::default()
+        },
+        Record {
+            genres: vec![wineo_gog::gamesdb::Named {
+                id: Some(1),
+                name: "Card".into(),
+            }],
+            ..Record::default()
+        },
+    ] {
+        assert!(!is_empty(record.clone()), "{record:?}");
+    }
+}

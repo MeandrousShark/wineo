@@ -8,7 +8,7 @@ use reqwest::Url;
 use super::Source;
 use super::clean;
 use super::genre::Genres;
-use super::saved::{GoodCopy, Language, Record, Store, StoreId, load};
+use super::saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 use crate::config::EnvironmentConfig;
 use crate::gog::product;
 use crate::paths::Paths;
@@ -39,6 +39,19 @@ pub struct Details {
     pub day: Option<Day>,
 }
 
+impl Details {
+    /// Whether nothing in it can be shown. A source can know a game and still
+    /// say nothing wineo has a use for.
+    pub fn is_empty(&self) -> bool {
+        self.summary.is_none()
+            && self.genres.known.is_empty()
+            && self.genres.others.is_empty()
+            && self.developers.is_empty()
+            && self.publishers.is_empty()
+            && self.day.is_none()
+    }
+}
+
 /// Made here each time. None comes from an answer or a file of details.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Links {
@@ -64,9 +77,24 @@ pub fn show(
     language: Language,
     now: Timestamp,
 ) -> Shown {
+    show_with(paths, config, title, language, None, now)
+}
+
+/// `show` for a game that was just asked about in `language`. `fresh` is what
+/// came of it, which goes before the file, since saving it may have failed.
+pub fn show_with(
+    paths: &Paths,
+    config: &EnvironmentConfig,
+    title: &str,
+    language: Language,
+    fresh: Option<&Saved>,
+    now: Timestamp,
+) -> Shown {
     let id = StoreId::of(config);
     Shown {
-        details: id.as_ref().and_then(|id| details(paths, id, language, now)),
+        details: id
+            .as_ref()
+            .and_then(|id| details(paths, id, language, fresh, now)),
         links: Links {
             store: id.as_ref().and_then(|id| store_page(paths, id)),
             pcgamingwiki: search(title),
@@ -74,8 +102,19 @@ pub fn show(
     }
 }
 
-fn details(paths: &Paths, id: &StoreId, language: Language, now: Timestamp) -> Option<Details> {
+fn details(
+    paths: &Paths,
+    id: &StoreId,
+    language: Language,
+    fresh: Option<&Saved>,
+    now: Timestamp,
+) -> Option<Details> {
     let mut copies = copies(paths, id);
+    if let Some(copy) = fresh.and_then(|saved| saved.copy.clone()) {
+        let language = id.kept_in(language);
+        copies.retain(|(kept, _)| *kept != language);
+        copies.push((language, copy));
+    }
     let genres = newest_genres(&copies);
     let at = [language, Language::English]
         .iter()
