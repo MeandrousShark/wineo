@@ -72,7 +72,13 @@ fn install_states_appear_in_status_list_and_json() {
         }
         let list = f.run_at_home(&["list"]);
         assert_success(&list);
-        assert!(stdout(&list).contains(displayed), "{}", stdout(&list));
+        // An installed game's state has nothing to add to when it was played.
+        let shown = if state == "installed" { "-" } else { displayed };
+        assert!(
+            stdout(&list).trim_end().ends_with(&format!("  {shown}")),
+            "{}",
+            stdout(&list)
+        );
         for args in [&["status", "civ", "--json"][..], &["list", "--json"][..]] {
             let output = f.run_at_home(args);
             assert_success(&output);

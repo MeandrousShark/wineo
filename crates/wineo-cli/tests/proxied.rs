@@ -84,7 +84,11 @@ fn list_and_status_show_a_proxied_environment() {
 
     let listed = f.run_at_home(&["list"]);
     assert_success(&listed);
-    assert!(stdout(&listed).starts_with("bg3"), "{}", stdout(&listed));
+    assert!(
+        stdout(&listed).starts_with("Baldur's Gate 3  bg3  "),
+        "{}",
+        stdout(&listed)
+    );
 
     let listed = json(&f.run_at_home(&["list", "--json"]));
     let environments = listed["environments"].as_array().unwrap();

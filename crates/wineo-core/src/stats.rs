@@ -23,7 +23,7 @@ use crate::files;
 use crate::heroic::HeroicSource;
 use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
-use crate::runtime::{Runtime, State};
+use crate::runtime::{Runtime, State, Status};
 use crate::steam;
 use crate::text::{Message, text};
 use crate::time::{LocalZone, Zone};
@@ -176,7 +176,7 @@ fn parse(path: &Path, text: &str) -> Log {
         if line.trim().is_empty() {
             continue;
         }
-        match serde_json::from_str::<Line>(line) {
+        match parse_line(line) {
             Ok(Line::Session(session)) => log.sessions.push(session),
             Ok(Line::Imported(ImportedLine { imported })) => log.imported = Some(imported),
             Err(err) => log.warnings.push(
@@ -191,6 +191,15 @@ fn parse(path: &Path, text: &str) -> Log {
         }
     }
     log
+}
+
+/// Nearly every line is a session, and trying that first is several times
+/// faster than `Line`, which buffers the line to try each kind.
+fn parse_line(line: &str) -> serde_json::Result<Line> {
+    match serde_json::from_str::<Session>(line) {
+        Ok(session) => Ok(Line::Session(session)),
+        Err(_) => serde_json::from_str::<Line>(line),
+    }
 }
 
 /// Parsed play logs kept between overviews, for a caller that builds one
@@ -768,17 +777,93 @@ pub fn summarize(log: &Log, running: Option<&Running>, now: Timestamp, tz: &dyn 
     }
 }
 
+/// The part of a `Summary` a list has room for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Totals {
+    /// None when it can't be read, which isn't the same as never played.
+    pub(crate) seconds: Option<i64>,
+    pub(crate) last_played: Option<Timestamp>,
+}
+
+/// `summarize`'s totals for each `(log, live run)`, without the weeks and
+/// months that take most of its time. The runs were read before the logs, so
+/// one that ended in between is in its log already and isn't added again.
+pub(crate) fn totals_of(
+    logs: &[(PathBuf, Option<Running>)],
+    now: Timestamp,
+) -> Vec<Result<Totals>> {
+    let one = |(path, running): &(PathBuf, Option<Running>)| {
+        read(path).map(|log| totals(&log, running.as_ref(), now))
+    };
+    let threads = std::thread::available_parallelism()
+        .map_or(1, usize::from)
+        .min(8);
+    // A thread costs more than a few logs do.
+    let share = logs.len().div_ceil(threads).max(16);
+    if logs.len() <= share {
+        return logs.iter().map(one).collect();
+    }
+    std::thread::scope(|scope| {
+        let parts: Vec<_> = logs
+            .chunks(share)
+            .map(|part| scope.spawn(move || part.iter().map(one).collect::<Vec<_>>()))
+            .collect();
+        parts
+            .into_iter()
+            .flat_map(|part| part.join().expect("reading a log doesn't panic"))
+            .collect()
+    })
+}
+
+fn totals(log: &Log, running: Option<&Running>, now: Timestamp) -> Totals {
+    let running = running.filter(|running| {
+        !log.sessions
+            .iter()
+            .any(|session| session.started_at == running.started_at)
+    });
+    let live = running.map_or(0, |running| {
+        now.duration_since(running.started_at).as_secs().max(0)
+    });
+    let logged: i64 = log.sessions.iter().map(|session| session.seconds).sum();
+    let imported = log.imported.map_or(0, |imported| imported.seconds);
+    Totals {
+        seconds: Some(logged + live + imported),
+        last_played: log
+            .sessions
+            .iter()
+            .map(|session| session.started_at)
+            .chain(running.map(|running| running.started_at))
+            .chain(log.imported.and_then(|imported| imported.last_played))
+            .max(),
+    }
+}
+
+/// `Totals` of a Steam-backed environment, or None for a Wineo one.
+pub(crate) fn steam_totals(
+    config: Option<&crate::config::EnvironmentConfig>,
+    steam: &SteamFiles<'_>,
+) -> Option<Totals> {
+    steam_summary(config, steam).map(|summary| Totals {
+        seconds: (!summary.playtime_unknown).then_some(summary.seconds),
+        last_played: summary.last_played,
+    })
+}
+
 /// `name`'s run right now, if it counts as a live session. A lost run does
 /// not: it isn't over, but nobody can say it's still going either.
 pub fn running_session(paths: &Paths, name: &str) -> Result<Option<Running>> {
-    let status = Runtime::new(paths, name).status()?;
-    Ok((status.state == State::Running && !status.lost)
-        .then_some(status.run)
+    Ok(running_of(&Runtime::new(paths, name).status()?))
+}
+
+/// `running_session` for a status already read.
+pub(crate) fn running_of(status: &Status) -> Option<Running> {
+    (status.state == State::Running && !status.lost)
+        .then_some(status.run.as_ref())
         .flatten()
         .map(|run| Running {
-            target: run.target,
+            target: run.target.clone(),
             started_at: run.started_at,
-        }))
+        })
 }
 
 /// Reads `name`'s playtime and folds in its live run, if any, as of `now`.

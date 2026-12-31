@@ -39,6 +39,7 @@ pub(crate) const CATALOGS: &[Catalog] = &[
     catalog!("en-GB", "config.ftl"),
     catalog!("en-GB", "copies.ftl"),
     catalog!("en-GB", "gog.ftl"),
+    catalog!("en-GB", "help.ftl"),
     catalog!("en-GB", "import.ftl"),
     catalog!("en-GB", "library.ftl"),
     catalog!("en-GB", "new.ftl"),

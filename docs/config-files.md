@@ -442,7 +442,7 @@ an older release only loses those preferences. The one exception is
 `~/.config/wineo/library.toml` holds how the desktop app shows each
 environment: favorites, hidden games, when it was added, the saved sort
 and grid view, saved views (presets), the app's theme, the controller's
-buttons, and which Steam games it has dealt with. It also holds each
+buttons, the order of `wineo list`, and which Steam games it has dealt with. It also holds each
 environment's `id`, which `wineo` and the desktop app both use to store
 artwork in the right environment.
 It's written for you, one field at a time, and never stops anything from
@@ -463,6 +463,10 @@ layout = "list"           # grid (default), list, or coverflow
 group = "tag"             # none (default), recent, tag, source, state, or progress
 coverflow_fullscreen = true
 advanced_settings = true  # show Settings' advanced sections, default false
+
+[list]
+sort = "last-played"      # wineo list's own order, name by default
+favorites_first = true
 
 [view.list_columns]       # list view column widths, only the ones moved off their default
 state = 96
@@ -739,7 +743,7 @@ repair it: the original is copied to `library.toml.broken-<time>` (with
 the new file replaces it. The repair keeps each setting whose line still
 reads correctly on its own, under an entry, `[view]` (and
 `[view.list_columns]`), `[appearance]`,
-`[desktop]`, `[input]`, `[steam]`, or a preset, and reports what it couldn't keep. A
+`[desktop]`, `[input]`, `[steam]`, `[list]`, or a preset, and reports what it couldn't keep. A
 file from a newer wineo is never repaired;
 update wineo instead. The fix that removes entries for environments that no
 longer exist adds `schema_version = 1` if the file had none.
@@ -750,6 +754,30 @@ filesystem that keeps coarse times, like FAT on a portable drive (2 s), two
 same-size edits made in place within one tick can look like one, so the
 second shows up with the next change or a restart. wineo's own writes
 replace the file or grow the log, so this only affects hand edits.
+
+### How list is ordered
+
+`[list]` holds the order `wineo list` uses when you don't give one, apart from
+the desktop app's in `[view]`:
+
+```sh
+wineo set --global list.sort=last-played
+wineo set --global list.favorites_first=true
+wineo set --global --unset list.sort
+```
+
+`sort` is `name` (the title, A to Z, and the default), `last-played`,
+`playtime`, `added`, `source`, or `tags`. `favorites_first` lists your
+favorites before the rest, each part in that order, and is `false` by default.
+For one run, `--sort` and `--favorites-first` (or `--favorites-first=false`)
+win over both. `--reverse` turns the order around: favorites still lead, games
+with nothing to sort by stay last, and ties stay in the order of their titles.
+
+`list --json` ignores both, so what a script gets doesn't change with them. An
+unknown `sort` counts as `name`, and a `favorites_first` that isn't `true` or
+`false` counts as `false`; `validate` reports either. Repair keeps any text in
+`sort`, since a newer wineo may know it. wineo 1.16.0 doesn't know `[list]`:
+`validate` there says so, and its repair drops the table.
 
 ### Custom themes
 

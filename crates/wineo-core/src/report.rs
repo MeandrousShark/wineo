@@ -18,10 +18,15 @@ use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime, State, Status};
+use crate::source::Source;
 use crate::stats;
 use crate::text::{Message, Text, text};
 use crate::time::LocalZone;
 use crate::winetricks;
+
+mod games;
+
+pub use games::{Game, Order, games, shown_title, sort};
 
 /// Everything `wineo status <name>` shows, gathered here so `--json` stays
 /// cheap to add later.
@@ -310,6 +315,29 @@ pub struct OverviewEnvironment {
     pub progress: Option<Progress>,
     /// What its details are looked up by, for whoever shows some of them.
     pub store_id: Option<StoreId>,
+    /// None when the config can't be read.
+    pub source: Option<Source>,
+}
+
+impl OverviewEnvironment {
+    /// Whether its game runs or is starting, whoever started it. One that's
+    /// only held by an operation, or was lost, doesn't count.
+    pub fn is_running(&self) -> bool {
+        matches!(
+            self.status.state,
+            State::Running | State::Starting | State::SteamRunning
+        )
+    }
+
+    /// False only for a Steam game Steam doesn't have ready to play.
+    pub fn is_installed(&self) -> bool {
+        match &self.kind {
+            Some(KindReport::Proxied { install, .. }) => {
+                matches!(install.state, "installed" | "updating")
+            }
+            Some(KindReport::Wine | KindReport::Native) | None => true,
+        }
+    }
 }
 
 /// An environment that could not be included in an overview.
@@ -324,6 +352,8 @@ pub struct OverviewError {
 pub struct Overview {
     pub environments: Vec<OverviewEnvironment>,
     pub errors: Vec<OverviewError>,
+    /// How many environments there would be without the tags filter.
+    pub total: usize,
     /// Steam data shared by proxied environments in this overview.
     pub steam: Option<SteamOverview>,
 }
@@ -718,6 +748,7 @@ fn overview_from(
                     || status.lost
                     || unresolved =>
             {
+                overview.total += 1;
                 match environment {
                     Ok(environment) => {
                         let tags = &environment.config.tags;
@@ -767,6 +798,7 @@ fn overview_from(
                                 emulation: environment.config.emulation.clone(),
                                 progress,
                                 store_id: StoreId::of(&environment.config),
+                                source: Some(Source::of(&environment.config, None)),
                             });
                         }
                     }
@@ -786,6 +818,7 @@ fn overview_from(
                         emulation: None,
                         progress,
                         store_id: None,
+                        source: None,
                     }),
                 }
             }

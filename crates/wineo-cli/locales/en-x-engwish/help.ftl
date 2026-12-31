@@ -382,6 +382,12 @@ help-list = Wist enviwonments and their state
 help-list--tags = Show enviwonments with evewy given tag
 help-list--progress = Show enviwonments with any of the given pwogwess vawues, or `none` for those without one
 help-list--genres = Show enviwonments with evewy given genwe, or `none` for those without one
+help-list--sources = Show enviwonments fwom any of the given stowes or pwatfowms, wike steam or windows
+help-list--installed = Weave out Steam games that awen't instawwed
+help-list--running = Show enviwonments that are wunning or stawting
+help-list--sort = Sowt by name, last-played, playtime, added, source, or tags
+help-list--reverse = Turn the owdew awound
+help-list--favorites-first = Wist favowites befowe the west
 help-list--json = Pwint machine-weadabwe JSON
 help-list--search = Show enviwonments whose title, name, or a tag matches these wowds
 

@@ -12,10 +12,11 @@ use wineo_core::details::Genre;
 use wineo_core::emulator::Emulator;
 use wineo_core::environment::{self, Environment};
 use wineo_core::leftover;
-use wineo_core::library::{self, Progress};
+use wineo_core::library::{self, Progress, SortKey};
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
 use wineo_core::snapshot;
+use wineo_core::source::Source;
 use wineo_core::trash;
 
 /// What every completer starts from: the word being completed, the words
@@ -165,7 +166,7 @@ fn leftovers(paths: &Paths, prefix: &str) -> Vec<CompletionCandidate> {
 }
 
 /// Completes `set`'s settings: with `--global`, the shipped languages after
-/// `language=`, the one key that completes so far.
+/// `language=` and the sort keys after `list.sort=`.
 pub fn settings(current: &OsStr) -> Vec<CompletionCandidate> {
     let Some(Completing { prefix, words, .. }) = Completing::new(current) else {
         return Vec::new();
@@ -177,6 +178,14 @@ pub fn settings(current: &OsStr) -> Vec<CompletionCandidate> {
 }
 
 fn global_settings(prefix: &str) -> Vec<CompletionCandidate> {
+    if prefix.starts_with("list.sort=") {
+        return SortKey::ALL
+            .map(|key| format!("list.sort={}", key.as_str()))
+            .into_iter()
+            .filter(|setting| setting.starts_with(prefix))
+            .map(CompletionCandidate::new)
+            .collect();
+    }
     if !prefix.starts_with("language=") {
         return Vec::new();
     }
@@ -280,6 +289,30 @@ pub fn list_progress_values(current: &OsStr) -> Vec<CompletionCandidate> {
         .map(Progress::as_str)
         .chain(["none"])
         .filter(|key| key.starts_with(prefix))
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// Completes `list --source`: the stores, then what a game without one runs
+/// on.
+pub fn list_sources(current: &OsStr) -> Vec<CompletionCandidate> {
+    starting_with(current, Source::ids())
+}
+
+/// Completes `list --sort`.
+pub fn sort_keys(current: &OsStr) -> Vec<CompletionCandidate> {
+    starting_with(current, SortKey::ALL.into_iter().map(SortKey::as_str))
+}
+
+fn starting_with(
+    current: &OsStr,
+    values: impl Iterator<Item = &'static str>,
+) -> Vec<CompletionCandidate> {
+    let Some(prefix) = current.to_str() else {
+        return Vec::new();
+    };
+    values
+        .filter(|value| value.starts_with(prefix))
         .map(CompletionCandidate::new)
         .collect()
 }

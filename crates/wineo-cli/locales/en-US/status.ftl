@@ -68,12 +68,45 @@ status-pid-exited-code = { $pid }, exited { $ago } with code { $code }
 status-kept-running = other processes are keeping { $name } running
 status-prefix-kept-running = other processes are keeping the prefix running
 
-## The time column of status and list. $at is a time of day or a date, and
+## The time column of status without a name. $at is a time of day or a date, and
 ## $ago how long ago.
 
 table-since = since { $at } ({ $ago })
 table-started = started { $ago }
 table-ended = ended { $ago }
+
+## list's table. Column labels, then what the last column says of a game that's
+## running, where $time is a duration like 3 h 5 m.
+
+list-column-title = Title
+list-column-name = Name
+list-column-source = Source
+list-column-played = Played
+list-column-last-played = Last played
+list-running-for = running, { $time }
+
+## The line under the table, parts joined with commas: how many games it lists,
+## or how many of $total with a filter, then how many are in each state.
+
+list-count =
+    { $count ->
+        [one] { $count } game
+       *[other] { $count } games
+    }
+list-count-of =
+    { $total ->
+        [one] { $count } of { $total } game
+       *[other] { $count } of { $total } games
+    }
+# $state is a state word, like running or not installed.
+list-count-state = { $count } { $state }
+# The state word for a game something like a snapshot is holding.
+list-count-busy = busy
+
+## Values list doesn't know. $ids and $keys are typed as they are.
+
+list-source-unknown = unknown source `{ $value }`: use one of { $ids }
+list-sort-unknown = unknown sort key `{ $value }`: use one of { $keys }
 
 ## list's lines when nothing shows. $tags are tags joined with list-and,
 ## $keys progress values joined with list-or, and $typed the search typed.
@@ -98,8 +131,12 @@ list-tagged-without-progress-match = No environments tagged { $tags } without pr
 list-tagged-progress-or-without-match = No environments tagged { $tags } with progress { $keys }, or without progress, match "{ $typed }".
 list-genre = No environments with genre { $keys }.
 list-without-genre = No environments without a genre.
-# With --genre beside another filter.
+# With filters that have no sentence together.
 list-no-filtered-match = No environments match all of these filters.
+# $ids are sources, like steam, joined with list-or.
+list-no-source = No environments are from { $ids }.
+list-none-installed = No environments are installed.
+list-none-running = No environments are running.
 
 ## stats. Column and field labels line up with each other. $time and $total
 ## are durations, like 3 h 5 m, and $day a day, like today.
