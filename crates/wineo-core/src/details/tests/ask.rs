@@ -235,6 +235,24 @@ fn a_game_that_failed_is_asked_for_alone_after_the_rest() {
 }
 
 #[test]
+fn a_group_that_failed_is_gone_through_before_the_games_that_failed_earlier() {
+    let f = Fixture::new();
+    let server = failing_on(&[2]);
+    f.fail(9);
+    steam_all(&f.online(&server.base), &[9, 1, 2]);
+    assert_eq!(requests(&server), [vec![1, 2], vec![1], vec![2], vec![9]]);
+}
+
+#[test]
+fn a_game_that_fails_in_an_answer_for_several_doesnt_count_against_steam() {
+    let f = Fixture::new();
+    let server = Server::start(|_, _| items(&[json!({"id": 1, "success": 8}), found(2)]));
+    steam_all(&f.online(&server.base), &[1, 2]);
+    assert_eq!(f.failures(1), Some(1));
+    assert!(!f.state().contains("in_a_row"));
+}
+
+#[test]
 fn a_game_that_fails_while_its_group_waits_leaves_the_group() {
     let f = Fixture::new();
     let server = failing_on(&[]);

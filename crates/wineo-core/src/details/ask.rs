@@ -87,10 +87,11 @@ impl Online {
         cancel: &Token,
     ) -> Result<End> {
         let mut seen = HashSet::new();
-        let (mut alone, mut together): (VecDeque<u32>, VecDeque<u32>) = ids
-            .iter()
-            .filter(|id| seen.insert(**id))
-            .partition(|id| self.has_failed(**id, language));
+        let mut together: VecDeque<u32> =
+            ids.iter().copied().filter(|id| seen.insert(*id)).collect();
+        // Failed before. `ask_group` finds them once it's their turn, when
+        // what's saved can't change any more.
+        let mut alone = VecDeque::new();
         // Asked for together without an answer.
         let mut split = VecDeque::new();
         loop {
