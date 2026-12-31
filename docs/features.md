@@ -54,7 +54,7 @@ browser either. Pasting the address stays the way to log in:
    poster badge.
 
 For 1.17.0 (maintainer, 2026-12-27), a release about knowing your games. The
-plans are approved, and building starts once 1.16.0 is out:
+plans are approved, and building goes on in a branch until 1.16.0 is out:
 
 1. Game details in the panel, with links to the store and a PCGamingWiki search
    (plan 0094), and a Library filter by genre.
