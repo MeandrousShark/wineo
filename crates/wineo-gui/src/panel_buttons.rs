@@ -20,7 +20,7 @@ use crate::checkup::{self, Scope};
 use crate::keys::Direction;
 use crate::library::Card;
 use crate::pad::{self, Input};
-use crate::{App, Message, panel, sidebar, zoom};
+use crate::{App, Message, panel, panel_details, sidebar, zoom};
 
 /// Kept above and below a highlighted button, so scrolling to it leaves its
 /// ring and the badge on its corner whole.
@@ -41,6 +41,10 @@ pub(crate) enum Spot {
     Version,
     GogUpdate,
     Progress,
+    /// The rest of a summary.
+    About,
+    StorePage,
+    Wiki,
     Notes,
     Play,
     Install,
@@ -70,18 +74,21 @@ impl Spot {
             Self::Version => (2, 0),
             Self::GogUpdate => (3, 0),
             Self::Progress => (4, 0),
-            Self::Notes => (5, 0),
-            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (6, 0),
-            Self::Stop => (6, 1),
-            Self::Log => (7, 0),
-            Self::Settings => (7, 1),
-            Self::Art => (7, 2),
-            Self::Actions => (7, 3),
-            Self::CheckCancel => (8, 0),
-            Self::CheckLog => (8, 1),
-            Self::Cancel | Self::ForceCancel => (9, 0),
-            Self::CleanUp => (10, 0),
-            Self::SwitchRunner => (11, 0),
+            Self::About => (5, 0),
+            Self::StorePage => (6, 0),
+            Self::Wiki => (6, 1),
+            Self::Notes => (7, 0),
+            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (8, 0),
+            Self::Stop => (8, 1),
+            Self::Log => (9, 0),
+            Self::Settings => (9, 1),
+            Self::Art => (9, 2),
+            Self::Actions => (9, 3),
+            Self::CheckCancel => (10, 0),
+            Self::CheckLog => (10, 1),
+            Self::Cancel | Self::ForceCancel => (11, 0),
+            Self::CleanUp => (12, 0),
+            Self::SwitchRunner => (13, 0),
         }
     }
 
@@ -98,6 +105,9 @@ impl Spot {
             Self::EpicUpdate | Self::GogUpdate => panel::PANEL_UPDATE_ID,
             Self::Version => panel::PANEL_VERSION_ID,
             Self::Progress => crate::panel_progress::BUTTON_ID,
+            Self::About => panel_details::MORE_ID,
+            Self::StorePage => panel_details::STORE_PAGE_ID,
+            Self::Wiki => panel_details::WIKI_ID,
             Self::Notes => crate::notes_dialog::PANEL_BUTTON_ID,
             Self::Play | Self::EpicFinish | Self::GogFinish => panel::PANEL_PLAY_ID,
             Self::Install => panel::PANEL_INSTALL_ID,
@@ -301,6 +311,17 @@ impl App {
                 let toggle = crate::panel_progress::Event::ToggleMenu;
                 add(Spot::Progress, true, Message::Progress(toggle));
             }
+            if self.summary_cut(card) {
+                let more = panel_details::Event::More(name());
+                add(Spot::About, true, Message::GameDetails(more));
+            }
+            if let Some((_, url)) = self.store_page(card) {
+                let open = panel_details::Event::Open(url.to_owned());
+                add(Spot::StorePage, true, Message::GameDetails(open));
+            }
+            let search = wineo_core::details::pcgamingwiki(&card.display_title);
+            let open = panel_details::Event::Open(search);
+            add(Spot::Wiki, true, Message::GameDetails(open));
             let open = crate::notes_dialog::Event::Open(name());
             add(Spot::Notes, true, Message::Notes(open));
         }
@@ -484,7 +505,7 @@ impl App {
         })
     }
 
-    fn highlighted_id(&self) -> Option<Id> {
+    pub(crate) fn highlighted_id(&self) -> Option<Id> {
         let at = self.highlighted()?;
         Some(at.id(&self.on_panel.as_ref()?.name))
     }
@@ -642,7 +663,7 @@ impl App {
             return None;
         }
         if self.hook_stop_confirm.is_some() {
-            let on_top = !self.close_prompt && self.notes.is_none();
+            let on_top = !self.close_prompt && !self.panel_view_open();
             return on_top.then_some(Cover::Question);
         }
         if self.dialog_open()

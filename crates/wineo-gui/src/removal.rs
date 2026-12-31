@@ -313,7 +313,7 @@ pub(crate) fn update(app: &mut App, message: Message) -> Task<Message> {
                 && app.flow.is_none()
                 && app.removal.is_none()
                 && app.hook_stop_confirm.is_none()
-                && app.notes.is_none()
+                && !app.panel_view_open()
                 && !app.close_prompt
             {
                 delete_key(app, search, any || status == iced::event::Status::Captured)
@@ -561,7 +561,7 @@ impl App {
             || self.settings.is_some()
             || self.art_page.is_some()
             || self.close_prompt
-            || self.notes.is_some()
+            || self.panel_view_open()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
@@ -756,7 +756,7 @@ impl App {
             || self.settings.is_some()
             || self.art_page.is_some()
             || self.close_prompt
-            || self.notes.is_some()
+            || self.panel_view_open()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
             || self.hook_stop_confirm.is_some()
@@ -943,7 +943,7 @@ impl App {
         let toast = self.toast.as_ref().unwrap();
         let palette = self.palette;
         let enabled = !self.management_busy()
-            && self.notes.is_none()
+            && !self.panel_view_open()
             && !self.trash_confirm_open()
             && !self.downloads_confirm_open()
             && self.hook_stop_confirm.is_none()

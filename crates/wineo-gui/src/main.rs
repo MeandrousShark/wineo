@@ -85,6 +85,7 @@ mod order;
 mod pad;
 mod panel;
 mod panel_buttons;
+mod panel_details;
 mod panel_motion;
 mod panel_progress;
 mod picker;
@@ -309,6 +310,8 @@ pub(crate) struct App {
     progress_writes: panel_progress::Writes,
     /// The notes dialog's draft, while it's open.
     notes: Option<notes_dialog::Draft>,
+    /// What stores say about the panel's game.
+    game_details: panel_details::GameDetails,
     /// Numbers the notes saves, so a late answer is told apart.
     notes_generation: u64,
     sort_opening: library_menu::Opening,
@@ -810,6 +813,8 @@ pub(crate) enum Message {
     Progress(panel_progress::Event),
     /// The panel's Notes block and the notes dialog.
     Notes(notes_dialog::Event),
+    /// The panel's details of the game, and the view of its whole summary.
+    GameDetails(panel_details::Event),
     Zoom(zoom::Event),
     /// The list header's column handles.
     Columns(column_resize::Event),
@@ -994,6 +999,7 @@ impl App {
             progress_writes: panel_progress::Writes::default(),
             notes: None,
             notes_generation: 0,
+            game_details: panel_details::GameDetails::default(),
             facts: prefix_facts::Stored::default(),
             selected: None,
             cursor: None,
@@ -1584,6 +1590,7 @@ impl App {
     fn update(&mut self, message: Message) -> Task<Message> {
         let poll_focus = self.toast_focus_may_have_changed(&message);
         let screen = self.screen_key();
+        let details = self.details_request();
         let prompt_was_up = self.prompt_showing();
         let shows = self.dock.shows;
         let task = self.update_message(message);
@@ -1667,6 +1674,7 @@ impl App {
         {
             self.close_by = Some(Instant::now() + app_window::SORT_SAVE_WAIT);
         }
+        let details = self.sync_game_details(details.as_ref());
         let panel_buttons = self.sync_panel_buttons();
         let focus = if poll_focus {
             self.poll_toast_focus()
@@ -1695,6 +1703,7 @@ impl App {
             task,
             prompt,
             strip,
+            details,
             panel_buttons,
             focus,
             wakes,
@@ -1791,6 +1800,7 @@ impl App {
                 || matches!(message, Message::Mark(event) if event.is_input())
                 || matches!(message, Message::Progress(event) if event.is_input())
                 || matches!(message, Message::Notes(event) if event.is_input())
+                || matches!(message, Message::GameDetails(event) if event.is_input())
                 || matches!(message, Message::Random(event) if event.is_input())
                 || matches!(message, Message::Layout(event) if event.is_input())
                 || matches!(message, Message::Strip(event) if event.is_input())
@@ -1843,7 +1853,7 @@ impl App {
             || self.art_page.is_some()
             || self.tool_page.is_some()
             || self.portable_page.is_some()
-            || self.notes.is_some()
+            || self.panel_view_open()
     }
 
     /// Routes one message to its handler. `Break` skips the bookkeeping
@@ -1865,6 +1875,7 @@ impl App {
             Message::Mark(event) => library_actions::update(self, event),
             Message::Progress(event) => panel_progress::update(self, event),
             Message::Notes(event) => notes_dialog::update(self, event),
+            Message::GameDetails(event) => panel_details::update(self, event),
             Message::Zoom(event) => zoom::update(self, event),
             Message::Columns(event) => column_resize::update(self, event),
             Message::Random(event) => random_pick::update(self, event),
@@ -2242,6 +2253,7 @@ impl App {
             Message::Key(key, modifiers, _) if self.notes.is_some() => {
                 notes_dialog::key(self, &key, modifiers)
             }
+            Message::Key(key, _, _) if self.summary_open() => panel_details::key(self, &key),
             Message::Key(key, modifiers, _) if self.hook_stop_confirm.is_some() => {
                 self.hook_stop_key(&key, modifiers)
             }
@@ -2492,15 +2504,15 @@ impl App {
         } else {
             task
         };
-        // So does the notes dialog's.
-        let task = if self.notes.is_some() && self.column_drag.is_some() {
+        // So does the notes dialog's, or an open summary's.
+        let task = if self.panel_view_open() && self.column_drag.is_some() {
             let resized = self.end_column_drag();
             task.chain(resized)
         } else {
             task
         };
         // The zoom slider's release goes to the scrim too.
-        let task = if (self.hook_stop_confirm.is_some() || self.notes.is_some())
+        let task = if (self.hook_stop_confirm.is_some() || self.panel_view_open())
             && self.zooming.dragging()
         {
             let zoomed = self.end_zoom_drag();

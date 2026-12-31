@@ -219,7 +219,8 @@ fn store_page(paths: &Paths, id: &StoreId) -> Option<String> {
     }
 }
 
-fn search(title: &str) -> String {
+/// PCGamingWiki's search for `title`, which needs nothing that's saved.
+pub fn search(title: &str) -> String {
     let mut url =
         Url::parse("https://www.pcgamingwiki.com/w/index.php").expect("the address is a URL");
     url.query_pairs_mut().append_pair("search", title);

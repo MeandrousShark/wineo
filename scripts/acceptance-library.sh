@@ -46,13 +46,15 @@
 # WINEO_PORTABLE_DIR (the command is printed at the end):
 #   host/bin/                       fake dolphin-emu, duckstation-qt, retroarch
 #   host/config/retroarch/cores/    two fake RetroArch cores that both play .sfc
-#   host/config/wineo/environments/ one game already imported from host/roms
+#   host/config/wineo/environments/ one game already imported from host/roms,
+#                                   and five for the panel's details (below)
 #   host/roms/                      the ROM folders, one per emulator
 #   host/epic/                      a fake Legendary, the owned list it prints,
 #                                   and the versions Epic lists (below)
 #   host/data/wineo/epic/legendary/ its saved login
 #   host/data/wineo/runners/fake/   the fake Wine runner, for new Epic games
 #   host/config/wineo/config.toml   [epic] legendary and the "fake" runner
+#   host/cache/wineo/details/       saved details for four of those five
 # The imported game's ROM argument is absolute, so DIR/host can't be moved
 # after it's written. The fakes come first on PATH, and wineo takes the first
 # match, so a real emulator with the same command name is hidden behind its
@@ -1337,6 +1339,75 @@ default = true
 name = "Tekken 3"
 TEKKEN
 
+# Details in the game panel (plan 0094). wineo saves them in the host's cache,
+# so these share DIR/host too. The Steam and GOG games are real, so their links
+# open real pages, and the text is made up. wineo asks again 30 days after
+# these fixed dates, so as days pass every copy here turns old.
+# Nothing is installed for them, so they're for reading and not for playing.
+
+# details_game NAME TITLE KEY=VALUE LINE...: a game with the store id KEY, and
+# the rest of its config.
+details_game() {
+    local name=$1 title=$2 id=$3
+    shift 3
+    {
+        printf 'schema_version = 1\n'
+        printf '%s\n' "$@"
+        printf 'title = "%s"\ntags = ["details"]\n%s = "%s"\n' "$title" "${id%%=*}" "${id#*=}"
+    } >"$host/config/wineo/environments/$name.toml"
+}
+steam_lines=('kind = "proxied"' 'launcher = "steam"')
+wine_lines() { printf 'prefix = "~/prefixes/%s"\nrunner = "fake"\narch = "win64"\n' "$1"; }
+
+# saved_details STORE ID HASH FETCHED ASK_AGAIN RECORD: an answer as wineo
+# saves it. HASH is the SHA-256 of ID, written out since macOS and Linux have
+# different commands for it. A Steam file names its language too.
+details_dir=$host/cache/wineo/details
+mkdir -p "$details_dir"
+saved_details() {
+    local file=$1-$3
+    if [[ $1 == steam ]]; then file+=-en; fi
+    printf '{"store":"%s","id":"%s","language":"en","copy":{"fetched":"%s","record":%s},"failures":0,"ask_again":"%s"}\n' \
+        "$1" "$2" "$4" "$6" "$5" >"$details_dir/$file.json"
+}
+
+# Steam, everything there, and a summary long enough for More to scroll.
+long='Every escape from the house below starts at the same door, and none of them ends the same way.'
+for part in one two three four five six seven eight; do
+    long+="\\n\\nPart $part of a long summary. It goes on for a few lines, so that More has something to scroll with the stick, the wheel, and the keys, and each part has its own number to show how far down it is."
+done
+details_game details-steam Hades app_id=1145360 "${steam_lines[@]}"
+saved_details steam 1145360 710a20befe2db40c39830a83304b3231d1edc5486612774443fc56b6d23846bd \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+    "{\"summary\":\"$long\",\"developers\":[\"Supergiant Games\"],\"publishers\":[\"Supergiant Games\"],\"tags\":[19,122,492,1646],\"released\":\"2020-09-17\",\"on_steam\":\"2019-12-10\"}"
+
+# GOG, with its product saved, which is where the GOG page link comes from. A
+# summary short enough to need no More, and a genre wineo has no name for.
+details_game details-gog "The Witcher 3: Wild Hunt" gog_id=1207664643 "$(wine_lines details-gog)"
+saved_details gog 1207664643 78e312c2ada54b2c4dcd75eee083596ab9eaaf019b9b81167627856014c8c71b \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+    '{"summary":"A monster hunter looks for someone.","developers":["CD PROJEKT RED"],"publishers":["CD PROJEKT RED"],"genres":[{"id":null,"name":"Role-playing (RPG)"},{"id":null,"name":"Card Games"}],"themes":[{"id":null,"name":"Action"}],"released":"2015-05-18"}'
+cat >"$host/cache/wineo/gog-product-1207664643.json" <<'PRODUCT'
+{"fetched_at":0,"product":{"id":1207664643,"title":"The Witcher 3: Wild Hunt","slug":"the_witcher_3_wild_hunt","game_type":null,"compatibility":{"windows":true,"mac":false,"linux":false},"languages":{},"images":{"background":null,"logo":null,"logo2x":null,"icon":null,"sidebar_icon":null,"sidebar_icon2x":null},"installers":[],"patches":[],"dlc_ids":[],"dlcs":[]}}
+PRODUCT
+
+# Epic, which has no page link, with no publisher and no date, so those rows
+# are left out. The id is made up, like the other Epic games' here.
+details_game details-epic "Alan Wake 2" epic_id=AppHotel "$(wine_lines details-epic)"
+saved_details epic AppHotel cd1da43c15c6d56a1623e40be455f74b3cbcb15b29d1f1b5174f59ecf2bd585e \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+    '{"summary":"A writer looks for the way out of his own story.","developers":["Remedy Entertainment"],"themes":[{"id":null,"name":"Horror"}]}'
+
+# An old copy, months past its time to ask again, and only a first day on
+# Steam, so the row says On Steam since.
+details_game details-old "Stardew Valley" app_id=413150 "${steam_lines[@]}"
+saved_details steam 413150 199f71bc8b15760aae5e2b1f108f762645a2a02b37510074ec9c1d909cd980dd \
+    2026-01-05T10:00:00Z 2026-02-04T10:00:00Z \
+    '{"summary":"An old copy: a farm, a valley, and a lot of parsnips.","developers":["ConcernedApe"],"publishers":["ConcernedApe"],"tags":[599,122,492],"on_steam":"2016-02-26"}'
+
+# Nothing saved: only the Links row.
+details_game details-none "Dota 2" app_id=570 "${steam_lines[@]}"
+
 # Epic games (plan 0073 step 7). Epic games live in the host library, so they
 # share DIR/host with the emulated games. A fake Legendary, set as [epic]
 # legendary, answers from the files under host/epic and never reaches Epic:
@@ -1655,3 +1726,4 @@ printf 'env HOME=%q XDG_CONFIG_HOME=%q XDG_DATA_HOME=%q XDG_STATE_HOME=%q XDG_CA
 echo "Its ROM folders are in $final/host/roms."
 echo "Epic games are there too, with a fake Legendary set in its config.toml: see Settings"
 echo "and Import from Epic. The script's Epic notes say how to reach each card state."
+echo "The games tagged details have saved details for the panel, all but details-none."

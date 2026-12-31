@@ -97,7 +97,7 @@ impl App {
             || self.progress_menu.is_some()
             || self.action_menu.is_some()
             || self.hook_stop_confirm.is_some()
-            || self.notes.is_some()
+            || self.panel_view_open()
             || self.section != crate::sidebar::Section::Library
             || self.panel_hidden())
     }
@@ -282,6 +282,7 @@ pub(crate) fn reveal_focused_with(
         room,
         row: None,
         control: None,
+        at: None,
         view: None,
         entering: false,
         depth: 0,
@@ -301,6 +302,7 @@ pub(crate) fn reveal_row(
         room: 0.0,
         row: Some(row),
         control: None,
+        at: None,
         view: None,
         entering: false,
         depth: 0,
@@ -321,6 +323,28 @@ pub(crate) fn reveal_control(
         room,
         row: None,
         control: Some(id),
+        at: None,
+        view: None,
+        entering: false,
+        depth: 0,
+        focused: None,
+        first: None,
+    }
+}
+
+/// Scrolls the scrollable `scroll` so the control `id` is `at` down the
+/// window again, after what's above it changed.
+pub(crate) fn hold_control(
+    scroll: &'static str,
+    id: iced::widget::Id,
+    at: f32,
+) -> impl iced::advanced::widget::Operation {
+    Reveal {
+        id: iced::widget::Id::new(scroll),
+        room: 0.0,
+        row: None,
+        control: Some(id),
+        at: Some(at),
         view: None,
         entering: false,
         depth: 0,
@@ -337,6 +361,8 @@ struct Reveal {
     row: Option<iced::widget::Id>,
     /// The control to show instead of the focused one.
     control: Option<iced::widget::Id>,
+    /// Where in the window it goes, rather than just into view.
+    at: Option<f32>,
     /// The viewport, the content, and the current offset.
     view: Option<(Rectangle, Rectangle, f32)>,
     /// The next traversal is into the target scrollable.
@@ -418,13 +444,16 @@ impl iced::advanced::widget::Operation for Reveal {
         let (Some((viewport, content, offset)), Some(row)) = (self.view, self.focused) else {
             return Outcome::None;
         };
-        let target = reveal_offset(
-            (row.y - content.y - self.room).max(0.0),
-            row.height + 2.0 * self.room,
-            viewport.height,
-            offset,
-            self.first.is_some_and(|first| row.y <= first),
-        );
+        let target = match self.at {
+            Some(at) => Some((row.y - at).clamp(0.0, (content.height - viewport.height).max(0.0))),
+            None => reveal_offset(
+                (row.y - content.y - self.room).max(0.0),
+                row.height + 2.0 * self.room,
+                viewport.height,
+                offset,
+                self.first.is_some_and(|first| row.y <= first),
+            ),
+        };
         match target {
             Some(target) if (target - offset).abs() > 0.25 => {
                 Outcome::Chain(Box::new(scrollable::scroll_to(

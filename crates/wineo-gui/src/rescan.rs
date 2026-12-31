@@ -15,12 +15,12 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 use wineo_core::text::Message as CoreMessage;
 
-use crate::Message;
 use crate::art_page::{self, EnvironmentIdentity};
 use crate::library::{Card, Loaded, load_library_on};
 use crate::presets::List;
 use crate::sidebar::TrashBadge;
 use crate::trash_page::{Snapshot, entry_label};
+use crate::{Message, panel_details};
 use wineo_core::capabilities::Capabilities;
 
 pub(crate) const INTERVAL: Duration = Duration::from_secs(2);
@@ -47,6 +47,9 @@ struct Shown {
     /// The open Art page's name, its environment identity, and what it
     /// last loaded.
     art: Option<(String, EnvironmentIdentity, ArtSnapshot)>,
+    /// What the panel's game is asked about.
+    details_wanted: Option<panel_details::Request>,
+    details: Option<Box<panel_details::Read>>,
     revisions: Revisions,
 }
 
@@ -59,6 +62,7 @@ pub(crate) struct Revisions {
     library: u64,
     trash: u64,
     art: u64,
+    details: u64,
 }
 
 // The bound on in-flight work: at most one periodic blocking scan runs at a
@@ -249,6 +253,20 @@ impl Watch {
         }
     }
 
+    /// The panel shows another game, or none, and reads it itself first.
+    pub(crate) fn want_details(&self, request: Option<panel_details::Request>) {
+        let mut shown = self.shown();
+        shown.details_wanted = request;
+        shown.details = None;
+        shown.revisions.details += 1;
+    }
+
+    pub(crate) fn show_details(&self, read: panel_details::Read) {
+        let mut shown = self.shown();
+        shown.details = Some(Box::new(read));
+        shown.revisions.details += 1;
+    }
+
     pub(crate) fn forget_art(&self) {
         let mut shown = self.shown();
         shown.art = None;
@@ -270,6 +288,9 @@ impl Watch {
         }
         if scan.revisions.art != now.art {
             scan.art = None;
+        }
+        if scan.revisions.details != now.details {
+            scan.details = None;
         }
         scan
     }
@@ -307,12 +328,16 @@ impl Watch {
                             || *snapshot != art.snapshot)
                 })
         });
+        let details = scan
+            .details
+            .filter(|details| shown.details.as_ref().is_some_and(|shown| shown != details));
         let changed = library.is_some()
             || problem.is_some()
             || presets.is_some()
             || discovery.is_some()
             || trash.is_some()
-            || art.is_some();
+            || art.is_some()
+            || details.is_some();
         changed.then_some(Scan {
             revisions: scan.revisions,
             library,
@@ -321,6 +346,7 @@ impl Watch {
             discovery,
             trash,
             art,
+            details,
         })
     }
 }
@@ -339,6 +365,8 @@ pub(crate) struct Scan {
     pub(crate) discovery: Option<Discovery>,
     pub(crate) trash: Option<Trash>,
     pub(crate) art: Option<Art>,
+    /// What's saved about the panel's game.
+    pub(crate) details: Option<Box<panel_details::Read>>,
 }
 
 /// What the open Art page reads: a recreated environment closes it, and any
@@ -403,7 +431,10 @@ pub(crate) fn read_with(
     trash_page: bool,
     art_page: Option<&str>,
 ) -> Scan {
-    let revisions = watch.revisions();
+    let (revisions, wanted) = {
+        let shown = watch.shown();
+        (shown.revisions, shown.details_wanted.clone())
+    };
     #[cfg(test)]
     {
         caches.scans += 1;
@@ -435,6 +466,7 @@ pub(crate) fn read_with(
             observed: EnvironmentIdentity::observe(paths, name),
             snapshot: art_page::load_snapshot(paths, name),
         }),
+        details: wanted.map(|request| Box::new(panel_details::read(paths, &request))),
     }
 }
 

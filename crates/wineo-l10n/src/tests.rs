@@ -716,6 +716,24 @@ fn british_problems(english: &'static str, british: &'static str) -> Vec<String>
 }
 
 #[test]
+fn a_full_date_has_its_year_and_each_languages_order() {
+    let day = jiff::civil::date(2020, 9, 17);
+    for (tag, said) in [
+        ("en-US", "Sep 17, 2020"),
+        ("en-GB", "17 Sep 2020"),
+        ("en-x-pirate", "Sep 17, 2020"),
+        ("en-x-bard", "Sep 17, 2020"),
+        ("en-x-engwish", "Sep 17, 2020"),
+    ] {
+        with_language(tag, || assert_eq!(shared::date(day), said, "{tag}"));
+    }
+    with_language("en-x-pseudo", || {
+        let said = shared::date(day);
+        assert_eq!(said.matches('[').count(), 1, "{said}");
+    });
+}
+
+#[test]
 fn english_uk_may_leave_out_only_what_reads_the_same() {
     let english = "a = Add to favorites\nb = Unfavorite\nc = Colors\nd = Plain\n\
                    e = Behavior\nf = Center\ng = Gray\nh = License\ni = Organize\n\
@@ -749,7 +767,10 @@ fn english_uk_needs_its_own_date() {
         .collect();
     assert_eq!(
         check::catalogs(&without),
-        ["en-GB: day-date is missing, and has to differ"]
+        [
+            "en-GB: day-date is missing, and has to differ",
+            "en-GB: day-date-year is missing, and has to differ"
+        ]
     );
 }
 

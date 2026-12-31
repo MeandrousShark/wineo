@@ -43,6 +43,10 @@ panel-progress
 panel-version
 panel-art
 panel-actions
+panel-genres
+panel-on-steam-since
+panel-store-page
+panel-pcgamingwiki
 notes-title
 menu-art
 menu-snapshots

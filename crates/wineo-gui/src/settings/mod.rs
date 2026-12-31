@@ -10,7 +10,7 @@ mod global;
 pub(crate) mod gog;
 mod handle;
 mod key_settings;
-mod load;
+pub(crate) mod load;
 mod press;
 mod runner_picker;
 pub(crate) mod steam_key;

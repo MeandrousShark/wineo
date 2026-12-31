@@ -4,6 +4,7 @@
 //! for core's own text.
 
 use jiff::Timestamp;
+use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
 use crate::tr;
@@ -75,6 +76,16 @@ pub fn day_label(now: Timestamp, ts: Timestamp, tz: &TimeZone) -> String {
     } else {
         tr!("day-date", month = date.month(), day = date.day())
     }
+}
+
+/// A day in full, like `Sep 17, 2020`, for one that can be years ago.
+pub fn date(date: Date) -> String {
+    tr!(
+        "day-date-year",
+        month = date.month(),
+        day = date.day(),
+        year = date.year()
+    )
 }
 
 /// The word that answers yes, like `yes` or Pirate English's `aye`. A

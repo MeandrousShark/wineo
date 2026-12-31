@@ -95,6 +95,7 @@ impl Window {
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
                     | Message::PadChose(..)
+                    | Message::GameDetails(_)
             ) {
                 match &mut self.waiting {
                     Some(waiting) => waiting.push_back(message),
@@ -543,10 +544,14 @@ fn states() -> Vec<(&'static str, Change, Vec<Spot>)> {
     ]
 }
 
-/// `work` and the four every panel has, in the panel's order.
+/// `work` and the four every panel has, in the panel's order. PCGamingWiki's
+/// link is there whenever the notes are.
 fn whole(work: &[Spot]) -> Vec<Spot> {
     let mut spots = work.to_vec();
     spots.extend([Spot::Star, Spot::Settings, Spot::Art, Spot::Actions]);
+    if work.contains(&Spot::Notes) {
+        spots.push(Spot::Wiki);
+    }
     spots.sort_by_key(|spot| spot.place());
     spots
 }
@@ -717,7 +722,7 @@ fn a_held_stick_goes_on_through_the_buttons_only_from_a_new_push() {
     let input = window.app.pads.repeat(due).unwrap();
     let task = window.app.pad_input(input);
     window.run(task);
-    assert_eq!(window.at(), Some(Spot::Star));
+    assert_eq!(window.at(), Some(Spot::Wiki));
     // Its button gone, a held stick doesn't pick another.
     window.pad(down(0.0));
     window.go(Spot::Play);
@@ -1247,6 +1252,7 @@ fn the_highlight_brings_its_button_into_view() {
     window.push();
     assert_eq!(window.at(), Some(Spot::Settings));
     assert!(offset(&mut window) > 0.0);
+    window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);

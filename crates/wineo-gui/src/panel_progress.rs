@@ -288,7 +288,7 @@ impl App {
             self.section == crate::sidebar::Section::Library
                 && !self.panel_hidden()
                 && self.hook_stop_confirm.is_none()
-                && self.notes.is_none()
+                && !self.panel_view_open()
                 && self
                     .panel_card()
                     .is_some_and(|card| &card.name == name && self.progress_row_drawn(card))

@@ -174,8 +174,8 @@ const EXCUSED: [(&str, &str); 3] = [
 ];
 
 /// Messages a language built on `en-US` words for itself though no spelling in
-/// them differs. `day-date` puts the day before the month.
-const MUST_DIFFER: [&str; 1] = ["day-date"];
+/// them differs. These put the day before the month.
+const MUST_DIFFER: [&str; 2] = ["day-date", "day-date-year"];
 
 /// `tag`, a language built on `en-US`, leaves out only what reads the same in
 /// it, so a message with an American spelling, or in `MUST_DIFFER`, needs its

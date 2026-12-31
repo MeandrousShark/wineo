@@ -310,7 +310,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 || app.downloads_confirm_open()
                 || app.settings.is_some()
                 || app.close_prompt
-                || app.notes.is_some()
+                || app.panel_view_open()
                 || !app.cards.iter().any(|card| card.name == name)
             {
                 return Task::none();
@@ -419,7 +419,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::ReviewRecovery(scope, fix) => {
             if app.management_busy()
                 || app.close_prompt
-                || app.notes.is_some()
+                || app.panel_view_open()
                 || !matches!(
                     fix,
                     Fix::RecoverSnapshot { .. } | Fix::DeleteTrashEntry { .. }
@@ -817,7 +817,7 @@ impl App {
             && self.removal.is_none()
             && !self.trash_confirm_open()
             && !self.downloads_confirm_open()
-            && self.notes.is_none()
+            && !self.panel_view_open()
             && !self.close_prompt)
             .then_some(scope)
     }

@@ -49,6 +49,24 @@ day-date =
        *[12] Dec { $day }
     }
 
+## A day in full. $month and $day are as above, and $year is like 2020.
+
+day-date-year =
+    { $month ->
+        [1] Jan { $day }, { $year }
+        [2] Feb { $day }, { $year }
+        [3] Mar { $day }, { $year }
+        [4] Apr { $day }, { $year }
+        [5] May { $day }, { $year }
+        [6] Jun { $day }, { $year }
+        [7] Jul { $day }, { $year }
+        [8] Aug { $day }, { $year }
+        [9] Sep { $day }, { $year }
+        [10] Oct { $day }, { $year }
+        [11] Nov { $day }, { $year }
+       *[12] Dec { $day }, { $year }
+    }
+
 ## The words a yes-or-no question accepts.
 
 answer-yes = yea
