@@ -676,13 +676,17 @@ mod steam {
     fn opened(f: &Fixture, folder: &std::path::Path, args: &[&str]) -> Vec<(String, usize)> {
         use rustix::fs::inotify;
         let watch = inotify::init(inotify::CreateFlags::NONBLOCK).unwrap();
-        inotify::add_watch(&watch, folder, inotify::WatchFlags::OPEN).unwrap();
+        // Closes too, since two opens in a row would be told as one.
+        let flags = inotify::WatchFlags::OPEN | inotify::WatchFlags::CLOSE;
+        inotify::add_watch(&watch, folder, flags).unwrap();
         assert_success(&list(f, args));
         let mut buffer = [std::mem::MaybeUninit::uninit(); 16384];
         let mut events = inotify::Reader::new(&watch, &mut buffer);
         let mut opened = std::collections::BTreeMap::<String, usize>::new();
         while let Ok(event) = events.next() {
-            if let Some(name) = event.file_name() {
+            if event.events().contains(inotify::ReadFlags::OPEN)
+                && let Some(name) = event.file_name()
+            {
                 *opened.entry(name.to_str().unwrap().to_owned()).or_default() += 1;
             }
         }
