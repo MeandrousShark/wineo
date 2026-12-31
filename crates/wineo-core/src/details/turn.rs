@@ -1,0 +1,230 @@
+//! One request at a time on the whole computer, with a gap between them.
+
+use std::collections::BTreeMap;
+use std::fs::File;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use anyhow::Result;
+use jiff::Timestamp;
+use rustix::fs::{FlockOperation, flock};
+use serde::{Deserialize, Serialize};
+
+use super::again::{self, is_ahead};
+use super::{Source, Wait};
+use crate::cancel::Token;
+use crate::error::IoContext;
+use crate::files;
+use crate::gog::folder::{FolderError, lock_file};
+use crate::paths::Paths;
+use crate::text::text;
+
+/// How long a wait goes on at most before it looks at the token again.
+const CANCEL_CHECK: Duration = Duration::from_millis(50);
+
+/// What the state file holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    last_end: Option<Timestamp>,
+    /// Set while a request is out. Found under the lock, it means that its
+    /// sender died, so when that request ended isn't known.
+    sending: bool,
+    /// Sources that said to slow down, by id. A map, so a source a newer
+    /// wineo added stays.
+    paused_until: BTreeMap<String, Timestamp>,
+    /// Sources that couldn't be reached. Apart from the others, since these
+    /// pauses are shorter, and so is what a changed clock may make of them.
+    unreachable_until: BTreeMap<String, Timestamp>,
+}
+
+impl State {
+    /// How much of `gap` is left. An end in the future is from before the
+    /// clock was set back, so all of it is.
+    fn gap_left(&self, gap: Duration, now: Timestamp) -> Duration {
+        if self.sending {
+            return gap;
+        }
+        let Some(end) = self.last_end else {
+            return Duration::ZERO;
+        };
+        Duration::try_from(now.duration_since(end)).map_or(gap, |since| gap.saturating_sub(since))
+    }
+
+    fn paused_until(&self, source: Source, now: Timestamp) -> Option<Timestamp> {
+        let ahead = |pauses: &BTreeMap<String, Timestamp>, longest| {
+            pauses
+                .get(source.id())
+                .copied()
+                .filter(|until| is_ahead(*until, longest, now))
+        };
+        ahead(&self.paused_until, again::DAY)
+            .max(ahead(&self.unreachable_until, again::NO_CONNECTION))
+    }
+
+    /// Drops pauses further ahead than their rule allows, which are from
+    /// before the clock was set back. Kept, they'd count again once it was
+    /// set forward.
+    fn drop_unreal_pauses(&mut self, now: Timestamp) {
+        let real = |until: Timestamp, longest| until.duration_since(now) <= longest;
+        self.paused_until
+            .retain(|_, until| real(*until, again::DAY));
+        self.unreachable_until
+            .retain(|_, until| real(*until, again::NO_CONNECTION));
+    }
+}
+
+pub(super) enum Pause {
+    SlowDown(Source, Timestamp),
+    NoConnection(Source, Timestamp),
+}
+
+pub(super) enum Start {
+    Go(Turn),
+    Paused(Timestamp),
+    NotNeeded,
+    Canceled,
+}
+
+pub(super) struct Turns {
+    lock: PathBuf,
+    state: PathBuf,
+    pub(super) gap: Duration,
+}
+
+impl Turns {
+    pub(super) fn new(paths: &Paths, gap: Duration) -> Self {
+        Self {
+            lock: paths.details_lock(),
+            state: paths.details_turns(),
+            gap,
+        }
+    }
+
+    /// Waits for the lock and then for the gap. The state is written before
+    /// `Go`, so a request whose end couldn't be recorded is never sent.
+    pub(super) fn take(
+        &self,
+        source: Source,
+        wanted: &mut dyn FnMut() -> bool,
+        waiting: &mut dyn FnMut(Wait),
+        cancel: &Token,
+    ) -> Result<Start> {
+        if cancel.is_canceled() {
+            return Ok(Start::Canceled);
+        }
+        let waiting = std::cell::RefCell::new(waiting);
+        // Asked only while another request holds the lock.
+        let locked = lock_file(&self.lock, true, &|| {
+            waiting.borrow_mut()(Wait::Turn);
+            cancel.is_canceled()
+        });
+        let lock = match locked {
+            Ok(file) => Lock(file),
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<FolderError>(),
+                    Some(FolderError::Canceled)
+                ) =>
+            {
+                return Ok(Start::Canceled);
+            }
+            Err(error) => return Err(error),
+        };
+        let mut state = self.read()?;
+        let now = Timestamp::now();
+        if let Some(until) = state.paused_until(source, now) {
+            return Ok(Start::Paused(until));
+        }
+        let gap = state.gap_left(self.gap, now);
+        if !gap.is_zero() {
+            waiting.borrow_mut()(Wait::Gap);
+            sleep(gap, cancel);
+        }
+        if cancel.is_canceled() {
+            return Ok(Start::Canceled);
+        }
+        // Last, so nothing can change between this and the request.
+        if !wanted() {
+            return Ok(Start::NotNeeded);
+        }
+        state.drop_unreal_pauses(Timestamp::now());
+        state.sending = true;
+        files::write_atomic(&self.state, encode(&state))?;
+        Ok(Start::Go(Turn {
+            _lock: lock,
+            path: self.state.clone(),
+            state,
+        }))
+    }
+
+    /// A missing or damaged file is an empty one. One that can't be read may
+    /// hold a pause, so that's an error.
+    fn read(&self) -> Result<State> {
+        let bytes = files::read_optional(&self.state)
+            .context(|| text!("core-files-read", path = self.state))?;
+        Ok(bytes
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default())
+    }
+}
+
+/// Held for one request.
+pub(super) struct Turn {
+    _lock: Lock,
+    path: PathBuf,
+    state: State,
+}
+
+impl Turn {
+    /// Records that the request ended at `now`, and lets the next one go.
+    pub(super) fn end(mut self, now: Timestamp, pause: Option<Pause>) {
+        self.state.sending = false;
+        self.state.last_end = Some(now);
+        match pause {
+            Some(Pause::SlowDown(source, until)) => {
+                self.state.paused_until.insert(source.id().into(), until);
+            }
+            Some(Pause::NoConnection(source, until)) => {
+                self.state
+                    .unreachable_until
+                    .insert(source.id().into(), until);
+            }
+            None => {}
+        }
+        // The answer is here and worth keeping even if this fails. The file
+        // still says `sending` then, so the next request waits the whole gap.
+        let _ = files::write_atomic(&self.path, encode(&self.state));
+    }
+}
+
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // A forked child must not extend this holder's lifetime.
+        let _ = flock(&self.0, FlockOperation::Unlock);
+    }
+}
+
+fn encode(state: &State) -> Vec<u8> {
+    serde_json::to_vec(state).expect("times and flags are JSON")
+}
+
+/// Timed on the monotonic clock, so setting the clock during it changes
+/// nothing.
+fn sleep(wait: Duration, cancel: &Token) {
+    let started = Instant::now();
+    while !cancel.is_canceled() {
+        let left = wait.saturating_sub(started.elapsed());
+        if left.is_zero() {
+            return;
+        }
+        // In pieces, since a cancel that lands just before the token starts
+        // to wait doesn't wake it.
+        cancel.wait_timeout(left.min(CANCEL_CHECK));
+    }
+}
+
+#[cfg(test)]
+mod tests;

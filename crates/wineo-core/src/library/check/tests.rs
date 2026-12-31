@@ -674,6 +674,29 @@ fn bad_desktop_values_are_field_findings_and_unknown_keys_are_reported() {
 }
 
 #[test]
+fn details_values_are_checked_like_any_switch() {
+    let inspection = inspect_text("[details]\nlookup = false\nstrip_done = true\n");
+    assert_eq!(inspection.findings, []);
+    let inspection = inspect_text("[details]\nlookup = \"yes\"\nstrip_done = 1\nextra = true\n");
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            "library.toml: details.lookup: expected true or false, found \"yes\"",
+            "library.toml: details.strip_done: expected true or false, found 1",
+        ]
+    );
+    assert_eq!(
+        messages(&inspection, FindingKind::KeyUnknown),
+        ["library.toml: details.extra: unknown key, ignored"]
+    );
+    let inspection = inspect_text("details = true\n");
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        ["library.toml: details: expected a table, found true"]
+    );
+}
+
+#[test]
 fn a_bad_on_start_is_a_field_finding() {
     let inspection = inspect_text("[desktop]\non_start = \"minimize\"\n");
     assert_eq!(

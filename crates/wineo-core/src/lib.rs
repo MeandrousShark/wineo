@@ -13,6 +13,7 @@ pub mod create;
 pub mod crossover;
 pub mod deprecated;
 pub mod desktop;
+pub mod details;
 pub mod download;
 pub mod edit;
 pub mod emulator;

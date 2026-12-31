@@ -29,6 +29,7 @@ serde.workspace = true
 shlex.workspace = true
 signal-hook.workspace = true
 thiserror.workspace = true
+tokio.workspace = true
 toml.workspace = true
 toml_edit.workspace = true
 wineo-gog.workspace = true
@@ -37,7 +38,6 @@ wineo-l10n.workspace = true
 # The Secret Service keyring, over D-Bus.
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service.workspace = true
-tokio.workspace = true
 zbus.workspace = true
 
 # Keychain on macOS, and process details read without `unsafe` (plan 0078, Q5).

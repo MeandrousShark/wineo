@@ -185,6 +185,13 @@ core-library-repair-desktop =
         [partly] Desktop settings partly recovered.
        *[lost] Desktop settings could not be recovered.
     }
+# Whether wineo may look game details up online.
+core-library-repair-details =
+    { $recovery ->
+        [recovered] Game details settings recovered.
+        [partly] Game details settings partly recovered.
+       *[lost] Game details settings could not be recovered.
+    }
 core-library-repair-controller =
     { $recovery ->
         [recovered] Controller settings recovered.

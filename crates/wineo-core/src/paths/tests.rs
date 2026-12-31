@@ -395,6 +395,10 @@ fn prefix_locks_are_host_wide() {
         xdg.epic_folder_holders("ab"),
         at(STATE, ".locks/epic-folder-ab.holders")
     );
+    assert_eq!(one.details_lock(), xdg.details_lock());
+    assert_eq!(xdg.details_lock(), at(STATE, ".locks/details.lock"));
+    assert_eq!(one.details_turns(), xdg.details_turns());
+    assert_eq!(xdg.details_turns(), at(STATE, ".locks/details-turns.json"));
     assert_eq!(
         xdg.restore_marker("hades"),
         at(STATE, ".locks/snapshot-restore-hades-restore.json")
