@@ -1157,3 +1157,13 @@ fn an_unreadable_entry_isnt_taken_for_its_own() {
     assert!(trash::check_pending(&f.paths, "old-game", &[]).is_err());
     assert_eq!(stopped.left, Left::Environment, "{:#}", stopped.error);
 }
+
+#[test]
+fn a_moved_leftovers_link_to_where_it_was_hides_no_other() {
+    let f = Fixture::with_runner();
+    f.prefix("other");
+    let old = f.prefix("old-game");
+    symlink(&old, old.join("pfx")).unwrap();
+    f.moved("old-game");
+    assert_eq!(f.found(), ["other"]);
+}

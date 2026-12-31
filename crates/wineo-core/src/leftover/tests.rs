@@ -792,6 +792,137 @@ fn links_in_a_trashed_prefix_count() {
 }
 
 #[test]
+fn a_trashed_prefixes_link_to_where_it_was_is_no_matter() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let used = f.prefix("game");
+    symlink(&used, used.join("pfx")).unwrap();
+    // Its own links still count.
+    let linked = f.prefix("linked");
+    symlink(linked.join("drive_c"), used.join("dosdevices/d:")).unwrap();
+    f.wine("game", &used);
+    let entry = trash::remove(&f.paths, "game", true).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+    // A new prefix in the old one's place is what the link leads to again.
+    f.prefix("game");
+    assert_eq!(f.found(), ["old-game"]);
+    fs::remove_dir_all(&used).unwrap();
+    trash::restore(&f.paths, &entry.id).unwrap();
+    assert_eq!(f.found(), ["old-game"]);
+}
+
+#[test]
+fn a_trashed_prefixes_link_to_anything_else_missing_leaves_nothing_to_list() {
+    // The relative ones lead to where the prefix was only from the trash.
+    for target in [
+        "/gone/game",
+        "../other",
+        "../../../game",
+        "../../../game/../game",
+    ] {
+        let f = Fixture::new();
+        f.prefix("old-game");
+        let used = f.prefix("game");
+        symlink(target, used.join("pfx")).unwrap();
+        f.wine("game", &used);
+        trash::remove(&f.paths, "game", true).unwrap();
+        let kept = trash::references(&f.paths).unwrap().remove(0).prefixes;
+        f.unreadable(&kept[0].join("pfx"));
+    }
+}
+
+#[test]
+fn a_link_put_where_a_trashed_prefix_was_leaves_nothing_to_list() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let used = f.prefix("game");
+    symlink(&used, used.join("pfx")).unwrap();
+    f.wine("game", &used);
+    trash::remove(&f.paths, "game", true).unwrap();
+    let kept = trash::references(&f.paths).unwrap().remove(0).prefixes;
+    symlink(f.root.join("gone"), &used).unwrap();
+    f.unreadable(&kept[0].join("pfx"));
+}
+
+/// A trashed `game` whose `pfx` led to itself, with a link into `old-game`
+/// deeper than the ones that are looked for.
+fn looped(links: &[(&str, &str)], exe: &str) -> Fixture {
+    let f = Fixture::new();
+    let old = f.prefix("old-game");
+    fs::write(old.join("drive_c/run.exe"), "").unwrap();
+    let used = f.prefix("game");
+    symlink(&used, used.join("pfx")).unwrap();
+    fs::create_dir_all(used.join("drive_c/Games/Mod")).unwrap();
+    symlink(old.join("drive_c"), used.join("drive_c/Games/Mod/data")).unwrap();
+    for (link, target) in links {
+        let _ = fs::remove_file(used.join(link));
+        symlink(target, used.join(link)).unwrap();
+    }
+    let config = wine_config(&used.display().to_string());
+    let exe = exe.replace("GAME", &used.display().to_string());
+    f.config("game", &format!("{config}[targets.game]\nexe = '{exe}'\n"));
+    trash::remove(&f.paths, "game", true).unwrap();
+    f
+}
+
+#[test]
+fn a_trashed_prefix_that_uses_its_own_link_leaves_nothing_to_list() {
+    let x = "C:\\x.exe";
+    let nothing: &[(&str, &str)] = &[];
+    assert_eq!(looped(nothing, x).found(), ["old-game"]);
+    let deep = "drive_c/Games/Mod/data";
+    for exe in [
+        &format!("GAME/{deep}/run.exe"),
+        "C:\\Games\\Mod\\data\\run.exe",
+    ] {
+        assert_eq!(looped(nothing, exe).found(), Vec::<String>::new(), "{exe}");
+    }
+
+    let stopped = |f: Fixture| {
+        let kept = trash::references(&f.paths).unwrap().remove(0).prefixes;
+        f.unreadable(&kept[0].join("pfx"));
+    };
+    for exe in ["GAME/pfx/drive_c/x.exe", "Z:\\gone\\PFX\\x.exe"] {
+        stopped(looped(nothing, exe));
+    }
+    for (link, target) in [
+        ("dosdevices/c:", "../pfx/drive_c"),
+        ("dosdevices/d:", "../pfx/../other"),
+        ("drive_c/link", "../pfx/drive_c/Games"),
+        ("drive_c/Games/Mod/deep", "../../../pfx/drive_c"),
+    ] {
+        stopped(looped(&[(link, target)], x));
+    }
+}
+
+#[test]
+fn a_trashed_prefix_that_links_to_where_it_was_leaves_nothing_to_list() {
+    let f = Fixture::new();
+    f.prefix("old-game");
+    let used = f.prefix("game");
+    symlink(&used, used.join("pfx")).unwrap();
+    let alias = f.root.join("alias");
+    symlink(used.join("drive_c"), &alias).unwrap();
+    fs::create_dir(used.join("drive_c/Games")).unwrap();
+    symlink(&alias, used.join("drive_c/Games/link")).unwrap();
+    f.wine("game", &used);
+    trash::remove(&f.paths, "game", true).unwrap();
+    let kept = trash::references(&f.paths).unwrap().remove(0).prefixes;
+    f.unreadable(&kept[0].join("pfx"));
+}
+
+#[test]
+fn a_trashed_prefix_that_cant_be_read_whole_leaves_nothing_to_list() {
+    let f = looped(&[], "C:\\x.exe");
+    let kept = trash::references(&f.paths).unwrap().remove(0).prefixes;
+    let deep = kept[0].join("drive_c/Games/Mod");
+    if locked(&deep) {
+        f.unreadable(&kept[0].join("pfx"));
+    }
+    unlock(&deep);
+}
+
+#[test]
 fn a_broken_config_leaves_nothing_to_list() {
     let f = Fixture::new();
     f.prefix("old-game");
