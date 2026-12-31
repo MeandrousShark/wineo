@@ -3,11 +3,13 @@
 //! stay for core's text and its JSON; the terminal words the same values
 //! here. Sizes, times, days, and durations come from `wineo_l10n::shared`.
 
+use wineo_core::emulator::Emulator;
 use wineo_core::hooks::Phase;
 use wineo_core::import::ImportLayout;
 use wineo_core::operation::Operation;
 use wineo_core::report::InstallReport;
 use wineo_core::runtime::State;
+use wineo_core::source::{Platform, Source};
 use wineo_core::time::Zone;
 
 use crate::language::tr;
@@ -38,6 +40,21 @@ pub(crate) fn prefix_layout(layout: ImportLayout) -> String {
         ImportLayout::Wine => tr!("prefix-layout-wine"),
         ImportLayout::Proton => tr!("prefix-layout-proton"),
     }
+}
+
+/// Where a game is from: its store, or what it runs on when it has none.
+/// Stores and emulators keep their own names.
+pub fn source(source: &Source) -> Option<String> {
+    if let Some(store) = source.store {
+        return Some(store.label().to_owned());
+    }
+    Some(match source.platform? {
+        Platform::Native => tr!("platform-native"),
+        Platform::Windows => tr!("platform-windows"),
+        // Core's word for an unnamed emulator is English, not a name.
+        Platform::Emulated(Emulator::Other) => tr!("platform-emulated"),
+        Platform::Emulated(emulator) => emulator.name().to_owned(),
+    })
 }
 
 /// A Steam game's install, like `not installed`.

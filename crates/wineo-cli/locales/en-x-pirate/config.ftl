@@ -15,8 +15,11 @@ set-help-emulator = Emulator settin's go by the emulator's own names:
 set-help-emulator-dolphin = wineo set NAME emulation.options.Dolphin.Core.DSPHLE=False
 set-help-emulator-retroarch = wineo set NAME emulation.options.video_smooth=true
 
-## set --global language. $tag is the tag as typed.
+## set --global for language and wineo list's defaults. $tag is the tag as
+## typed, $key the setting, and $keys the sort keys.
 
-set-language-set-and-unset = set language or unset it, not both at once
+set-and-unset = set { $key } or unset it, not both at once
+set-list-sort-unknown = wanted one o' { $keys } for { $key }, found "{ $value }"
+set-list-favorites-first-malformed = wanted true or false for { $key }, found "{ $value }"
 set-language-malformed = wanted a locale tag like en-US for language, found "{ $tag }"
 set-language-no-catalog = this wineo has no { $tag } catalog aboard, so it follows the system language instead

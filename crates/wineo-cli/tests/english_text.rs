@@ -100,14 +100,14 @@ fn a_list_keeps_the_games_it_can_read_and_says_why_not_the_rest() {
         &f,
         &run(&f, &["list"]),
         0,
-        "broken  inactive\ngame    inactive\n",
+        "broken  broken  -       -  -\ngame    game    Native  -  -\n",
         "warning: library.toml can't be read (line 2: string values must be quoted, expected literal string)\n",
     );
     check(
         &f,
         &run(&f, &["list", "--json"]),
         0,
-        "{\"environments\":[{\"name\":\"broken\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":null,\"genres\":[]},{\"name\":\"game\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":\"native\",\"genres\":[]}],\"errors\":[]}\n",
+        "{\"environments\":[{\"name\":\"broken\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":null,\"genres\":[],\"title\":\"broken\",\"source\":null,\"playtime_seconds\":0,\"last_played\":null,\"added\":null},{\"name\":\"game\",\"tags\":[],\"progress\":null,\"state\":\"inactive\",\"lost\":false,\"busy\":null,\"unresolved\":false,\"hooks\":null,\"run\":null,\"kind\":\"native\",\"genres\":[],\"title\":\"game\",\"source\":\"native\",\"playtime_seconds\":0,\"last_played\":null,\"added\":null}],\"errors\":[]}\n",
         "warning: library.toml can't be read (line 2: string values must be quoted, expected literal string)\n",
     );
     fs::remove_file(f.config_dir().join("library.toml")).unwrap();
@@ -116,8 +116,8 @@ fn a_list_keeps_the_games_it_can_read_and_says_why_not_the_rest() {
         &f,
         &run(&f, &tagged),
         1,
-        "No environments are tagged co-op\n",
-        "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\n",
+        "",
+        "error: invalid config /CONFIG/environments/broken.toml: TOML parse error at line 2, column 9\n  |\n2 | nope = [\n  |         ^\nunclosed array, expected `]`\n\nNo environments are tagged co-op\n",
     );
     let tagged = ["list", "--tag", "co-op", "--json"];
     check(

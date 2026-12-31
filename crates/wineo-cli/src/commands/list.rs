@@ -2,15 +2,22 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use wineo_core::details::Genre;
-use wineo_core::library::Progress;
+use wineo_core::library::{Progress, SortKey};
 use wineo_core::paths::Paths;
-use wineo_core::report::{self, OverviewFilter};
+use wineo_core::refresh::RefreshSnapshot;
+use wineo_core::report::{self, Game, Order, OverviewEnvironment, OverviewFilter};
 use wineo_core::search::{Field, Search};
+use wineo_core::source::Source;
 use wineo_core::time::LocalZone;
+use wineo_core::view::{CollectionError, ListOutput, ListedOutput, StatusOutput, genre_keys};
 
-use super::table::{self, SavedGenres};
+use self::table::{Table, Terminal};
+use super::table::{SavedGenres, print_errors};
 use super::{details as looked_up, json, library_state};
-use crate::language::tr;
+use crate::language::{self, tr};
+use crate::{style, words};
+
+mod table;
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -37,6 +44,40 @@ pub struct Args {
         add = clap_complete::ArgValueCompleter::new(crate::completion::list_genres)
     )]
     genres: Vec<String>,
+    /// Show environments from any of the given stores or platforms, like
+    /// steam or windows
+    #[arg(
+        long = "source",
+        value_name = "SOURCE",
+        add = clap_complete::ArgValueCompleter::new(crate::completion::list_sources)
+    )]
+    sources: Vec<String>,
+    /// Leave out Steam games that aren't installed
+    #[arg(long)]
+    installed: bool,
+    /// Show environments that are running or starting
+    #[arg(long)]
+    running: bool,
+    /// Sort by name, last-played, playtime, added, source, or tags
+    #[arg(
+        long,
+        value_name = "KEY",
+        add = clap_complete::ArgValueCompleter::new(crate::completion::sort_keys)
+    )]
+    sort: Option<String>,
+    /// Turn the order around
+    #[arg(long)]
+    reverse: bool,
+    /// List favorites before the rest
+    #[arg(
+        long,
+        value_name = "true|false",
+        num_args = 0..=1,
+        require_equals = true,
+        default_missing_value = "true",
+        hide_possible_values = true
+    )]
+    favorites_first: Option<bool>,
     /// Print machine-readable JSON
     #[arg(long)]
     json: bool,
@@ -46,126 +87,285 @@ pub struct Args {
 }
 
 pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
-    let genres = args
-        .genres
-        .iter()
-        .map(|value| looked_up::parse_genre(value))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    // No tags at all still make a config that can't be read an error, since
-    // there's no telling whether its game has the genre.
-    let tags = (!args.tags.is_empty() || !genres.is_empty()).then_some(args.tags.as_slice());
-    let progress = args
-        .progress
-        .iter()
-        .map(|value| library_state::parse_filter(value))
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    // Filtering on a file that can't be read would show the wrong games.
-    let library = if progress.is_empty() {
-        library_state::lenient(paths)
-    } else {
+    let filters = Filters::parse(&args)?;
+    let sort = args.sort.as_deref().map(parse_sort).transpose()?;
+    // Filtering or sorting on a file that can't be read would show the wrong
+    // games, or the right ones in the wrong order.
+    let needs_library = !filters.progress.is_empty()
+        || sort == Some(SortKey::Added)
+        || args.favorites_first == Some(true);
+    let library = if needs_library {
         library_state::strict(paths)?
+    } else {
+        library_state::lenient(paths)
     };
     let now = Timestamp::now();
-    let tz = LocalZone::new();
-    let mut overview = report::overview(
-        paths,
+    let snapshot = RefreshSnapshot::read(paths)?;
+    let mut overview = report::overview_from_snapshot(
+        &snapshot,
         OverviewFilter {
-            tags,
+            tags: filters.needs_config().then_some(filters.tags.as_slice()),
             running_only: false,
         },
         &library,
-    )?;
-    // A game has one value, so any of those given matches.
-    if !progress.is_empty() {
-        overview
-            .environments
-            .retain(|environment| progress.contains(&environment.progress));
-    }
-    let saved = if genres.is_empty() && !args.json {
+    );
+    let mut environments = std::mem::take(&mut overview.environments);
+    environments.retain(|environment| filters.match_without_genres(environment));
+    // Read last, and once for the filter and what's printed, so the two agree
+    // while another wineo is looking games up.
+    let saved = if filters.genres.is_empty() && !args.json {
         SavedGenres::default()
     } else {
-        let games = overview.environments.iter();
+        let games = environments.iter();
         SavedGenres::read(paths, games.filter_map(|game| game.store_id.as_ref()))
     };
-    if !genres.is_empty() {
-        overview.environments.retain(|environment| {
-            let known = &saved.of(environment.store_id.as_ref()).known;
-            genres.iter().all(|wanted| match wanted {
-                Some(genre) => known.contains(genre),
-                None => known.is_empty(),
-            })
-        });
+    environments
+        .retain(|environment| filters.match_genres(&saved.of(environment.store_id.as_ref()).known));
+    let (mut games, warnings) = report::games(&snapshot, environments, &library, now);
+    let errors: Vec<CollectionError> = overview
+        .errors
+        .into_iter()
+        .map(|error| CollectionError {
+            name: error.name,
+            message: error.message,
+        })
+        .collect();
+    for warning in &warnings {
+        eprintln!("{}", style::warning_stderr(language::warning_line(warning)));
     }
-    let typed = args.search.join(" ");
-    let typed = typed.trim();
-    let search = Search::new(typed);
-    // Errors stay whatever the search, so a broken config still fails the run.
-    if !search.is_empty() {
-        overview.environments.retain(|environment| {
-            [&environment.title, &environment.name]
-                .into_iter()
-                .chain(&environment.tags)
-                .any(|text| search.matches(&Field::new(text)))
-        });
-    }
-    let gathered = table::format_overview(overview, now, &tz);
     if args.json {
-        json::print(&gathered.json(&saved))?;
+        // What's saved never changes what a script gets.
+        let order = Order {
+            key: sort,
+            reverse: args.reverse,
+            favorites_first: args.favorites_first.unwrap_or(false),
+        };
+        report::sort(&mut games, order, |source| {
+            source.label().map(str::to_owned)
+        });
+        json::print(&ListOutput {
+            environments: games.iter().map(|game| listed(game, &saved)).collect(),
+            errors: &errors,
+        })?;
     } else {
-        gathered.print_errors();
-        for line in table::render(&gathered.rows) {
-            println!("{line}");
-        }
-        if gathered.rows.is_empty() && !genres.is_empty() {
-            let only = args.tags.is_empty() && progress.is_empty() && search.is_empty();
-            println!("{}", no_genre_match(&genres, only));
-        } else if gathered.rows.is_empty() && !progress.is_empty() {
-            let tags = (!args.tags.is_empty()).then(|| args.tags.join(&tr!("list-and")));
-            let typed = (!search.is_empty()).then_some(typed);
-            println!("{}", no_progress_match(tags.as_deref(), &progress, typed));
-        } else if gathered.rows.is_empty() && !search.is_empty() {
-            if args.tags.is_empty() {
-                println!("{}", tr!("list-no-match", typed = typed));
-            } else {
-                println!(
-                    "{}",
-                    tr!(
-                        "list-no-tagged-match",
-                        tags = args.tags.join(&tr!("list-and")),
-                        typed = typed
-                    )
-                );
+        print_errors(&errors);
+        let key = sort.unwrap_or(library.list.sort);
+        let order = Order {
+            key: Some(key),
+            reverse: args.reverse,
+            favorites_first: args.favorites_first.unwrap_or(library.list.favorites_first),
+        };
+        report::sort(&mut games, order, words::source);
+        let terminal = Terminal::stdout();
+        let table = Table::new(&games, order.favorites_first, now, &LocalZone::new());
+        match terminal {
+            _ if games.is_empty() => {
+                if let Some(line) = filters.no_match() {
+                    // A sentence on stdout would pass for a game to a script.
+                    match terminal {
+                        Some(_) => println!("{line}"),
+                        None => eprintln!("{line}"),
+                    }
+                } else if errors.is_empty() {
+                    eprintln!("{}", tr!("list-empty"));
+                }
             }
-        } else if gathered.rows.is_empty() && !args.tags.is_empty() {
-            println!(
-                "{}",
-                tr!("list-none-tagged", tags = args.tags.join(&tr!("list-and")))
-            );
-        } else if gathered.rows.is_empty() && !gathered.failed() {
-            // On stderr like `status`, so piped output stays empty.
-            eprintln!("{}", tr!("list-empty"));
+            Some(terminal) => {
+                for line in table.shown(terminal, key) {
+                    println!("{line}");
+                }
+                let total = filters.any().then_some(overview.total);
+                println!("\n{}", table.count(total));
+            }
+            None => {
+                for line in table.piped() {
+                    println!("{line}");
+                }
+            }
         }
     }
-    Ok(if gathered.failed() {
-        ExitCode::FAILURE
-    } else {
+    Ok(if errors.is_empty() {
         ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
     })
 }
 
-/// What `list --genre` says when nothing matched. `only` is whether there was
-/// no other kind of filter.
-fn no_genre_match(genres: &[Option<Genre>], only: bool) -> String {
+fn listed<'a>(game: &'a Game, genres: &SavedGenres) -> ListedOutput<'a> {
+    let environment = &game.environment;
+    ListedOutput {
+        status: StatusOutput {
+            hooks: environment.hooks.clone(),
+            emulation: environment.emulation.as_ref(),
+            progress: environment.progress,
+            genres: Some(genre_keys(genres.of(environment.store_id.as_ref()))),
+            ..StatusOutput::new(
+                &environment.name,
+                &environment.status,
+                environment.busy,
+                environment.unresolved,
+                &environment.tags,
+                environment.kind.as_ref(),
+            )
+        },
+        title: &environment.title,
+        source: environment.source.as_ref().and_then(Source::id),
+        playtime_seconds: game.seconds,
+        last_played: game.last_played,
+        added: game.added,
+    }
+}
+
+fn parse_sort(value: &str) -> anyhow::Result<SortKey> {
+    SortKey::parse(value).ok_or_else(|| {
+        let keys = language::list(&SortKey::ALL.map(SortKey::as_str));
+        anyhow::anyhow!(tr!("list-sort-unknown", value = value, keys = keys))
+    })
+}
+
+fn parse_source(value: &str) -> anyhow::Result<&'static str> {
+    Source::ids().find(|id| *id == value).ok_or_else(|| {
+        let ids = language::list(&Source::ids().collect::<Vec<_>>());
+        anyhow::anyhow!(tr!("list-source-unknown", value = value, ids = ids))
+    })
+}
+
+struct Filters {
+    progress: Vec<Option<Progress>>,
+    genres: Vec<Option<Genre>>,
+    sources: Vec<&'static str>,
+    installed: bool,
+    running: bool,
+    tags: Vec<String>,
+    typed: String,
+    search: Search,
+}
+
+impl Filters {
+    fn parse(args: &Args) -> anyhow::Result<Self> {
+        let typed = args.search.join(" ").trim().to_owned();
+        Ok(Self {
+            genres: args
+                .genres
+                .iter()
+                .map(|value| looked_up::parse_genre(value))
+                .collect::<anyhow::Result<_>>()?,
+            progress: args
+                .progress
+                .iter()
+                .map(|value| library_state::parse_filter(value))
+                .collect::<anyhow::Result<_>>()?,
+            sources: args
+                .sources
+                .iter()
+                .map(|value| parse_source(value))
+                .collect::<anyhow::Result<_>>()?,
+            installed: args.installed,
+            running: args.running,
+            tags: args.tags.clone(),
+            search: Search::new(&typed),
+            typed,
+        })
+    }
+
+    /// Whether a config that can't be read is an error, since there's no
+    /// telling whether its game matches.
+    fn needs_config(&self) -> bool {
+        !self.tags.is_empty()
+            || !self.genres.is_empty()
+            || !self.sources.is_empty()
+            || self.installed
+    }
+
+    fn any(&self) -> bool {
+        self.needs_config() || !self.progress.is_empty() || self.running || !self.search.is_empty()
+    }
+
+    fn match_without_genres(&self, environment: &OverviewEnvironment) -> bool {
+        // A game has one progress and one source, so any of those given does.
+        (self.progress.is_empty() || self.progress.contains(&environment.progress))
+            && (self.sources.is_empty()
+                || environment
+                    .source
+                    .as_ref()
+                    .and_then(Source::id)
+                    .is_some_and(|id| self.sources.contains(&id)))
+            && (!self.installed || environment.is_installed())
+            && (!self.running || environment.is_running())
+            && (self.search.is_empty()
+                || [&environment.title, &environment.name]
+                    .into_iter()
+                    .chain(&environment.tags)
+                    .any(|text| self.search.matches(&Field::new(text))))
+    }
+
+    fn match_genres(&self, known: &[Genre]) -> bool {
+        self.genres.iter().all(|wanted| match wanted {
+            Some(genre) => known.contains(genre),
+            None => known.is_empty(),
+        })
+    }
+
+    /// What to say when nothing matched, or None without a filter.
+    fn no_match(&self) -> Option<String> {
+        if !self.any() {
+            return None;
+        }
+        // Tags, progress, and a search have a sentence together; the others
+        // have one each.
+        let older = !self.tags.is_empty() || !self.progress.is_empty() || !self.search.is_empty();
+        let others = [
+            !self.genres.is_empty(),
+            !self.sources.is_empty(),
+            self.installed,
+            self.running,
+        ];
+        let others = others.into_iter().filter(|given| *given).count();
+        if others > 1 || (others == 1 && older) {
+            return Some(tr!("list-no-filtered-match"));
+        }
+        if !self.genres.is_empty() {
+            return Some(no_genre_match(&self.genres));
+        }
+        if !self.sources.is_empty() {
+            let mut ids = self.sources.clone();
+            ids.sort_unstable();
+            ids.dedup();
+            return Some(tr!("list-no-source", ids = ids.join(&tr!("list-or"))));
+        }
+        if self.installed {
+            return Some(tr!("list-none-installed"));
+        }
+        if self.running {
+            return Some(tr!("list-none-running"));
+        }
+        let tags = (!self.tags.is_empty()).then(|| self.tags.join(&tr!("list-and")));
+        let typed = (!self.search.is_empty()).then_some(self.typed.as_str());
+        Some(match (tags, typed) {
+            (tags, typed) if !self.progress.is_empty() => {
+                no_progress_match(tags.as_deref(), &self.progress, typed)
+            }
+            (Some(tags), Some(typed)) => {
+                tr!("list-no-tagged-match", tags = tags, typed = typed)
+            }
+            (Some(tags), None) => tr!("list-none-tagged", tags = tags),
+            (None, typed) => tr!("list-no-match", typed = typed.unwrap_or_default()),
+        })
+    }
+}
+
+/// What `list --genre` says when nothing matched.
+fn no_genre_match(genres: &[Option<Genre>]) -> String {
     let mut keys: Vec<&str> = Vec::new();
     for key in genres.iter().flatten().map(|genre| genre.key()) {
         if !keys.contains(&key) {
             keys.push(key);
         }
     }
-    match (only, keys.is_empty(), genres.contains(&None)) {
-        (true, false, false) => tr!("list-genre", keys = keys.join(&tr!("list-and"))),
-        (true, true, _) => tr!("list-without-genre"),
-        _ => tr!("list-no-filtered-match"),
+    match (keys.is_empty(), genres.contains(&None)) {
+        (false, false) => tr!("list-genre", keys = keys.join(&tr!("list-and"))),
+        (true, _) => tr!("list-without-genre"),
+        (false, true) => tr!("list-no-filtered-match"),
     }
 }
 

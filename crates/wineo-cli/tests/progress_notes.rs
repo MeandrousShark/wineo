@@ -484,7 +484,8 @@ fn list_progress_matches_any_value_given_and_none() {
 
     let out = f.run(&["list", "--progress", "completed"]);
     assert_success(&out);
-    assert_eq!(stdout(&out), "No environments with progress completed.\n");
+    assert_eq!(stderr(&out), "No environments with progress completed.\n");
+    assert!(stdout(&out).is_empty(), "{}", stdout(&out));
     let out = f.run(&["list", "--progress", "playing"]);
     assert!(stdout(&out).starts_with("hades "), "{}", stdout(&out));
 
@@ -661,7 +662,8 @@ fn list_progress_works_with_tags_and_a_search() {
         all.extend(args);
         let out = f.run(&all);
         assert_success(&out);
-        stdout(&out)
+        assert!(stdout(&out).is_empty(), "{}", stdout(&out));
+        stderr(&out)
     };
     for (args, line) in [
         (
