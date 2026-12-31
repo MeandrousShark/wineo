@@ -78,7 +78,8 @@ fn a_tag_goes_and_its_words_stay() {
         ("a<img src=x/>b", "ab"),
         ("<!DOCTYPE html><?xml version='1'?><html>a</html>", "a"),
         ("a<!-- <b> > \" -->b", "ab"),
-        ("a<x-y z>b", "ab"),
+        // Named after no element it starts like.
+        ("a<p-x z>b<br-x>c", "abc"),
         ("<b></b>", ""),
     ]);
 }
@@ -94,6 +95,7 @@ fn an_element_of_its_own_line_and_a_break_start_a_new_one() {
         ("a <ul>\n  <li>b</li>\n  <li>c</li>\n</ul> d", "a\nb\nc\nd"),
         ("a<div><div><h2>b</h2></div></div>c", "a\nb\nc"),
         ("<td>a</td><td>b</td>", "a\nb"),
+        ("<li>a<li>b", "a\nb"),
         ("a<br><br><br>\n\n<br>b", "a\n\nb"),
         ("a<picture>b<link>c<param>d", "abcd"),
     ]);

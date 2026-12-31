@@ -108,7 +108,7 @@ fn without_tags(html: &str) -> (String, bool) {
         let is_break = tag.is("br");
         if is_break || BLOCKS.iter().any(|block| tag.is(block)) {
             text.truncate(text.trim_end_matches([' ', '\t']).len());
-            if is_break || !text.is_empty() && !text.ends_with('\n') {
+            if is_break || !text.ends_with('\n') {
                 text.push('\n');
             }
             // The source often has a line break there too.
