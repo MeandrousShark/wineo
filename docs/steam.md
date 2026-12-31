@@ -407,14 +407,18 @@ the desktop app:
 
 ```
 $ wineo list
-bg3       not installed
-hades     updating
-witcher3  installing 42%
+Title                     Name      Source  Played     Last played
+Baldur's Gate 3           bg3       Steam   51 h 40 m  not installed
+Hades                     hades     Steam   42 h       updating
+The Witcher 3: Wild Hunt  witcher3  Steam   -          installing 42%
+
+3 games, 1 installing, 1 not installed, 1 updating
 ```
 
-`list` shows the state in place of `inactive` when the game isn't plainly
-installed, and `status` adds the reason for unavailable and unknown. A
-starting or running game shows as such. In the desktop app, a game that isn't
+`list` shows the state in place of the day you last played when the game isn't
+plainly installed, and `status` adds the reason for unavailable and unknown. A
+starting or running game shows as such. `list --installed` leaves out Steam
+games that aren't installed. In the desktop app, a game that isn't
 installed is grayed out, and unavailable or unknown shows a warning, since
 those games may still be on disk.
 

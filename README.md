@@ -354,7 +354,8 @@ Every command has `--help`. The common ones:
 | Create an environment | `wineo new` (guided), or write `environments/<name>.toml` by hand from [`docs/environment.toml.example`](docs/environment.toml.example) |
 | Add a game already on disk, with a desktop entry | `wineo new -n palworld --exe ~/Games/Palworld/Palworld.exe -d` |
 | Add a native Linux game | `wineo new -n rimworld --native --exe ~/Games/RimWorld/start.sh -d`, or by hand from [`docs/native-environment.toml.example`](docs/native-environment.toml.example) |
-| List environments, only tagged ones, or a search | `wineo list`, `wineo list --tag game`, `wineo list gta` |
+| List your library, only tagged games, or a search | `wineo list`, `wineo list --tag game`, `wineo list gta` |
+| List what you played last, or only what's installed from Steam | `wineo list --sort last-played`, `wineo list --source steam --installed` |
 | Tag environments, one or many at once | `wineo tag add co-op hades celeste`, `wineo tag rm co-op hades` |
 | Track where you are with a game | `wineo progress set playing hades`, `wineo progress clear hades`, `wineo list --progress playing` |
 | Keep notes on an environment | `wineo notes edit hades`, `wineo notes set hades "Stuck on the third boss."`, `wineo notes show hades` |

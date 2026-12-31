@@ -141,6 +141,21 @@ impl Source {
             .or_else(|| self.platform.map(Platform::label))
     }
 
+    /// The id of what `label` names, which never changes with the wording.
+    pub fn id(&self) -> Option<&'static str> {
+        self.store
+            .map(Store::id)
+            .or_else(|| self.platform.map(Platform::id))
+    }
+
+    /// Every id `id` can give, stores first.
+    pub fn ids() -> impl Iterator<Item = &'static str> {
+        Store::ALL
+            .into_iter()
+            .map(Store::id)
+            .chain(Platform::ALL.into_iter().map(Platform::id))
+    }
+
     /// Whether this is a game, as opposed to other software. A store, a
     /// Heroic import, or an emulator makes it one without the `game` tag,
     /// which only Steam imports and the `gaming` template add. The app and
@@ -217,6 +232,33 @@ impl Source {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sources_id_is_its_stores_or_else_its_platforms() {
+        let steam = Source::new(Facts {
+            steam: true,
+            ..Facts::default()
+        });
+        assert_eq!(steam.id(), Some("steam"));
+        // It's labeled GOG, so that's its id too.
+        let gog = Source::new(Facts {
+            native: true,
+            gog_id: Some("1"),
+            ..Facts::default()
+        });
+        assert_eq!((gog.id(), gog.label()), (Some("gog"), Some("GOG")));
+        let native = Source::new(Facts {
+            native: true,
+            ..Facts::default()
+        });
+        assert_eq!(native.id(), Some("native"));
+
+        let ids: Vec<_> = Source::ids().collect();
+        assert_eq!(ids.len(), 18);
+        assert_eq!(ids[0], "steam");
+        let unique: std::collections::HashSet<_> = ids.iter().collect();
+        assert_eq!(unique.len(), ids.len());
+    }
 
     fn source(facts: Facts<'_>) -> (Option<Store>, Integration, Option<Platform>) {
         let source = Source::new(facts);

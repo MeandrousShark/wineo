@@ -649,18 +649,15 @@ fn list_shows_every_environment_regardless_of_state() {
     let text = stdout(&result);
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(lines.len(), 4, "{lines:?}");
-    assert!(lines[0].starts_with("broken") && lines[0].contains("inactive"));
+    assert_eq!(lines[0], "broken     broken     -        -  -");
     assert!(
-        lines[1].starts_with("notepad")
-            && lines[1].contains("running")
-            && lines[1].contains("since")
+        lines[1].starts_with("notepad    notepad    Windows")
+            && lines[1].ends_with("running, < 1 m"),
+        "{lines:?}"
     );
-    assert!(
-        lines[2].starts_with("photoshop")
-            && lines[2].contains("exited")
-            && lines[2].contains("ended")
-    );
-    assert!(lines[3].starts_with("winecfg") && lines[3].contains("inactive"));
+    // A run that ended is in its play log, which this one has none of.
+    assert_eq!(lines[2], "photoshop  photoshop  Windows  -  -");
+    assert_eq!(lines[3], "winecfg    winecfg    Windows  -  -");
 }
 
 #[test]
@@ -695,8 +692,7 @@ fn list_reports_a_broken_state_file_but_keeps_going() {
     assert!(!result.status.success());
     assert!(stderr(&result).contains("error:"), "{}", stderr(&result));
     let text = stdout(&result);
-    assert!(text.contains("zzz") && text.contains("inactive"), "{text}");
-    assert!(!text.contains("notepad"), "{text}");
+    assert_eq!(text, "zzz  zzz  Windows  -  -\n");
 }
 
 fn parsed_json(out: &Output) -> serde_json::Value {
@@ -784,16 +780,17 @@ fn list_filters_tags_with_and_and_reports_no_match() {
     let missing = output(wineo(root.path()).args(["list", "--tag", "game", "--tag", "rpg"]));
     assert!(missing.status.success(), "{}", stderr(&missing));
     assert_eq!(
-        stdout(&missing),
+        stderr(&missing),
         "No environments are tagged game and rpg\n"
     );
+    assert!(stdout(&missing).is_empty(), "{}", stdout(&missing));
     let case_sensitive = output(wineo(root.path()).args(["list", "--tag", "Game"]));
     assert!(
         case_sensitive.status.success(),
         "{}",
         stderr(&case_sensitive)
     );
-    assert_eq!(stdout(&case_sensitive), "No environments are tagged Game\n");
+    assert_eq!(stderr(&case_sensitive), "No environments are tagged Game\n");
     let missing_json = output(wineo(root.path()).args(["list", "--tag", "rpg", "--json"]));
     assert!(missing_json.status.success(), "{}", stderr(&missing_json));
     let json = parsed_json(&missing_json);
@@ -863,7 +860,6 @@ fn list_searches_titles_names_and_tags_like_the_library() {
     assert_eq!(value["environments"][0]["name"], "liberty");
     assert_eq!(value["environments"][0]["tags"], serde_json::json!(["rpg"]));
     assert_eq!(listed_names(&f, &["--", "-tools"]), ["gta-tools"]);
-    // The title finds a row but stays out of the JSON (Q11).
     let gta = output(f.wineo_at_home().args(["list", "gta", "--json"]));
     assert!(gta.status.success(), "{}", stderr(&gta));
     let rows = parsed_json(&gta)["environments"]
@@ -871,9 +867,17 @@ fn list_searches_titles_names_and_tags_like_the_library() {
         .unwrap()
         .clone();
     assert_eq!(rows.len(), 5);
-    for row in rows {
-        assert!(row.get("title").is_none(), "{row}");
-    }
+    let titles: Vec<_> = rows.iter().map(|row| row["title"].as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            Some("Grand Tidal Armada"),
+            Some("Toolbox"),
+            Some("Grand Theft Auto IV"),
+            Some("solo"),
+            Some("Grand Theft Auto: Vice City"),
+        ]
+    );
     assert!(
         !output(f.wineo_at_home().args(["list", "-tools"]))
             .status
@@ -884,7 +888,7 @@ fn list_searches_titles_names_and_tags_like_the_library() {
     assert!(table.status.success(), "{}", stderr(&table));
     let text = stdout(&table);
     assert_eq!(text.lines().count(), 1, "{text}");
-    assert!(text.starts_with("liberty"), "{text}");
+    assert!(text.starts_with("Grand Theft Auto IV  liberty"), "{text}");
 }
 
 #[test]
@@ -916,14 +920,14 @@ fn list_with_an_empty_or_all_space_search_is_a_plain_list() {
 }
 
 #[test]
-fn list_search_reports_no_match_on_stdout() {
+fn list_search_reports_no_match_on_stderr_when_piped() {
     let f = Fixture::new();
     let root = &f.root;
     // An empty library with a search gets the no-match line, not the hint.
     let empty = output(f.wineo_at_home().args(["list", "civ", "6"]));
     assert!(empty.status.success(), "{}", stderr(&empty));
-    assert_eq!(stdout(&empty), "No environments match \"civ 6\".\n");
-    assert!(stderr(&empty).is_empty(), "{}", stderr(&empty));
+    assert_eq!(stderr(&empty), "No environments match \"civ 6\".\n");
+    assert!(stdout(&empty).is_empty(), "{}", stdout(&empty));
 
     write_environment(
         root.path(),
@@ -932,14 +936,14 @@ fn list_search_reports_no_match_on_stdout() {
     );
     let none = output(f.wineo_at_home().args(["list", "civ 6"]));
     assert!(none.status.success(), "{}", stderr(&none));
-    assert_eq!(stdout(&none), "No environments match \"civ 6\".\n");
+    assert_eq!(stderr(&none), "No environments match \"civ 6\".\n");
     let padded = output(f.wineo_at_home().args(["list", "  civ 6  "]));
     assert!(padded.status.success(), "{}", stderr(&padded));
-    assert_eq!(stdout(&padded), "No environments match \"civ 6\".\n");
+    assert_eq!(stderr(&padded), "No environments match \"civ 6\".\n");
     let tagged = output(f.wineo_at_home().args(["list", "--tag", "rpg", "civ", "6"]));
     assert!(tagged.status.success(), "{}", stderr(&tagged));
     assert_eq!(
-        stdout(&tagged),
+        stderr(&tagged),
         "No environments tagged rpg match \"civ 6\".\n"
     );
     let both = output(
@@ -948,7 +952,7 @@ fn list_search_reports_no_match_on_stdout() {
     );
     assert!(both.status.success(), "{}", stderr(&both));
     assert_eq!(
-        stdout(&both),
+        stderr(&both),
         "No environments tagged rpg and action match \"civ 6\".\n"
     );
     let json = output(f.wineo_at_home().args(["list", "civ", "6", "--json"]));
@@ -3439,15 +3443,22 @@ fn set_title_round_trips_for_wine_and_native() {
             )
         );
 
-        // Commands and JSON keep the environment name.
+        // The list shows it beside the name, and `status --json` keeps to the
+        // name.
         let listed = output(wineo(root.path()).args(["list"]));
-        assert!(stdout(&listed).contains("game"), "{}", stdout(&listed));
-        assert!(!stdout(&listed).contains("Dusk"), "{}", stdout(&listed));
-        for args in [vec!["status", "game", "--json"], vec!["list", "--json"]] {
-            let out = output(wineo(root.path()).args(args));
-            assert!(out.status.success(), "{}", stderr(&out));
-            assert!(!stdout(&out).contains("Dusk"), "{}", stdout(&out));
-        }
+        assert!(
+            stdout(&listed).starts_with("Dusk: Ascent \u{1f3ae}  game  "),
+            "{}",
+            stdout(&listed)
+        );
+        let listed = output(wineo(root.path()).args(["list", "--json"]));
+        assert_eq!(
+            parsed_json(&listed)["environments"][0]["title"],
+            "Dusk: Ascent \u{1f3ae}"
+        );
+        let out = output(wineo(root.path()).args(["status", "game", "--json"]));
+        assert!(out.status.success(), "{}", stderr(&out));
+        assert!(!stdout(&out).contains("Dusk"), "{}", stdout(&out));
 
         let unset = output(wineo(root.path()).args(["set", "game", "--unset", "title"]));
         assert!(unset.status.success(), "{}", stderr(&unset));

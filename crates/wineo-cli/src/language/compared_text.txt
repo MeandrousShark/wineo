@@ -17,6 +17,7 @@ completion.rs: == "set": a command or argument word typed on the command line
 completion.rs: == "--global": a flag, by its name
 completion.rs: == "--leftover": a flag, by its name
 completion.rs: == "winetricks": a command or argument word typed on the command line
+completion.rs: starts_with "list.sort=": a config key typed on the command line
 completion.rs: starts_with "language=": a config key typed on the command line
 completion.rs: == "clear": a command or argument word typed on the command line
 completion.rs: != "roms": a command or argument word typed on the command line

@@ -34,7 +34,9 @@ runners-switch-warned
 
 # config.ftl
 set-nothing-to-change
-set-language-set-and-unset
+set-and-unset
+set-list-sort-unknown
+set-list-favorites-first-malformed
 set-help-emulator-dolphin
 set-help-emulator-retroarch
 
@@ -256,6 +258,11 @@ setup-next-change
 setup-next-output
 
 # status.ftl
+list-column-title
+list-column-name
+list-count
+list-count-of
+list-count-busy
 status-header-exited
 status-header-exited-code
 status-header-stopped
@@ -351,6 +358,8 @@ wizard-review-nothing
 wizard-review-native
 
 # words.ftl
+platform-native
+platform-windows
 state-exited
 state-stopped
 state-inactive

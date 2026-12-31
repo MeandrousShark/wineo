@@ -83,7 +83,19 @@ impl SortKey {
         !matches!(self, Self::Name | Self::Source | Self::Tags)
     }
 
-    fn from_str(value: &str) -> Option<Self> {
+    /// The value `library.toml` holds.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Name => "name",
+            Self::LastPlayed => "last-played",
+            Self::Playtime => "playtime",
+            Self::Added => "added",
+            Self::Source => "source",
+            Self::Tags => "tags",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
         match value {
             "name" => Some(Self::Name),
             "last-played" => Some(Self::LastPlayed),
@@ -454,6 +466,14 @@ pub struct Details {
     pub strip_done: bool,
 }
 
+/// How `wineo list` orders games unless it's told, saved as `[list]`. The
+/// desktop app's own order is in `View`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ListDefaults {
+    pub sort: SortKey,
+    pub favorites_first: bool,
+}
+
 /// A saved zoom, or None for a value that isn't an integer in range.
 fn read_zoom(item: &Item) -> Option<u16> {
     item.as_integer()
@@ -527,6 +547,7 @@ pub struct Library {
     pub appearance: Appearance,
     pub desktop: Desktop,
     pub details: Details,
+    pub list: ListDefaults,
     pub input: Input,
     pub environments: BTreeMap<String, Entry>,
     /// Saved views by name, A to Z ignoring case.
@@ -708,7 +729,7 @@ fn guard_matches(
 
 pub fn set_sort(paths: &Paths, sort: SortKey) -> Result<bool> {
     edit(paths, |document| {
-        set_view_choice(document, "sort", sort, sort_name(sort), SortKey::from_str)
+        set_view_choice(document, "sort", sort, sort.as_str(), SortKey::parse)
     })
 }
 
@@ -716,7 +737,7 @@ pub fn set_sort(paths: &Paths, sort: SortKey) -> Result<bool> {
 /// starts in its own direction.
 pub fn set_order(paths: &Paths, sort: SortKey, descending: bool) -> Result<bool> {
     edit(paths, |document| {
-        let sorted = set_view_choice(document, "sort", sort, sort_name(sort), SortKey::from_str);
+        let sorted = set_view_choice(document, "sort", sort, sort.as_str(), SortKey::parse);
         let directed = set_view_bool(document, "descending", descending);
         sorted || directed
     })
@@ -889,6 +910,55 @@ pub fn set_details_strip_done(paths: &Paths, done: bool) -> Result<bool> {
         store_value(details_table_mut(document), "strip_done", Value::from(done));
         true
     })
+}
+
+/// Sets `[list] sort`, the default too, so unsetting it finds something. None
+/// removes it, whatever it holds.
+pub fn set_list_sort(paths: &Paths, sort: Option<SortKey>) -> Result<bool> {
+    edit(paths, |document| {
+        let same = |item: &Item| item.as_str() == sort.map(SortKey::as_str);
+        set_list_field(
+            document,
+            "sort",
+            sort.map(|sort| sort.as_str().into()),
+            same,
+        )
+    })
+}
+
+/// `set_list_sort` for `[list] favorites_first`.
+pub fn set_list_favorites_first(paths: &Paths, on: Option<bool>) -> Result<bool> {
+    edit(paths, |document| {
+        let same = |item: &Item| item.as_bool() == on;
+        set_list_field(document, "favorites_first", on.map(Value::from), same)
+    })
+}
+
+fn set_list_field(
+    document: &mut DocumentMut,
+    field: &str,
+    value: Option<Value>,
+    same: impl Fn(&Item) -> bool,
+) -> bool {
+    let Some(value) = value else {
+        let Some(list) = document.get_mut("list") else {
+            return false;
+        };
+        return match list.as_table_like_mut() {
+            Some(table) => table.remove(field).is_some(),
+            // Not a table, so it's damage that holds no setting.
+            None => document.remove("list").is_some(),
+        };
+    };
+    let current = document
+        .get("list")
+        .and_then(Item::as_table_like)
+        .and_then(|table| table.get(field));
+    if current.is_some_and(same) {
+        return false;
+    }
+    store_value(table_mut(document.as_table_mut(), "list"), field, value);
+    true
 }
 
 /// Stamps a new environment's entry with the time and a new id, which it
@@ -1158,7 +1228,7 @@ fn read_library(document: &DocumentMut) -> Library {
             sort: table
                 .get("sort")
                 .and_then(Item::as_str)
-                .and_then(SortKey::from_str)
+                .and_then(SortKey::parse)
                 .unwrap_or_default(),
             descending: table
                 .get("descending")
@@ -1217,6 +1287,7 @@ fn read_library(document: &DocumentMut) -> Library {
         appearance: read_appearance(document),
         desktop: read_desktop(document),
         details: read_details(document),
+        list: read_list(document),
         input: input::read_input(document),
         environments,
         presets: preset::read_presets(document),
@@ -1293,6 +1364,25 @@ fn read_details(document: &DocumentMut) -> Details {
     Details {
         lookup: flag("lookup"),
         strip_done: flag("strip_done").unwrap_or_default(),
+    }
+}
+
+/// An unknown or mistyped value reads as the default.
+fn read_list(document: &DocumentMut) -> ListDefaults {
+    let field = |field: &str| {
+        document
+            .get("list")
+            .and_then(Item::as_table_like)
+            .and_then(|table| table.get(field))
+    };
+    ListDefaults {
+        sort: field("sort")
+            .and_then(Item::as_str)
+            .and_then(SortKey::parse)
+            .unwrap_or_default(),
+        favorites_first: field("favorites_first")
+            .and_then(Item::as_bool)
+            .unwrap_or_default(),
     }
 }
 
@@ -1639,17 +1729,6 @@ pub(crate) fn store_value(table: &mut dyn TableLike, field: &str, mut value: Val
         return;
     }
     table.insert(field, Item::Value(value));
-}
-
-fn sort_name(sort: SortKey) -> &'static str {
-    match sort {
-        SortKey::Name => "name",
-        SortKey::LastPlayed => "last-played",
-        SortKey::Playtime => "playtime",
-        SortKey::Added => "added",
-        SortKey::Source => "source",
-        SortKey::Tags => "tags",
-    }
 }
 
 #[cfg(test)]

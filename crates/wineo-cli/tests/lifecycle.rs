@@ -3082,7 +3082,7 @@ fn a_crashed_installer_is_refused_until_stop_cleans_up() {
     );
     // Nothing about it reaches another environment.
     assert!(
-        stdout(&listed).contains("other  inactive"),
+        stdout(&listed).contains("other  other  Windows  -  -\n"),
         "{}",
         stdout(&listed)
     );

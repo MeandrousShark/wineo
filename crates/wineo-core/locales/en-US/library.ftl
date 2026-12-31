@@ -192,6 +192,13 @@ core-library-repair-details =
         [partly] Game details settings partly recovered.
        *[lost] Game details settings could not be recovered.
     }
+# How the command wineo list orders games. wineo list is typed as it is.
+core-library-repair-list =
+    { $recovery ->
+        [recovered] wineo list settings recovered.
+        [partly] wineo list settings partly recovered.
+       *[lost] wineo list settings could not be recovered.
+    }
 core-library-repair-controller =
     { $recovery ->
         [recovered] Controller settings recovered.

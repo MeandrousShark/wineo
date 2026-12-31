@@ -15,7 +15,7 @@ use crate::language::{self, tr};
 use crate::text;
 use crate::words::{self, relative};
 
-/// One line of `wineo status` or `wineo list`: name, state, target, and time.
+/// One line of `wineo status` without a name: name, state, target, and time.
 pub struct Row {
     name: String,
     state: String,
@@ -81,16 +81,31 @@ pub struct SavedGenres {
 
 impl SavedGenres {
     pub fn read<'a>(paths: &Paths, ids: impl Iterator<Item = &'a StoreId>) -> Self {
+        let mut by_id = HashMap::new();
+        for id in ids {
+            // Two environments may hold the same game.
+            if !by_id.contains_key(id) {
+                by_id.insert(id.clone(), details::genres(paths, id));
+            }
+        }
         Self {
-            by_id: ids
-                .map(|id| (id.clone(), details::genres(paths, id)))
-                .collect(),
+            by_id,
             none: Genres::default(),
         }
     }
 
     pub fn of(&self, id: Option<&StoreId>) -> &Genres {
         id.and_then(|id| self.by_id.get(id)).unwrap_or(&self.none)
+    }
+}
+
+pub fn print_errors(errors: &[CollectionError]) {
+    for error in errors {
+        eprintln!(
+            "{}",
+            language::message(&error.message)
+                .within(|message| tr!("error-line", message = message))
+        );
     }
 }
 
@@ -105,13 +120,7 @@ impl Gathered {
     }
 
     pub fn print_errors(&self) {
-        for error in &self.errors {
-            eprintln!(
-                "{}",
-                language::message(&error.message)
-                    .within(|message| tr!("error-line", message = message))
-            );
-        }
+        print_errors(&self.errors);
     }
 
     pub fn store_ids(&self) -> impl Iterator<Item = &StoreId> {

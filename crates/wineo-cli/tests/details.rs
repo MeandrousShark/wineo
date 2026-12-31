@@ -981,7 +981,7 @@ fn list_filters_by_genre() {
         assert_eq!(names(args), Vec::<String>::new(), "{args:?}");
         let mut all = vec!["list"];
         all.extend(args);
-        check(&run(&f, &server, &all), 0, said, "");
+        check(&run(&f, &server, &all), 0, "", said);
     }
     for args in [
         &["list", "--genre", "nope"][..],
@@ -1000,8 +1000,8 @@ fn list_filters_by_genre() {
     check(
         &run(&f, &server, &["list", "--genre", "none"]),
         0,
-        "No environments without a genre.\n",
         "",
+        "No environments without a genre.\n",
     );
     // As with a tag, there's no telling whether it has the genre.
     write(&f, "broken", "nope = [\n");

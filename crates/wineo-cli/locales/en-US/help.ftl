@@ -382,6 +382,12 @@ help-list = List environments and their state
 help-list--tags = Show environments with every given tag
 help-list--progress = Show environments with any of the given progress values, or `none` for those without one
 help-list--genres = Show environments with every given genre, or `none` for those without one
+help-list--sources = Show environments from any of the given stores or platforms, like steam or windows
+help-list--installed = Leave out Steam games that aren't installed
+help-list--running = Show environments that are running or starting
+help-list--sort = Sort by name, last-played, playtime, added, source, or tags
+help-list--reverse = Turn the order around
+help-list--favorites-first = List favorites before the rest
 help-list--json = Print machine-readable JSON
 help-list--search = Show environments whose title, name, or a tag matches these words
 

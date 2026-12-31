@@ -192,6 +192,13 @@ core-library-repair-details =
         [partly] Game detaiws settings pawtwy wecovewed.
        *[lost] Game detaiws settings could not be wecovewed.
     }
+# How the command wineo list orders games. wineo list is typed as it is.
+core-library-repair-list =
+    { $recovery ->
+        [recovered] wineo list settings wecovewed.
+        [partly] wineo list settings pawtwy wecovewed.
+       *[lost] wineo list settings could not be wecovewed.
+    }
 core-library-repair-controller =
     { $recovery ->
         [recovered] Contwowwer settings wecovewed.

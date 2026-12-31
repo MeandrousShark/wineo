@@ -74,7 +74,8 @@ fn add_and_remove_report_each_environment() {
     fs::remove_file(config(&f, "broken")).unwrap();
     let out = f.run(&["list", "--tag", "co-op"]);
     assert_success(&out);
-    assert_eq!(stdout(&out), "No environments are tagged co-op\n");
+    assert_eq!(stderr(&out), "No environments are tagged co-op\n");
+    assert!(stdout(&out).is_empty(), "{}", stdout(&out));
 }
 
 #[test]

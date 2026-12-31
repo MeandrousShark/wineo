@@ -47,6 +47,7 @@ mod launch_hooks;
 mod leftover;
 mod library_lifecycle;
 mod lifecycle;
+mod list;
 mod macos_refusals;
 mod native;
 mod nested_prefixes;

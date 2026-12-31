@@ -12,6 +12,7 @@ use wineo_core::paths::Paths;
 const TITLE: Style = Style::new().effects(Effects::BOLD);
 const WARNING: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Yellow)));
 const ERROR: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Red)));
+const SUCCESS: Style = Style::new().fg_color(Some(Color::Ansi(AnsiColor::Green)));
 const DIM: Style = Style::new().effects(Effects::DIMMED);
 
 /// Whether stdout should carry ANSI styling right now. Unit tests compare
@@ -50,6 +51,11 @@ pub fn warning_stderr(text: impl fmt::Display + AsRef<str>) -> String {
 /// A red error styled for stdout.
 pub fn error(text: impl fmt::Display + AsRef<str>) -> String {
     error_with_color(text, stdout_enabled())
+}
+
+/// A green success styled for stdout.
+pub fn success(text: impl fmt::Display + AsRef<str>) -> String {
+    paint(SUCCESS, text, stdout_enabled())
 }
 
 /// A red error styled for stderr.

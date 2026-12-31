@@ -34,6 +34,24 @@ pub fn pad_left(text: &str, width: usize) -> String {
     )
 }
 
+/// `text` in at most `width` columns, ending in `...` when it's cut.
+pub fn cut(text: &str, width: usize) -> std::borrow::Cow<'_, str> {
+    const CUT: &str = "...";
+    if self::width(text) <= width {
+        return text.into();
+    }
+    let room = width.saturating_sub(CUT.len());
+    // Measured whole, since an emoji can take several chars, and a char alone
+    // can be wider than it is after another.
+    let end = text
+        .char_indices()
+        .map(|(start, char)| start + char.len_utf8())
+        .take_while(|end| self::width(&text[..*end]) <= room)
+        .last()
+        .unwrap_or(0);
+    format!("{}{CUT}", text[..end].trim_end()).into()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -72,5 +90,18 @@ mod tests {
         assert_eq!(pad_left("e\u{301}", 3), "  e\u{301}");
         assert_eq!(pad_left("\u{539f}\u{795e}", 6), "  \u{539f}\u{795e}");
         assert_eq!(pad_left("\u{539f}\u{795e}", 2), "\u{539f}\u{795e}");
+    }
+
+    #[test]
+    fn cut_ends_in_dots_and_never_goes_over() {
+        assert_eq!(cut("Dusk", 4), "Dusk");
+        assert_eq!(cut("Dusk City", 8), "Dusk...");
+        assert_eq!(cut("Dusk City", 9), "Dusk City");
+        assert_eq!(cut("abcdefgh", 6), "abc...");
+        // A wide character that would go over is left out whole.
+        assert_eq!(cut("\u{539f}\u{795e}\u{539f}\u{795e}", 6), "\u{539f}...");
+        // An emoji of several chars isn't split.
+        let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
+        assert_eq!(cut(&format!("{family} family"), 5), format!("{family}..."));
     }
 }

@@ -12,6 +12,12 @@ state-stopped = stopped
 state-inactive = inactive
 state-unresolved = unwesowved
 
+## What a game without a store runs on, when it isn't a named emulator.
+
+platform-native = Native
+platform-windows = Windows
+platform-emulated = Emuwated
+
 ## A Steam game's install. $percent is how far an install is, 0 to 100.
 
 install-installed = instawwed

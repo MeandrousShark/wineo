@@ -119,6 +119,7 @@ fn backs_up_the_original_and_recovers_every_recognized_entry() {
             appearance: ViewRecovery::Absent,
             desktop: ViewRecovery::Absent,
             details: ViewRecovery::Absent,
+            list: ViewRecovery::Absent,
             input: ViewRecovery::Absent,
             presets: ViewRecovery::Absent,
             steam: ViewRecovery::Absent,
@@ -183,6 +184,7 @@ fn counts_partly_and_unrecovered_entries_and_skips_invalid_values() {
             appearance: ViewRecovery::Absent,
             desktop: ViewRecovery::Absent,
             details: ViewRecovery::Absent,
+            list: ViewRecovery::Absent,
             input: ViewRecovery::Absent,
             presets: ViewRecovery::Absent,
             steam: ViewRecovery::Absent,
@@ -504,6 +506,7 @@ fn wording_for_no_entries_and_lost_view() {
         appearance: ViewRecovery::Absent,
         desktop: ViewRecovery::Absent,
         details: ViewRecovery::Absent,
+        list: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -523,6 +526,7 @@ fn wording_for_no_entries_and_lost_view() {
         appearance: ViewRecovery::Absent,
         desktop: ViewRecovery::Absent,
         details: ViewRecovery::Absent,
+        list: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -1175,6 +1179,7 @@ fn appearance_wording_for_a_lost_table() {
         appearance: ViewRecovery::Lost,
         desktop: ViewRecovery::Absent,
         details: ViewRecovery::Absent,
+        list: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Absent,
         steam: ViewRecovery::Absent,
@@ -1572,6 +1577,7 @@ fn presets_wording_is_after_appearance_and_before_steam() {
         appearance: ViewRecovery::Recovered,
         desktop: ViewRecovery::Absent,
         details: ViewRecovery::Absent,
+        list: ViewRecovery::Absent,
         input: ViewRecovery::Absent,
         presets: ViewRecovery::Partly,
         steam: ViewRecovery::Recovered,
@@ -1709,6 +1715,53 @@ fn repair_keeps_the_details_answer_and_drops_a_damaged_one() {
     let mut only_details = report;
     only_details.dropped_text = false;
     assert!(!only_details.complete());
+}
+
+#[test]
+fn repair_keeps_any_list_sort_text_and_drops_what_is_damaged() {
+    use crate::library::{ListDefaults, SortKey};
+    // Read by the parser, continued past the break, and only in the tail.
+    for text in [
+        "[list]\nsort = \"added\"\nfavorites_first = true\nnewer = 3\n[broken header\n",
+        "[list]\nsort = \"added\"\nbroken\nfavorites_first = true\nnewer = 3\n",
+        "[broken header\n[list]\nsort = \"added\"\nfavorites_first = true\nnewer = 3\n",
+    ] {
+        let fixture = Fixture::new();
+        fixture.write(&format!("schema_version = 1\n{text}"));
+        let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+        assert_eq!(report.list, ViewRecovery::Recovered, "{text}");
+        assert!(
+            report
+                .to_string()
+                .contains("wineo list settings recovered."),
+            "{report}"
+        );
+        let list = ListDefaults {
+            sort: SortKey::Added,
+            favorites_first: true,
+        };
+        assert_eq!(load(&fixture.paths).list, list, "{text}");
+        assert!(fixture.read().contains("newer = 3"), "{text}");
+    }
+
+    // A key this wineo doesn't know may be a newer one's, so it stays.
+    let fixture = Fixture::new();
+    fixture.write(
+        "schema_version = 1\n[list]\nsort = \"size\"\nfavorites_first = \"yes\"\n[broken header\n",
+    );
+    let report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(report.list, ViewRecovery::Partly);
+    let text = fixture.read();
+    assert!(text.contains("sort = \"size\""), "{text}");
+    assert!(!text.contains("favorites_first"), "{text}");
+
+    let fixture = Fixture::new();
+    fixture.write("schema_version = 1\n[broken header\n[list]\nsort = 3\n");
+    let mut report = repair_at(&fixture.paths, STAMP, sync_dir).unwrap().unwrap();
+    assert_eq!(report.list, ViewRecovery::Lost);
+    assert!(!fixture.read().contains("[list]"), "{}", fixture.read());
+    report.dropped_text = false;
+    assert!(!report.complete());
 }
 
 #[test]

@@ -175,20 +175,36 @@ Nameless `status --json` and `list --json` return the same envelope:
 Each item in `environments` contains the common status fields shown above,
 including `hooks`, plus `kind`, which is `null` for a config that can't be read, a Steam
 game's `launcher`, `app_id`, `install`, `install_progress`, `install_problem`,
-and `started_by`, and an emulated game's `emulation`.
+and `started_by`, and an emulated game's `emulation`. In `list` each also has:
+
+| Field | Value |
+|---|---|
+| `title` | The [title](config-files.md#title) the app shows, or the environment's name |
+| `source` | The store's id, or what the game runs on when it has none: `steam`, `gog`, `epic`, `amazon`, `native`, `windows`, or an emulator's id. `null` for a config that can't be read |
+| `playtime_seconds` | What `stats` counts, `0` for a game never played, and `null` when it isn't known |
+| `last_played` | When it was last played, or `null` |
+| `added` | When it was added to the library, or `null` when that isn't known |
+
+A play log that can't be read is a warning on stderr. Its game is still
+listed, isn't in `errors`, and doesn't change the exit status.
+
 `list` includes every environment whose runtime status can be read,
 `list --tag` only those with every given tag, `list --progress` only those
 with any of the given values (`none` for those with no progress), and
 `list SEARCH...` only those
 whose title, name, or a tag matches the words, with the desktop app's search
-rules ([gui.md](gui.md#the-library)). The title is used for matching only and
-isn't in the output. Nameless `status` includes environments that are running,
-busy, or unresolved, or whose last run was lost. Both sort by environment name. They read each config only for
-its tags and title, so a config that can't be read still appears, with empty
-`tags`, unless `--tag` is given; a search matches it by name only.
+rules ([gui.md](gui.md#the-library)). `list --source` keeps those from any of
+the given sources, `list --installed` leaves out Steam games that aren't
+installed, and `list --running` keeps only those running or starting. With
+more than one filter, all have to match. Nameless `status` includes environments that are running,
+busy, or unresolved, or whose last run was lost. Both sort by environment name. `list --sort`,
+`--reverse`, and `--favorites-first` change that, and the
+[saved order](config-files.md#how-list-is-ordered) never does. A config that
+can't be read still appears, with empty `tags`, unless `--tag`, `--source`, or
+`--installed` is given; a search matches it by name only.
 
-If a runtime status cannot be read for one environment, or with `--tag` its
-config can't be read, it is omitted from `environments` and an error with its
+If a runtime status cannot be read for one environment, or with one of those
+filters its config can't be read, it is omitted from `environments` and an error with its
 `name` and `message` is added to `errors`.
 The command still prints the complete partial result and exits with status 1.
 Failures before a complete collection can be gathered, and failures of named

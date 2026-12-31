@@ -391,6 +391,29 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
 }
 
 #[test]
+fn list_completes_its_sort_keys_and_sources_and_set_the_saved_sort() {
+    let root = tempfile::tempdir().unwrap();
+    fixture(root.path());
+    let complete = |words: &[&str]| complete(root.path(), "fish", words);
+    let keys = ["name", "last-played", "playtime", "added", "source", "tags"];
+    assert_eq!(complete(&["wineo", "list", "--sort", ""]), keys);
+    assert_eq!(complete(&["wineo", "list", "--sort", "pl"]), ["playtime"]);
+    let sources = complete(&["wineo", "list", "--source", ""]);
+    assert_eq!(sources.len(), 18, "{sources:?}");
+    assert_eq!(sources[0], "steam");
+    assert_eq!(complete(&["wineo", "list", "--source", "nat"]), ["native"]);
+    assert_eq!(
+        complete(&["wineo", "set", "--global", "list.sort="]),
+        keys.map(|key| format!("list.sort={key}"))
+    );
+    assert_eq!(
+        complete(&["wineo", "set", "--global", "list.sort=so"]),
+        ["list.sort=source"]
+    );
+    assert!(complete(&["wineo", "set", "hades", "list.sort="]).is_empty());
+}
+
+#[test]
 fn targets_use_only_the_selected_environment() {
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
