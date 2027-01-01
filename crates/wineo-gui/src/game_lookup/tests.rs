@@ -515,6 +515,8 @@ fn window() -> Window {
     for card in &mut window.app.cards {
         card.store_id = StoreId::new(Store::Gog, &card.name);
     }
+    // On disk too, or a yes would find nothing to look up.
+    add(&window.app.paths, "on-disk", "1");
     assert!(window.app.lookup_asks());
     window
 }
@@ -761,9 +763,10 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
             .iter()
             .map(|seen| asked(&seen.target))
             .collect();
-        assert_eq!(seen.len(), 4, "{seen:?}");
+        assert_eq!(seen.len(), 5, "{seen:?}");
         // The first was on its way when the panel opened.
         assert_eq!(seen[1], "4", "{seen:?}");
+        assert_eq!(seen[4], "1000", "{seen:?}");
         server.assert_spaced(Duration::from_secs(2));
         return;
     }
@@ -790,11 +793,6 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
 
     // A game added later gets its details with no strip.
     add(&live.app.paths, "new", "1000");
-    save_copy(
-        &live.app.paths,
-        &StoreId::new(Store::Gog, "1000").unwrap(),
-        1,
-    );
     read_again(&mut live.app);
     let began = Instant::now();
     let said = live.run(|app| app.lookup.progress == Some(count(5, 5)));
@@ -804,11 +802,39 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
     assert!(!live.app.lookup_row_shown());
 }
 
+/// Answers slowly enough to change the library while a request is out.
+fn slow() -> Server {
+    Server::start(|target, _| finds(target).after(Duration::from_millis(1500)))
+}
+
+/// Runs until the first request is surely out, and not yet answered.
+fn run_into_the_first_request(live: &mut Live) {
+    let end = Instant::now() + Duration::from_millis(700);
+    live.run(|_| Instant::now() > end);
+}
+
 #[test]
-fn turning_it_off_drops_the_answer_on_its_way() {
-    let parent = is_child("turning_it_off_drops_the_answer_on_its_way", || {
-        Server::start(|target, _| finds(target).after(Duration::from_millis(1500)))
-    });
+fn an_import_during_the_last_request_keeps_the_bar() {
+    let parent = is_child("an_import_during_the_last_request_keeps_the_bar", slow);
+    if let Some(server) = parent {
+        assert_eq!(server.count(), 2);
+        return;
+    }
+    let (_root, app) = library(&["1"]);
+    let mut live = Live::new(app);
+    live.send(Event::Answer(true));
+    run_into_the_first_request(&mut live);
+    add(&live.app.paths, "g2", "2");
+    let said = live.run(|app| app.lookup.progress != Some(count(0, 1)));
+    assert!(says(&live.app, "1 of 2 games"), "{said:?}");
+    assert_eq!(on_disk(&live.app), answered(Some(true), false));
+    live.run(|app| app.lookup.saved.strip_done);
+    assert_eq!(live.app.lookup.progress, Some(count(2, 2)));
+}
+
+#[test]
+fn removing_every_game_ends_the_strip_for_good() {
+    let parent = is_child("removing_every_game_ends_the_strip_for_good", slow);
     if let Some(server) = parent {
         assert_eq!(server.count(), 1);
         return;
@@ -816,8 +842,32 @@ fn turning_it_off_drops_the_answer_on_its_way() {
     let (_root, app) = library(&["1", "2"]);
     let mut live = Live::new(app);
     live.send(Event::Answer(true));
-    let end = Instant::now() + Duration::from_millis(700);
-    live.run(|_| Instant::now() > end);
+    run_into_the_first_request(&mut live);
+    for name in ["g1", "g2"] {
+        fs::remove_file(live.app.paths.environment_config(name)).unwrap();
+    }
+    read_again(&mut live.app);
+    live.run(|app| app.lookup.saved.strip_done);
+    assert_eq!(live.app.lookup.progress, Some(count(0, 0)));
+    assert_eq!(on_disk(&live.app), answered(Some(true), true));
+
+    add(&live.app.paths, "new", "3");
+    let mut app = start(&live.app.paths);
+    send(&mut app, Event::Counted(count(0, 1), Vec::new()));
+    assert!(app.lookup_runs() && !app.lookup_row_shown());
+}
+
+#[test]
+fn turning_it_off_drops_the_answer_on_its_way() {
+    let parent = is_child("turning_it_off_drops_the_answer_on_its_way", slow);
+    if let Some(server) = parent {
+        assert_eq!(server.count(), 1);
+        return;
+    }
+    let (_root, app) = library(&["1", "2"]);
+    let mut live = Live::new(app);
+    live.send(Event::Answer(true));
+    run_into_the_first_request(&mut live);
     saved::set_details_lookup(&live.app.paths, false).unwrap();
     rescan(&mut live.app);
     live.follow();

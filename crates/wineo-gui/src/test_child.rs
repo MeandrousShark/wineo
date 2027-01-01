@@ -28,9 +28,19 @@ pub(crate) fn run(test: &str, platform: &str, app: &std::path::Path) {
 
 /// Runs `test` in a child that asks the server at `base` for game details.
 pub(crate) fn run_online(test: &str, base: &str) {
+    assert_offline(Some(base));
     let mut child = command(test);
-    child.env("WINEO_TEST_DETAILS_API", base);
+    child.env(wineo_core::details::TEST_ADDRESS, base);
     finish(child);
+}
+
+/// Stops a test whose requests would go to the real stores, which is where a
+/// core built without debug assertions sends them whatever the address says.
+pub(crate) fn assert_offline(address: Option<&str>) {
+    assert!(
+        wineo_core::details::is_test_address(address),
+        "core would ask the real stores and not {address:?}"
+    );
 }
 
 fn command(test: &str) -> Command {

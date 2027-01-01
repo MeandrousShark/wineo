@@ -531,6 +531,134 @@ fn an_answer_that_comes_after_a_no_is_dropped() {
     }
 }
 
+/// A turn in which the `after`th look at what the app wants finds `then`
+/// done. The looks go on from before the turn to right before the request.
+fn turn_changing(f: &Fixture, fill: &mut Fill, after: usize, then: &dyn Fn()) -> (Next, usize) {
+    let looks = Cell::new(0);
+    fill.refresh();
+    let next = fill.turn(
+        &|| {
+            looks.set(looks.get() + 1);
+            if looks.get() == after {
+                then();
+            }
+            f.wants.lock().unwrap().clone()
+        },
+        &Token::new(),
+    );
+    (next.unwrap(), looks.get())
+}
+
+#[test]
+fn a_no_while_a_request_is_prepared_sends_nothing() {
+    for (games, is_panel) in [
+        (&["steam:1", "steam:2", "steam:3"][..], false),
+        (&["steam:1"], true),
+        (&["gog:1"], false),
+        (&["gog:1"], true),
+    ] {
+        let mut after = 1;
+        loop {
+            let f = Fixture::new();
+            for (n, id) in games.iter().enumerate() {
+                f.add(&format!("g{n}"), id);
+            }
+            f.open(is_panel.then_some("g0"));
+            let server = finding();
+            let mut fill = f.fill(&server);
+            let off = || {
+                library::set_details_lookup(&f.paths, false).unwrap();
+            };
+            let (next, looks) = turn_changing(&f, &mut fill, after, &off);
+            if looks < after {
+                // Every look had its turn.
+                assert!(after > 2, "{games:?}");
+                break;
+            }
+            assert_eq!(server.count(), 0, "{games:?} {is_panel} {after}");
+            assert_eq!(next, Next::Again(Vec::new()));
+            assert_eq!(f.turn(&mut fill), Next::Off);
+            // Nothing was sent, so a yes finds everything as it was.
+            library::set_details_lookup(&f.paths, true).unwrap();
+            let gap = Duration::from_secs(20);
+            fill.online.turns.gap = gap;
+            let began = Instant::now();
+            f.turn(&mut fill);
+            assert!(began.elapsed() < gap / 2, "it waited for no request");
+            assert_eq!(server.count(), 1);
+            after += 1;
+        }
+    }
+}
+
+#[test]
+fn a_batch_goes_out_in_the_language_of_that_moment() {
+    let (english, german) = (Language::for_tag("en-US"), Language::for_tag("de"));
+    assert_ne!(english, german);
+    for is_panel in [false, true] {
+        let mut after = 1;
+        loop {
+            let f = Fixture::new();
+            f.add("a", "steam:1");
+            if !is_panel {
+                f.add("b", "steam:2");
+            }
+            f.open(is_panel.then_some("a"));
+            f.wants.lock().unwrap().language = english;
+            let server = finding();
+            let mut fill = f.fill(&server);
+            let switch = || f.wants.lock().unwrap().language = german;
+            let (_, looks) = turn_changing(&f, &mut fill, after, &switch);
+            if looks < after {
+                assert!(after > 3);
+                break;
+            }
+            f.run(&mut fill);
+            let seen = server.seen();
+            assert_eq!(seen.len(), 1, "{is_panel} {after}");
+            assert!(seen[0].target.contains("german"), "{is_panel} {after}");
+            assert!(saved::load(&f.paths, &steam(1), german).is_some());
+            after += 1;
+        }
+    }
+}
+
+#[test]
+fn a_game_that_comes_while_the_last_one_is_asked_about_is_counted_at_once() {
+    for id in ["gog:2", "steam:2"] {
+        let f = Fixture::new();
+        f.add("a", "gog:1");
+        let paths = f.paths.clone();
+        let server = Server::start(move |target, before| {
+            if before == 0 {
+                add_to(&paths, "b", id);
+            }
+            finds(target)
+        });
+        let mut fill = f.fill(&server);
+        f.turn(&mut fill);
+        assert_eq!(fill.progress(), count(1, 2));
+        f.turn(&mut fill);
+        assert_eq!(fill.progress(), count(2, 2));
+        assert_eq!(requests(&server), ["gog:1", id]);
+    }
+}
+
+#[test]
+fn a_library_not_read_yet_is_not_taken_for_an_empty_one() {
+    let f = Fixture::new();
+    f.add("a", "gog:1");
+    let server = finding();
+    let mut fill = f.fill(&server);
+    library::set_details_lookup(&f.paths, false).unwrap();
+    fill.refresh();
+    library::set_details_lookup(&f.paths, true).unwrap();
+    let wants = || f.wants.lock().unwrap().clone();
+    let next = fill.turn(&wants, &Token::new()).unwrap();
+    assert_eq!(next, Next::Again(vec![gog("1")]));
+    assert_eq!(fill.progress(), count(1, 1));
+}
+
 #[test]
 fn a_no_during_the_gap_sends_nothing() {
     let f = Fixture::new();

@@ -320,6 +320,54 @@ fn a_game_that_fails_while_its_group_waits_leaves_the_group() {
     assert_eq!(reports.len(), 3);
 }
 
+/// `Online` allowed for the first `times` looks, and what the state file
+/// held at each look.
+fn allowed_for(f: &Fixture, server: &Server, times: usize) -> (Online, Arc<Mutex<Vec<String>>>) {
+    let states = Arc::new(Mutex::new(Vec::new()));
+    let (all, path) = (states.clone(), f.paths.details_turns());
+    let online = f.online(&server.base).only_while(move || {
+        let mut all = all.lock().unwrap();
+        all.push(fs::read_to_string(&path).unwrap_or_default());
+        all.len() <= times
+    });
+    (online, states)
+}
+
+#[test]
+fn whether_it_may_is_the_last_thing_looked_at_before_a_request() {
+    let f = Fixture::new();
+    let server = failing_on(&[]);
+    let (online, states) = allowed_for(&f, &server, 0);
+    let (end, reports) = steam(&online, &[1, 2], &mut |_| true);
+    assert_eq!((end, reports.len()), (End::Canceled, 0));
+    let id = StoreId::new(Store::Gog, "1").unwrap();
+    let end = online
+        .ask_gamesdb(&id, &mut |_| true, &mut |_| {}, &mut |_| {}, &Token::new())
+        .unwrap();
+    assert_eq!(end, End::Canceled);
+    assert_eq!(server.count(), 0);
+    let states = states.lock().unwrap();
+    assert_eq!(states.len(), 2);
+    for state in &*states {
+        assert!(state.contains("\"sending\":true"), "{state}");
+    }
+    // Nothing went out, and the file says so.
+    assert!(f.state().contains("\"sending\":false"), "{}", f.state());
+    assert!(f.state().contains("\"last_end\":null"), "{}", f.state());
+}
+
+#[test]
+fn a_no_while_an_answer_is_saved_drops_the_rest_of_it() {
+    let f = Fixture::new();
+    let server = failing_on(&[]);
+    // One look before the request, then one for each game.
+    let (online, _) = allowed_for(&f, &server, 2);
+    let (end, reports) = steam(&online, &[1, 2, 3], &mut |_| true);
+    assert_eq!((end, reports.len()), (End::Canceled, 1));
+    assert_eq!([1, 2, 3].map(|id| f.has_copy(id)), [true, false, false]);
+    assert_eq!(server.count(), 1);
+}
+
 #[test]
 fn games_no_longer_wanted_are_left_out() {
     let f = Fixture::new();

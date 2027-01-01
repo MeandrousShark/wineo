@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::{FlockOperation, OFlags, fcntl_getfl, fcntl_setfl, flock};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
+use wineo_core::details::{TEST_ADDRESS, is_test_address};
 
 use common::details_server::{Reply, Server};
 use common::pty::Pty;
@@ -48,8 +49,14 @@ fn native(f: &Fixture, name: &str) {
 }
 
 fn command(f: &Fixture, base: &str, args: &[&str]) -> Command {
+    // The binary's core is built the way this test's is, and one without debug
+    // assertions would ask the real stores.
+    assert!(
+        is_test_address(Some(base)),
+        "wineo would ask the real stores"
+    );
     let mut command = f.wineo_at_home();
-    command.env("WINEO_TEST_DETAILS_API", base).args(args);
+    command.env(TEST_ADDRESS, base).args(args);
     command
 }
 

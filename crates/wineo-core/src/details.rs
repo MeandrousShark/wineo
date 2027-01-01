@@ -142,6 +142,20 @@ pub enum Wait {
     Gap,
 }
 
+/// Names the server a test puts in every source's place.
+pub const TEST_ADDRESS: &str = "WINEO_TEST_DETAILS_API";
+
+fn address_for(set: Option<&str>) -> Result<Address> {
+    Address::select(cfg!(debug_assertions), set)
+}
+
+/// Whether requests go to the test's server with `TEST_ADDRESS` set to `set`,
+/// and not to the real sources. Every test that could send one asks this
+/// first: how core was built decides, and a test can't see that by itself.
+pub fn is_test_address(set: Option<&str>) -> bool {
+    address_for(set).is_ok_and(|address| address.0.is_some())
+}
+
 /// Sends requests for game details.
 pub struct Online {
     paths: Paths,
@@ -149,7 +163,8 @@ pub struct Online {
     address: Address,
     turns: Turns,
     time_limit: Duration,
-    /// Asked before every request, and again before its answer is saved.
+    /// Asked right before every request goes out, and again right before
+    /// anything from its answer is saved.
     allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
     /// How many requests went out, redirects included.
     sent: AtomicUsize,
@@ -157,12 +172,8 @@ pub struct Online {
 
 impl Online {
     pub fn new(paths: &Paths) -> Result<Self> {
-        #[cfg(debug_assertions)]
-        let test_address = std::env::var("WINEO_TEST_DETAILS_API").ok();
-        #[cfg(not(debug_assertions))]
-        let test_address: Option<String> = None;
-        let address = Address::select(cfg!(debug_assertions), test_address.as_deref())?;
-        Self::at(paths, address, GAP, TIME_LIMIT)
+        let set = std::env::var(TEST_ADDRESS).ok();
+        Self::at(paths, address_for(set.as_deref())?, GAP, TIME_LIMIT)
     }
 
     fn at(paths: &Paths, address: Address, gap: Duration, time_limit: Duration) -> Result<Self> {
@@ -177,8 +188,8 @@ impl Online {
         })
     }
 
-    /// Asks only while `allowed` says so. An answer that arrives after it has
-    /// stopped saying so is dropped, and asking ends as if canceled.
+    /// Asks only while `allowed` says so. What a game's answer says isn't
+    /// saved once it has stopped saying so, and asking ends as if canceled.
     fn only_while(mut self, allowed: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         self.allowed = Some(Box::new(allowed));
         self
@@ -205,7 +216,7 @@ impl Online {
         waiting: &mut dyn FnMut(Wait),
         cancel: &Token,
     ) -> Result<Outcome> {
-        self.ask_and_settle(request, wanted, waiting, &mut |_| None, cancel)
+        self.ask_and_settle(request, wanted, &|| true, waiting, &mut |_| None, cancel)
     }
 
     /// `ask`, with `settle` run on the answer before the next request may go
@@ -213,14 +224,22 @@ impl Online {
     /// this counts as the source working or failing, or None for neither. It
     /// isn't run when the source has to wait, or for a request that wasn't
     /// sent or was canceled.
+    ///
+    /// `wanted` may read a lot of files. `is_current` and whether this is
+    /// still allowed come after that and after the turn is recorded, so
+    /// nothing slow is left between them and the request. With a no from
+    /// either it isn't sent, and ends as if canceled.
     fn ask_and_settle(
         &self,
         request: &Request<'_>,
         wanted: &mut dyn FnMut() -> bool,
+        is_current: &dyn Fn() -> bool,
         waiting: &mut dyn FnMut(Wait),
         settle: &mut dyn FnMut(&Outcome) -> Option<bool>,
         cancel: &Token,
     ) -> Result<Outcome> {
+        #[cfg(test)]
+        assert!(self.address.0.is_some(), "a test never asks a real source");
         let mut url = self.address.place(request.url)?;
         let mut time_left = self.time_limit;
         let mut told = false;
@@ -231,21 +250,19 @@ impl Online {
         };
         let mut redirects = 0;
         loop {
-            let mut is_forbidden = false;
-            let mut wanted = || {
-                is_forbidden = !self.is_allowed();
-                !is_forbidden && wanted()
-            };
             let start = self
                 .turns
-                .take(request.source, &mut wanted, &mut waiting, cancel)?;
+                .take(request.source, wanted, &mut waiting, cancel)?;
             let mut turn = match start {
                 Start::Go(turn) => turn,
                 Start::Paused(until) => return Ok(Outcome::Paused { until }),
-                Start::NotNeeded if is_forbidden => return Ok(Outcome::Canceled),
                 Start::NotNeeded => return Ok(Outcome::NotNeeded),
                 Start::Canceled => return Ok(Outcome::Canceled),
             };
+            if !is_current() || !self.is_allowed() {
+                turn.undo();
+                return Ok(Outcome::Canceled);
+            }
             self.sent.fetch_add(1, Ordering::Relaxed);
             let started = Instant::now();
             let fetched = request::fetch(&self.client, &url, request, time_left, cancel);
@@ -289,12 +306,6 @@ impl Online {
                     turn.end(now, None);
                     return Err(error);
                 }
-            };
-            // A source that has to wait does so whoever asked it.
-            let outcome = if pause.is_none() && !self.is_allowed() {
-                Outcome::Canceled
-            } else {
-                outcome
             };
             if pause.is_none()
                 && outcome != Outcome::Canceled

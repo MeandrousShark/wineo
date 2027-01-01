@@ -11,6 +11,8 @@ use iced::futures::{SinkExt as _, Stream};
 use iced::widget::{Space, row};
 use iced::{Element, Subscription, Task};
 use wineo_core::cancel::Token;
+#[cfg(test)]
+use wineo_core::details;
 use wineo_core::details::{Fill, Language, Next, Progress, Source, StoreId, Waiting, Wants, Why};
 use wineo_core::library as saved;
 use wineo_core::paths::Paths;
@@ -173,7 +175,7 @@ fn stream(filling: &Filling) -> impl Stream<Item = Message> + use<> {
     let (paths, desk) = (filling.paths.clone(), filling.desk.clone());
     // Tests never go online, whatever they subscribe to.
     #[cfg(test)]
-    assert!(std::env::var_os("WINEO_TEST_DETAILS_API").is_some());
+    crate::test_child::assert_offline(std::env::var(details::TEST_ADDRESS).ok().as_deref());
     iced::stream::channel(1, async move |mut output| {
         // Everything ends when the app stops listening.
         let _ = fill(paths, desk, &mut output).await;
@@ -476,13 +478,11 @@ impl App {
         }
     }
 
-    /// The first lookup is over once every game was tried. A library with
-    /// nothing in it hasn't had one.
+    /// The first lookup is over once every game was tried, or none is left.
+    /// The question is only asked with games to look up, so there was one.
     fn finish_lookup_strip(&mut self) -> Task<Message> {
         let lookup = &self.lookup;
-        let is_done = lookup
-            .progress
-            .is_some_and(|progress| progress.total > 0 && progress.is_done());
+        let is_done = lookup.progress.is_some_and(Progress::is_done);
         if is_done && lookup.saved.lookup == Some(true) {
             self.hide_lookup_strip()
         } else {

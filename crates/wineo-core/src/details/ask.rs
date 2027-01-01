@@ -78,7 +78,7 @@ pub(super) struct SteamQueue {
 }
 
 impl SteamQueue {
-    fn new(ids: &[u32]) -> Self {
+    pub(super) fn new(ids: &[u32]) -> Self {
         let mut seen = HashSet::new();
         Self {
             together: ids.iter().copied().filter(|id| seen.insert(*id)).collect(),
@@ -149,7 +149,7 @@ impl Online {
         while !queue.is_empty() {
             let end = self.ask_next_steam(
                 &mut queue,
-                language,
+                &|| language,
                 &|| true,
                 wanted,
                 waiting,
@@ -167,12 +167,13 @@ impl Online {
     /// didn't get to ask about are still in `queue`.
     ///
     /// `goes` runs before `wanted` and for the request as a whole: with a no,
-    /// nothing is sent, and it ends as if canceled.
+    /// nothing is sent, and it ends as if canceled. So it does when `language`
+    /// has become another one by the time the request could go out.
     #[expect(clippy::too_many_arguments, reason = "ask_steam's, and two more")]
     pub(super) fn ask_next_steam(
         &self,
         queue: &mut SteamQueue,
-        language: Language,
+        language: &dyn Fn() -> Language,
         goes: &dyn Fn() -> bool,
         wanted: &mut dyn FnMut(&StoreId) -> bool,
         waiting: &mut dyn FnMut(Wait),
@@ -209,13 +210,14 @@ impl Online {
     fn ask_group(
         &self,
         group: &[u32],
-        language: Language,
+        current_language: &dyn Fn() -> Language,
         goes: &dyn Fn() -> bool,
         wanted: &mut dyn FnMut(&StoreId) -> bool,
         waiting: &mut dyn FnMut(Wait),
         report: &mut dyn FnMut(Report),
         cancel: &Token,
     ) -> Result<Step> {
+        let language = current_language();
         let is_alone = group.len() == 1;
         let mut fewer = None;
         let mut has_yielded = false;
@@ -236,6 +238,7 @@ impl Online {
         };
         let mut reports = Vec::new();
         let mut is_split = false;
+        let mut is_dropped = false;
         let mut settle = |outcome: &Outcome| {
             let said = match outcome {
                 Outcome::Answer(answer) => steam::parse(&answer.body, group),
@@ -258,7 +261,11 @@ impl Online {
                 return None;
             }
             for (id, said) in said {
-                reports.push(self.keep(&StoreId::steam(id), language, said));
+                let Some(report) = self.keep(&StoreId::steam(id), language, said) else {
+                    is_dropped = true;
+                    return None;
+                };
+                reports.push(report);
             }
             Some(is_answered)
         };
@@ -266,12 +273,13 @@ impl Online {
         let outcome = self.ask_and_settle(
             &Request::new(Source::Steam, &url),
             &mut all_wanted,
+            &|| current_language() == language,
             waiting,
             &mut settle,
             cancel,
         )?;
         reports.into_iter().for_each(report);
-        Ok(if has_yielded {
+        Ok(if has_yielded || is_dropped {
             Step::End(End::Canceled)
         } else if let Some(end) = End::of(&outcome) {
             Step::End(end)
@@ -302,9 +310,11 @@ impl Online {
         );
         let url = id.gamesdb_url().expect("a StoreId can be asked for");
         let mut kept = None;
+        let mut is_dropped = false;
         let outcome = self.ask_and_settle(
             &Request::new(Source::GamesDb, &url),
             &mut || wanted(id),
+            &|| true,
             waiting,
             &mut |outcome| {
                 let said = match outcome {
@@ -318,28 +328,37 @@ impl Online {
                     Outcome::Failed(reason) => Said::Failed(reason.clone()),
                     _ => return None,
                 };
-                kept = Some(self.keep(id, Language::English, said));
+                kept = self.keep(id, Language::English, said);
+                is_dropped = kept.is_none();
                 None
             },
             cancel,
         )?;
         kept.into_iter().for_each(report);
+        if is_dropped {
+            return Ok(End::Canceled);
+        }
         Ok(End::of(&outcome).unwrap_or(End::Done))
     }
 
-    fn keep(&self, id: &StoreId, language: Language, said: Said) -> Report {
+    /// None when nothing may be saved any more. Asked for each game, since
+    /// saving a whole group takes a while.
+    fn keep(&self, id: &StoreId, language: Language, said: Said) -> Option<Report> {
+        if !self.is_allowed() {
+            return None;
+        }
         let answered = match &said {
             Said::Known(_) => Answered::Found,
             Said::Unknown => Answered::Unknown,
             Said::Failed(reason) => Answered::Failed(reason.clone()),
         };
         let (saved, unsaved) = saved::keep(&self.paths, id, language, said, Timestamp::now());
-        Report {
+        Some(Report {
             id: id.clone(),
             answered,
             saved,
             unsaved,
-        }
+        })
     }
 }
 

@@ -193,7 +193,6 @@ impl Turns {
         if cancel.is_canceled() {
             return Ok(Start::Canceled);
         }
-        // Last, so nothing can change between this and the request.
         if !wanted() {
             return Ok(Start::NotNeeded);
         }
@@ -230,6 +229,14 @@ impl Turn {
     /// the source wait, and one that worked ends the row.
     pub(super) fn record(&mut self, source: Source, worked: bool, now: Timestamp) {
         self.state.record(source, worked, now);
+    }
+
+    /// Takes back that a request is out, since none was sent. The next one
+    /// waits no longer for this.
+    pub(super) fn undo(mut self) {
+        self.state.sending = false;
+        // As in `end`, a failure only makes the next one wait the whole gap.
+        let _ = files::write_atomic(&self.path, encode(&self.state));
     }
 
     /// Records that the request ended at `now`, and lets the next one go.

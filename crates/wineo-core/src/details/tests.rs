@@ -757,6 +757,26 @@ fn only_a_debug_build_reads_the_test_address() {
 }
 
 #[test]
+fn a_test_address_counts_only_in_a_build_that_uses_it() {
+    let base = "http://127.0.0.1:9";
+    assert_eq!(is_test_address(Some(base)), cfg!(debug_assertions));
+    for unused in [None, Some(""), Some("https://127.0.0.1:9")] {
+        assert!(!is_test_address(unused), "{unused:?}");
+    }
+}
+
+#[test]
+#[should_panic(expected = "a test never asks a real source")]
+fn no_test_can_ask_a_real_source() {
+    let f = Fixture::new();
+    let online = Online::at(&f.paths, Address(None), Duration::ZERO, TIME_LIMIT).unwrap();
+    // A pause would stop it too, if it got that far.
+    let until = Timestamp::now() + SignedDuration::from_hours(1);
+    f.write_state(&format!("{{\"paused_until\":{{\"steam\":\"{until}\"}}}}"));
+    ask(&online, Source::Steam);
+}
+
+#[test]
 fn only_https_is_asked_for() {
     let test = Address::select(true, Some("http://127.0.0.1:9")).unwrap();
     for address in [Address(None), test] {

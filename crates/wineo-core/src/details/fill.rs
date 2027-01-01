@@ -313,6 +313,12 @@ impl Fill {
         if !is_allowed(&self.paths) {
             return Ok(Next::Off);
         }
+        // It was off when `refresh` last ran, and an unread library isn't an
+        // empty one.
+        if self.listed.is_none() {
+            self.read_list();
+        }
+        let was_done = self.progress().is_done();
         self.drop_ended_waits();
         let source = self.next_source();
         let now_wanted = wants();
@@ -344,6 +350,11 @@ impl Fill {
             let saved = saved_for(&self.paths, &report.id);
             self.list.saved.insert(report.id.clone(), saved);
         }
+        // Games may have come while the last one was asked about, and being
+        // done is for good.
+        if !was_done && self.progress().is_done() {
+            self.read_list();
+        }
         Ok(
             match reports.iter().find_map(|report| report.unsaved.clone()) {
                 Some(reason) => Next::Stuck(reason),
@@ -367,9 +378,10 @@ impl Fill {
         let mut report = |report| reports.push(report);
         if id.store() == Store::Steam {
             let number = id.as_str().parse().expect("a Steam id is a number");
-            self.online.ask_steam(
-                &[number],
-                wanted.language,
+            self.online.ask_next_steam(
+                &mut SteamQueue::new(&[number]),
+                &|| wants().language,
+                &|| true,
                 &mut is_wanted,
                 &mut |_| {},
                 &mut report,
@@ -414,7 +426,7 @@ impl Fill {
         let asked = if source == Source::Steam {
             self.online.ask_next_steam(
                 &mut steam,
-                wants().language,
+                &|| wants().language,
                 &goes,
                 &mut is_wanted,
                 &mut |_| {},
