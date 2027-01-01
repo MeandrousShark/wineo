@@ -13,7 +13,7 @@ use wineo_core::time::{LocalZone, Zone};
 
 use crate::language::{self, tr};
 use crate::text::{self, pad_left};
-use crate::words::{day_label, duration_hm};
+use crate::words::{day_label_with_year, duration_hm};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -171,7 +171,7 @@ fn print_by_tag(overview: &Overview) {
             ),
             totals
                 .last_played
-                .map(|ts| day_label(overview.now, ts, &overview.tz))
+                .map(|ts| day_label_with_year(overview.now, ts, &overview.tz))
                 .unwrap_or_default(),
         ]
     }));
@@ -219,7 +219,7 @@ fn print_overview(overview: &Overview, tz: &dyn Zone) {
         for (name, summary) in &played {
             let mut last = summary
                 .last_played
-                .map(|ts| day_label(overview.now, ts, tz))
+                .map(|ts| day_label_with_year(overview.now, ts, tz))
                 .unwrap_or_default();
             if summary.running {
                 last.push_str(&tr!("stats-running-suffix"));
@@ -302,7 +302,10 @@ fn render_named(
         } else {
             let mut value = tr!("status-played-steam", time = duration_hm(summary.seconds));
             if let Some(last) = summary.last_played {
-                value.push_str(&tr!("status-played-last", day = day_label(now, last, tz)));
+                value.push_str(&tr!(
+                    "status-played-last",
+                    day = day_label_with_year(now, last, tz)
+                ));
             }
             lines.push(label_line(&tr!("status-played"), &value));
         }
@@ -339,15 +342,18 @@ fn render_named(
             &tr!(
                 "stats-time-on-day",
                 time = duration_hm(longest.seconds),
-                day = day_label(now, longest.started_at, tz)
+                day = day_label_with_year(now, longest.started_at, tz)
             ),
         ));
     }
     if let Some(first) = summary.first_played {
-        lines.push(label_line(&tr!("stats-first"), &day_label(now, first, tz)));
+        lines.push(label_line(
+            &tr!("stats-first"),
+            &day_label_with_year(now, first, tz),
+        ));
     }
     if let Some(last) = summary.last_played {
-        let day = day_label(now, last, tz);
+        let day = day_label_with_year(now, last, tz);
         let mut value = match log.and_then(|log| stats::last_session_seconds(log, summary, now)) {
             Some(seconds) => tr!("stats-day-for-time", day = day, time = duration_hm(seconds)),
             None => day,
@@ -442,3 +448,6 @@ fn import_heroic(paths: &Paths) -> anyhow::Result<ExitCode> {
         ExitCode::SUCCESS
     })
 }
+
+#[cfg(test)]
+mod tests;

@@ -4,6 +4,32 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.16.0 - 2027-01-01
+
+The game panel's buttons from a controller (plan 0087, done), a controller type and an A and B swap (plan 0088, done), leftover prefix cleanup (plan 0090, done), and English (UK) (plan 0091, done).
+
+New in this release:
+
+- English (UK), with British spelling and dates. See [Languages](docs/languages.md).
+- Press the game panel's buttons, like Stop, Log, and Actions, from a controller with the right stick.
+- `wineo validate` and Checkup find prefixes no game uses anymore, and offer to use one again or move it to the trash. See [Trash](docs/trash.md#removing-a-leftover-prefix).
+- A controller type for when wineo guesses the button icons wrong, and a switch to confirm with the bottom button on Nintendo controllers.
+- Clicking the Update available badge on a poster or list row opens the update.
+
+Behavior changes:
+
+- A computer or a saved language set to the UK, Ireland, Australia, New Zealand, South Africa, India, or Canada gets English (UK).
+- The panel's Actions menu opens under its button, and takes the arrow keys.
+
+Fixes:
+
+- Unplugging the controller used last no longer leaves its icons up while another one is connected.
+- When removing a game fails, the app gives the whole reason.
+- `wineo validate --fix` no longer removes a game's leftovers, such as playtime, menu entries, or GOG files, when it can't read what would say they're still needed, such as a config folder on a disk that isn't plugged in.
+- `wineo validate --fix` clears a GOG record whose game and folder are both gone in one run, and removes files left behind for a game folder with no record.
+- Two `wineo rm` at once no longer makes one of them report an error after it worked.
+- zbus and zvariant are updated for two more D-Bus advisories (RUSTSEC-2026-0740 and RUSTSEC-2026-0741).
+
 ## 1.15.1 - 2026-12-27
 
 Fixes:

@@ -155,6 +155,8 @@ impl Fixture {
             // Assertions read en-US whatever the system locale says; tests of
             // another language remove the pin.
             .env("WINEO_LANGUAGE", "en-US")
+            // The day a time falls on is the same wherever the tests run.
+            .env("TZ", "UTC")
             .env_remove("WINEO_STEAMGRIDDB_KEY")
             .env_remove("WINEO_STEAM_KEY")
             .env_remove("WINEO_TEST_STEAM_API")
