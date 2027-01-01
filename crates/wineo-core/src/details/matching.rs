@@ -70,7 +70,7 @@ fn share_one(ours: &[String], theirs: &[String], fold: fn(&str) -> String) -> bo
 }
 
 /// A title as it's compared. Empty when it has no letter or digit.
-fn title(title: &str) -> String {
+pub(super) fn title(title: &str) -> String {
     words(title).concat()
 }
 

@@ -18,6 +18,7 @@ use super::super::tests::server::{Reply, Server};
 use super::*;
 use crate::text::Text;
 
+mod anticheat;
 mod ratings;
 
 const EN: Language = Language::English;
@@ -40,11 +41,13 @@ fn paths_at(root: &Path, data: &str) -> Paths {
 }
 
 impl Fixture {
-    /// A library whose owner said yes.
+    /// A library whose owner said yes. It has the anti-cheat list already:
+    /// `anticheat` has the tests where it doesn't.
     fn new() -> Self {
         let root = tempfile::tempdir().unwrap();
         let paths = paths_at(root.path(), "one");
         library::set_details_lookup(&paths, true).unwrap();
+        super::super::anticheat::keep_fresh(&paths);
         let wants = Wants {
             front: None,
             language: EN,

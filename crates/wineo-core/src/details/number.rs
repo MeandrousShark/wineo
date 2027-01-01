@@ -60,6 +60,11 @@ pub(super) fn current(paths: &Paths, id: &StoreId) -> Option<u32> {
         .or_else(|| load(paths, id).and_then(|contents| contents.app_id))
 }
 
+/// Whether what `current` says was decided, and isn't just not known yet.
+pub(super) fn is_decided(paths: &Paths, id: &StoreId) -> bool {
+    id.steam_number().is_some() || load(paths, id).is_some()
+}
+
 fn about(paths: &Paths, number: u32) -> Option<Saved> {
     saved::load(paths, &StoreId::steam(number), Language::English)
 }

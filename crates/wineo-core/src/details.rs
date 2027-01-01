@@ -8,7 +8,9 @@
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
 //! comes back, and `show` says what there is to show of it, without going
 //! online. `Online::ask_rating` and `rated` do the same for ProtonDB's rating,
-//! which goes by a game's number on Steam.
+//! which goes by a game's number on Steam. `Online::ask_anticheat` gets the
+//! list of games whose anti-cheat doesn't work on Linux, and `warned` finds a
+//! game in it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -21,6 +23,7 @@ use crate::paths::Paths;
 use crate::text::{Text, text};
 
 mod again;
+mod anticheat;
 mod ask;
 mod clean;
 mod fill;
@@ -36,6 +39,9 @@ mod steam;
 mod turn;
 
 pub use again::{ask_again, is_due};
+pub use anticheat::{
+    AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning, warned,
+};
 pub use ask::{Answered, End, Report};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
