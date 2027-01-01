@@ -1,0 +1,47 @@
+name: Advisory watch
+
+# Advisories appear against code that hasn't changed. Every day this checks
+# main's locked dependencies, and keeps one issue open for as long as any has
+# an advisory (scripts/advisory-issue.sh). GitHub runs a schedule only on the
+# default branch.
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check dependency advisories
+        id: check
+        run: |
+          scripts/fetch-cargo-deny.sh "$RUNNER_TEMP/cargo-deny"
+          code=0
+          "$RUNNER_TEMP/cargo-deny/cargo-deny" --locked check advisories \
+            > "$RUNNER_TEMP/advisories.txt" 2>&1 || code=$?
+          cat "$RUNNER_TEMP/advisories.txt"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+      - name: Open, update, or close the advisory issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CODE: ${{ steps.check.outputs.code }}
+        run: scripts/advisory-issue.sh "$CODE" "$RUNNER_TEMP/advisories.txt"
+
+      # Red in the Actions list too, and for a failure that named no advisory.
+      - name: Fail when the check failed
+        env:
+          CODE: ${{ steps.check.outputs.code }}
+        run: exit "$CODE"
