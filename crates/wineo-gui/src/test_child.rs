@@ -23,15 +23,25 @@ pub(crate) fn run(test: &str, platform: &str, app: &std::path::Path) {
         .env(wineo_core::crossover::TEST_SWITCH, OsStr::new(app))
         .env(wineo_core::capabilities::TEST_SWITCH, platform)
         .env_remove("WINEO_TEST_LINUX_RUNNERS");
-    finish(child);
+    finish(child, Duration::from_secs(60));
+}
+
+/// A folder that a child and the server its parent runs leave files in, to
+/// tell each other how far they are.
+const GATE: &str = "WINEO_GUI_TEST_GATE";
+
+pub(crate) fn gate() -> std::path::PathBuf {
+    std::env::var_os(GATE).expect("only in a child").into()
 }
 
 /// Runs `test` in a child that asks the server at `base` for game details.
-pub(crate) fn run_online(test: &str, base: &str) {
+pub(crate) fn run_online(test: &str, base: &str, gate: &std::path::Path) {
     assert_offline(Some(base));
     let mut child = command(test);
-    child.env(wineo_core::details::TEST_ADDRESS, base);
-    finish(child);
+    child
+        .env(wineo_core::details::TEST_ADDRESS, base)
+        .env(GATE, gate);
+    finish(child, Duration::from_secs(300));
 }
 
 /// Stops a test whose requests would go to the real stores, which is where a
@@ -51,7 +61,7 @@ fn command(test: &str) -> Command {
     child
 }
 
-fn finish(mut child: Command) {
+fn finish(mut child: Command, limit: Duration) {
     let child = child
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -60,10 +70,7 @@ fn finish(mut child: Command) {
     let mut child = crate::test_script::KillOnDrop::new(child);
     let started = Instant::now();
     while child.try_wait().unwrap().is_none() {
-        assert!(
-            started.elapsed() < Duration::from_secs(60),
-            "the child never ended"
-        );
+        assert!(started.elapsed() < limit, "the child never ended");
         std::thread::sleep(Duration::from_millis(20));
     }
     let output = child.wait_with_output().unwrap();

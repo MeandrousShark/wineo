@@ -717,46 +717,78 @@ impl Live {
         self.follow();
     }
 
+    /// What the lookup says next, if it does soon.
+    fn next(&mut self) -> Option<Event> {
+        let stream = self.stream.as_mut().expect("it's running");
+        let next = self.runtime.block_on(async {
+            tokio::time::timeout(Duration::from_millis(50), stream.next()).await
+        });
+        if let Ok(Some(Message::Lookup(event))) = next {
+            self.send(event.clone());
+            return Some(event);
+        }
+        // A panel that has rested says so through a wakeup.
+        let _ = self.app.update(Message::OverlayInput);
+        None
+    }
+
     /// Runs until `until`, and gives back what the lookup said meanwhile.
     fn run(&mut self, until: impl Fn(&App) -> bool) -> Vec<Event> {
-        let deadline = Instant::now() + Duration::from_secs(40);
+        let deadline = Instant::now() + PATIENCE;
         let mut said = Vec::new();
         while !until(&self.app) {
             assert!(Instant::now() < deadline, "{said:?}");
-            let stream = self.stream.as_mut().expect("it's running");
-            let next = self.runtime.block_on(async {
-                tokio::time::timeout(Duration::from_millis(50), stream.next()).await
-            });
-            if let Ok(Some(Message::Lookup(event))) = next {
-                said.push(event.clone());
-                self.send(event);
-            } else {
-                // A panel that has rested says so through a wakeup.
-                let _ = self.app.update(Message::OverlayInput);
-            }
+            said.extend(self.next());
         }
         said
     }
 }
 
-/// Runs the test named `name` in a child that can only reach `server`, and
-/// says whether this is that child.
-fn is_child(name: &str, server: impl FnOnce() -> Server) -> Option<Server> {
+/// Longer than anything here takes, however busy the machine is.
+const PATIENCE: Duration = Duration::from_secs(90);
+
+fn wait_until(what: &str, is_so: impl Fn() -> bool) {
+    let deadline = Instant::now() + PATIENCE;
+    while !is_so() {
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// Runs the test named `name` in a child that can only reach the server this
+/// gives back, or None in that child. The server holds its first answer until
+/// the child calls `let_go`.
+fn is_child(name: &str) -> Option<Server> {
     let test = format!("game_lookup::tests::{name}");
     if crate::test_child::is(&test) {
         return None;
     }
-    let server = server();
-    crate::test_child::run_online(&test, &server.base);
+    let gate = tempfile::tempdir().unwrap();
+    let held = gate.path().to_owned();
+    let server = Server::start(move |target, before| {
+        if before == 0 {
+            fs::write(held.join("asked"), "").unwrap();
+            wait_until("the child lets go", || held.join("go").exists());
+        }
+        finds(target)
+    });
+    crate::test_child::run_online(&test, &server.base, gate.path());
     Some(server)
+}
+
+/// Runs until the first request is out. Its answer waits for `let_go`.
+fn run_into_the_first_request(live: &mut Live) {
+    let asked = crate::test_child::gate().join("asked");
+    live.run(|_| asked.exists());
+}
+
+fn let_go() {
+    fs::write(crate::test_child::gate().join("go"), "").unwrap();
 }
 
 #[test]
 fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
-    let parent = is_child(
-        "from_the_answer_to_the_last_game_with_the_open_one_ahead",
-        || Server::start(|target, _| finds(target)),
-    );
+    let parent = is_child("from_the_answer_to_the_last_game_with_the_open_one_ahead");
     if let Some(server) = parent {
         let seen: Vec<String> = server
             .seen()
@@ -775,8 +807,11 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
     assert!(live.stream.is_none(), "nothing before the answer");
     live.send(Event::Answer(true));
     assert!(says(&live.app, "0 of 4 games"));
+    let mut said = live.run(|_| crate::test_child::gate().join("asked").exists());
     open(&mut live.app, "g4");
-    let said = live.run(|app| app.lookup.saved.strip_done);
+    said.extend(live.run(|app| front(app).as_deref() == Some("g4")));
+    let_go();
+    said.extend(live.run(|app| app.lookup.saved.strip_done));
     let counts: Vec<usize> = said
         .iter()
         .filter_map(|event| match event {
@@ -796,26 +831,15 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
     read_again(&mut live.app);
     let began = Instant::now();
     let said = live.run(|app| app.lookup.progress == Some(count(5, 5)));
-    // Sooner than it looks by itself.
-    assert!(began.elapsed() < Duration::from_secs(10));
+    // Sooner than the 30 seconds after which it looks by itself.
+    assert!(began.elapsed() < Duration::from_secs(25));
     assert!(!said.is_empty());
     assert!(!live.app.lookup_row_shown());
 }
 
-/// Answers slowly enough to change the library while a request is out.
-fn slow() -> Server {
-    Server::start(|target, _| finds(target).after(Duration::from_millis(1500)))
-}
-
-/// Runs until the first request is surely out, and not yet answered.
-fn run_into_the_first_request(live: &mut Live) {
-    let end = Instant::now() + Duration::from_millis(700);
-    live.run(|_| Instant::now() > end);
-}
-
 #[test]
 fn an_import_during_the_last_request_keeps_the_bar() {
-    let parent = is_child("an_import_during_the_last_request_keeps_the_bar", slow);
+    let parent = is_child("an_import_during_the_last_request_keeps_the_bar");
     if let Some(server) = parent {
         assert_eq!(server.count(), 2);
         return;
@@ -825,6 +849,7 @@ fn an_import_during_the_last_request_keeps_the_bar() {
     live.send(Event::Answer(true));
     run_into_the_first_request(&mut live);
     add(&live.app.paths, "g2", "2");
+    let_go();
     let said = live.run(|app| app.lookup.progress != Some(count(0, 1)));
     assert!(says(&live.app, "1 of 2 games"), "{said:?}");
     assert_eq!(on_disk(&live.app), answered(Some(true), false));
@@ -834,7 +859,7 @@ fn an_import_during_the_last_request_keeps_the_bar() {
 
 #[test]
 fn removing_every_game_ends_the_strip_for_good() {
-    let parent = is_child("removing_every_game_ends_the_strip_for_good", slow);
+    let parent = is_child("removing_every_game_ends_the_strip_for_good");
     if let Some(server) = parent {
         assert_eq!(server.count(), 1);
         return;
@@ -847,6 +872,7 @@ fn removing_every_game_ends_the_strip_for_good() {
         fs::remove_file(live.app.paths.environment_config(name)).unwrap();
     }
     read_again(&mut live.app);
+    let_go();
     live.run(|app| app.lookup.saved.strip_done);
     assert_eq!(live.app.lookup.progress, Some(count(0, 0)));
     assert_eq!(on_disk(&live.app), answered(Some(true), true));
@@ -858,8 +884,43 @@ fn removing_every_game_ends_the_strip_for_good() {
 }
 
 #[test]
+fn a_library_that_cant_be_read_doesnt_end_the_strip() {
+    let parent = is_child("a_library_that_cant_be_read_doesnt_end_the_strip");
+    if let Some(server) = parent {
+        assert_eq!(server.count(), 1);
+        return;
+    }
+    let (root, app) = library(&["1"]);
+    let mut live = Live::new(app);
+    live.send(Event::Answer(true));
+    run_into_the_first_request(&mut live);
+    let folder = live.app.paths.environments_dir();
+    let aside = root.path().join("aside");
+    fs::rename(&folder, &aside).unwrap();
+    fs::write(&folder, "not a folder").unwrap();
+    let_go();
+    let deadline = Instant::now() + PATIENCE;
+    let mut said = Vec::new();
+    while !said.iter().any(|event| matches!(event, Event::Found(_))) {
+        assert!(Instant::now() < deadline, "{said:?}");
+        said.extend(live.next());
+    }
+    assert!(says(&live.app, "0 of 1 game"), "{said:?}");
+    assert_eq!(on_disk(&live.app), answered(Some(true), false));
+    // An answer given now has no count to start from either.
+    let (_, progress) = answer(&live.app.paths, &live.app.shown, true).unwrap();
+    assert_eq!(progress, None);
+
+    fs::remove_file(&folder).unwrap();
+    fs::rename(&aside, &folder).unwrap();
+    live.app.lookup.desk.look_again();
+    live.run(|app| app.lookup.saved.strip_done);
+    assert_eq!(live.app.lookup.progress, Some(count(1, 1)));
+}
+
+#[test]
 fn turning_it_off_drops_the_answer_on_its_way() {
-    let parent = is_child("turning_it_off_drops_the_answer_on_its_way", slow);
+    let parent = is_child("turning_it_off_drops_the_answer_on_its_way");
     if let Some(server) = parent {
         assert_eq!(server.count(), 1);
         return;
@@ -872,7 +933,12 @@ fn turning_it_off_drops_the_answer_on_its_way() {
     rescan(&mut live.app);
     live.follow();
     assert!(live.stream.is_none());
-    std::thread::sleep(Duration::from_millis(3000));
+    let_go();
+    // Nothing is saved once the request is on record as over.
+    let turns = live.app.paths.details_turns();
+    wait_until("the request ends", || {
+        fs::read_to_string(&turns).is_ok_and(|state| state.contains("\"sending\":false"))
+    });
     for id in ["1", "2"] {
         let id = StoreId::new(Store::Gog, id).unwrap();
         assert_eq!(load(&live.app.paths, &id, Language::English), None);

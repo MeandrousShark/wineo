@@ -223,8 +223,10 @@ async fn fill(
                 Err(error) => Next::Stuck(CoreMessage::of(&error)),
             };
             if next != Next::Off {
-                let now = (fill.progress(), fill.waiting());
-                if is_turn || fill.progress().total > 0 {
+                // Nothing is said while the library can't be read, so what
+                // was said before stays.
+                if let Some(progress) = fill.progress() {
+                    let now = (progress, fill.waiting());
                     if told.as_ref() != Some(&now) {
                         told = Some(now.clone());
                         let counted = Event::Counted(now.0, now.1);
@@ -304,7 +306,7 @@ fn answer(
     watch.refresh_library(paths);
     result.map_err(|error| Saying::top(&error))?;
     let details = saved::load(paths).details;
-    Ok((details, yes.then(|| Progress::of(paths))))
+    Ok((details, yes.then(|| Progress::of(paths)).flatten()))
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {

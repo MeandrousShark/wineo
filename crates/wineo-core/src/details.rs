@@ -225,10 +225,10 @@ impl Online {
     /// isn't run when the source has to wait, or for a request that wasn't
     /// sent or was canceled.
     ///
-    /// `wanted` may read a lot of files. `is_current` and whether this is
-    /// still allowed come after that and after the turn is recorded, so
-    /// nothing slow is left between them and the request. With a no from
-    /// either it isn't sent, and ends as if canceled.
+    /// `wanted` may read a lot of files. Whether this is still allowed comes
+    /// after that and after the turn is recorded, and then `is_current`,
+    /// which mustn't read anything: nothing slow is left between them and the
+    /// request. With a no from either it isn't sent, and ends as if canceled.
     fn ask_and_settle(
         &self,
         request: &Request<'_>,
@@ -259,7 +259,7 @@ impl Online {
                 Start::NotNeeded => return Ok(Outcome::NotNeeded),
                 Start::Canceled => return Ok(Outcome::Canceled),
             };
-            if !is_current() || !self.is_allowed() {
+            if !self.is_allowed() || !is_current() {
                 turn.undo();
                 return Ok(Outcome::Canceled);
             }

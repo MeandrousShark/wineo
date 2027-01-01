@@ -41,8 +41,9 @@ pub struct Progress {
 }
 
 impl Progress {
-    pub fn of(paths: &Paths) -> Self {
-        List::read(paths).progress()
+    /// None when the library can't be read.
+    pub fn of(paths: &Paths) -> Option<Self> {
+        List::read(paths).map(|list| list.progress())
     }
 
     pub fn is_done(self) -> bool {
@@ -103,8 +104,10 @@ struct List {
 }
 
 impl List {
-    fn read(paths: &Paths) -> Self {
-        let names = environment::names(paths).unwrap_or_default();
+    /// None when it can't be told which games there are, which isn't the same
+    /// as none.
+    fn read(paths: &Paths) -> Option<Self> {
+        let names = environment::names(paths).ok()?;
         let entries = library::load(paths).environments;
         let mut games: Vec<(Option<Timestamp>, Game)> = names
             .iter()
@@ -117,17 +120,21 @@ impl List {
             .collect();
         games.sort_by_key(|(added, _)| std::cmp::Reverse(*added));
         let games: Vec<Game> = games.into_iter().map(|(_, game)| game).collect();
+        // One unreadable config doesn't hold up the others.
+        if games.is_empty() && names.iter().any(|name| is_unreadable(paths, name)) {
+            return None;
+        }
         let mut saved = HashMap::new();
         for game in &games {
             saved
                 .entry(game.id.clone())
                 .or_insert_with(|| saved_for(paths, &game.id));
         }
-        Self {
+        Some(Self {
             names,
             games,
             saved,
-        }
+        })
     }
 
     fn progress(&self) -> Progress {
@@ -145,6 +152,12 @@ impl List {
 
 fn id_of(paths: &Paths, name: &str) -> Option<StoreId> {
     StoreId::of(&Environment::load(paths, name).ok()?.config)
+}
+
+/// A broken config was read all the same, and one that's gone is no game.
+fn is_unreadable(paths: &Paths, name: &str) -> bool {
+    std::fs::read(paths.environment_config(name))
+        .is_err_and(|error| error.kind() != std::io::ErrorKind::NotFound)
 }
 
 /// What's saved for `id` in any language.
@@ -178,7 +191,10 @@ fn source_of(id: &StoreId) -> Source {
 pub struct Fill {
     paths: Paths,
     online: Online,
+    /// As last read, which a failed read leaves alone.
     list: List,
+    /// The last read worked, so `list` is all there is.
+    is_list_whole: bool,
     steam: SteamQueue,
     others: VecDeque<StoreId>,
     /// Each with when it ends by a clock nobody can set.
@@ -200,6 +216,7 @@ impl Fill {
             paths: paths.clone(),
             online: online.only_while(move || is_allowed(&checked)),
             list: List::default(),
+            is_list_whole: false,
             steam: SteamQueue::default(),
             others: VecDeque::new(),
             waiting: Vec::new(),
@@ -209,8 +226,9 @@ impl Fill {
         }
     }
 
-    pub fn progress(&self) -> Progress {
-        self.list.progress()
+    /// None while it isn't known which games there are.
+    pub fn progress(&self) -> Option<Progress> {
+        self.is_list_whole.then(|| self.list.progress())
     }
 
     /// The sources left alone for now.
@@ -227,6 +245,7 @@ impl Fill {
     pub fn refresh(&mut self) {
         if !is_allowed(&self.paths) {
             self.list = List::default();
+            self.is_list_whole = false;
             self.listed = None;
             return;
         }
@@ -255,9 +274,16 @@ impl Fill {
     }
 
     fn read_list(&mut self) {
-        self.list = List::read(&self.paths);
-        self.listed = Some(Instant::now());
-        self.looked = self.listed;
+        self.looked = Some(Instant::now());
+        let list = List::read(&self.paths);
+        self.is_list_whole = list.is_some();
+        let Some(list) = list else {
+            // Read again before the next turn.
+            self.listed = None;
+            return;
+        };
+        self.list = list;
+        self.listed = self.looked;
         let now = Timestamp::now();
         let mut seen = HashSet::new();
         let (new, failed): (Vec<&StoreId>, Vec<&StoreId>) = self
@@ -318,7 +344,7 @@ impl Fill {
         if self.listed.is_none() {
             self.read_list();
         }
-        let was_done = self.progress().is_done();
+        let was_done = self.list.progress().is_done();
         self.drop_ended_waits();
         let source = self.next_source();
         let now_wanted = wants();
@@ -352,7 +378,7 @@ impl Fill {
         }
         // Games may have come while the last one was asked about, and being
         // done is for good.
-        if !was_done && self.progress().is_done() {
+        if !was_done && self.list.progress().is_done() {
             self.read_list();
         }
         Ok(
