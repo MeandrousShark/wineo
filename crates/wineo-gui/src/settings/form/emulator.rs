@@ -76,15 +76,15 @@ pub(crate) struct Problem {
 
 impl Problem {
     fn ignored(name: &str, reason: &Reason, blocks: bool) -> Self {
-        let reason = language::text(&reason.text());
+        let reason = || language::text(&reason.text());
         let text = if blocks {
             tr!(
                 "settings-emulator-would-ignore",
                 name = one_line(name),
-                reason = reason
+                reason = reason()
             )
         } else {
-            tr!("settings-emulator-ignored", reason = reason)
+            tr!("settings-emulator-ignored", reason = reason())
         };
         Self { text, blocks }
     }

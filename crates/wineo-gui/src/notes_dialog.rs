@@ -11,6 +11,7 @@ use iced::{Background, Color, Element, Fill, Task, border};
 use jiff::Timestamp;
 use wineo_core::library::{self, NOTES_MAX_CHARS, NotesSaved};
 use wineo_core::paths::Paths;
+use wineo_l10n::shared::count as thousands;
 
 use crate::language::{Saying, tr};
 use crate::library::Card;
@@ -510,8 +511,8 @@ impl App {
             content = content.push(
                 text(format!(
                     "{} / {}",
-                    thousands(length),
-                    thousands(NOTES_MAX_CHARS)
+                    thousands(length as u64),
+                    thousands(NOTES_MAX_CHARS as u64)
                 ))
                 .size(LINE_SIZE)
                 .color(if fits { palette.muted } else { palette.warning }),
@@ -772,19 +773,6 @@ fn editor_style(palette: Palette, status: text_editor::Status) -> text_editor::S
             ..palette.primary
         },
     }
-}
-
-/// `4000` as "4,000".
-fn thousands(count: usize) -> String {
-    let digits = count.to_string();
-    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
 }
 
 #[cfg(test)]

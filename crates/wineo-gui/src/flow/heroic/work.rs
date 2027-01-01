@@ -18,6 +18,7 @@ use wineo_core::heroic_import::{
 use wineo_core::import;
 use wineo_core::paths::Paths;
 use wineo_core::runners::Runners;
+pub(super) use wineo_l10n::shared::count as grouped;
 
 use crate::download_progress::{Throttle, download_line};
 use crate::flow::{artwork, posters};
@@ -672,19 +673,6 @@ pub(super) fn import_status(
         (None, Some(phase)) => tr!("flow-heroic-importing-phase", title = title, phase = phase),
         (None, None) => tr!("flow-import-importing-one", title = title),
     }
-}
-
-/// `n` with comma thousands separators.
-pub(super) fn grouped(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(digit);
-    }
-    out
 }
 
 /// Which of Heroic's launch scripts a path belongs to.

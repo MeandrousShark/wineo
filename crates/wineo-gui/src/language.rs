@@ -68,6 +68,8 @@ static REGISTERED: Once = Once::new();
 pub(crate) fn register() {
     REGISTERED.call_once(|| {
         wineo_l10n::register(&[CATALOGS, wineo_core::text::CATALOGS].concat());
+        #[cfg(test)]
+        wineo_l10n::register(&[testing_tests::CATALOG]);
     });
 }
 
@@ -112,6 +114,13 @@ pub(crate) fn error(error: &anyhow::Error) -> Worded {
 /// effect.
 pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
     message(&Message::top_error(error))
+}
+
+/// The app's own sentence with several parts in it, all in English when one of
+/// core's has no translation. A sentence around one message, and a `tr!` with
+/// one for an argument and no other words, see to that themselves.
+pub(crate) fn as_one(sentence: impl Fn() -> String) -> String {
+    Worded::as_one(|| sentence().into()).whole()
 }
 
 /// Something to show, passed along until it's drawn: the app's own words, or
@@ -307,15 +316,17 @@ impl Saying {
         match self {
             Self::Own(text) => text.clone().into(),
             Self::Core(text) => message(text),
-            Self::Hinted(saying, hint) => saying
-                .worded()
-                .inside(|text| hinted(&stopped(&text), &hint.whole())),
+            Self::Hinted(saying, hint) => Worded::as_one(|| {
+                saying
+                    .worded()
+                    .inside(|text| hinted(&stopped(&text), &hint.whole()))
+            }),
             Self::Stopped(saying) => saying.worded().inside(|text| stopped(&text)),
             Self::Lines(lines) => Worded::lines(lines.iter().map(Self::worded)),
             Self::OneLine(saying) => saying.worded().one_line(),
             Self::Made(Made(sentence)) => {
                 register();
-                sentence()
+                Worded::as_one(|| sentence())
             }
         }
     }
@@ -598,5 +609,7 @@ pub(crate) mod sweep;
 mod sweep_tests;
 #[cfg(test)]
 mod switch_tests;
+#[cfg(test)]
+mod testing_tests;
 #[cfg(test)]
 mod tests;
