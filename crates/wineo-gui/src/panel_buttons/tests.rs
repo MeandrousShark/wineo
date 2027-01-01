@@ -68,7 +68,9 @@ impl Window {
     }
 
     /// Runs what a task asks of the widgets, and the answers to what the
-    /// app asked them. What other threads send is dropped.
+    /// app asked them. What other threads send is dropped, a game's details
+    /// too: a test sends those itself, or whether they're in time would be
+    /// up to the machine.
     pub(crate) fn run(&mut self, task: Task<Message>) {
         // Laying the window out is slow, and most updates ask it nothing.
         if task.units() == 0 && self.app.highlighted().is_none() {
@@ -95,7 +97,7 @@ impl Window {
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
                     | Message::PadChose(..)
-                    | Message::GameDetails(_)
+                    | Message::GameDetails(crate::panel_details::Event::Placed(..))
             ) {
                 match &mut self.waiting {
                     Some(waiting) => waiting.push_back(message),

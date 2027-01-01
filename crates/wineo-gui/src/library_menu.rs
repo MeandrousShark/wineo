@@ -278,16 +278,8 @@ pub(crate) fn reveal_focused_with(
     room: f32,
 ) -> impl iced::advanced::widget::Operation {
     Reveal {
-        id: iced::widget::Id::new(scroll),
         room,
-        row: None,
-        control: None,
-        at: None,
-        view: None,
-        entering: false,
-        depth: 0,
-        focused: None,
-        first: None,
+        ..Reveal::of(scroll)
     }
 }
 
@@ -298,16 +290,8 @@ pub(crate) fn reveal_row(
     row: iced::widget::Id,
 ) -> impl iced::advanced::widget::Operation {
     Reveal {
-        id: iced::widget::Id::new(scroll),
-        room: 0.0,
         row: Some(row),
-        control: None,
-        at: None,
-        view: None,
-        entering: false,
-        depth: 0,
-        focused: None,
-        first: None,
+        ..Reveal::of(scroll)
     }
 }
 
@@ -319,16 +303,9 @@ pub(crate) fn reveal_control(
     room: f32,
 ) -> impl iced::advanced::widget::Operation {
     Reveal {
-        id: iced::widget::Id::new(scroll),
         room,
-        row: None,
         control: Some(id),
-        at: None,
-        view: None,
-        entering: false,
-        depth: 0,
-        focused: None,
-        first: None,
+        ..Reveal::of(scroll)
     }
 }
 
@@ -340,16 +317,26 @@ pub(crate) fn hold_control(
     at: f32,
 ) -> impl iced::advanced::widget::Operation {
     Reveal {
-        id: iced::widget::Id::new(scroll),
-        room: 0.0,
-        row: None,
         control: Some(id),
         at: Some(at),
-        view: None,
-        entering: false,
-        depth: 0,
-        focused: None,
-        first: None,
+        ..Reveal::of(scroll)
+    }
+}
+
+/// `hold_control` for a control that has to show even when where it was
+/// doesn't, with `room` above and below it.
+pub(crate) fn hold_in_view(
+    scroll: &'static str,
+    id: iced::widget::Id,
+    at: f32,
+    room: f32,
+) -> impl iced::advanced::widget::Operation {
+    Reveal {
+        room,
+        control: Some(id),
+        at: Some(at),
+        in_view: true,
+        ..Reveal::of(scroll)
     }
 }
 
@@ -363,16 +350,42 @@ struct Reveal {
     control: Option<iced::widget::Id>,
     /// Where in the window it goes, rather than just into view.
     at: Option<f32>,
+    /// `at` gives way to showing it.
+    in_view: bool,
     /// The viewport, the content, and the current offset.
     view: Option<(Rectangle, Rectangle, f32)>,
     /// The next traversal is into the target scrollable.
     entering: bool,
     /// How deep inside the target scrollable the traversal is.
     depth: usize,
+    /// How far the scrollables inside the target have moved what's in them,
+    /// and one whose content is next.
+    moved: f32,
+    moves: f32,
     /// The focused control inside it.
     focused: Option<Rectangle>,
     /// The top of the first focusable control inside it.
     first: Option<f32>,
+}
+
+impl Reveal {
+    fn of(scroll: &'static str) -> Self {
+        Self {
+            id: iced::widget::Id::new(scroll),
+            room: 0.0,
+            row: None,
+            control: None,
+            at: None,
+            in_view: false,
+            view: None,
+            entering: false,
+            depth: 0,
+            moved: 0.0,
+            moves: 0.0,
+            focused: None,
+            first: None,
+        }
+    }
 }
 
 impl iced::advanced::widget::Operation for Reveal {
@@ -383,7 +396,10 @@ impl iced::advanced::widget::Operation for Reveal {
         if inside {
             self.depth += 1;
         }
+        let outer = self.moved;
+        self.moved += std::mem::take(&mut self.moves);
         operate(self);
+        self.moved = outer;
         if inside {
             self.depth -= 1;
         }
@@ -400,6 +416,8 @@ impl iced::advanced::widget::Operation for Reveal {
         if self.depth == 0 && id == Some(&self.id) {
             self.view = Some((bounds, content_bounds, translation.y));
             self.entering = true;
+        } else if self.depth > 0 {
+            self.moves = translation.y;
         }
     }
 
@@ -427,6 +445,7 @@ impl iced::advanced::widget::Operation for Reveal {
         if self.depth == 0 || self.row.is_some() {
             return;
         }
+        let bounds = bounds - iced::Vector::new(0.0, self.moved);
         if self.first.is_none_or(|first| bounds.y < first) {
             self.first = Some(bounds.y);
         }
@@ -445,7 +464,14 @@ impl iced::advanced::widget::Operation for Reveal {
             return Outcome::None;
         };
         let target = match self.at {
-            Some(at) => Some((row.y - at).clamp(0.0, (content.height - viewport.height).max(0.0))),
+            Some(mut at) => {
+                let lowest = viewport.y + viewport.height - row.height;
+                // One that shows whole at the edge stays there.
+                if self.in_view && !(viewport.y - 0.5..=lowest + 0.5).contains(&at) {
+                    at = at.min(lowest - self.room).max(viewport.y + self.room);
+                }
+                Some((row.y - at).clamp(0.0, (content.height - viewport.height).max(0.0)))
+            }
             None => reveal_offset(
                 (row.y - content.y - self.room).max(0.0),
                 row.height + 2.0 * self.room,

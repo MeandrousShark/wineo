@@ -24,7 +24,7 @@ use crate::keys::Direction;
 use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::pad::{self, Input};
-use crate::panel_buttons::Spot;
+use crate::panel_buttons::{REVEAL_ROOM, Spot};
 use crate::theme::Palette;
 use crate::ui::ScrollStyle;
 use crate::{App, Message, focus_button, panel, task, ui};
@@ -125,6 +125,10 @@ pub(crate) struct GameDetails {
 pub(crate) struct Anchor {
     id: Id,
     at: f32,
+    /// It has the keyboard's focus.
+    focused: bool,
+    /// The links and where they are, for when it goes.
+    links: Vec<(Id, f32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -304,6 +308,7 @@ impl App {
             view: None,
             focused: None,
             first: None,
+            links: Vec::new(),
         })
         .map(move |anchor| Message::GameDetails(Event::Placed(generation, read.clone(), anchor)))
     }
@@ -320,14 +325,38 @@ impl App {
         self.shown.show_details(read.clone());
         self.game_details.read = Some(read);
         self.game_details.cut.set(None);
-        anchor.map_or_else(Task::none, |anchor| {
-            iced::advanced::widget::operate(crate::library_menu::hold_control(
-                panel::PANEL_SCROLL_ID,
-                anchor.id,
-                anchor.at,
-            ))
-            .discard()
-        })
+        anchor.map_or_else(Task::none, |anchor| self.hold(anchor))
+    }
+
+    /// Keeps `anchor` where it was. If the news took it away, that goes for
+    /// the nearest link still there, which takes its focus too.
+    fn hold(&self, anchor: Anchor) -> Task<Message> {
+        let gone = self.panel_card().map_or((false, false), |card| {
+            (!self.summary_cut(card), self.store_page(card).is_none())
+        });
+        let is_gone = |id: &Id| {
+            (gone.0 && *id == Id::new(MORE_ID)) || (gone.1 && *id == Id::new(STORE_PAGE_ID))
+        };
+        let scroll = panel::PANEL_SCROLL_ID;
+        let next = is_gone(&anchor.id)
+            .then(|| anchor.links.into_iter().find(|(id, _)| !is_gone(id)))
+            .flatten();
+        let Some((id, at)) = next else {
+            let hold = crate::library_menu::hold_control(scroll, anchor.id, anchor.at);
+            return iced::advanced::widget::operate(hold).discard();
+        };
+        // Closing the summary gives it the focus.
+        if !anchor.focused && !self.summary_open() {
+            let hold = crate::library_menu::hold_control(scroll, id, at);
+            return iced::advanced::widget::operate(hold).discard();
+        }
+        let hold = crate::library_menu::hold_in_view(scroll, id.clone(), at, REVEAL_ROOM);
+        let hold = iced::advanced::widget::operate(hold).discard();
+        if anchor.focused {
+            focus_button::focus_if_idle(id).chain(hold)
+        } else {
+            hold
+        }
     }
 
     fn wants(&self, generation: u64, read: &Read) -> bool {
@@ -381,7 +410,20 @@ impl App {
         }
         // Held, it would go on in the library.
         self.pads.stop_repeat();
-        self.refocus(MORE_ID)
+        // Without the panel, or with its game's config broken, nothing gets
+        // the focus.
+        let Some(card) = self.panel_card().filter(|card| card.error.is_none()) else {
+            return Task::none();
+        };
+        let id = if self.summary_cut(card) {
+            MORE_ID
+        } else {
+            WIKI_ID
+        };
+        // News or a longer title can have moved it out of view.
+        let reveal = crate::library_menu::reveal_focused(panel::PANEL_SCROLL_ID);
+        self.refocus(id)
+            .chain(iced::advanced::widget::operate(reveal).discard())
     }
 
     /// A controller's press while the whole summary is open, whatever opened
@@ -638,6 +680,7 @@ struct FindAnchor {
     view: Option<(Rectangle, f32)>,
     focused: Option<Anchor>,
     first: Option<Anchor>,
+    links: Vec<(Id, f32)>,
 }
 
 impl Operation<Option<Anchor>> for FindAnchor {
@@ -672,7 +715,12 @@ impl Operation<Option<Anchor>> for FindAnchor {
         let anchor = Anchor {
             id: id.clone(),
             at: bounds.y - offset,
+            focused: state.is_focused(),
+            links: Vec::new(),
         };
+        if [STORE_PAGE_ID, WIKI_ID].map(Id::new).contains(id) {
+            self.links.push((id.clone(), anchor.at));
+        }
         if self.held.as_ref() == Some(id) || (self.held.is_none() && state.is_focused()) {
             self.focused = Some(anchor);
         } else if self.first.is_none() && anchor.at >= view.y {
@@ -685,7 +733,11 @@ impl Operation<Option<Anchor>> for FindAnchor {
         Outcome::Some(
             self.focused
                 .clone()
-                .or_else(|| self.first.clone().filter(|_| scrolled)),
+                .or_else(|| self.first.clone().filter(|_| scrolled))
+                .map(|anchor| Anchor {
+                    links: self.links.clone(),
+                    ..anchor
+                }),
         )
     }
 }

@@ -106,7 +106,12 @@ fn place(window: &mut Window, id: &'static str) -> Rectangle {
 }
 
 fn offset(window: &mut Window, id: &'static str) -> f32 {
-    struct Offset(Arc<Mutex<Option<f32>>>, &'static str);
+    scroller(window, id).1
+}
+
+/// What the scrollable `id` shows of the window, and how far it's scrolled.
+fn scroller(window: &mut Window, id: &'static str) -> (Rectangle, f32) {
+    struct Offset(Arc<Mutex<Option<(Rectangle, f32)>>>, &'static str);
     impl Operation for Offset {
         fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn Operation)) {
             operate(self);
@@ -115,13 +120,13 @@ fn offset(window: &mut Window, id: &'static str) -> f32 {
         fn scrollable(
             &mut self,
             id: Option<&Id>,
-            _bounds: Rectangle,
+            bounds: Rectangle,
             _content_bounds: Rectangle,
             translation: Vector,
             _state: &mut dyn Scrollable,
         ) {
             if id == Some(&Id::new(self.1)) {
-                *self.0.lock().unwrap() = Some(translation.y);
+                *self.0.lock().unwrap() = Some((bounds, translation.y));
             }
         }
     }
@@ -130,6 +135,22 @@ fn offset(window: &mut Window, id: &'static str) -> f32 {
         laid.run(Box::new(Offset(found.clone(), id)));
         found.lock().unwrap().unwrap_or_else(|| panic!("no {id}"))
     })
+}
+
+/// The panel shows all of `id`.
+fn in_panel(window: &mut Window, id: &'static str) -> bool {
+    let (view, _) = scroller(window, panel::PANEL_SCROLL_ID);
+    let at = place(window, id);
+    at.y >= view.y - 0.5 && at.y + at.height <= view.y + view.height + 0.5
+}
+
+/// Gives `id` the keyboard's focus, in view.
+fn focus_on(window: &mut Window, id: &'static str) {
+    window.run(crate::library_menu::focus(
+        Id::new(id),
+        panel::PANEL_SCROLL_ID,
+    ));
+    assert_eq!(window.focused(), [Id::new(id)]);
 }
 
 /// More from the keyboard, which brings it into view first.
@@ -495,6 +516,16 @@ fn an_answer_on_its_way_is_dropped_once_the_library_is_read_again() {
     assert!(!shown_in(&window).iter().any(|text| text == SHORT));
 }
 
+/// A real read comes back whenever its thread gets to it, so no test may
+/// see one it didn't send.
+#[test]
+fn a_real_read_never_reaches_a_test_window() {
+    let mut window = showing(steam(SHORT));
+    let read = news(&window.app, steam("A real one."));
+    window.run(Task::done(read));
+    assert!(shown_in(&window).iter().any(|text| text == SHORT));
+}
+
 #[test]
 fn a_new_title_is_asked_about_and_a_closed_panel_about_nothing() {
     let mut window = showing(steam(SHORT));
@@ -621,6 +652,76 @@ fn news_doesnt_move_the_controllers_button() {
             "{id}: {before:?} {after:?}"
         );
     }
+}
+
+/// The panel keeps still around the link that takes the focus over.
+#[test]
+fn a_control_that_news_takes_away_leaves_the_focus_to_the_nearest_link() {
+    let long = long();
+    let full = steam(&long);
+    let no_id = read_of(Some(details(Some(&long))), None);
+    let neither = read_of(Some(details(Some(SHORT))), None);
+    for (held, news_of, next) in [
+        (STORE_PAGE_ID, no_id, WIKI_ID),
+        (MORE_ID, steam(SHORT), STORE_PAGE_ID),
+        (MORE_ID, neither.clone(), WIKI_ID),
+        (STORE_PAGE_ID, neither, WIKI_ID),
+    ] {
+        let mut window = showing(full.clone());
+        window.app.window_size = Size::new(1200.0, 520.0);
+        // Far enough down that the panel can still scroll both ways.
+        focus_on(&mut window, WIKI_ID);
+        focus_on(&mut window, held);
+        let before = place(&mut window, next);
+        assert!(offset(&mut window, panel::PANEL_SCROLL_ID) > 100.0);
+        window.send(news(&window.app, news_of));
+        assert_eq!(window.focused(), [Id::new(next)], "{held}");
+        assert!(in_panel(&mut window, next), "{held}");
+        let after = place(&mut window, next);
+        assert!(
+            (after.y - before.y).abs() < 0.5,
+            "{held}: {before:?} {after:?}"
+        );
+    }
+}
+
+#[test]
+fn the_link_that_takes_the_focus_over_comes_into_view() {
+    let mut window = showing(steam(&long()));
+    window.app.window_size = Size::new(1200.0, 420.0);
+    focus_on(&mut window, MORE_ID);
+    assert!(!in_panel(&mut window, STORE_PAGE_ID));
+    window.send(news(&window.app, steam(&"Two lines of it. ".repeat(5))));
+    assert_eq!(window.focused(), [Id::new(STORE_PAGE_ID)]);
+    assert!(in_panel(&mut window, STORE_PAGE_ID));
+}
+
+/// Another button lit by itself would change what a press does.
+#[test]
+fn a_link_that_goes_leaves_the_controller_on_nothing_and_the_panel_still() {
+    let mut window = showing(steam(SHORT));
+    window.app.window_size = Size::new(1200.0, 520.0);
+    window.go(Spot::StorePage);
+    let before = place(&mut window, WIKI_ID);
+    window.send(news(
+        &window.app,
+        read_of(Some(details(Some(&long()))), None),
+    ));
+    assert_eq!(window.at(), None);
+    assert_eq!(window.focused(), []);
+    assert!((place(&mut window, WIKI_ID).y - before.y).abs() < 0.5);
+    window.push();
+    assert_eq!(window.at(), Some(Spot::Wiki));
+
+    // Nor does a link out of view come into it.
+    let mut window = showing(steam(&long()));
+    window.app.window_size = Size::new(1200.0, 420.0);
+    window.go(Spot::About);
+    assert!(!in_panel(&mut window, STORE_PAGE_ID));
+    let before = place(&mut window, STORE_PAGE_ID);
+    window.send(news(&window.app, steam(&"Two lines of it. ".repeat(5))));
+    assert_eq!(window.at(), None);
+    assert!((place(&mut window, STORE_PAGE_ID).y - before.y).abs() < 0.5);
 }
 
 #[test]
@@ -834,6 +935,89 @@ fn news_keeps_the_summary_open_until_there_is_none() {
     assert!(window.app.summary_view().is_none());
 }
 
+/// Alpha's panel in a short window, with its summary open.
+fn reading() -> Window {
+    let mut window = showing(steam(&long()));
+    window.app.window_size = Size::new(1200.0, 420.0);
+    open_more(&mut window);
+    window
+}
+
+#[test]
+fn a_summary_closes_onto_more_or_else_the_wiki() {
+    // Renamed meanwhile, alpha keeps its panel, and its summary at first.
+    let renamed = |summary: &str| {
+        let mut window = reading();
+        let mut cards = window.app.cards.clone();
+        cards[0].display_title = "Alpha 2".into();
+        window.send(Message::Loaded(Ok(cards)));
+        let mut read = steam(summary);
+        read.request.title = "Alpha 2".into();
+        window.send(news(&window.app, read));
+        assert!(window.app.summary_open());
+        assert_eq!(window.focused(), [Id::new(BACK_ID)]);
+        window
+    };
+    for (summary, next) in [(long().as_str(), MORE_ID), (SHORT, WIKI_ID)] {
+        let mut window = renamed(summary);
+        window.key(Named::Escape);
+        assert!(!window.app.summary_open() && window.app.panel_open);
+        assert_eq!(window.focused(), [Id::new(next)]);
+        assert!(in_panel(&mut window, next), "{next}");
+    }
+    // News that closes it by itself.
+    let mut window = reading();
+    window.send(news(&window.app, read_of(None, None)));
+    assert!(!window.app.summary_open());
+    assert_eq!(window.focused(), [Id::new(WIKI_ID)]);
+    assert!(in_panel(&mut window, WIKI_ID));
+}
+
+/// The news and the close it brings each scroll, in either order, so the
+/// news can't count on the other to show the link.
+#[test]
+fn a_link_about_to_get_the_focus_is_held_in_view() {
+    let mut window = reading();
+    let places = [MORE_ID, STORE_PAGE_ID, WIKI_ID].map(|id| (id, place(&mut window, id).y));
+    assert!(!in_panel(&mut window, STORE_PAGE_ID));
+    let anchor = Anchor {
+        id: Id::new(MORE_ID),
+        at: places[0].1,
+        focused: false,
+        links: places[1..]
+            .iter()
+            .map(|(id, at)| (Id::new(id), *at))
+            .collect(),
+    };
+    window.app.game_details.read = Some(steam(&"Two lines of it. ".repeat(5)));
+    window.app.game_details.cut.set(None);
+    let hold = window.app.hold(anchor);
+    window.run(hold);
+    assert!(in_panel(&mut window, STORE_PAGE_ID));
+}
+
+#[test]
+fn a_summary_whose_game_goes_leaves_the_focus_as_a_closed_panel_does() {
+    let right = |window: &mut Window| {
+        window.app.panel_motion.snap(false);
+        let focused = window.focused();
+        window.key(Named::ArrowRight);
+        (focused, window.app.selected.is_some())
+    };
+    let mut closed = showing(steam(&long()));
+    focus_on(&mut closed, MORE_ID);
+    closed.send(Message::ClosePanel);
+    let expected = right(&mut closed);
+    assert_eq!(expected, (Vec::new(), true));
+
+    let mut gone = reading();
+    let cards = gone.app.cards[1..].to_vec();
+    gone.send(Message::Loaded(Ok(cards)));
+    assert!(!gone.app.summary_open() && !gone.app.panel_open);
+    assert_eq!(gone.focused(), []);
+    assert_eq!(right(&mut gone), expected);
+}
+
 #[test]
 fn news_behind_the_summary_leaves_more_where_it_was() {
     // Cut before its blank lines, so shorter than the next one, with the star still above it.
@@ -903,6 +1087,57 @@ fn tab_and_the_controller_take_more_and_the_links_in_order() {
     assert_eq!(window.at(), Some(Spot::StorePage));
     stick(&mut window, 1.0);
     assert_eq!(window.at(), Some(Spot::About));
+}
+
+/// Every control the panel scrolls, the ones it had before the details too.
+#[test]
+fn tab_brings_each_of_the_panels_controls_into_view() {
+    let controls = [
+        MORE_ID,
+        STORE_PAGE_ID,
+        WIKI_ID,
+        crate::notes_dialog::PANEL_BUTTON_ID,
+        panel::PANEL_PLAY_ID,
+        panel::PANEL_SETTINGS_ID,
+        panel::PANEL_ART_ID,
+        panel::PANEL_ACTIONS_ID,
+    ];
+    let short = || {
+        let mut window = showing(steam(&long()));
+        window.app.window_size = Size::new(1200.0, 420.0);
+        window
+    };
+    for chips in [false, true] {
+        let mut window = short();
+        if chips {
+            let filter = crate::filter_control::Event::ExcludeStore(Store::Gog);
+            window.send(Message::Filter(filter));
+            let button = Rectangle::new(iced::Point::new(300.0, 20.0), Size::new(80.0, 32.0));
+            let button = crate::filter_control::Event::ButtonBounds(button);
+            window.send(Message::Filter(button));
+            assert!(window.app.filter_tab().is_some());
+        }
+        window.run(iced::widget::operation::focus(Id::new(
+            crate::library_actions::PANEL_FAVORITE_ID,
+        )));
+        for id in controls {
+            window.key(Named::Tab);
+            assert_eq!(window.focused(), [Id::new(id)], "{chips}");
+            assert!(in_panel(&mut window, id), "{id} {chips}");
+        }
+        for id in controls.into_iter().rev().skip(1) {
+            window.key_with(Key::Named(Named::Tab), Modifiers::SHIFT);
+            assert_eq!(window.focused(), [Id::new(id)], "{chips}");
+            assert!(in_panel(&mut window, id), "back to {id} {chips}");
+        }
+    }
+    // On from the controller's highlight, too.
+    let mut window = short();
+    window.go(Spot::About);
+    assert!(!in_panel(&mut window, STORE_PAGE_ID));
+    window.key(Named::Tab);
+    assert_eq!(window.focused(), [Id::new(STORE_PAGE_ID)]);
+    assert!(in_panel(&mut window, STORE_PAGE_ID));
 }
 
 #[test]

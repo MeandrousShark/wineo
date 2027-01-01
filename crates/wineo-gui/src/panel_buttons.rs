@@ -24,7 +24,7 @@ use crate::{App, Message, panel, panel_details, sidebar, zoom};
 
 /// Kept above and below a highlighted button, so scrolling to it leaves its
 /// ring and the badge on its corner whole.
-const REVEAL_ROOM: f32 = 12.0;
+pub(crate) const REVEAL_ROOM: f32 = 12.0;
 
 /// How long Stop or Cancel waits for its second press.
 pub(crate) const SURE_FOR: Duration = Duration::from_secs(3);
@@ -855,7 +855,8 @@ impl App {
         } else {
             iced::widget::operation::focus_next()
         };
-        Some(iced::widget::operation::focus(id).chain(walk))
+        let reveal = self.reveal_tabbed();
+        Some(iced::widget::operation::focus(id).chain(walk).chain(reveal))
     }
 
     /// The pointer moved or pressed. Over a page or menu the buttons aren't

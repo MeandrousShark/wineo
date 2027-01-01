@@ -157,3 +157,21 @@ fn a_row_taller_than_the_view_shows_its_top_every_time() {
         Some(90.0)
     );
 }
+
+#[test]
+fn a_row_in_a_list_inside_is_shown_where_that_list_has_it() {
+    let list = |focused| {
+        let viewport = Rectangle::new(Point::new(0.0, 60.0), Size::new(200.0, 80.0));
+        let rows = vec![row(60.0, 32.0, false), row(300.0, 32.0, focused)];
+        Node::Scroll("list", viewport, 400.0, 210.0, rows)
+    };
+    let below = || row(150.0, 32.0, false);
+    // At 90 of the menu, which shows it already.
+    let shown = menu(140.0, 0.0, vec![list(true), below()], below());
+    assert_eq!(reveal(&shown), None);
+    let cut = menu(110.0, 0.0, vec![list(true), below()], below());
+    assert_eq!(reveal(&cut), Some(12.0));
+    // One after the list isn't moved by it.
+    let after = vec![list(false), row(150.0, 32.0, true)];
+    assert_eq!(reveal(&menu(110.0, 0.0, after, below())), Some(72.0));
+}
