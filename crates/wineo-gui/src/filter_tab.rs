@@ -36,6 +36,10 @@ const TAB_HEIGHT: f32 = 26.0;
 /// each side, so the tab never covers a poster at the top of the grid.
 pub(crate) const TOOLBAR_PADDING_BOTTOM: f32 =
     2.0 * TAB_GAP + TAB_HEIGHT - 1.0 - crate::grid_motion::PADDING;
+/// What a strip under the toolbar leaves free above itself to clear the tab
+/// like the first poster does, past the padding every strip has.
+pub(crate) const STRIP_ROOM: f32 =
+    crate::grid_motion::PADDING - crate::library_states::STRIP_PADDING;
 const TAB_RADIUS: f32 = 8.0;
 const TAB_PADDING_LEFT: f32 = 4.0;
 const TAB_PADDING_RIGHT: f32 = 1.0;
@@ -261,7 +265,8 @@ impl App {
     /// The tab shows over the Library while a store, platform, progress, or
     /// tag filter is on or excluded, once the Filters button has reported where it is. It
     /// stays away while a row under the toolbar shows, so it never covers a
-    /// warning, and when even +N and its x don't fit.
+    /// warning, and when even +N and its x don't fit. The first lookup's
+    /// progress can show for a long time, so that row makes room for it.
     pub(crate) fn filter_tab(&self) -> Option<Tab> {
         if self.filters.active() == 0
             || self.section != crate::sidebar::Section::Library
@@ -270,7 +275,7 @@ impl App {
             || self.library_problem.is_some()
             || self.trash_banner_text().is_some()
             || self.steam_offer().is_some()
-            || self.lookup_row_shown()
+            || self.lookup_asks()
             || self.error.is_some()
             // It hangs from the Filters button, which More holds then.
             || self
@@ -297,6 +302,14 @@ impl App {
             chips,
             visible,
         })
+    }
+
+    /// Where the tab hangs, for tests of what it must not cover.
+    #[cfg(test)]
+    pub(crate) fn filter_tab_bounds(&self) -> Option<iced::Rectangle> {
+        self.filter_tab()?;
+        let probe = crate::layout_probe::probe(&mut self.view(), self.window_size);
+        Some(crate::layout_probe::bounds_at(&probe.node, &[1, 0]))
     }
 
     /// A menu is open over the tab, which then only shows.

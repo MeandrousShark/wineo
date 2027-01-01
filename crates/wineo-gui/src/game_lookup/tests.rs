@@ -492,21 +492,84 @@ fn a_strip_coming_and_going_keeps_the_scroll_and_the_offers_focus() {
     }
 }
 
-#[test]
-fn the_filter_tab_stays_away_while_a_strip_shows() {
-    let (_root, mut app) = library(&["1"]);
-    send(&mut app, Event::Answer(false));
-    app.filter_button = Some(iced::Rectangle::new(
-        iced::Point::new(300.0, 10.0),
-        Size::new(90.0, 30.0),
-    ));
-    app.filters.tags.insert("rpg".into());
-    for card in &mut app.cards {
-        card.tags = vec!["rpg".into()];
+/// The window laid out, once the toolbar has said where Filters is and what
+/// it folded.
+fn settle(app: &mut App) {
+    for _ in 0..3 {
+        let redraw = iced::Event::Window(iced::window::Event::RedrawRequested(
+            std::time::Instant::now(),
+        ));
+        let messages = lay_out(app.view(), app.window_size).event(&redraw);
+        for message in messages {
+            let _ = app.update(message);
+        }
     }
+}
+
+#[test]
+fn the_filter_tab_is_away_for_the_question_and_back_for_the_bar() {
+    let (_root, mut app) = library(&["1"]);
+    app.filters.tags.insert("rpg".into());
+    let mut card = crate::tests::card("g1", State::Inactive, 0);
+    card.store_id = StoreId::new(Store::Gog, "1");
+    card.tags = vec!["rpg".into()];
+    let _ = app.update(Message::Loaded(Ok(vec![card])));
+    let clear = "library-filter-tab-clear";
+    let mut has_shown = [false; 2];
+    for tag in LANGUAGES {
+        wineo_l10n::with_language(tag, || {
+            for size in [
+                Size::new(500.0, 300.0),
+                Size::new(400.0, 300.0),
+                Size::new(1000.0, 300.0),
+                Size::new(1200.0, 800.0),
+            ] {
+                app.window_size = size;
+                app.set_lookup(answered(None, false));
+                settle(&mut app);
+                assert!(app.filter_tab().is_none() && !has(&app, clear), "{size:?}");
+                app.set_lookup(answered(Some(true), false));
+                app.lookup.progress = Some(count(1999, 2000));
+                settle(&mut app);
+                let words = words(count(1999, 2000));
+                check_strip(&app, &words, &[HIDE_ID], tag);
+                // Filters is in More in a small window, and has no tab there.
+                let folds = app.toolbar_folds;
+                let is_folded = folds.contains(crate::toolbar_squeeze::Control::Filters);
+                assert_eq!(app.filter_tab().is_none(), is_folded, "{tag} {size:?}");
+                has_shown[usize::from(is_folded)] = true;
+                assert_eq!(has(&app, clear), !is_folded, "{tag} {size:?}");
+                let before = bounds(&app, HIDE_ID).unwrap();
+                if let Some(tab) = app.filter_tab_bounds() {
+                    let bar = strip_bounds(&app, &words);
+                    assert_eq!(bar.y - (tab.y + tab.height), 3.0, "{tag} {size:?}");
+                }
+                // The bar stays put when the last filter goes.
+                let tags = std::mem::take(&mut app.filters.tags);
+                assert!(app.filter_tab().is_none());
+                assert_eq!(bounds(&app, HIDE_ID), Some(before));
+                app.filters.tags = tags;
+            }
+        });
+    }
+    assert_eq!(has_shown, [true; 2], "both were looked at");
+
+    // Once it's over, the tab is as it was before any of this.
+    app.set_lookup(answered(Some(true), true));
     assert!(app.filter_tab().is_some());
-    app.set_lookup(answered(None, false));
-    assert!(app.filter_tab().is_none());
+}
+
+/// The bar's tinted box, which starts its padding above Hide or the words,
+/// whichever is higher.
+fn strip_bounds(app: &App, words: &str) -> iced::Rectangle {
+    let (text, _) = crate::layout_probe::text_and_box(app.view(), app.window_size, words).unwrap();
+    let hide = bounds(app, HIDE_ID).unwrap();
+    let both = text.union(&hide);
+    iced::Rectangle {
+        y: both.y - 8.0,
+        height: both.height + 16.0,
+        ..both
+    }
 }
 
 /// A window with Alpha's panel open and a game to ask about in it.

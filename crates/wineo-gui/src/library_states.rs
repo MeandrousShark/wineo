@@ -33,6 +33,9 @@ pub(crate) enum Empty {
     NoMatches { hidden_matching: usize },
 }
 
+/// Above and below a strip.
+pub(crate) const STRIP_PADDING: f32 = 8.0;
+
 impl App {
     /// Which empty state applies, from the counts the last rebuild took.
     pub(crate) fn empty_state(&self) -> Option<Empty> {
@@ -220,7 +223,7 @@ impl App {
                 .width(Fill)
                 .style(move |_| strip_style(tone)),
         )
-        .padding([8, 16])
+        .padding([STRIP_PADDING, 16.0])
         .into()
     }
 }

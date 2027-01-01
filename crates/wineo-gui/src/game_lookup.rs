@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use iced::futures::{SinkExt as _, Stream};
-use iced::widget::{Space, row};
+use iced::widget::{Space, column, row};
 use iced::{Element, Subscription, Task};
 use wineo_core::cancel::Token;
 #[cfg(test)]
@@ -439,6 +439,7 @@ impl App {
     }
 
     /// A row of this plan's shows under the toolbar.
+    #[cfg(test)]
     pub(crate) fn lookup_row_shown(&self) -> bool {
         self.lookup_asks() || self.lookup_strip().is_some()
     }
@@ -639,11 +640,13 @@ impl App {
             HIDE_ID,
             hide,
         );
-        self.strip_around(
+        let strip = self.strip_around(
             palette.primary,
             progress::bar(progress.tried, progress.total, words(progress), palette),
             Some(self.at_spot(hide, Spot::HideLookup)),
-        )
+        );
+        // There with or without the filter tab, so it doesn't move with it.
+        column![Space::new().height(crate::filter_tab::STRIP_ROOM), strip].into()
     }
 }
 
