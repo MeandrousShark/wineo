@@ -2057,8 +2057,11 @@ fn the_unchecked_note_is_worded_and_its_link_opens_the_issues_page() {
     }
     let readme = include_str!("../../../../../README.md");
     let links = LINKS.take();
-    assert_eq!(links.len(), 1);
-    assert!(readme.contains(links[0]), "{links:?}");
+    assert_eq!(
+        links,
+        ["https://github.com/MeandrousShark/wineo/issues/new/choose"]
+    );
+    assert!(readme.contains(&format!("({})", links[0])), "{links:?}");
     // A browser that won't open is said on the page.
     let failed = Err(crate::language::Saying::plain("no browser"));
     let _ = app.update(Message::Settings(Event::Opened(failed)));
