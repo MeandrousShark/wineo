@@ -66,6 +66,65 @@ enum Step {
     End(End),
 }
 
+/// Steam's games still to ask for.
+#[derive(Debug, Clone, Default)]
+pub(super) struct SteamQueue {
+    together: VecDeque<u32>,
+    /// Failed before. `ask_group` finds more of them once it's their turn,
+    /// when what's saved can't change any more.
+    alone: VecDeque<u32>,
+    /// Asked for together without an answer.
+    split: VecDeque<u32>,
+}
+
+impl SteamQueue {
+    fn new(ids: &[u32]) -> Self {
+        let mut seen = HashSet::new();
+        Self {
+            together: ids.iter().copied().filter(|id| seen.insert(*id)).collect(),
+            ..Self::default()
+        }
+    }
+
+    /// Asks for these from now on. Those that failed together stay apart.
+    pub(super) fn replace(&mut self, new: &[&StoreId], failed: &[&StoreId]) {
+        let numbers = |ids: &[&StoreId]| -> Vec<u32> {
+            let number = |id: &&StoreId| id.as_str().parse().expect("a Steam id is a number");
+            ids.iter().map(number).collect()
+        };
+        let (mut new, failed) = (numbers(new), numbers(failed));
+        self.split.retain(|id| new.contains(id));
+        new.retain(|id| !self.split.contains(id));
+        self.together = new.into();
+        self.alone = failed.into();
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.split.is_empty() && self.together.is_empty() && self.alone.is_empty()
+    }
+
+    pub(super) fn contains(&self, id: &StoreId) -> bool {
+        let number = id.as_str().parse();
+        id.store() == Store::Steam
+            && number.is_ok_and(|number| {
+                [&self.together, &self.alone, &self.split]
+                    .into_iter()
+                    .any(|ids| ids.contains(&number))
+            })
+    }
+
+    fn next_group(&mut self) -> Option<Vec<u32>> {
+        if let Some(id) = self.split.pop_front() {
+            return Some(vec![id]);
+        }
+        if !self.together.is_empty() {
+            let size = self.together.len().min(steam::GROUP);
+            return Some(self.together.drain(..size).collect());
+        }
+        self.alone.pop_front().map(|id| vec![id])
+    }
+}
+
 impl Online {
     /// Looks up `ids` on Steam in `language`, many at a time, and reports
     /// each once it's saved.
@@ -86,39 +145,59 @@ impl Online {
         report: &mut dyn FnMut(Report),
         cancel: &Token,
     ) -> Result<End> {
-        let mut seen = HashSet::new();
-        let mut together: VecDeque<u32> =
-            ids.iter().copied().filter(|id| seen.insert(*id)).collect();
-        // Failed before. `ask_group` finds them once it's their turn, when
-        // what's saved can't change any more.
-        let mut alone = VecDeque::new();
-        // Asked for together without an answer.
-        let mut split = VecDeque::new();
-        loop {
-            let group: Vec<u32> = if let Some(id) = split.pop_front() {
-                vec![id]
-            } else if !together.is_empty() {
-                together.drain(..together.len().min(steam::GROUP)).collect()
-            } else if let Some(id) = alone.pop_front() {
-                vec![id]
-            } else {
-                return Ok(End::Done);
-            };
-            match self.ask_group(&group, language, wanted, waiting, report, cancel)? {
-                Step::Settled => {}
-                Step::Split => split.extend(group),
-                Step::Fewer {
-                    together: still,
-                    alone: failed,
-                } => {
-                    for id in still.into_iter().rev() {
-                        together.push_front(id);
-                    }
-                    alone.extend(failed);
-                }
-                Step::End(end) => return Ok(end),
+        let mut queue = SteamQueue::new(ids);
+        while !queue.is_empty() {
+            let end = self.ask_next_steam(
+                &mut queue,
+                language,
+                &|| true,
+                wanted,
+                waiting,
+                report,
+                cancel,
+            )?;
+            if end != End::Done {
+                return Ok(end);
             }
         }
+        Ok(End::Done)
+    }
+
+    /// `ask_steam` for at most one request, `Done` once it's over. Games it
+    /// didn't get to ask about are still in `queue`.
+    ///
+    /// `goes` runs before `wanted` and for the request as a whole: with a no,
+    /// nothing is sent, and it ends as if canceled.
+    #[expect(clippy::too_many_arguments, reason = "ask_steam's, and two more")]
+    pub(super) fn ask_next_steam(
+        &self,
+        queue: &mut SteamQueue,
+        language: Language,
+        goes: &dyn Fn() -> bool,
+        wanted: &mut dyn FnMut(&StoreId) -> bool,
+        waiting: &mut dyn FnMut(Wait),
+        report: &mut dyn FnMut(Report),
+        cancel: &Token,
+    ) -> Result<End> {
+        let before = queue.clone();
+        let Some(group) = queue.next_group() else {
+            return Ok(End::Done);
+        };
+        match self.ask_group(&group, language, goes, wanted, waiting, report, cancel)? {
+            Step::Settled => {}
+            Step::Split => queue.split.extend(group),
+            Step::Fewer { together, alone } => {
+                for id in together.into_iter().rev() {
+                    queue.together.push_front(id);
+                }
+                queue.alone.extend(alone);
+            }
+            Step::End(end) => {
+                *queue = before;
+                return Ok(end);
+            }
+        }
+        Ok(End::Done)
     }
 
     fn has_failed(&self, id: u32, language: Language) -> bool {
@@ -126,10 +205,12 @@ impl Online {
             .is_some_and(|saved| saved.failures > 0)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "as for ask_next_steam")]
     fn ask_group(
         &self,
         group: &[u32],
         language: Language,
+        goes: &dyn Fn() -> bool,
         wanted: &mut dyn FnMut(&StoreId) -> bool,
         waiting: &mut dyn FnMut(Wait),
         report: &mut dyn FnMut(Report),
@@ -137,7 +218,12 @@ impl Online {
     ) -> Result<Step> {
         let is_alone = group.len() == 1;
         let mut fewer = None;
+        let mut has_yielded = false;
         let mut all_wanted = || {
+            has_yielded = !goes();
+            if has_yielded {
+                return false;
+            }
             let (alone, together): (Vec<u32>, Vec<u32>) = group
                 .iter()
                 .filter(|id| wanted(&StoreId::steam(**id)))
@@ -185,7 +271,9 @@ impl Online {
             cancel,
         )?;
         reports.into_iter().for_each(report);
-        Ok(if let Some(end) = End::of(&outcome) {
+        Ok(if has_yielded {
+            Step::End(End::Canceled)
+        } else if let Some(end) = End::of(&outcome) {
             Step::End(end)
         } else if let Some(fewer) = fewer {
             fewer

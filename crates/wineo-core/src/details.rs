@@ -9,6 +9,7 @@
 //! comes back, and `show` says what there is to show of it, without going
 //! online.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -21,6 +22,7 @@ use crate::text::{Text, text};
 mod again;
 mod ask;
 mod clean;
+mod fill;
 mod genre;
 mod request;
 mod saved;
@@ -31,6 +33,7 @@ mod turn;
 pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
 pub use clean::name as clean_name;
+pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use genre::{Genre, Genres};
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
@@ -146,6 +149,10 @@ pub struct Online {
     address: Address,
     turns: Turns,
     time_limit: Duration,
+    /// Asked before every request, and again before its answer is saved.
+    allowed: Option<Box<dyn Fn() -> bool + Send + Sync>>,
+    /// How many requests went out, redirects included.
+    sent: AtomicUsize,
 }
 
 impl Online {
@@ -165,7 +172,24 @@ impl Online {
             address,
             turns: Turns::new(paths, gap),
             time_limit,
+            allowed: None,
+            sent: AtomicUsize::new(0),
         })
+    }
+
+    /// Asks only while `allowed` says so. An answer that arrives after it has
+    /// stopped saying so is dropped, and asking ends as if canceled.
+    fn only_while(mut self, allowed: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        self.allowed = Some(Box::new(allowed));
+        self
+    }
+
+    fn sent(&self) -> usize {
+        self.sent.load(Ordering::Relaxed)
+    }
+
+    fn is_allowed(&self) -> bool {
+        self.allowed.as_ref().is_none_or(|allowed| allowed())
     }
 
     /// Sends `request` once it's its turn, however long that takes.
@@ -207,15 +231,22 @@ impl Online {
         };
         let mut redirects = 0;
         loop {
+            let mut is_forbidden = false;
+            let mut wanted = || {
+                is_forbidden = !self.is_allowed();
+                !is_forbidden && wanted()
+            };
             let start = self
                 .turns
-                .take(request.source, wanted, &mut waiting, cancel)?;
+                .take(request.source, &mut wanted, &mut waiting, cancel)?;
             let mut turn = match start {
                 Start::Go(turn) => turn,
                 Start::Paused(until) => return Ok(Outcome::Paused { until }),
+                Start::NotNeeded if is_forbidden => return Ok(Outcome::Canceled),
                 Start::NotNeeded => return Ok(Outcome::NotNeeded),
                 Start::Canceled => return Ok(Outcome::Canceled),
             };
+            self.sent.fetch_add(1, Ordering::Relaxed);
             let started = Instant::now();
             let fetched = request::fetch(&self.client, &url, request, time_left, cancel);
             time_left = time_left.saturating_sub(started.elapsed());
@@ -258,6 +289,12 @@ impl Online {
                     turn.end(now, None);
                     return Err(error);
                 }
+            };
+            // A source that has to wait does so whoever asked it.
+            let outcome = if pause.is_none() && !self.is_allowed() {
+                Outcome::Canceled
+            } else {
+                outcome
             };
             if pause.is_none()
                 && outcome != Outcome::Canceled

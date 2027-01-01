@@ -902,6 +902,24 @@ pub fn set_details_lookup(paths: &Paths, lookup: bool) -> Result<bool> {
     })
 }
 
+/// `set_details_lookup` for the switch in Settings. The first lookup's strip
+/// is for a yes given in the Library, so one given here counts it as done.
+pub fn set_details_lookup_quietly(paths: &Paths, lookup: bool) -> Result<bool> {
+    edit(paths, |document| {
+        let details = read_details(document);
+        let hides = lookup && !details.strip_done;
+        if details.lookup == Some(lookup) && !hides {
+            return false;
+        }
+        let table = details_table_mut(document);
+        store_value(table, "lookup", Value::from(lookup));
+        if hides {
+            store_value(table, "strip_done", Value::from(true));
+        }
+        true
+    })
+}
+
 pub fn set_details_strip_done(paths: &Paths, done: bool) -> Result<bool> {
     edit(paths, |document| {
         if read_details(document).strip_done == done {

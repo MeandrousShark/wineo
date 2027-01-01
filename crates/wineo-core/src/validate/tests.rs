@@ -3137,6 +3137,30 @@ fn library_fields_unknown_keys_and_stray_entries_are_reported() {
 }
 
 #[test]
+fn a_damaged_answer_about_game_details_is_reported() {
+    let f = Fixture::new();
+    write_library(
+        &f,
+        "[details]\nlookup = \"yes\"\nstrip_done = 1\nnewer = 3\n",
+    );
+    let report = check_all(&f.paths).unwrap();
+    let said: Vec<String> = library_problems(&report)
+        .into_iter()
+        .map(|(_, _, _, said)| said)
+        .collect();
+    assert_eq!(
+        said,
+        [
+            "library.toml: details.lookup: expected true or false, found \"yes\"",
+            "library.toml: details.strip_done: expected true or false, found 1",
+            "library.toml: details.newer: unknown key, ignored",
+        ]
+    );
+    write_library(&f, "[details]\nlookup = false\nstrip_done = true\n");
+    assert_eq!(library_problems(&check_all(&f.paths).unwrap()), []);
+}
+
+#[test]
 fn check_environment_reports_only_its_own_library_entry() {
     let f = Fixture::new();
     f.wine("hades", HEALTHY);

@@ -11,7 +11,7 @@ use super::*;
 use crate::test_script::KillOnDrop;
 
 mod ask;
-mod server;
+pub(super) mod server;
 
 use server::{Reply, Server};
 
