@@ -586,6 +586,11 @@ pub(super) fn load_library_caching(
         })
         .collect();
     let gog = crate::gog_library::Folders::read(paths);
+    // One answer for each id, so its games never disagree.
+    let genres = {
+        let ids = overview.environments.iter();
+        genres.known(paths, ids.filter_map(|item| item.store_id.as_ref()))
+    };
     let mut cards = Vec::new();
     for item in overview.environments {
         let mut steam_platform = None;
@@ -706,7 +711,9 @@ pub(super) fn load_library_caching(
             genres: item
                 .store_id
                 .as_ref()
-                .map_or_else(Vec::new, |id| genres.known(paths, id)),
+                .and_then(|id| genres.get(id))
+                .cloned()
+                .unwrap_or_default(),
             store_id: item.store_id,
             state: item.status.state,
             lost: item.status.lost,

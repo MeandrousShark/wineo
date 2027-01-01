@@ -2029,6 +2029,10 @@ impl App {
                 Task::none()
             }
             Message::Refresh => self.refresh(),
+            // One already on its way when the focus went. What it found still
+            // differs from what's shown, so the reload on focus or the rescan
+            // after it finds it again.
+            Message::Rescanned(_) if !self.focused => Task::none(),
             Message::Rescanned(scan) => self.rescanned(*scan),
             Message::SettingsTick => self.settings_tick(),
             Message::Window(window, _) if self.main_window != Some(window) => Task::none(),

@@ -204,16 +204,22 @@ fn what_the_terminal_saves_and_a_cleared_cache_reach_an_open_apps_filter() {
     assert_eq!(app.offered().genres, [None], "picked, so it stays");
 }
 
-/// The app's timer stops while its window isn't focused, and the reload on
-/// coming back reads what was saved in the meantime.
+/// The app's timer stops while its window isn't focused, and what it had
+/// just found waits too. The reload on coming back has that and what was
+/// saved in the meantime.
 #[test]
 fn genres_saved_while_unfocused_come_with_the_focus() {
     let (_root, mut app) = on_disk();
     let _ = app.update(app.window_event(iced::window::Event::Focused));
     press(&mut app, Event::ToggleGenre(RPG));
-    let _ = app.update(app.window_event(iced::window::Event::Unfocused));
     save(&app.paths, "steam", "1", "en", tags(&[STEAM_RPG]));
+    let scan = crate::rescan::read(&app.paths, &app.shown, false, None);
+    let found = app.shown.changes(scan, jiff::Timestamp::now());
+    let queued = Message::Rescanned(Box::new(found.expect("the genre is news")));
+    let _ = app.update(app.window_event(iced::window::Event::Unfocused));
+    let _ = app.update(queued);
     assert_eq!(names(&app), Vec::<&str>::new());
+    save(&app.paths, "steam", "2", "en", tags(&[STEAM_RPG]));
     let task = app.update(app.window_event(iced::window::Event::Focused));
     let mut reloaded = Vec::new();
     crate::test_tasks::each_action(task, |action| {
@@ -224,8 +230,22 @@ fn genres_saved_while_unfocused_come_with_the_focus() {
     for message in reloaded {
         let _ = app.update(message);
     }
-    assert_eq!(names(&app), ["one"]);
+    assert_eq!(names(&app), ["one", "two"]);
+    assert_eq!(app.shown.genres().reads(), 2);
+}
+
+#[test]
+fn a_removed_games_genres_are_read_again_if_it_comes_back() {
+    let (_root, mut app) = on_disk();
+    save(&app.paths, "steam", "1", "en", tags(&[STEAM_RPG]));
+    rescan(&mut app);
     assert_eq!(app.shown.genres().reads(), 1);
+    fs::remove_file(app.paths.environment_config("one")).unwrap();
+    rescan(&mut app);
+    add(&app.paths, "one", &steam(1));
+    rescan(&mut app);
+    assert_eq!(app.shown.genres().reads(), 2);
+    assert_eq!(app.cards[0].genres, [Genre::Rpg]);
 }
 
 /// Alpha's panel open with No genre on, in `layout`.

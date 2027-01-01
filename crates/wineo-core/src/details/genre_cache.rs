@@ -42,6 +42,20 @@ enum Seen {
     File(Stamp),
 }
 
+impl CachedCopy {
+    fn all(paths: &Paths, id: &StoreId) -> Vec<Self> {
+        let languages = id.languages().iter();
+        languages
+            .map(|&language| Self {
+                language,
+                path: path(paths, id, language),
+                seen: Seen::Untrusted,
+                found: None,
+            })
+            .collect()
+    }
+}
+
 impl Seen {
     fn now(path: &std::path::Path) -> Self {
         match Stamp::of(path) {
@@ -53,21 +67,31 @@ impl Seen {
 }
 
 impl GenreCache {
-    /// The genres wineo knows of `genres(paths, id)`. Always ask for the same
-    /// `paths`. Never goes online.
-    pub fn known(&self, paths: &Paths, id: &StoreId) -> Vec<Genre> {
+    /// The genres wineo knows of each of `ids`, which are all the library
+    /// has: any other is forgotten. An id that comes more than once is read
+    /// once, so its games agree. Always ask for the same `paths`. Never goes
+    /// online.
+    pub fn known<'a>(
+        &self,
+        paths: &Paths,
+        ids: impl IntoIterator<Item = &'a StoreId>,
+    ) -> HashMap<StoreId, Vec<Genre>> {
         let mut games = self.games.lock().unwrap_or_else(PoisonError::into_inner);
-        let copies = games.entry(id.clone()).or_insert_with(|| {
-            let languages = id.languages().iter();
-            languages
-                .map(|&language| CachedCopy {
-                    language,
-                    path: path(paths, id, language),
-                    seen: Seen::Untrusted,
-                    found: None,
-                })
-                .collect()
-        });
+        let mut known = HashMap::new();
+        for id in ids {
+            if !known.contains_key(id) {
+                let copies = games
+                    .entry(id.clone())
+                    .or_insert_with(|| CachedCopy::all(paths, id));
+                known.insert(id.clone(), self.newest(paths, id, copies));
+            }
+        }
+        games.retain(|id, _| known.contains_key(id));
+        known
+    }
+
+    /// The newest good copy's genres, after reading those that changed.
+    fn newest(&self, paths: &Paths, id: &StoreId, copies: &mut [CachedCopy]) -> Vec<Genre> {
         for copy in copies.iter_mut() {
             let now = Seen::now(&copy.path);
             if now != Seen::Untrusted && now == copy.seen {
