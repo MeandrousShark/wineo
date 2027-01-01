@@ -513,6 +513,31 @@ fn a_clone_gets_an_id_of_its_own() {
 }
 
 #[test]
+fn a_clone_asks_about_anti_cheat_for_itself() {
+    let root = crate::test_script::tempdir();
+    let (paths, _, _) = setup(root.path(), false);
+    let entry = crate::library::Entry {
+        anticheat_accepted: vec!["pubg-battlegrounds".into()],
+        ..crate::library::Entry::default()
+    };
+    crate::library::put(&paths, "source", Some(&entry)).unwrap();
+    crate::library::put(&paths, "copy", Some(&entry)).unwrap();
+    let review = inspect(&paths, &GlobalConfig::default(), "source", "copy", None).unwrap();
+    execute_reviewed(
+        &paths,
+        &GlobalConfig::default(),
+        &review,
+        &Token::new(),
+        |_| {},
+    )
+    .unwrap();
+    let library = crate::library::load(&paths);
+    assert!(library.environments["copy"].anticheat_accepted.is_empty());
+    let source = &library.environments["source"];
+    assert_eq!(source.anticheat_accepted, entry.anticheat_accepted);
+}
+
+#[test]
 fn a_clone_starts_with_no_progress_and_no_notes() {
     let root = crate::test_script::tempdir();
     let (paths, _, _) = setup(root.path(), false);
