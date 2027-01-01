@@ -277,7 +277,7 @@ struct Contents {
 }
 
 /// The id only as a hash, since an Epic one can hold anything.
-fn path(paths: &Paths, id: &StoreId, language: Language) -> PathBuf {
+pub(super) fn path(paths: &Paths, id: &StoreId, language: Language) -> PathBuf {
     let hash = Sha256::digest(id.id.as_bytes());
     let mut name = format!("{}-{hash:x}", id.store.as_str());
     if id.store == Store::Steam {
