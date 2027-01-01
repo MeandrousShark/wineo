@@ -124,6 +124,20 @@ fn hours_until(end: End) -> i64 {
 }
 
 #[test]
+fn zero_is_never_asked_for() {
+    let f = Fixture::new();
+    let server = failing_on(&[]);
+    let online = f.online(&server.base);
+    assert_eq!(steam_all(&online, &[0]), (End::Done, Vec::new()));
+    assert_eq!(server.count(), 0);
+    let (end, reports) = steam_all(&online, &[0, 5, 0]);
+    assert_eq!(end, End::Done);
+    assert_eq!(reports, [("5".to_owned(), "found".to_owned())]);
+    assert_eq!(requests(&server), [[5]]);
+    assert_eq!(f.saved(0), None);
+}
+
+#[test]
 fn steam_is_asked_for_fifty_at_a_time_in_order_and_each_once() {
     let f = Fixture::new();
     let server = failing_on(&[]);

@@ -132,6 +132,19 @@ fn an_item_that_names_another_game_has_failed() {
 }
 
 #[test]
+fn zero_is_never_a_game() {
+    for item in [
+        json!({"id": 0, "appid": 0, "success": 1, "tagids": [19]}),
+        json!({"id": 0, "success": 1, "tagids": [19]}),
+        json!({"id": 0, "appid": 0, "success": 15}),
+    ] {
+        let said = parse(&items(json!([item])), &[0]).unwrap();
+        let malformed = Said::Failed(text!("core-details-malformed"));
+        assert_eq!(said, [(0, malformed)], "{item}");
+    }
+}
+
+#[test]
 fn a_game_in_an_answer_twice_has_failed() {
     let good = json!({"id": 1, "success": 1, "tagids": [19]});
     let hidden = json!({"id": 1, "success": 15});

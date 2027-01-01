@@ -119,11 +119,11 @@ fn said(item: &Value, id: u32) -> Said {
     let Ok(item) = Item::deserialize(item) else {
         return Said::Failed(text!("core-details-malformed"));
     };
-    // 0 stands for a game that isn't shown.
+    // 0 stands for a game that isn't shown, and is never a game's own number.
     let is_other = item
         .appid
         .is_some_and(|appid| appid != u64::from(id) && !(appid == 0 && item.success == NOT_SHOWN));
-    if is_other {
+    if id == 0 || is_other {
         return Said::Failed(text!("core-details-malformed"));
     }
     match item.success {

@@ -78,8 +78,9 @@ pub(super) struct SteamQueue {
 }
 
 impl SteamQueue {
+    /// Each of `ids` once, without 0, which is no game's number.
     pub(super) fn new(ids: &[u32]) -> Self {
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::from([0]);
         Self {
             together: ids.iter().copied().filter(|id| seen.insert(*id)).collect(),
             ..Self::default()
@@ -132,6 +133,7 @@ impl Online {
     /// Games that have failed before go last, each alone. When a request for
     /// several fails, the same ones are asked for one at a time. So one game
     /// that Steam can't answer for never costs the others their details.
+    /// 0 is no game's number, so it's neither asked for nor reported.
     ///
     /// `wanted` runs for each game in a request right before it goes out,
     /// while no other can. One it says no to isn't asked for or reported. An
