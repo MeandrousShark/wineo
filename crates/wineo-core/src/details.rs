@@ -24,6 +24,7 @@ mod ask;
 mod clean;
 mod fill;
 mod genre;
+mod genre_cache;
 mod request;
 mod saved;
 mod show;
@@ -35,6 +36,7 @@ pub use ask::{Answered, End, Report};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use genre::{Genre, Genres};
+pub use genre_cache::GenreCache;
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
 

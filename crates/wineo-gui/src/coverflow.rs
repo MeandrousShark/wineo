@@ -444,6 +444,24 @@ impl Strip {
         self.deadline = Some(now + crate::grid_motion::DURATION);
     }
 
+    /// Moves it along with the stops before the one it heads for when some of
+    /// them go, so what's drawn stays where it was.
+    pub(crate) fn close_gaps(&mut self, before: &Places, now: &Places) {
+        let passed = before.strip.iter().take(self.target);
+        let gone = passed
+            .filter(|stop| match stop {
+                Stop::Card(index) => now.index(&before.ids[*index]).is_none(),
+                Stop::Collapsed { header, .. } => {
+                    let key = &before.headers[*header].header.key;
+                    !now.headers.iter().any(|place| place.header.key == *key)
+                }
+            })
+            .count();
+        self.target -= gone;
+        self.from -= gone as f32;
+        self.spring.shift(-(gone as f32));
+    }
+
     /// Puts it on its stop at once, ending a glide but not a title's fade.
     pub(crate) fn snap(&mut self) {
         self.spring.rest(self.target as f32);

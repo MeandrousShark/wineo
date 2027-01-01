@@ -3385,3 +3385,81 @@ fn the_label_keeps_its_focus_as_the_arrows_bring_in_the_next_section() {
     assert!(app.collapsed.contains(&tag("b")));
     assert!(!app.collapsed.contains(&tag("a")));
 }
+
+/// A game the genre filter held goes when another takes the middle: what's
+/// drawn goes on from where it was, rather than jump by the stop that went.
+#[test]
+fn a_held_game_leaves_without_the_strip_jumping() {
+    use wineo_core::details::Genre;
+    for (key, selected_now, target, drawn) in [
+        (Named::ArrowRight, "game-06", 5, 4.0),
+        (Named::ArrowLeft, "game-04", 4, 5.0),
+    ] {
+        let (_root, mut app, mut clock) = moving(12, 5);
+        let _ = app.update(Message::Filter(crate::filter_control::Event::ToggleGenre(
+            None,
+        )));
+        let _ = app.update(Message::OpenCard("game-05".into()));
+        let mut cards = app.cards.clone();
+        cards[5].genres = vec![Genre::Rpg];
+        app.merge(cards);
+        let _ = app.update(Message::ClosePanel);
+        assert_eq!(
+            (middle(&app).as_str(), app.strip.position()),
+            ("game-05", 5.0)
+        );
+        press(&mut app, key);
+        assert_eq!(selected(&app), selected_now);
+        assert_eq!(middle(&app), selected_now);
+        assert_eq!(app.grid_places().strip.len(), 11);
+        assert_eq!((app.strip.target(), app.strip.position()), (target, drawn));
+        assert!(!app.strip.settled());
+        frame(&mut app, &mut clock, 16);
+        let at = app.strip.position();
+        assert!(at > 4.0 && at < 5.0, "{at}");
+        frame(&mut app, &mut clock, 1000);
+        assert_eq!(app.strip.position(), target as f32);
+    }
+}
+
+/// The same when the held game also had a collapsed section to itself before
+/// its open copy, so two stops go.
+#[test]
+fn a_held_games_own_collapsed_section_leaves_without_the_strip_jumping() {
+    use wineo_core::details::Genre;
+    let (_root, mut app) = boot();
+    app.group = wineo_core::library::GroupBy::Tag;
+    let games = [("m-0", "b"), ("m-1", "a b"), ("m-2", "b"), ("m-3", "b")];
+    let cards = games.map(|(name, tags)| {
+        let mut card = card(name, State::Inactive, 0);
+        card.tags = tags.split(' ').map(str::to_owned).collect();
+        card
+    });
+    let _ = app.update(Message::Loaded(Ok(cards.to_vec())));
+    in_coverflow(&mut app);
+    select(&mut app, "m-3");
+    collapse(&mut app, "a");
+    let _ = app.update(Message::Filter(crate::filter_control::Event::ToggleGenre(
+        None,
+    )));
+    let mut clock = crate::clock::Fake::start();
+    let _ = app.update(Message::OpenCard("m-1".into()));
+    let mut cards = app.cards.clone();
+    cards[1].genres = vec![Genre::Rpg];
+    app.merge(cards);
+    let _ = app.update(Message::ClosePanel);
+    app.strip.snap();
+    app.motion.system_reduced = false;
+    // [a], m-0, m-1, m-2, m-3, and then just the last one's three.
+    assert_eq!((middle(&app).as_str(), app.strip.target()), ("m-1", 2));
+    press(&mut app, Named::ArrowRight);
+    assert_eq!(app.grid_places().strip.len(), 3);
+    assert_eq!((selected(&app), middle(&app).as_str()), ("m-2", "m-2"));
+    assert_eq!((app.strip.target(), app.strip.position()), (1, 0.0));
+    assert!(!app.strip.settled());
+    frame(&mut app, &mut clock, 16);
+    let at = app.strip.position();
+    assert!(at > 0.0 && at < 1.0, "{at}");
+    frame(&mut app, &mut clock, 1000);
+    assert_eq!(app.strip.position(), 1.0);
+}

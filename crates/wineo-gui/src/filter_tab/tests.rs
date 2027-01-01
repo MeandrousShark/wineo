@@ -7,6 +7,7 @@ use iced::{Point, Size};
 
 use super::*;
 use crate::filter_control::tests::library;
+use crate::genre_filter::tests::{ACTION, GAMES, LANGUAGES, RPG, with};
 use crate::layout_probe::{Laid, bounds_at, lay_out};
 use crate::sort_control::tests::{answers, press};
 
@@ -1086,4 +1087,162 @@ fn a_progress_chip_x_removes_only_its_filter() {
     );
     assert!(app.filters.progress.is_empty());
     assert_eq!(app.filters.active(), 0);
+}
+
+#[test]
+fn every_genre_chip_has_words_of_its_own_in_every_language() {
+    let every: Vec<Option<Genre>> = Genre::ALL.into_iter().map(Some).chain([None]).collect();
+    for tag in LANGUAGES {
+        wineo_l10n::with_language(tag, || {
+            let mut seen = std::collections::BTreeSet::new();
+            for genre in &every {
+                let (on, off) = (Chip::Genre(*genre), Chip::NotGenre(*genre));
+                assert_eq!(on.text(), crate::genre_filter::label(*genre));
+                assert!(!on.is_not() && off.is_not());
+                for chip in [on, off] {
+                    let text = chip.text().into_owned();
+                    assert!(seen.insert(text.clone()), "{tag}: {text} twice");
+                }
+            }
+        });
+    }
+    let ids: std::collections::BTreeSet<String> = every
+        .iter()
+        .flat_map(|genre| [Chip::Genre(*genre).id(), Chip::NotGenre(*genre).id()])
+        .collect();
+    assert_eq!(ids.len(), 42);
+    let words = |genres: &[Option<Genre>]| -> Vec<String> {
+        genres
+            .iter()
+            .map(|genre| crate::genre_filter::excluded(*genre))
+            .collect()
+    };
+    assert_eq!(
+        words(&every),
+        [
+            "Not action",
+            "Not adventure",
+            "Not role-playing",
+            "Not strategy",
+            "Not simulation",
+            "Not sports",
+            "Not racing",
+            "Not casual",
+            "Not indie",
+            "Not massively multiplayer",
+            "Not a shooter",
+            "Not a platformer",
+            "Not puzzle",
+            "Not fighting",
+            "Not hack and slash",
+            "Not arcade",
+            "Not music",
+            "Not a visual novel",
+            "Not horror",
+            "Not survival",
+            "Has a genre",
+        ]
+    );
+}
+
+#[test]
+fn the_chips_follow_the_popup_and_each_takes_its_own_filter_off() {
+    let (_root, mut app) = with(&GAMES);
+    for event in [
+        Event::ToggleTag("game".into()),
+        Event::ExcludeGenre(None),
+        Event::ToggleGenre(RPG),
+        Event::ExcludeGenre(ACTION),
+        Event::ToggleProgress(None),
+    ] {
+        let _ = filter(&mut app, event);
+    }
+    let chips = app.filter_chips();
+    assert_eq!(
+        chips,
+        [
+            Chip::Progress(None),
+            Chip::NotGenre(ACTION),
+            Chip::Genre(RPG),
+            Chip::NotGenre(None),
+            Chip::Tag("game".into()),
+        ]
+    );
+    for chip in [&chips[1], &chips[2]] {
+        let _ = filter(&mut app, Event::Remove(chip.clone()));
+    }
+    assert!(app.filters.genres.is_empty());
+    assert_eq!(app.filters.not_genres, [None].into());
+}
+
+/// Every genre, with the longest names and both marks, and its chips.
+fn everything() -> (tempfile::TempDir, App) {
+    let (root, mut app) = with(&[("all", &Genre::ALL), ("none", &[])]);
+    let _ = filter(&mut app, Event::ToggleGenre(Some(Genre::Mmo)));
+    let _ = filter(&mut app, Event::ToggleGenre(Some(Genre::VisualNovel)));
+    let _ = filter(&mut app, Event::ExcludeGenre(Some(Genre::HackAndSlash)));
+    let _ = filter(&mut app, Event::ExcludeGenre(None));
+    (root, app)
+}
+
+#[test]
+fn the_section_and_its_chips_fit_small_windows_in_every_language() {
+    let (_root, mut app) = everything();
+    let mut has_shown = [false; 2];
+    for tag in LANGUAGES {
+        wineo_l10n::with_language(tag, || {
+            for size in [
+                Size::new(500.0, 300.0),
+                Size::new(400.0, 300.0),
+                Size::new(1000.0, 300.0),
+                Size::new(1200.0, 800.0),
+            ] {
+                app.window_size = size;
+                let _ = app.resorted();
+                app.filter_menu = false;
+                // The toolbar's folds take a few frames to settle.
+                for _ in 0..3 {
+                    crate::more_menu::tests::settle(&mut app);
+                }
+                // Filters is in More in a small window, and has no tab there.
+                let folds = app.toolbar_folds;
+                let is_folded = folds.contains(crate::toolbar_squeeze::Control::Filters);
+                has_shown[usize::from(is_folded)] = true;
+                let tab = app.filter_tab();
+                assert_eq!(tab.is_none(), is_folded, "{tag} {size:?}");
+                let mut laid = lay_out(app.view(), size);
+                for id in tab.iter().flat_map(Tab::ids) {
+                    let chip = bounds(&mut laid, id.clone()).expect("drawn");
+                    assert!(
+                        chip.x >= 0.0 && chip.x + chip.width <= size.width,
+                        "{tag} {size:?} {id}: {chip:?}"
+                    );
+                }
+
+                drop(laid);
+                crate::filter_control::tests::open_filters(&mut app);
+                let mut laid = lay_out(app.view(), size);
+                let mut rows = Vec::new();
+                for genre in app.offered().genres {
+                    let id = format!("library-filter-genre-{}", crate::genre_filter::key(genre));
+                    let row = bounds(&mut laid, id).expect("drawn");
+                    assert!(
+                        row.x >= 0.0 && row.x + row.width <= size.width,
+                        "{tag} {size:?} {genre:?}: {row:?}"
+                    );
+                    // One line of 13 px words in the padding.
+                    assert!(row.height < 32.0, "{tag} {genre:?} wraps: {row:?}");
+                    for other in &rows {
+                        assert!(
+                            row.intersection(other).is_none(),
+                            "{tag}: {row:?} {other:?}"
+                        );
+                    }
+                    rows.push(row);
+                }
+                assert_eq!(rows.len(), 21);
+            }
+        });
+    }
+    assert_eq!(has_shown, [true; 2], "with the tab and without");
 }

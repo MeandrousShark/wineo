@@ -1,5 +1,5 @@
 //! The tab that hangs from the Filters button while store, platform,
-//! progress, or tag filters are on or excluded: a chip with an x for each, and one x that clears
+//! progress, genre, or tag filters are on or excluded: a chip with an x for each, and one x that clears
 //! them all. It sits over the gap between the toolbar and the grid, so it
 //! never moves the grid.
 
@@ -12,6 +12,7 @@ use iced::advanced::{
 };
 use iced::widget::{Row, button, container, mouse_area, text};
 use iced::{Center, Color, Element, Fill, Font, Rectangle, Task, border};
+use wineo_core::details::Genre;
 use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
 
@@ -68,10 +69,13 @@ pub(crate) enum Chip {
     Platform(Platform),
     /// A progress value, or None for "No progress".
     Progress(Option<Progress>),
+    /// A genre, or None for "No genre".
+    Genre(Option<Genre>),
     Tag(String),
     NotStore(Store),
     NotPlatform(Platform),
     NotProgress(Option<Progress>),
+    NotGenre(Option<Genre>),
     NotTag(String),
 }
 
@@ -85,6 +89,7 @@ impl Chip {
             Self::Progress(progress) | Self::NotProgress(progress) => {
                 crate::panel_progress::label(*progress).into()
             }
+            Self::Genre(genre) | Self::NotGenre(genre) => crate::genre_filter::label(*genre).into(),
             Self::Tag(tag) | Self::NotTag(tag) => Cow::Borrowed(tag),
         }
     }
@@ -92,15 +97,24 @@ impl Chip {
     fn is_not(&self) -> bool {
         matches!(
             self,
-            Self::NotStore(_) | Self::NotPlatform(_) | Self::NotProgress(_) | Self::NotTag(_)
+            Self::NotStore(_)
+                | Self::NotPlatform(_)
+                | Self::NotProgress(_)
+                | Self::NotGenre(_)
+                | Self::NotTag(_)
         )
     }
 
     /// What the chip says: the label, or "Not" and the label.
     fn text(&self) -> Cow<'_, str> {
         match self {
-            Self::Store(_) | Self::Platform(_) | Self::Progress(_) | Self::Tag(_) => self.label(),
+            Self::Store(_)
+            | Self::Platform(_)
+            | Self::Progress(_)
+            | Self::Genre(_)
+            | Self::Tag(_) => self.label(),
             Self::NotProgress(progress) => Cow::Owned(not_progress_text(*progress)),
+            Self::NotGenre(genre) => Cow::Owned(crate::genre_filter::excluded(*genre)),
             Self::NotStore(_) | Self::NotPlatform(_) | Self::NotTag(_) => {
                 let label = self.label();
                 Cow::Owned(tr!("chip-not", name = label.as_ref()))
@@ -115,6 +129,12 @@ impl Chip {
             Self::Progress(progress) => {
                 format!("library-filter-tab-progress-{}", progress_key(*progress))
             }
+            Self::Genre(genre) => {
+                format!(
+                    "library-filter-tab-genre-{}",
+                    crate::genre_filter::key(*genre)
+                )
+            }
             Self::Tag(tag) => format!("library-filter-tab-tag-{tag}"),
             Self::NotStore(store) => format!("library-filter-tab-not-store-{}", store.id()),
             Self::NotPlatform(platform) => {
@@ -126,6 +146,10 @@ impl Chip {
                     progress_key(*progress)
                 )
             }
+            Self::NotGenre(genre) => format!(
+                "library-filter-tab-not-genre-{}",
+                crate::genre_filter::key(*genre)
+            ),
             Self::NotTag(tag) => format!("library-filter-tab-not-tag-{tag}"),
         }
     }
@@ -225,8 +249,8 @@ fn fit(widths: &[f32], more: impl Fn(usize) -> f32, room: f32) -> usize {
 }
 
 impl App {
-    /// The checked and excluded stores, platforms, progress values, and
-    /// tags, each group in the popup's order.
+    /// The checked and excluded stores, platforms, progress values, genres,
+    /// and tags, each group in the popup's order.
     pub(crate) fn filter_chips(&self) -> Vec<Chip> {
         let offered = self.offered();
         let filters = &self.filters;
@@ -252,6 +276,13 @@ impl App {
                 chips.push(Chip::NotProgress(progress));
             }
         }
+        for genre in offered.genres {
+            if filters.genres.contains(&genre) {
+                chips.push(Chip::Genre(genre));
+            } else if filters.not_genres.contains(&genre) {
+                chips.push(Chip::NotGenre(genre));
+            }
+        }
         for tag in offered.tags {
             if filters.tags.contains(&tag) {
                 chips.push(Chip::Tag(tag));
@@ -262,11 +293,12 @@ impl App {
         chips
     }
 
-    /// The tab shows over the Library while a store, platform, progress, or
-    /// tag filter is on or excluded, once the Filters button has reported where it is. It
-    /// stays away while a row under the toolbar shows, so it never covers a
-    /// warning, and when even +N and its x don't fit. The first lookup's
-    /// progress can show for a long time, so that row makes room for it.
+    /// The tab shows over the Library while a store, platform, progress,
+    /// genre, or tag filter is on or excluded, once the Filters button has
+    /// reported where it is. It stays away while a row under the toolbar
+    /// shows, so it never covers a warning, and when even +N and its x don't
+    /// fit. The first lookup's progress can show for a long time, so that
+    /// row makes room for it.
     pub(crate) fn filter_tab(&self) -> Option<Tab> {
         if self.filters.active() == 0
             || self.section != crate::sidebar::Section::Library
@@ -544,10 +576,12 @@ pub(crate) fn remove(app: &mut App, chip: &Chip, keyboard: bool) -> Task<Message
         Chip::Store(store) => app.filters.stores.remove(store),
         Chip::Platform(platform) => app.filters.platforms.remove(platform),
         Chip::Progress(progress) => app.filters.progress.remove(progress),
+        Chip::Genre(genre) => app.filters.genres.remove(genre),
         Chip::Tag(tag) => app.filters.tags.remove(tag),
         Chip::NotStore(store) => app.filters.not_stores.remove(store),
         Chip::NotPlatform(platform) => app.filters.not_platforms.remove(platform),
         Chip::NotProgress(progress) => app.filters.not_progress.remove(progress),
+        Chip::NotGenre(genre) => app.filters.not_genres.remove(genre),
         Chip::NotTag(tag) => app.filters.not_tags.remove(tag),
     };
     if !removed {
@@ -572,8 +606,7 @@ fn unfocus() -> Task<Message> {
     iced::advanced::widget::operate(iced::advanced::widget::operation::focusable::unfocus())
 }
 
-/// Clears the store, platform, progress, and tag filters, included and excluded,
-/// leaving the search alone since the tab doesn't show it.
+/// Clears every filter but Show hidden, included and excluded, leaving the search alone since the tab doesn't show it.
 pub(crate) fn clear(app: &mut App, keyboard: bool) -> Task<Message> {
     if app.filter_tab_blocked() || app.filters.active() == 0 {
         return Task::none();

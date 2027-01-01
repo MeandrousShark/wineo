@@ -235,6 +235,13 @@ pub(crate) fn filters_of(preset: &Preset) -> Filters {
             .copied()
             .collect(),
         not_progress: preset.not_progress.clone(),
+        genres: preset
+            .genres
+            .difference(&preset.not_genres)
+            .copied()
+            .collect(),
+        not_genres: preset.not_genres.clone(),
+        held: None,
         show_hidden: preset.show_hidden,
     }
 }
@@ -258,6 +265,8 @@ pub(crate) fn preset_of(
         not_tags: filters.not_tags.clone(),
         progress: filters.progress.clone(),
         not_progress: filters.not_progress.clone(),
+        genres: filters.genres.clone(),
+        not_genres: filters.not_genres.clone(),
         show_hidden: filters.show_hidden,
         group,
         layout,

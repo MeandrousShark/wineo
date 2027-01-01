@@ -1035,3 +1035,33 @@ not_progress = "none"
         [] as [String; 0]
     );
 }
+
+#[test]
+fn preset_genre_filters_take_none_and_every_genre_and_name_any_other() {
+    let keys = Genre::ALL.map(|genre| format!("\"{}\"", genre.key()));
+    let clean = inspect_text(&format!(
+        "[presets.Evening]\ngenres = [\"none\", {}]\nnot_genres = [\"none\"]\n",
+        keys.join(", ")
+    ));
+    assert_eq!(clean.findings, []);
+
+    let inspection = inspect_text(
+        r#"[presets.Evening]
+genres = ["rpg", "soulslike", "RPG"]
+not_genres = "rpg"
+"#,
+    );
+    let expected = "expected a list of genre keys: none, action, adventure, rpg, strategy, simulation, sports, racing, casual, indie, mmo, shooter, platformer, puzzle, fighting, hack-and-slash, arcade, music, visual-novel, horror, survival";
+    assert_eq!(
+        messages(&inspection, FindingKind::FieldInvalid),
+        [
+            format!(r#"library.toml: presets.Evening.genres: {expected}, found "soulslike""#),
+            format!(r#"library.toml: presets.Evening.genres: {expected}, found "RPG""#),
+            format!(r#"library.toml: presets.Evening.not_genres: {expected}, found "rpg""#),
+        ]
+    );
+    assert_eq!(
+        messages(&inspection, FindingKind::KeyUnknown),
+        [] as [String; 0]
+    );
+}

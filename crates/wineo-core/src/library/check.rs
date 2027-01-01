@@ -8,13 +8,16 @@ use toml_edit::{DocumentMut, Item, Key};
 
 use super::columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, read_width};
 use super::input::{PadAction, PadButton, PadType, read_input};
-use super::preset::{PRESET_NAME_MAX_CHARS, preset_name_rule, progress_filter, readable_name};
+use super::preset::{
+    PRESET_NAME_MAX_CHARS, genre_filter, preset_name_rule, progress_filter, readable_name,
+};
 use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
     Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
     edit, notes, read_document, read_zoom,
 };
+use crate::details::Genre;
 use crate::paths::Paths;
 use crate::source::{Platform, Store};
 use crate::text::{List, Text, ToArg, list, text};
@@ -322,6 +325,19 @@ fn inspect_presets(item: &Item, inspection: &mut Inspection) {
                         value,
                         &text!("core-library-expected-progress", keys = names(&keys)),
                         |key| progress_filter(key).is_some(),
+                        inspection,
+                    );
+                    continue;
+                }
+                "genres" | "not_genres" => {
+                    let keys: Vec<&str> = std::iter::once("none")
+                        .chain(Genre::ALL.map(Genre::key))
+                        .collect();
+                    inspect_list(
+                        &path,
+                        value,
+                        &text!("core-library-expected-genres", keys = names(&keys)),
+                        |key| genre_filter(key).is_some(),
                         inspection,
                     );
                     continue;

@@ -51,6 +51,7 @@ mod forward;
 mod fullscreen;
 #[cfg(test)]
 mod galaxy_fake;
+mod genre_filter;
 #[cfg(test)]
 mod gog_fake;
 // Shared with the other crates, which include the same file.
@@ -656,6 +657,9 @@ pub(crate) enum Message {
         Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
+    /// An explicit reload's presets and `[details]`, which a rescan would
+    /// bring too, before the rest of what it read.
+    LibrarySaved(Box<rescan::Scan>, Box<Message>),
     /// A write of what a scan proposed for the Steam game record finished.
     SteamRecorded(Result<(), Saying>),
     /// The banner's Import, with the app ids it showed.
@@ -1630,6 +1634,8 @@ impl App {
         // One place for every path that changes the selection.
         self.sync_cursor();
         let strip = self.sync_strip();
+        // After the strip, which fades from the middle it had.
+        let held = self.sync_held();
         // One place for every path that changes the hover or selection.
         self.sync_hover_fades();
         self.sync_star_pops();
@@ -1710,6 +1716,7 @@ impl App {
             task,
             prompt,
             strip,
+            held,
             details,
             panel_buttons,
             lookup,
@@ -2025,6 +2032,9 @@ impl App {
                 Task::none()
             }
             Message::Refresh => self.refresh(),
+            // One already on its way when the focus went. The reload on focus
+            // finds it all again.
+            Message::Rescanned(_) if !self.focused => Task::none(),
             Message::Rescanned(scan) => self.rescanned(*scan),
             Message::SettingsTick => self.settings_tick(),
             Message::Window(window, _) if self.main_window != Some(window) => Task::none(),
@@ -2081,6 +2091,12 @@ impl App {
                     self.motion.system_reduced = reduced;
                 }
                 Task::none()
+            }
+            Message::LibrarySaved(scan, rest) => {
+                // Nothing read before a write here takes it back.
+                let scan = self.shown.current(*scan);
+                self.saved_read(scan.lookup, scan.presets);
+                self.update(*rest)
             }
             Message::LibraryScanned(generation, discovery, result, problem) => {
                 let recording = if generation == self.library_generation {
@@ -2711,6 +2727,7 @@ impl App {
     /// Rebuilds the shown order after the cards, search, sort, or filters
     /// changed.
     pub(crate) fn reorder(&mut self) {
+        self.drop_stale_held();
         let of = order::Of {
             cards: &self.cards,
             search: &self.search,

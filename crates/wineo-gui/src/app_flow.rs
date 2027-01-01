@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use iced::Task;
 
-use crate::library::{Card, Loaded, load_read_on};
+use crate::library::{Card, Loaded, load_library_and_saved};
 use crate::{App, Early, Message, flow, sidebar, task};
 
 impl App {
@@ -115,10 +115,15 @@ impl App {
             }
             let generation = self.flow_generation;
             let (paths, capabilities) = (self.paths.clone(), self.capabilities);
+            let watch = self.shown.clone();
             // An explicit library reload like `reload_library`.
             self.shown.reloading_library();
             return task::blocking(
-                move || load_read_on(&paths, capabilities).map_err(|e| Saying::top_of(&e)),
+                move || {
+                    load_library_and_saved(&paths, capabilities, watch.genres())
+                        .0
+                        .map_err(|e| Saying::top_of(&e))
+                },
                 move |read| match read {
                     Ok(Loaded { cards, discovery }) => Message::FlowRead(
                         generation,

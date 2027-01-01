@@ -1295,6 +1295,88 @@ fn rescan(app: &mut App) {
     }
 }
 
+/// A rename and an answer written elsewhere just before the focus goes: the
+/// rescan's reply is too late to show, and coming back shows both with the
+/// reload, before the timer's first rescan.
+#[test]
+fn what_was_saved_as_the_focus_went_is_there_once_its_back() {
+    let (_root, mut app) = booted(FILE);
+    let _ = app.update(app.window_event(iced::window::Event::Focused));
+    let renamed = FILE.replace("[presets.Tools]", "[presets.Utilities]");
+    write_file(
+        &app.paths,
+        &format!("{renamed}\n[details]\nlookup = false\n"),
+    );
+    let scan = crate::rescan::read(&app.paths, &app.shown, false, None);
+    let found = app.shown.changes(scan, jiff::Timestamp::now());
+    let queued = Message::Rescanned(Box::new(found.expect("the rename is news")));
+    let _ = app.update(app.window_event(iced::window::Event::Unfocused));
+    let _ = app.update(queued);
+    assert_eq!(names(&app), ["Couch co-op", "Tools"]);
+
+    let task = app.update(app.window_event(iced::window::Event::Focused));
+    let mut reloaded = Vec::new();
+    crate::test_tasks::each_action(task, |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            reloaded.push(message);
+        }
+    });
+    // A write since the reload started is newer than what it read.
+    let stale = reloaded.clone();
+    for message in reloaded {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+
+    write_file(&app.paths, FILE);
+    let presets = List::of(&library::load(&app.paths));
+    app.presets_read(presets);
+    let _ = app.outdate_reads();
+    for message in stale {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Tools"]);
+}
+
+/// A reload reads the file, then a rescan shows a rename and a no saved
+/// since, and the reload lands last: its cards count, and its presets and
+/// unanswered question don't.
+#[test]
+fn a_reload_landing_after_a_newer_rescan_takes_no_preset_or_answer_back() {
+    let (_root, mut app) = booted(FILE);
+    let config = app.paths.environment_config("gog");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let game = "schema_version = 1\nprefix = '/games/gog'\nrunner = 'wine'\narch = 'win64'\ngog_id = '1'\n";
+    fs::write(config, game).unwrap();
+    rescan(&mut app);
+    assert!(app.lookup_asks());
+
+    let mut late = Vec::new();
+    crate::test_tasks::each_action(app.reload_library(), |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            late.push(message);
+        }
+    });
+    let renamed = FILE.replace("[presets.Tools]", "[presets.Utilities]");
+    write_file(
+        &app.paths,
+        &format!("{renamed}\n[details]\nlookup = false\n"),
+    );
+    rescan(&mut app);
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert!(!app.lookup_asks());
+
+    app.cards.clear();
+    for message in late {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+    assert!(!app.lookup_asks());
+    assert_eq!(app.cards.len(), 1, "its cards still show");
+}
+
 /// Another window saved the same name after this one last read the file:
 /// Save never overwrites it, and shows the name as taken, offering Update.
 #[test]
@@ -1813,6 +1895,111 @@ future = 1
     assert_eq!(filters_of(&saved), app.filters);
     assert_eq!(saved.group, GroupBy::Progress);
     assert_eq!(button_label(&app), "Filters (Backlog)");
+}
+
+/// The filter tests' library, with a genre for two of its games.
+fn with_genres(app: &mut App) {
+    use wineo_core::details::Genre;
+    let mut cards = library();
+    for card in &mut cards {
+        card.genres = match card.name.as_str() {
+            "hades" => vec![Genre::Action, Genre::Rpg],
+            "balatro" => vec![Genre::Strategy],
+            _ => Vec::new(),
+        };
+    }
+    let _ = app.update(Message::Loaded(Ok(cards)));
+}
+
+#[test]
+fn a_preset_carries_genre_filters_both_ways() {
+    use wineo_core::details::Genre;
+    let (_root, mut app) = booted(
+        r#"schema_version = 1
+
+# Kept through every edit.
+[presets.Quests]
+genres = ["rpg", "none", "strategy", "roguelike"]
+not_genres = ["strategy", "deckbuilder"]
+"#,
+    );
+    with_genres(&mut app);
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Apply("Quests".into()));
+    // An include that's also excluded is left out, like any other filter,
+    // and so are the genres this wineo doesn't know.
+    assert_eq!(app.filters.genres, [None, Some(Genre::Rpg)].into());
+    assert_eq!(app.filters.not_genres, [Some(Genre::Strategy)].into());
+    assert_eq!(shown(&app), ["hades", "notepad", "papers-please"]);
+    assert_eq!(button_label(&app), "Filters (Quests)");
+    assert!(app.preset_to_update().is_none());
+
+    let _ = filter(&mut app, FilterEvent::ToggleGenre(None));
+    assert_eq!(app.preset_to_update(), Some("Quests"));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Update("Quests".into()));
+    let _ = finish(&mut app);
+    let text = file(&app);
+    for kept in [
+        "# Kept through every edit.",
+        r#"genres = ["rpg", "roguelike"]"#,
+        r#"not_genres = ["strategy", "deckbuilder"]"#,
+    ] {
+        assert!(text.contains(kept), "{kept}: {text}");
+    }
+    assert_eq!(button_label(&app), "Filters (Quests)");
+
+    // A rename keeps them all, and a new preset has the ones on screen.
+    let _ = send(&mut app, Event::Rename("Quests".into()));
+    let _ = send(&mut app, Event::Draft("Stories".into()));
+    let _ = send(&mut app, Event::Submit);
+    let _ = finish(&mut app);
+    let text = file(&app);
+    assert!(text.contains("[presets.Stories]"), "{text}");
+    assert!(text.contains(r#"genres = ["rpg", "roguelike"]"#), "{text}");
+    let _ = filter(&mut app, FilterEvent::ExcludeGenre(None));
+    let _ = send(&mut app, Event::StartSave);
+    let _ = send(&mut app, Event::Draft("Copy".into()));
+    let _ = send(&mut app, Event::Submit);
+    let _ = finish(&mut app);
+    let saved = wineo_core::library::load(&app.paths);
+    let copy = saved.preset("Copy").expect("saved");
+    assert_eq!(copy.genres, [Some(Genre::Rpg)].into());
+    assert_eq!(copy.not_genres, [None, Some(Genre::Strategy)].into());
+    assert_eq!(filters_of(copy), app.filters);
+}
+
+/// A new preset is the view, so it has nothing this wineo can't show,
+/// whichever filter that is for. Saving over or renaming one keeps it.
+#[test]
+fn a_new_preset_leaves_out_what_this_wineo_doesnt_know_in_every_filter() {
+    let fields = [
+        "stores",
+        "not_stores",
+        "platforms",
+        "not_platforms",
+        "progress",
+        "not_progress",
+        "genres",
+        "not_genres",
+    ];
+    let lists: String = fields
+        .map(|field| format!("{field} = [\"future\"]\n"))
+        .concat();
+    let (_root, mut app) = booted(&format!("schema_version = 1\n\n[presets.New]\n{lists}"));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Apply("New".into()));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::StartSave);
+    let _ = send(&mut app, Event::Draft("Copy".into()));
+    let _ = send(&mut app, Event::Submit);
+    let _ = finish(&mut app);
+    let text = file(&app);
+    let (original, copy) = text.split_once("[presets.Copy]").expect("saved");
+    for field in fields {
+        assert!(original.contains(&format!("\n{field} = ")), "{text}");
+        assert!(!copy.contains(&format!("\n{field} = ")), "{text}");
+    }
 }
 
 /// Under the pseudo-locale the presets in the Filters popup read from

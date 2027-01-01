@@ -89,6 +89,7 @@ core-library-expected-stores = expected a wist of stowe ids: { $ids }
 core-library-expected-platforms = expected a wist of pwatfowm ids: { $ids }
 core-library-expected-tags = expected a wist of tag names
 core-library-expected-progress = expected a wist of pwogwess keys: { $keys }
+core-library-expected-genres = expected a wist of genwe keys: { $keys }
 core-library-expected-folders = expected a wist of fowder paths
 core-library-expected-app-id = expected a Steam app id as the key
 core-library-expected-font = expected a font famiwy name

@@ -372,6 +372,12 @@ impl App {
     fn edited(&mut self, before: &[crate::slot::SlotId]) -> Task<Message> {
         self.shown.show_library(Ok(self.cards.clone()));
         self.reorder();
+        self.rearranged(before)
+    }
+
+    /// After the order was rebuilt from one that showed `before`: cards go
+    /// to their places, if any changed.
+    pub(crate) fn rearranged(&mut self, before: &[crate::slot::SlotId]) -> Task<Message> {
         let moved = self.grid_places().ids != before;
         if !moved {
             return Task::none();

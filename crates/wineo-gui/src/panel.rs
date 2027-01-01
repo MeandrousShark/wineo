@@ -1759,6 +1759,7 @@ mod tests {
             display_title: "game".into(),
             steam: None,
             store_id: None,
+            genres: Vec::new(),
             state,
             lost: false,
             prefix: None,

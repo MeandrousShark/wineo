@@ -9,7 +9,7 @@ use jiff::tz::TimeZone;
 use wineo_core::art::{self, ArtConfig};
 use wineo_core::capabilities::{self, Capabilities, Feature};
 use wineo_core::config::Kind;
-use wineo_core::details::StoreId;
+use wineo_core::details::{Genre, GenreCache, StoreId};
 use wineo_core::launch;
 use wineo_core::paths::Paths;
 use wineo_core::refresh::RefreshSnapshot;
@@ -88,6 +88,8 @@ pub(super) struct Card {
     pub(super) steam: Option<SteamDetails>,
     /// What its details are looked up by.
     pub(super) store_id: Option<StoreId>,
+    /// Those wineo knows, from what's saved about that id.
+    pub(super) genres: Vec<Genre>,
     pub(super) state: State,
     pub(super) lost: bool,
     pub(super) prefix: Option<PathBuf>,
@@ -493,28 +495,30 @@ pub(super) fn load_read(paths: &Paths) -> anyhow::Result<Loaded> {
     load_read_on(paths, Capabilities::LINUX)
 }
 
+#[cfg(test)]
 pub(super) fn load_read_on(paths: &Paths, capabilities: Capabilities) -> anyhow::Result<Loaded> {
-    load_library_and_problem_on(paths, capabilities).0
+    load_library_and_saved(paths, capabilities, &GenreCache::default()).0
 }
 
 #[cfg(test)]
 pub(super) fn load_library_and_problem(
     paths: &Paths,
 ) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
-    load_library_and_problem_on(paths, Capabilities::LINUX)
+    let genres = GenreCache::default();
+    let (loaded, saved) = load_library_and_saved(paths, Capabilities::LINUX, &genres);
+    (loaded, saved.problem)
 }
 
-/// `load_read_on` with `library.toml`'s problem from the same read, so an
-/// explicit reload shows or clears the banner itself.
-pub(super) fn load_library_and_problem_on(
+/// `load_read_on` with `library.toml` from the same read, so an explicit
+/// reload shows or clears its banner and brings its presets itself.
+pub(super) fn load_library_and_saved(
     paths: &Paths,
     capabilities: Capabilities,
-) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
+    genres: &GenreCache,
+) -> (anyhow::Result<Loaded>, wineo_core::library::Library) {
     let saved = wineo_core::library::load(paths);
-    (
-        load_library_on(paths, capabilities, &saved, None, None),
-        saved.problem,
-    )
+    let loaded = load_library_caching(paths, capabilities, &saved, None, None, genres);
+    (loaded, saved)
 }
 
 /// `load_library` with `library.toml` already read and, when given, the
@@ -531,12 +535,27 @@ pub(super) fn load_library_with(
 }
 
 /// `load_library_with` for the platform `capabilities` describes.
+#[cfg(test)]
 pub(super) fn load_library_on(
     paths: &Paths,
     capabilities: Capabilities,
     saved: &wineo_core::library::Library,
     stats: Option<&mut stats::Cache>,
     appinfo: Option<&steam::AppInfoCache>,
+) -> anyhow::Result<Loaded> {
+    let genres = GenreCache::default();
+    load_library_caching(paths, capabilities, saved, stats, appinfo, &genres)
+}
+
+/// The read behind all of these. `genres` is the app's one cache, for an
+/// explicit reload too, since it always goes by the files as they are.
+pub(super) fn load_library_caching(
+    paths: &Paths,
+    capabilities: Capabilities,
+    saved: &wineo_core::library::Library,
+    stats: Option<&mut stats::Cache>,
+    appinfo: Option<&steam::AppInfoCache>,
+    genres: &GenreCache,
 ) -> anyhow::Result<Loaded> {
     // The overviews and every card share one read of the trash, the configs,
     // and Steam's files. The report comes first: its lost-run cleanup rewrites
@@ -567,6 +586,11 @@ pub(super) fn load_library_on(
         })
         .collect();
     let gog = crate::gog_library::Folders::read(paths);
+    // One answer for each id, so its games never disagree.
+    let genres = {
+        let ids = overview.environments.iter();
+        genres.known(paths, ids.filter_map(|item| item.store_id.as_ref()))
+    };
     let mut cards = Vec::new();
     for item in overview.environments {
         let mut steam_platform = None;
@@ -684,6 +708,12 @@ pub(super) fn load_library_on(
             kind,
             display_title: title,
             steam,
+            genres: item
+                .store_id
+                .as_ref()
+                .and_then(|id| genres.get(id))
+                .cloned()
+                .unwrap_or_default(),
             store_id: item.store_id,
             state: item.status.state,
             lost: item.status.lost,
@@ -732,6 +762,7 @@ pub(super) fn load_library_on(
             display_title: title,
             steam: None,
             store_id: None,
+            genres: Vec::new(),
             state: State::Inactive,
             lost: false,
             prefix: None,

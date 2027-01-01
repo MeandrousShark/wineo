@@ -16,7 +16,7 @@ use wineo_core::steam::Discovery;
 use wineo_core::text::Message as CoreMessage;
 
 use crate::art_page::{self, EnvironmentIdentity};
-use crate::library::{Card, Loaded, load_library_on};
+use crate::library::{Card, Loaded, load_library_caching};
 use crate::presets::List;
 use crate::sidebar::TrashBadge;
 use crate::trash_page::{Snapshot, entry_label};
@@ -78,6 +78,8 @@ struct Inner {
     shown: Mutex<Shown>,
     scanning: AtomicBool,
     caches: Mutex<RescanCaches>,
+    /// On its own, so an explicit reload can use it while a scan reads.
+    genres: wineo_core::details::GenreCache,
 }
 
 /// What rescans keep between reads, so a quiet one skips files that didn't
@@ -188,6 +190,11 @@ impl Watch {
             .unwrap_or_else(PoisonError::into_inner)
             .library
             .reads()
+    }
+
+    /// Every read of the library's genres goes through this.
+    pub(crate) fn genres(&self) -> &wineo_core::details::GenreCache {
+        &self.0.genres
     }
 
     pub(crate) fn show_problem(&self, problem: Option<Problem>) {
@@ -454,12 +461,13 @@ pub(crate) fn read_with(
         caches.scans += 1;
     }
     let saved = caches.library.read(paths);
-    let (library, discovery) = match load_library_on(
+    let (library, discovery) = match load_library_caching(
         paths,
         caches.capabilities.unwrap_or_else(crate::host_capabilities),
         saved,
         Some(&mut caches.stats),
         Some(&caches.appinfo),
+        watch.genres(),
     ) {
         Ok(Loaded { cards, discovery }) => (Ok(cards), Some(discovery)),
         Err(error) => (Err(Saying::top_of(&error)), None),
@@ -469,7 +477,7 @@ pub(crate) fn read_with(
         library: Some(library),
         problem: Some(saved.problem.clone()),
         presets: presets_of(saved),
-        lookup: saved.problem.is_none().then_some(saved.details),
+        lookup: lookup_of(saved),
         discovery,
         trash: Some(if trash_page {
             Trash::Page(crate::trash_work::read(paths))
@@ -489,8 +497,13 @@ pub(crate) fn read_with(
 /// falls back to none, and the window keeps showing the ones it last read
 /// rather than lose them, and the active one's name, to a broken file
 /// that refuses every write anyway.
-fn presets_of(saved: &saved::Library) -> Option<List> {
+pub(crate) fn presets_of(saved: &saved::Library) -> Option<List> {
     saved.problem.is_none().then(|| List::of(saved))
+}
+
+/// Its `[details]`, likewise.
+pub(crate) fn lookup_of(saved: &saved::Library) -> Option<saved::Details> {
+    saved.problem.is_none().then_some(saved.details)
 }
 
 /// Sleeps first: a new stream starts at boot, whose load is already running,

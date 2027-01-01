@@ -6,7 +6,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 
 use crate::language::{Saying, tr};
-use crate::library::{Card, Loaded, load_library_and_problem_on};
+use crate::library::{Card, Loaded, load_library_and_saved};
 use crate::{App, Message, order, rescan, sidebar, task, trash_page};
 
 impl App {
@@ -15,17 +15,31 @@ impl App {
         self.shown.reloading_library();
         let generation = self.library_generation;
         let (paths, capabilities) = (self.paths.clone(), self.capabilities);
+        let watch = self.shown.clone();
+        let revisions = self.shown.revisions();
         task::blocking_value(
             move || {
-                let (loaded, problem) = load_library_and_problem_on(&paths, capabilities);
-                (loaded.map_err(|e| Saying::top_of(&e)), problem)
+                let (loaded, saved) = load_library_and_saved(&paths, capabilities, watch.genres());
+                let scan = rescan::Scan {
+                    revisions,
+                    presets: rescan::presets_of(&saved),
+                    lookup: rescan::lookup_of(&saved),
+                    ..rescan::Scan::default()
+                };
+                (loaded.map_err(|e| Saying::top_of(&e)), saved.problem, scan)
             },
-            move |result| match result {
-                Ok((Ok(Loaded { cards, discovery }), problem)) => {
-                    Message::LibraryScanned(generation, Box::new(discovery), Ok(cards), problem)
-                }
-                Ok((Err(error), problem)) => Message::LibraryRead(generation, Err(error), problem),
-                Err(error) => Message::LibraryReloaded(generation, Err(error)),
+            move |result| {
+                let (loaded, problem, scan) = match result {
+                    Ok(read) => read,
+                    Err(error) => return Message::LibraryReloaded(generation, Err(error)),
+                };
+                let library = match loaded {
+                    Ok(Loaded { cards, discovery }) => {
+                        Message::LibraryScanned(generation, Box::new(discovery), Ok(cards), problem)
+                    }
+                    Err(error) => Message::LibraryRead(generation, Err(error), problem),
+                };
+                Message::LibrarySaved(Box::new(scan), Box::new(library))
             },
         )
     }
@@ -64,12 +78,11 @@ impl App {
         if let Some(problem) = scan.problem {
             self.problem_read(problem);
         }
-        if let Some(details) = scan.lookup {
-            self.set_lookup(details);
+        // A reload that read before this can't put back what it had of them.
+        if scan.lookup.is_some() || scan.presets.is_some() {
+            self.shown.reloading_library();
         }
-        if let Some(presets) = scan.presets {
-            self.presets_read(presets);
-        }
+        self.saved_read(scan.lookup, scan.presets);
         let library = match scan.library {
             Some(result) if !self.refreshing => self.update(Message::Loaded(result)),
             _ => Task::none(),
@@ -94,6 +107,20 @@ impl App {
             .details
             .map_or_else(Task::none, |details| self.details_rescanned(details));
         Task::batch([library, trash, art, recording, details])
+    }
+
+    /// Takes `[details]` and the presets from a read of `library.toml`.
+    pub(crate) fn saved_read(
+        &mut self,
+        lookup: Option<saved::Details>,
+        presets: Option<crate::presets::List>,
+    ) {
+        if let Some(details) = lookup {
+            self.set_lookup(details);
+        }
+        if let Some(presets) = presets {
+            self.presets_read(presets);
+        }
     }
 
     /// Has the rescan compare against `discovery`, and records what it
@@ -188,8 +215,10 @@ impl App {
         self.tag_writes.reconcile(&mut cards);
         self.progress_writes.reconcile(&mut cards);
         self.order.carry(&self.cards, &cards);
+        let filters = self.filters_holding_open(&cards);
         // A rescan that changed nothing the order reads keeps the order.
-        let new_order = (self.cards.len() != cards.len()
+        let new_order = (filters != self.filters
+            || self.cards.len() != cards.len()
             || !self
                 .cards
                 .iter()
@@ -201,7 +230,7 @@ impl App {
                     cards: &cards,
                     search: &self.search,
                     query: self.query,
-                    filters: &self.filters,
+                    filters: &filters,
                     group: self.group,
                     collapsed: &self.collapsed,
                 },
@@ -240,6 +269,7 @@ impl App {
         }
         self.shown.show_library(Ok(cards.clone()));
         self.cards = cards;
+        self.filters = filters;
         let of = order::Of {
             cards: &self.cards,
             search: &self.search,

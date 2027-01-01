@@ -58,6 +58,7 @@ filters-presets
 filters-store
 filters-platform
 filters-progress
+filters-genre
 filters-tags
 preset-name
 preset-open-checkup

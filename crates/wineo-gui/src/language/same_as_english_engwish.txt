@@ -237,6 +237,10 @@ filters-show-hidden
 chip-not
 chip-not-beaten
 chip-not-abandoned
+chip-not-action
+chip-not-fighting
+chip-not-indie
+chip-not-music
 preset-update
 preset-keep
 preset-open-checkup
