@@ -113,6 +113,25 @@ fn one_game_in_the_wrong_shape_leaves_the_others() {
 }
 
 #[test]
+fn an_item_that_names_another_game_has_failed() {
+    for (success, appid, is_answer) in [
+        (1, json!(1), true),
+        (1, json!(null), true),
+        (1, json!(2), false),
+        (1, json!(0), false),
+        (1, json!("1"), false),
+        (15, json!(0), true),
+        (15, json!(1), true),
+        (15, json!(2), false),
+    ] {
+        let item = json!({"id": 1, "appid": appid, "success": success, "tagids": [19]});
+        let said = parse(&items(json!([item])), &[1]).unwrap().remove(0).1;
+        let malformed = Said::Failed(text!("core-details-malformed"));
+        assert_eq!(said != malformed, is_answer, "{item}");
+    }
+}
+
+#[test]
 fn a_game_in_an_answer_twice_has_failed() {
     let good = json!({"id": 1, "success": 1, "tagids": [19]});
     let hidden = json!({"id": 1, "success": 15});
