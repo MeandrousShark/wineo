@@ -163,22 +163,8 @@ impl Turns {
             return Ok(Start::Canceled);
         }
         let waiting = std::cell::RefCell::new(waiting);
-        // Asked only while another request holds the lock.
-        let locked = lock_file(&self.lock, true, &|| {
-            waiting.borrow_mut()(Wait::Turn);
-            cancel.is_canceled()
-        });
-        let lock = match locked {
-            Ok(file) => Lock(file),
-            Err(error)
-                if matches!(
-                    error.downcast_ref::<FolderError>(),
-                    Some(FolderError::Canceled)
-                ) =>
-            {
-                return Ok(Start::Canceled);
-            }
-            Err(error) => return Err(error),
+        let Some(lock) = self.hold(&|| waiting.borrow_mut()(Wait::Turn), cancel)? else {
+            return Ok(Start::Canceled);
         };
         let mut state = self.read()?;
         let now = Timestamp::now();
@@ -204,6 +190,27 @@ impl Turns {
             path: self.state.clone(),
             state,
         }))
+    }
+
+    /// The lock alone, for what's saved without a request of its own. None
+    /// when canceled. `waiting` runs while another request holds it.
+    pub(super) fn hold(&self, waiting: &dyn Fn(), cancel: &Token) -> Result<Option<Lock>> {
+        let locked = lock_file(&self.lock, true, &|| {
+            waiting();
+            cancel.is_canceled()
+        });
+        match locked {
+            Ok(file) => Ok(Some(Lock(file))),
+            Err(error)
+                if matches!(
+                    error.downcast_ref::<FolderError>(),
+                    Some(FolderError::Canceled)
+                ) =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// A missing or damaged file is an empty one. One that can't be read may
@@ -260,7 +267,7 @@ impl Turn {
     }
 }
 
-struct Lock(File);
+pub(super) struct Lock(File);
 
 impl Drop for Lock {
     fn drop(&mut self) {

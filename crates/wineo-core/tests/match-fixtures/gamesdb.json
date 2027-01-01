@@ -1,0 +1,1025 @@
+{
+ "epic:024016801c114f02b6d4eeb1f5d95091": {
+  "platform_id": "epic",
+  "external_id": "024016801c114f02b6d4eeb1f5d95091",
+  "title": {
+   "*": "Blue Protocol: Star Resonance",
+   "en-US": "Blue Protocol: Star Resonance"
+  },
+  "game": {
+   "title": {
+    "*": "Blue Protocol: Star Resonance",
+    "en-US": "Blue Protocol: Star Resonance"
+   },
+   "developers": [
+    {
+     "name": "Shanghai Baokela Network Technology"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "3681810"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "4113810"
+    }
+   ]
+  }
+ },
+ "epic:247a0f0f5803429eb3be2c06f3ea77ff": {
+  "platform_id": "epic",
+  "external_id": "247a0f0f5803429eb3be2c06f3ea77ff",
+  "title": {
+   "*": "Blair Witch",
+   "en-US": "Blair Witch"
+  },
+  "game": {
+   "title": {
+    "*": "Blair Witch",
+    "en-US": "Blair Witch"
+   },
+   "developers": [
+    {
+     "name": "Bloober Team"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1092660"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "541470"
+    }
+   ]
+  }
+ },
+ "epic:41869934302e4b8cafac2d3c0e7c293d": {
+  "platform_id": "epic",
+  "external_id": "41869934302e4b8cafac2d3c0e7c293d",
+  "title": {
+   "*": "Genshin Impact",
+   "en-US": "Genshin Impact"
+  },
+  "game": {
+   "title": {
+    "*": "Genshin Impact",
+    "en-US": "Genshin Impact"
+   },
+   "developers": [
+    {
+     "name": "miHoYo"
+    },
+    {
+     "name": "Cognosphere"
+    },
+    {
+     "name": "HoYoverse"
+    }
+   ],
+   "releases": []
+  }
+ },
+ "epic:5daeb974a22a435988892319b3a4f476": {
+  "platform_id": "epic",
+  "external_id": "5daeb974a22a435988892319b3a4f476",
+  "title": {
+   "*": "Fallout: New Vegas",
+   "en-US": "Fallout: New Vegas"
+  },
+  "game": {
+   "title": {
+    "*": "Fallout: New Vegas",
+    "en-US": "Fallout: New Vegas"
+   },
+   "developers": [
+    {
+     "name": "Obsidian Entertainment"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "22380"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "22490"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "steam_22380"
+    }
+   ]
+  }
+ },
+ "epic:6684d2b2f9764f5c9c1c59de162c8a8e": {
+  "platform_id": "epic",
+  "external_id": "6684d2b2f9764f5c9c1c59de162c8a8e",
+  "title": {
+   "*": "Disaster Report 4",
+   "en-US": "Disaster Report 4: Summer Memories"
+  },
+  "game": {
+   "title": {
+    "*": "Disaster Report 4: Summer Memories",
+    "en-US": "Disaster Report 4: Summer Memories"
+   },
+   "developers": [
+    {
+     "name": "Granzella"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1060210"
+    }
+   ]
+  }
+ },
+ "epic:68c214c58f694ae88c2dab6f209b43e4": {
+  "platform_id": "epic",
+  "external_id": "68c214c58f694ae88c2dab6f209b43e4",
+  "title": {
+   "*": "KINGDOM HEARTS HD 1.5+2.5 ReMIX",
+   "en-US": "Kingdom Hearts HD 1.5 + 2.5 Remix"
+  },
+  "game": {
+   "title": {
+    "*": "Kingdom Hearts HD 1.5 + 2.5 Remix",
+    "en-US": "Kingdom Hearts HD 1.5 + 2.5 Remix"
+   },
+   "developers": [
+    {
+     "name": "Square Enix Business Division 3"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "2552430"
+    }
+   ]
+  }
+ },
+ "epic:803f8eed1fc44bf4b696a580193f758c": {
+  "platform_id": "epic",
+  "external_id": "803f8eed1fc44bf4b696a580193f758c",
+  "title": {
+   "*": "Simulakros",
+   "en-US": "Simulakros"
+  },
+  "game": {
+   "title": {
+    "*": "Simulakros",
+    "en-US": "Simulakros"
+   },
+   "developers": [
+    {
+     "name": "Sirio Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "2067160"
+    }
+   ]
+  }
+ },
+ "epic:8f2d950a8b1d46048057a62ff13661cd": {
+  "platform_id": "epic",
+  "external_id": "8f2d950a8b1d46048057a62ff13661cd",
+  "title": {
+   "*": "BIOMUTANT",
+   "en-US": "Biomutant"
+  },
+  "game": {
+   "title": {
+    "*": "Biomutant",
+    "en-US": "Biomutant"
+   },
+   "developers": [
+    {
+     "name": "Experiment 101"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "597820"
+    }
+   ]
+  }
+ },
+ "epic:91bfb663fe7a4b9698ba08bd80549b34": {
+  "platform_id": "epic",
+  "external_id": "91bfb663fe7a4b9698ba08bd80549b34",
+  "title": {
+   "*": "God of War",
+   "en-US": "God of War"
+  },
+  "game": {
+   "title": {
+    "*": "God of War",
+    "en-US": "God of War"
+   },
+   "developers": [
+    {
+     "name": "Santa Monica Studio"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1593500"
+    }
+   ]
+  }
+ },
+ "epic:CrabEA": {
+  "platform_id": "epic",
+  "external_id": "CrabEA",
+  "title": {
+   "*": "Satisfactory Early Access",
+   "en-US": "Satisfactory"
+  },
+  "game": {
+   "title": {
+    "*": "Satisfactory",
+    "en-US": "Satisfactory"
+   },
+   "developers": [
+    {
+     "name": "Coffee Stain Studios"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "526870"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "100009"
+    }
+   ]
+  }
+ },
+ "epic:Fortnite": {
+  "platform_id": "epic",
+  "external_id": "Fortnite",
+  "title": {
+   "*": "Fortnite",
+   "en-US": "Fortnite"
+  },
+  "game": {
+   "title": {
+    "*": "Fortnite",
+    "en-US": "Fortnite"
+   },
+   "developers": [
+    {
+     "name": "Epic Games"
+    }
+   ],
+   "releases": []
+  }
+ },
+ "epic:Ginger": {
+  "platform_id": "epic",
+  "external_id": "Ginger",
+  "title": {
+   "*": "Cyberpunk 2077",
+   "en-US": "Cyberpunk 2077"
+  },
+  "game": {
+   "title": {
+    "*": "Cyberpunk 2077",
+    "en-US": "Cyberpunk 2077"
+   },
+   "developers": [
+    {
+     "name": "CD Projekt RED"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1091500"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "100004"
+    }
+   ]
+  }
+ },
+ "epic:Grunion": {
+  "platform_id": "epic",
+  "external_id": "Grunion",
+  "title": {
+   "*": "Horizon Zero Dawn Complete Edition",
+   "en-US": "Horizon Zero Dawn: Complete Edition"
+  },
+  "game": {
+   "title": {
+    "*": "Horizon Zero Dawn: Complete Edition",
+    "en-US": "Horizon Zero Dawn: Complete Edition"
+   },
+   "developers": [
+    {
+     "name": "Guerrilla Games"
+    }
+   ],
+   "releases": []
+  }
+ },
+ "epic:Min": {
+  "platform_id": "epic",
+  "external_id": "Min",
+  "title": {
+   "*": "Hades",
+   "en-US": "Hades"
+  },
+  "game": {
+   "title": {
+    "*": "Hades",
+    "en-US": "Hades"
+   },
+   "developers": [
+    {
+     "name": "Supergiant Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1145360"
+    }
+   ]
+  }
+ },
+ "epic:Sugar": {
+  "platform_id": "epic",
+  "external_id": "Sugar",
+  "title": {
+   "*": "Rocket League",
+   "en-US": "Rocket League"
+  },
+  "game": {
+   "title": {
+    "*": "Rocket League",
+    "en-US": "Rocket League"
+   },
+   "developers": [
+    {
+     "name": "Psyonix"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "252950"
+    }
+   ]
+  }
+ },
+ "epic:a5faf668dbaf499c8dc2917bf1c346e5": {
+  "platform_id": "epic",
+  "external_id": "a5faf668dbaf499c8dc2917bf1c346e5",
+  "title": {
+   "*": "Wuthering Waves",
+   "en-US": "Wuthering Waves"
+  },
+  "game": {
+   "title": {
+    "*": "Wuthering Waves",
+    "en-US": "Wuthering Waves"
+   },
+   "developers": [
+    {
+     "name": "Kuro Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "3513350"
+    }
+   ]
+  }
+ },
+ "epic:f280b8f51e3c4202af327f6ca6c6b15b": {
+  "platform_id": "epic",
+  "external_id": "f280b8f51e3c4202af327f6ca6c6b15b",
+  "title": {
+   "*": "Song of Horror",
+   "en-US": "Song of Horror"
+  },
+  "game": {
+   "title": {
+    "*": "Song of Horror",
+    "en-US": "Song of Horror"
+   },
+   "developers": [
+    {
+     "name": "Protocol Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1096570"
+    }
+   ]
+  }
+ },
+ "epic:fd711544a06543e0ab1b0808de334120": {
+  "platform_id": "epic",
+  "external_id": "fd711544a06543e0ab1b0808de334120",
+  "title": {
+   "*": "KINGDOM HEARTS III + Re Mind",
+   "en-US": "Kingdom Hearts III"
+  },
+  "game": {
+   "title": {
+    "*": "Kingdom Hearts III",
+    "en-US": "Kingdom Hearts III"
+   },
+   "developers": [
+    {
+     "name": "Square Enix Business Division 3"
+    }
+   ],
+   "releases": []
+  }
+ },
+ "gog:1086743022": {
+  "platform_id": "gog",
+  "external_id": "1086743022",
+  "title": {
+   "*": "Hello Neighbor",
+   "en-US": "Hello Neighbor"
+  },
+  "game": {
+   "title": {
+    "*": "Hello Neighbor",
+    "en-US": "Hello Neighbor"
+   },
+   "developers": [
+    {
+     "name": "DYNAMIC PIXELS"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "521890"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "670880"
+    }
+   ]
+  }
+ },
+ "gog:1117352613": {
+  "platform_id": "gog",
+  "external_id": "1117352613",
+  "title": {
+   "*": "Ashen",
+   "en-US": "Ashen"
+  },
+  "game": {
+   "title": {
+    "*": "Ashen",
+    "en-US": "Ashen"
+   },
+   "developers": [
+    {
+     "name": "A44"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "649950"
+    }
+   ]
+  }
+ },
+ "gog:1207664643": {
+  "platform_id": "gog",
+  "external_id": "1207664643",
+  "title": {
+   "*": "The Witcher 3: Wild Hunt \u2014 Remastered",
+   "en-US": "The Witcher 3: Wild Hunt \u2014 Remastered"
+  },
+  "game": {
+   "title": {
+    "*": "The Witcher 3: Wild Hunt \u2014 Remastered",
+    "en-US": "The Witcher 3: Wild Hunt \u2014 Remastered"
+   },
+   "developers": [
+    {
+     "name": "CD Projekt RED"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "292030"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "420699"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "steam_292030"
+    }
+   ]
+  }
+ },
+ "gog:1207664663": {
+  "platform_id": "gog",
+  "external_id": "1207664663",
+  "title": {
+   "*": "The Witcher 3: Wild Hunt",
+   "en-US": "The Witcher 3: Wild Hunt"
+  },
+  "game": {
+   "title": {
+    "*": "The Witcher 3: Wild Hunt",
+    "en-US": "The Witcher 3: Wild Hunt"
+   },
+   "developers": [],
+   "releases": []
+  }
+ },
+ "gog:1390579243": {
+  "platform_id": "gog",
+  "external_id": "1390579243",
+  "title": {
+   "*": "DOOM (2016)",
+   "en-US": "Doom"
+  },
+  "game": {
+   "title": {
+    "*": "Doom",
+    "en-US": "Doom"
+   },
+   "developers": [
+    {
+     "name": "id Software"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "379720"
+    }
+   ]
+  }
+ },
+ "gog:1423049311": {
+  "platform_id": "gog",
+  "external_id": "1423049311",
+  "title": {
+   "*": "Cyberpunk 2077",
+   "en-US": "Cyberpunk 2077"
+  },
+  "game": {
+   "title": {
+    "*": "Cyberpunk 2077",
+    "en-US": "Cyberpunk 2077"
+   },
+   "developers": [
+    {
+     "name": "CD Projekt RED"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1091500"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "100004"
+    }
+   ]
+  }
+ },
+ "gog:1441704920": {
+  "platform_id": "gog",
+  "external_id": "1441704920",
+  "title": {
+   "*": "Quake III Arena",
+   "en-US": "Quake III Arena"
+  },
+  "game": {
+   "title": {
+    "*": "Quake III Arena",
+    "en-US": "Quake III Arena"
+   },
+   "developers": [
+    {
+     "name": "id Software"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "2200"
+    }
+   ]
+  }
+ },
+ "gog:1445505773": {
+  "platform_id": "gog",
+  "external_id": "1445505773",
+  "title": {
+   "*": "Darkest Hour: A Hearts of Iron Game",
+   "en-US": "Darkest Hour: A Hearts of Iron Game"
+  },
+  "game": {
+   "title": {
+    "*": "Darkest Hour: A Hearts of Iron Game",
+    "en-US": "Darkest Hour: A Hearts of Iron Game"
+   },
+   "developers": [
+    {
+     "name": "Darkest Hour Team"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "73170"
+    }
+   ]
+  }
+ },
+ "gog:1517281470": {
+  "platform_id": "gog",
+  "external_id": "1517281470",
+  "title": {
+   "*": "The Uncertain: Last Quiet Day",
+   "en-US": "The Uncertain: Last Quiet Day"
+  },
+  "game": {
+   "title": {
+    "*": "The Uncertain: Last Quiet Day",
+    "en-US": "The Uncertain: Last Quiet Day"
+   },
+   "developers": [
+    {
+     "name": "ComonGames"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "406970"
+    }
+   ]
+  }
+ },
+ "gog:1609812781": {
+  "platform_id": "gog",
+  "external_id": "1609812781",
+  "title": {
+   "*": "Project Wingman",
+   "en-US": "Project Wingman"
+  },
+  "game": {
+   "title": {
+    "*": "Project Wingman",
+    "en-US": "Project Wingman"
+   },
+   "developers": [
+    {
+     "name": "Sector D2"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "895870"
+    }
+   ]
+  }
+ },
+ "gog:1896187920": {
+  "platform_id": "gog",
+  "external_id": "1896187920",
+  "title": {
+   "*": "Yakuza 5 Remastered",
+   "en-US": "Yakuza 5 Remastered"
+  },
+  "game": {
+   "title": {
+    "*": "Yakuza 5 Remastered",
+    "en-US": "Yakuza 5 Remastered"
+   },
+   "developers": [
+    {
+     "name": "Ryu Ga Gotoku Studio"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1105510"
+    }
+   ]
+  }
+ },
+ "gog:2089824097": {
+  "platform_id": "gog",
+  "external_id": "2089824097",
+  "title": {
+   "*": "INSOMNIA: The Ark",
+   "en-US": "InSomnia: The Ark"
+  },
+  "game": {
+   "title": {
+    "*": "InSomnia: The Ark",
+    "en-US": "InSomnia: The Ark"
+   },
+   "developers": [
+    {
+     "name": "Mono Studio"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "783170"
+    }
+   ]
+  }
+ },
+ "steam:1145360": {
+  "platform_id": "steam",
+  "external_id": "1145360",
+  "title": {
+   "*": "Hades",
+   "en-US": "Hades"
+  },
+  "game": {
+   "title": {
+    "*": "Hades",
+    "en-US": "Hades"
+   },
+   "developers": [
+    {
+     "name": "Supergiant Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "1145360"
+    }
+   ]
+  }
+ },
+ "steam:17470": {
+  "platform_id": "steam",
+  "external_id": "17470",
+  "title": {
+   "*": "Dead Space (2008)",
+   "en-US": "Dead Space (2008)"
+  },
+  "game": {
+   "title": {
+    "*": "Dead Space (2008)",
+    "en-US": "Dead Space (2008)"
+   },
+   "developers": [
+    {
+     "name": "EA Redwood Shores"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "17470"
+    }
+   ]
+  }
+ },
+ "steam:20900": {
+  "platform_id": "steam",
+  "external_id": "20900",
+  "title": {
+   "*": "The Witcher: Enhanced Edition",
+   "en-US": "The Witcher: Enhanced Edition"
+  },
+  "game": {
+   "title": {
+    "*": "The Witcher: Enhanced Edition",
+    "en-US": "The Witcher: Enhanced Edition"
+   },
+   "developers": [
+    {
+     "name": "CD Projekt RED"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "20900"
+    }
+   ]
+  }
+ },
+ "steam:20920": {
+  "platform_id": "steam",
+  "external_id": "20920",
+  "title": {
+   "*": "The Witcher 2: Assassins of Kings Enhanced Edition",
+   "en-US": "The Witcher 2: Assassins of Kings - Enhanced Edition"
+  },
+  "game": {
+   "title": {
+    "*": "The Witcher 2: Assassins of Kings - Enhanced Edition",
+    "en-US": "The Witcher 2: Assassins of Kings - Enhanced Edition"
+   },
+   "developers": [
+    {
+     "name": "CD Projekt RED"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "20920"
+    }
+   ]
+  }
+ },
+ "steam:3970": {
+  "platform_id": "steam",
+  "external_id": "3970",
+  "title": {
+   "*": "Prey",
+   "en-US": "Prey"
+  },
+  "game": {
+   "title": {
+    "*": "Prey",
+    "en-US": "Prey"
+   },
+   "developers": [
+    {
+     "name": "Human Head Studios"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "3970"
+    }
+   ]
+  }
+ },
+ "steam:400": {
+  "platform_id": "steam",
+  "external_id": "400",
+  "title": {
+   "*": "Portal",
+   "en-US": "Portal"
+  },
+  "game": {
+   "title": {
+    "*": "Portal",
+    "en-US": "Portal"
+   },
+   "developers": [
+    {
+     "name": "Valve"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "400"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "410"
+    }
+   ]
+  }
+ },
+ "steam:43110": {
+  "platform_id": "steam",
+  "external_id": "43110",
+  "title": {
+   "*": "Metro 2033",
+   "en-US": "Metro 2033"
+  },
+  "game": {
+   "title": {
+    "*": "Metro 2033",
+    "en-US": "Metro 2033"
+   },
+   "developers": [
+    {
+     "name": "4A Games"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "43110"
+    }
+   ]
+  }
+ },
+ "steam:49520": {
+  "platform_id": "steam",
+  "external_id": "49520",
+  "title": {
+   "*": "Borderlands 2",
+   "en-US": "Borderlands 2"
+  },
+  "game": {
+   "title": {
+    "*": "Borderlands 2",
+    "en-US": "Borderlands 2"
+   },
+   "developers": [
+    {
+     "name": "Gearbox Software"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "49520"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "217490"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "213781"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "40900"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "219050"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "207830"
+    }
+   ]
+  }
+ },
+ "steam:7670": {
+  "platform_id": "steam",
+  "external_id": "7670",
+  "title": {
+   "*": "BioShock",
+   "en-US": "BioShock"
+  },
+  "game": {
+   "title": {
+    "*": "BioShock",
+    "en-US": "BioShock"
+   },
+   "developers": [
+    {
+     "name": "2K Boston"
+    },
+    {
+     "name": "2K Australia"
+    }
+   ],
+   "releases": [
+    {
+     "platform_id": "steam",
+     "external_id": "7670"
+    },
+    {
+     "platform_id": "steam",
+     "external_id": "steam_7670"
+    }
+   ]
+  }
+ }
+}

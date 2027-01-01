@@ -50,6 +50,7 @@ pub(super) fn url(ids: &[u32], language: Language) -> String {
 #[derive(Deserialize)]
 struct Item {
     success: i64,
+    appid: Option<u64>,
     name: Option<String>,
     #[serde(rename = "type")]
     kind: Option<u32>,
@@ -105,7 +106,7 @@ pub(super) fn parse(body: &[u8], ids: &[u32]) -> Result<Vec<(u32, Said)>, Text> 
         .map(|id| {
             let said = match by_id.get(&u64::from(*id)).map(Vec::as_slice) {
                 None | Some([]) => Said::Failed(text!("core-details-left-out")),
-                Some([item]) => said(item),
+                Some([item]) => said(item, *id),
                 // There's no telling which of them is right.
                 Some(_) => Said::Failed(text!("core-details-malformed")),
             };
@@ -114,10 +115,17 @@ pub(super) fn parse(body: &[u8], ids: &[u32]) -> Result<Vec<(u32, Said)>, Text> 
         .collect())
 }
 
-fn said(item: &Value) -> Said {
+fn said(item: &Value, id: u32) -> Said {
     let Ok(item) = Item::deserialize(item) else {
         return Said::Failed(text!("core-details-malformed"));
     };
+    // 0 stands for a game that isn't shown, and is never a game's own number.
+    let is_other = item
+        .appid
+        .is_some_and(|appid| appid != u64::from(id) && !(appid == 0 && item.success == NOT_SHOWN));
+    if id == 0 || is_other {
+        return Said::Failed(text!("core-details-malformed"));
+    }
     match item.success {
         FOUND => Said::about(record(item)),
         NOT_SHOWN => Said::Unknown,

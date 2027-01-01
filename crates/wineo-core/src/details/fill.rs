@@ -1,6 +1,11 @@
 //! The app's own look through the library: every game with nothing saved,
 //! one request at a time, and the game whose panel is open ahead of them.
 //!
+//! A game that can have a rating needs up to three things, one after the
+//! other: its details, its number on Steam, and the rating for that number.
+//! Steam's details come many at a time, so they're first. Then each game gets
+//! all it needs before the next.
+//!
 //! `Fill::turn` sends at most one request, so whoever runs it can show how
 //! far it got, and stop, between any two.
 
@@ -12,12 +17,17 @@ use anyhow::Result;
 use jiff::Timestamp;
 
 use super::ask::SteamQueue;
+use super::number::{self, State};
 use super::saved::{self, Language, Saved, Store, StoreId};
-use super::{End, Online, Report, Source};
+use super::{End, Online, Report, Source, rating};
 use crate::cancel::Token;
+use crate::capabilities::Capabilities;
+use crate::config::Kind;
 use crate::environment::{self, Environment};
 use crate::library;
 use crate::paths::Paths;
+use crate::refresh::SteamFiles;
+use crate::steam::AppInfoCache;
 use crate::text::Message;
 
 /// How long a new import can go unnoticed when nobody says there is one.
@@ -32,7 +42,7 @@ pub fn is_allowed(paths: &Paths) -> bool {
     paths.portable_root().is_none() && library::load(paths).details.lookup == Some(true)
 }
 
-/// How many games have been tried, whatever came of it. Two copies of one
+/// How many games have had all they need tried, whatever came of it. Two copies of one
 /// game count as two.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Progress {
@@ -43,7 +53,7 @@ pub struct Progress {
 impl Progress {
     /// None when the library can't be read.
     pub fn of(paths: &Paths) -> Option<Self> {
-        List::read(paths).map(|list| list.progress())
+        List::read(paths, &AppInfoCache::new(), Capabilities::current()).map(|list| list.progress())
     }
 
     pub fn is_done(self) -> bool {
@@ -92,6 +102,50 @@ pub enum Next {
 struct Game {
     name: String,
     id: StoreId,
+    /// Whether it gets a rating too.
+    is_rated: bool,
+}
+
+/// One thing to ask for about a game.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Step {
+    Details,
+    /// Steam, about these numbers, one of which may be the game's.
+    Numbers(Vec<u32>),
+    /// Nobody: the answers are all here, and only have to be gone by.
+    Decide,
+    Rating(u32),
+}
+
+impl Step {
+    fn source(&self, id: &StoreId) -> Option<Source> {
+        match self {
+            Self::Details => Some(source_of(id)),
+            Self::Numbers(_) => Some(Source::Steam),
+            Self::Decide => None,
+            Self::Rating(_) => Some(Source::ProtonDb),
+        }
+    }
+}
+
+/// What came of a request.
+struct Asked {
+    end: End,
+    reports: Vec<Report>,
+    /// Games besides those in `reports` that have something new.
+    changed: Vec<StoreId>,
+    unsaved: Option<Message>,
+}
+
+impl Asked {
+    fn new() -> Self {
+        Self {
+            end: End::Done,
+            reports: Vec::new(),
+            changed: Vec::new(),
+            unsaved: None,
+        }
+    }
 }
 
 /// The library's games with a store id, the newest first.
@@ -101,21 +155,26 @@ struct List {
     names: Vec<String>,
     games: Vec<Game>,
     saved: HashMap<StoreId, Vec<Saved>>,
+    /// Games whose number or rating is still to be tried.
+    unrated: HashSet<StoreId>,
 }
 
 impl List {
     /// None when it can't be told which games there are, which isn't the same
     /// as none.
-    fn read(paths: &Paths) -> Option<Self> {
+    fn read(paths: &Paths, appinfo: &AppInfoCache, capabilities: Capabilities) -> Option<Self> {
         let names = environment::names(paths).ok()?;
         let entries = library::load(paths).environments;
+        let steam = SteamFiles::new(paths).with_appinfo(Some(appinfo));
         let mut games: Vec<(Option<Timestamp>, Game)> = names
             .iter()
             .filter_map(|name| {
-                let id = id_of(paths, name)?;
+                let environment = Environment::load(paths, name).ok()?;
+                let id = StoreId::of(&environment.config)?;
+                let is_rated = is_rated(&environment, &steam, capabilities);
                 let added = entries.get(name).and_then(|entry| entry.added);
                 let name = name.clone();
-                Some((added, Game { name, id }))
+                Some((added, Game { name, id, is_rated }))
             })
             .collect();
         games.sort_by_key(|(added, _)| std::cmp::Reverse(*added));
@@ -130,18 +189,27 @@ impl List {
                 .entry(game.id.clone())
                 .or_insert_with(|| saved_for(paths, &game.id));
         }
+        let now = Timestamp::now();
+        let unrated = games
+            .iter()
+            .filter(|game| game.is_rated && is_unrated(paths, &game.id, now))
+            .map(|game| game.id.clone())
+            .collect();
         Some(Self {
             names,
             games,
             saved,
+            unrated,
         })
     }
 
     fn progress(&self) -> Progress {
         let tried = |game: &&Game| {
-            self.saved
+            let has_details = self
+                .saved
                 .get(&game.id)
-                .is_some_and(|saved| !saved.is_empty())
+                .is_some_and(|saved| !saved.is_empty());
+            has_details && !(game.is_rated && self.unrated.contains(&game.id))
         };
         Progress {
             tried: self.games.iter().filter(tried).count(),
@@ -152,6 +220,42 @@ impl List {
 
 fn id_of(paths: &Paths, name: &str) -> Option<StoreId> {
     StoreId::of(&Environment::load(paths, name).ok()?.config)
+}
+
+fn is_rated(environment: &Environment, steam: &SteamFiles<'_>, capabilities: Capabilities) -> bool {
+    let platform = match &environment.config.kind {
+        Kind::Proxied(proxied) => steam.platform(&proxied.app_id),
+        Kind::Wine(_) | Kind::Native => None,
+    };
+    rating::can_be_rated_on(capabilities, &environment.config, platform)
+}
+
+/// Whether the number or the rating of a game that gets one is still to be
+/// tried.
+fn is_unrated(paths: &Paths, id: &StoreId, now: Timestamp) -> bool {
+    match number::state(paths, id, now) {
+        State::Settled(number) | State::Decide(number) => {
+            number.is_some_and(|number| rating::load(paths, number).is_none())
+        }
+        State::Ask(numbers) => !number::were_tried(paths, &numbers),
+        State::Later => false,
+    }
+}
+
+/// What's next for the rating of a game that gets one. The open panel wants
+/// a newer one once it's time, and the fill only one where there's none.
+fn rating_step(paths: &Paths, id: &StoreId, is_panel: bool, now: Timestamp) -> Option<Step> {
+    match number::state(paths, id, now) {
+        State::Settled(number) => {
+            let number = number?;
+            let is_wanted = rating::load(paths, number)
+                .is_none_or(|saved| saved.is_due(now) && (is_panel || saved.copy.is_none()));
+            is_wanted.then_some(Step::Rating(number))
+        }
+        State::Ask(numbers) => Some(Step::Numbers(numbers)),
+        State::Decide(_) => Some(Step::Decide),
+        State::Later => None,
+    }
 }
 
 /// A broken config was read all the same, and one that's gone is no game.
@@ -196,7 +300,16 @@ pub struct Fill {
     /// The last read worked, so `list` is all there is.
     is_list_whole: bool,
     steam: SteamQueue,
+    /// Games that need anything but details from Steam.
     others: VecDeque<StoreId>,
+    /// Numbers Steam is being asked about, for each game. Kept so that those
+    /// that failed together stay apart.
+    numbers: HashMap<StoreId, SteamQueue>,
+    /// Counted once, a game stays so, or a game that recovers or has a new
+    /// number would bring the bar back.
+    counted: HashSet<StoreId>,
+    appinfo: AppInfoCache,
+    capabilities: Capabilities,
     /// Each with when it ends by a clock nobody can set.
     waiting: Vec<(Waiting, Instant)>,
     /// The last request was for the panel, so the fill has the next one.
@@ -219,6 +332,10 @@ impl Fill {
             is_list_whole: false,
             steam: SteamQueue::default(),
             others: VecDeque::new(),
+            numbers: HashMap::new(),
+            counted: HashSet::new(),
+            appinfo: AppInfoCache::new(),
+            capabilities: Capabilities::current(),
             waiting: Vec::new(),
             panel_was_last: false,
             listed: None,
@@ -268,14 +385,47 @@ impl Fill {
     fn has_due_game(&self) -> bool {
         let now = Timestamp::now();
         let queued: HashSet<&StoreId> = self.others.iter().collect();
-        self.list.saved.iter().any(|(id, saved)| {
-            is_missing(saved, now) && !queued.contains(id) && !self.steam.contains(id)
+        self.list.games.iter().any(|game| {
+            let id = &game.id;
+            let has_details_due = || {
+                id.store() == Store::Steam
+                    && is_missing(&self.list.saved[id], now)
+                    && !self.steam.contains(id)
+            };
+            has_details_due() || !queued.contains(id) && self.fill_step(id, now).is_some()
         })
+    }
+
+    /// What the fill does next about a game, but for details from Steam.
+    fn fill_step(&self, id: &StoreId, now: Timestamp) -> Option<Step> {
+        if id.store() != Store::Steam
+            && let Some(saved) = self.list.saved.get(id)
+            && is_missing(saved, now)
+        {
+            return Some(Step::Details);
+        }
+        let has_id = |game: &Game| game.is_rated && game.id == *id;
+        self.list
+            .games
+            .iter()
+            .any(has_id)
+            .then(|| rating_step(&self.paths, id, false, now))
+            .flatten()
+    }
+
+    /// Whether what `step` asks for about `id` has failed before.
+    fn is_retry(&self, id: &StoreId, step: &Step) -> bool {
+        match step {
+            Step::Details => !self.list.saved[id].is_empty(),
+            Step::Numbers(numbers) => number::were_tried(&self.paths, numbers),
+            Step::Decide => false,
+            Step::Rating(number) => rating::load(&self.paths, *number).is_some(),
+        }
     }
 
     fn read_list(&mut self) {
         self.looked = Some(Instant::now());
-        let list = List::read(&self.paths);
+        let list = List::read(&self.paths, &self.appinfo, self.capabilities);
         self.is_list_whole = list.is_some();
         let Some(list) = list else {
             // Read again before the next turn.
@@ -284,22 +434,57 @@ impl Fill {
         };
         self.list = list;
         self.listed = self.looked;
+        self.count();
         let now = Timestamp::now();
         let mut seen = HashSet::new();
-        let (new, failed): (Vec<&StoreId>, Vec<&StoreId>) = self
-            .list
-            .games
+        let games = self.list.games.iter().map(|game| &game.id);
+        let ids: Vec<&StoreId> = games.filter(|id| seen.insert(*id)).collect();
+        let (steam, failed_steam): (Vec<&StoreId>, Vec<&StoreId>) = ids
             .iter()
-            .map(|game| &game.id)
-            .filter(|id| seen.insert(*id) && is_missing(&self.list.saved[*id], now))
+            .copied()
+            .filter(|id| id.store() == Store::Steam && is_missing(&self.list.saved[*id], now))
             .partition(|id| self.list.saved[*id].is_empty());
-        let (steam, others): (Vec<&StoreId>, Vec<&StoreId>) =
-            new.into_iter().partition(|id| id.store() == Store::Steam);
-        let (failed_steam, failed_others): (Vec<&StoreId>, Vec<&StoreId>) = failed
-            .into_iter()
-            .partition(|id| id.store() == Store::Steam);
         self.steam.replace(&steam, &failed_steam);
-        self.others = others.into_iter().chain(failed_others).cloned().collect();
+        let mut others: Vec<(bool, StoreId)> = ids
+            .iter()
+            .filter_map(|id| {
+                let step = self.fill_step(id, now)?;
+                Some((self.is_retry(id, &step), (*id).clone()))
+            })
+            .collect();
+        others.sort_by_key(|(is_retry, _)| *is_retry);
+        self.others = others.into_iter().map(|(_, id)| id).collect();
+        self.numbers.retain(|id, _| seen.contains(id));
+    }
+
+    /// Takes note of the games that have had everything tried. One whose
+    /// details are gone again counts as new.
+    fn count(&mut self) {
+        let List { saved, unrated, .. } = &mut self.list;
+        self.counted
+            .retain(|id| saved.get(id).is_some_and(|saved| !saved.is_empty()));
+        unrated.retain(|id| !self.counted.contains(id));
+        let tried = saved.iter().filter(|(_, saved)| !saved.is_empty());
+        let tried = tried.map(|(id, _)| id).filter(|id| !unrated.contains(*id));
+        self.counted.extend(tried.cloned());
+    }
+
+    /// Reads again what's saved about `ids`, and about the games that `ids`
+    /// are the numbers of.
+    fn reread(&mut self, ids: &[StoreId]) {
+        let now = Timestamp::now();
+        for id in ids {
+            if let Some(saved) = self.list.saved.get_mut(id) {
+                *saved = saved_for(&self.paths, id);
+            }
+            let is_rated = |game: &Game| game.is_rated && game.id == *id;
+            if self.list.games.iter().any(is_rated) && is_unrated(&self.paths, id, now) {
+                self.list.unrated.insert(id.clone());
+            } else {
+                self.list.unrated.remove(id);
+            }
+        }
+        self.count();
     }
 
     fn drop_ended_waits(&mut self) {
@@ -314,20 +499,45 @@ impl Fill {
             .any(|(waiting, _)| waiting.source == source)
     }
 
-    /// The open panel's game, if it has to be asked about and can be.
-    fn front(&self, wants: &Wants) -> Option<StoreId> {
-        let id = id_of(&self.paths, wants.front.as_deref()?)?;
-        (!self.is_waiting(source_of(&id)) && panel_needs(&self.paths, &id, wants.language))
-            .then_some(id)
+    fn can_go(&self, id: &StoreId, step: &Step) -> bool {
+        step.source(id)
+            .is_none_or(|source| !self.is_waiting(source))
     }
 
-    fn next_source(&self) -> Option<Source> {
-        let steam = (!self.steam.is_empty()).then_some(Source::Steam);
-        let others = (!self.others.is_empty()).then_some(Source::GamesDb);
-        [steam, others]
-            .into_iter()
-            .flatten()
-            .find(|source| !self.is_waiting(*source))
+    /// The open panel's game and what to ask for, if it needs anything that
+    /// can be asked for now.
+    fn front(&self, wants: &Wants) -> Option<(StoreId, Step)> {
+        let name = wants.front.as_deref()?;
+        let id = id_of(&self.paths, name)?;
+        if self.can_go(&id, &Step::Details) && panel_needs(&self.paths, &id, wants.language) {
+            return Some((id, Step::Details));
+        }
+        let step = rating_step(&self.paths, &id, true, Timestamp::now())?;
+        // Steam's files are only read for a game that needs something.
+        (self.can_go(&id, &step) && self.is_rated_now(name)).then_some((id, step))
+    }
+
+    fn is_rated_now(&self, name: &str) -> bool {
+        let steam = SteamFiles::new(&self.paths).with_appinfo(Some(&self.appinfo));
+        Environment::load(&self.paths, name)
+            .is_ok_and(|game| is_rated(&game, &steam, self.capabilities))
+    }
+
+    /// The fill's next game and what to ask for. A game's step is worked out
+    /// when it's due, since the one before decides it.
+    fn next(&mut self) -> Option<(StoreId, Step)> {
+        let now = Timestamp::now();
+        let mut at = 0;
+        while let Some(id) = self.others.get(at) {
+            match self.fill_step(id, now) {
+                None => {
+                    self.others.remove(at);
+                }
+                Some(step) if self.can_go(id, &step) => return Some((id.clone(), step)),
+                Some(_) => at += 1,
+            }
+        }
+        None
     }
 
     /// Sends the next request, if there is one to send. An error means what
@@ -346,24 +556,26 @@ impl Fill {
         }
         let was_done = self.list.progress().is_done();
         self.drop_ended_waits();
-        let source = self.next_source();
+        let has_batch = !self.steam.is_empty() && !self.is_waiting(Source::Steam);
+        let next = if has_batch { None } else { self.next() };
+        let is_fill_idle = !has_batch && next.is_none();
         let now_wanted = wants();
         let front = self
             .front(&now_wanted)
-            .filter(|_| !(self.panel_was_last && source.is_some()));
-        let mut reports = Vec::new();
+            .filter(|_| is_fill_idle || !self.panel_was_last);
         let sent = self.online.sent();
         let is_for_panel = front.is_some();
-        let (source, end) = match (front, source) {
-            (Some(id), _) => {
-                let end = self.ask_for_panel(&id, &now_wanted, wants, &mut reports, cancel)?;
-                (source_of(&id), end)
-            }
-            (None, Some(source)) => {
-                let end = self.ask_for_fill(source, wants, &mut reports, cancel)?;
-                (source, end)
-            }
-            (None, None) => return Ok(Next::Wait(self.idle())),
+        let (source, asked) = if let Some((id, step)) = front {
+            let source = step.source(&id);
+            let asked = self.ask_for_panel(&id, &step, &now_wanted, wants, cancel)?;
+            (source, asked)
+        } else if has_batch {
+            (Some(Source::Steam), self.ask_for_batch(wants, cancel)?)
+        } else if let Some((id, step)) = next {
+            let asked = self.ask_for_fill(&id, &step, wants, cancel)?;
+            (step.source(&id), asked)
+        } else {
+            return Ok(Next::Wait(self.idle()));
         };
         if self.online.sent() != sent {
             self.panel_was_last = is_for_panel;
@@ -371,73 +583,78 @@ impl Fill {
         if cancel.is_canceled() {
             return Ok(Next::Canceled);
         }
-        self.note_end(source, end);
-        for report in &reports {
-            let saved = saved_for(&self.paths, &report.id);
-            self.list.saved.insert(report.id.clone(), saved);
+        if let Some(source) = source {
+            self.note_end(source, asked.end);
         }
+        let mut changed: Vec<StoreId> = asked
+            .reports
+            .iter()
+            .map(|report| report.id.clone())
+            .collect();
+        changed.extend(asked.changed);
+        self.reread(&changed);
         // Games may have come while the last one was asked about, and being
         // done is for good.
         if !was_done && self.list.progress().is_done() {
             self.read_list();
         }
-        Ok(
-            match reports.iter().find_map(|report| report.unsaved.clone()) {
-                Some(reason) => Next::Stuck(reason),
-                None => Next::Again(reports.into_iter().map(|report| report.id).collect()),
-            },
-        )
+        let unsaved = asked
+            .reports
+            .into_iter()
+            .find_map(|report| report.unsaved)
+            .or(asked.unsaved);
+        Ok(match unsaved {
+            Some(reason) => Next::Stuck(reason),
+            None => Next::Again(changed),
+        })
     }
 
     fn ask_for_panel(
-        &self,
+        &mut self,
         id: &StoreId,
+        step: &Step,
         wanted: &Wants,
         wants: &dyn Fn() -> Wants,
-        reports: &mut Vec<Report>,
         cancel: &Token,
-    ) -> Result<End> {
-        let mut is_wanted = |id: &StoreId| {
+    ) -> Result<Asked> {
+        let mut numbers = self.numbers_for(id, step);
+        let this = &*self;
+        let mut is_wanted = || {
             let now = wants();
-            now == *wanted && self.front(&now).as_ref() == Some(id)
+            now == *wanted
+                && this
+                    .front(&now)
+                    .is_some_and(|(front, now)| front == *id && now == *step)
         };
-        let mut report = |report| reports.push(report);
-        if id.store() == Store::Steam {
-            let number = id.as_str().parse().expect("a Steam id is a number");
-            self.online.ask_next_steam(
+        let asked = if *step == Step::Details && id.store() == Store::Steam {
+            let number = id.steam_number().expect("a Steam id is a number");
+            let mut asked = Asked::new();
+            asked.end = this.online.ask_next_steam(
                 &mut SteamQueue::new(&[number]),
                 &|| wants().language,
                 &|| true,
-                &mut is_wanted,
+                &mut |_| is_wanted(),
                 &mut |_| {},
-                &mut report,
+                &mut |report| asked.reports.push(report),
                 cancel,
-            )
+            )?;
+            Ok(asked)
         } else {
-            self.online
-                .ask_gamesdb(id, &mut is_wanted, &mut |_| {}, &mut report, cancel)
-        }
+            this.ask_step(id, step, &mut numbers, &|| true, &mut is_wanted, cancel)
+        };
+        self.keep_numbers(id, numbers);
+        asked
     }
 
-    fn ask_for_fill(
-        &mut self,
-        source: Source,
-        wants: &dyn Fn() -> Wants,
-        reports: &mut Vec<Report>,
-        cancel: &Token,
-    ) -> Result<End> {
+    /// Details of many Steam games in one request.
+    fn ask_for_batch(&mut self, wants: &dyn Fn() -> Wants, cancel: &Token) -> Result<Asked> {
         let mut steam = std::mem::take(&mut self.steam);
-        let mut others = std::mem::take(&mut self.others);
         // Found under the lock, when nothing else can be asking.
         let found = RefCell::new(Vec::new());
         let is_list_old = Cell::new(false);
-        // A panel that opened while this waited goes first, unless it just
-        // had its turn.
-        let goes = || self.panel_was_last || self.front(&wants()).is_none();
+        let goes = || self.goes(wants);
         let mut is_wanted = |id: &StoreId| {
-            let has_id =
-                |game: &Game| game.id == *id && id_of(&self.paths, &game.name).as_ref() == Some(id);
-            if !self.list.games.iter().any(has_id) {
+            if !self.has_game(id, false) {
                 is_list_old.set(true);
                 return false;
             }
@@ -448,39 +665,170 @@ impl Fill {
             }
             is_missing
         };
-        let mut report = |report| reports.push(report);
-        let asked = if source == Source::Steam {
-            self.online.ask_next_steam(
-                &mut steam,
-                &|| wants().language,
-                &goes,
-                &mut is_wanted,
-                &mut |_| {},
-                &mut report,
-                cancel,
-            )
-        } else {
-            let id = others.pop_front().expect("only a full queue is asked");
-            let has_yielded = Cell::new(false);
-            let mut is_wanted = |id: &StoreId| {
-                has_yielded.set(!goes());
-                !has_yielded.get() && is_wanted(id)
-            };
-            let asked =
-                self.online
-                    .ask_gamesdb(&id, &mut is_wanted, &mut |_| {}, &mut report, cancel);
-            if has_yielded.get() || !matches!(asked, Ok(End::Done)) {
-                others.push_front(id);
-            }
-            asked
-        };
+        let mut asked = Asked::new();
+        let end = self.online.ask_next_steam(
+            &mut steam,
+            &|| wants().language,
+            &goes,
+            &mut is_wanted,
+            &mut |_| {},
+            &mut |report| asked.reports.push(report),
+            cancel,
+        );
         self.steam = steam;
-        self.others = others;
         self.list.saved.extend(found.into_inner());
         if is_list_old.get() {
             self.listed = None;
         }
+        asked.end = end?;
+        Ok(asked)
+    }
+
+    fn ask_for_fill(
+        &mut self,
+        id: &StoreId,
+        step: &Step,
+        wants: &dyn Fn() -> Wants,
+        cancel: &Token,
+    ) -> Result<Asked> {
+        let mut numbers = self.numbers_for(id, step);
+        let is_list_old = Cell::new(false);
+        let is_found = Cell::new(false);
+        let this = &*self;
+        let mut is_wanted = || {
+            if !this.has_game(id, *step != Step::Details) {
+                is_list_old.set(true);
+                return false;
+            }
+            let now = Timestamp::now();
+            let is_wanted = match step {
+                Step::Details => is_missing(&saved_for(&this.paths, id), now),
+                _ => rating_step(&this.paths, id, false, now).as_ref() == Some(step),
+            };
+            is_found.set(!is_wanted);
+            is_wanted
+        };
+        let goes = || this.goes(wants);
+        let asked = this.ask_step(id, step, &mut numbers, &goes, &mut is_wanted, cancel);
+        self.keep_numbers(id, numbers);
+        if is_list_old.get() {
+            self.listed = None;
+            // While the library can't be read, this would be asked forever.
+            self.others.retain(|other| other != id);
+        }
+        if is_found.get() {
+            self.reread(std::slice::from_ref(id));
+        }
         asked
+    }
+
+    /// Whether the fill still goes first. A panel that opened while this
+    /// waited does, unless it just had its turn.
+    fn goes(&self, wants: &dyn Fn() -> Wants) -> bool {
+        self.panel_was_last || self.front(&wants()).is_none()
+    }
+
+    /// Whether a game in the list still has this id, and with `rated` gets a
+    /// rating now.
+    fn has_game(&self, id: &StoreId, rated: bool) -> bool {
+        self.list.games.iter().any(|game| {
+            game.id == *id
+                && id_of(&self.paths, &game.name).as_ref() == Some(id)
+                && (!rated || self.is_rated_now(&game.name))
+        })
+    }
+
+    /// Takes the queue for `step`'s numbers, with only those in it.
+    fn numbers_for(&mut self, id: &StoreId, step: &Step) -> SteamQueue {
+        let mut queue = self.numbers.remove(id).unwrap_or_default();
+        if let Step::Numbers(numbers) = step {
+            let ids: Vec<StoreId> = numbers.iter().copied().map(StoreId::steam).collect();
+            let has_failed = |id: &&StoreId| {
+                saved::load(&self.paths, id, Language::English)
+                    .is_some_and(|saved| saved.failures > 0)
+            };
+            let (failed, new): (Vec<&StoreId>, Vec<&StoreId>) = ids.iter().partition(has_failed);
+            queue.replace(&new, &failed);
+        }
+        queue
+    }
+
+    fn keep_numbers(&mut self, id: &StoreId, queue: SteamQueue) {
+        if !queue.is_empty() {
+            self.numbers.insert(id.clone(), queue);
+        }
+    }
+
+    /// Asks for one step of one game, at most once. `goes` says whether its
+    /// turn is still its own, and `is_wanted` whether it's still needed.
+    fn ask_step(
+        &self,
+        id: &StoreId,
+        step: &Step,
+        numbers: &mut SteamQueue,
+        goes: &dyn Fn() -> bool,
+        is_wanted: &mut dyn FnMut() -> bool,
+        cancel: &Token,
+    ) -> Result<Asked> {
+        let mut asked = Asked::new();
+        let mut report = |report| asked.reports.push(report);
+        match step {
+            Step::Details => {
+                let mut is_wanted = |_: &StoreId| goes() && is_wanted();
+                asked.end = self.online.ask_gamesdb(
+                    id,
+                    &mut is_wanted,
+                    &mut |_| {},
+                    &mut report,
+                    cancel,
+                )?;
+            }
+            Step::Numbers(_) => {
+                asked.end = self.online.ask_next_steam(
+                    numbers,
+                    &|| Language::English,
+                    goes,
+                    &mut |_| is_wanted(),
+                    &mut |_| {},
+                    &mut report,
+                    cancel,
+                )?;
+                if !asked.reports.is_empty() {
+                    self.decide(id, &mut asked, cancel)?;
+                }
+            }
+            Step::Decide => self.decide(id, &mut asked, cancel)?,
+            Step::Rating(number) => {
+                asked.end = self.online.ask_rating(
+                    *number,
+                    &mut || goes() && is_wanted(),
+                    &mut |_| {},
+                    &mut |report| {
+                        asked.changed = self.games_with(*number);
+                        if !asked.changed.contains(id) {
+                            asked.changed.push(id.clone());
+                        }
+                        asked.unsaved = report.unsaved;
+                    },
+                    cancel,
+                )?;
+            }
+        }
+        Ok(asked)
+    }
+
+    fn decide(&self, id: &StoreId, asked: &mut Asked, cancel: &Token) -> Result<()> {
+        asked.changed.push(id.clone());
+        asked.unsaved = self.online.decide_number(id, cancel)?;
+        Ok(())
+    }
+
+    fn games_with(&self, number: u32) -> Vec<StoreId> {
+        let games = self.list.saved.keys();
+        games
+            .filter(|id| number::current(&self.paths, id) == Some(number))
+            .cloned()
+            .collect()
     }
 
     fn note_end(&mut self, source: Source, end: End) {

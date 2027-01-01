@@ -80,6 +80,7 @@ fn what_a_source_said_reads_back_whole_and_in_its_own_words() {
             }),
             failures: 0,
             ask_again: now() + hours(720),
+            is_unknown: false,
         }
     );
     assert_eq!(load(&paths, &id, Language::English), Some(saved));
@@ -269,6 +270,7 @@ fn a_time_to_ask_again_from_a_changed_clock_has_come() {
         copy: None,
         failures,
         ask_again: now() + hours(ahead),
+        is_unknown: false,
     };
     for (failures, ahead, is_due) in [
         (0, 720, false),
@@ -331,6 +333,8 @@ fn an_id_that_cant_be_asked_for_is_none() {
         (Store::Steam, "-1"),
         (Store::Steam, ""),
         (Store::Steam, "4294967296"),
+        (Store::Steam, "0"),
+        (Store::Steam, "0007"),
         (Store::Epic, "."),
         (Store::Epic, ".."),
         (Store::Epic, ""),

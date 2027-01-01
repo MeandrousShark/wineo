@@ -325,6 +325,7 @@ fn what_just_came_goes_before_the_file_and_needs_none() {
         }),
         failures: 0,
         ask_again: now(),
+        is_unknown: false,
     };
     let shown = |config: &EnvironmentConfig, language, saved: Option<&Saved>| {
         let shown = show_with(&f.paths, config, "Hades", language, saved, now());

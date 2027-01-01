@@ -7,7 +7,8 @@
 //!
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
 //! comes back, and `show` says what there is to show of it, without going
-//! online.
+//! online. `Online::ask_rating` and `rated` do the same for ProtonDB's rating,
+//! which goes by a game's number on Steam.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -25,6 +26,9 @@ mod clean;
 mod fill;
 mod genre;
 mod genre_cache;
+mod matching;
+mod number;
+mod rating;
 mod request;
 mod saved;
 mod show;
@@ -37,6 +41,9 @@ pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use genre::{Genre, Genres};
 pub use genre_cache::GenreCache;
+pub use rating::{
+    NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated, rated,
+};
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
 

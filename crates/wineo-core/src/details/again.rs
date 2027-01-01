@@ -6,6 +6,7 @@ use super::Outcome;
 
 const HOUR: SignedDuration = SignedDuration::from_hours(1);
 pub(super) const DAY: SignedDuration = SignedDuration::from_hours(24);
+const WEEK: SignedDuration = SignedDuration::from_hours(7 * 24);
 const MONTH: SignedDuration = SignedDuration::from_hours(30 * 24);
 pub(super) const NO_CONNECTION: SignedDuration = SignedDuration::from_mins(10);
 
@@ -29,6 +30,23 @@ pub fn ask_again(outcome: &Outcome, failures: u32, now: Timestamp) -> Option<Tim
 /// is from a clock that has changed since, so it counts as past.
 pub fn is_due(again: Timestamp, failures: u32, now: Timestamp) -> bool {
     !is_ahead(again, longest_wait(failures), now)
+}
+
+/// `ask_again` for a rating, which changes sooner than a game's details do.
+pub(super) fn rating_again(failures: u32, now: Timestamp) -> Timestamp {
+    after(now, longest_rating_wait(failures))
+}
+
+/// `is_due` for a time `rating_again` gave.
+pub(super) fn is_rating_due(again: Timestamp, failures: u32, now: Timestamp) -> bool {
+    !is_ahead(again, longest_rating_wait(failures), now)
+}
+
+fn longest_rating_wait(failures: u32) -> SignedDuration {
+    match failures {
+        0 => WEEK,
+        failures => longest_wait(failures),
+    }
 }
 
 /// `failures` counts the ones in a row, the last one included.

@@ -1,0 +1,623 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "id": 400,
+    "success": 1,
+    "name": "Portal",
+    "appid": 400,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Valve"
+      }
+     ]
+    }
+   },
+   {
+    "id": 620,
+    "success": 1,
+    "name": "Portal 2",
+    "appid": 620,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Valve"
+      }
+     ]
+    }
+   },
+   {
+    "id": 2200,
+    "success": 1,
+    "name": "Quake III Arena",
+    "appid": 2200,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "id Software"
+      }
+     ]
+    }
+   },
+   {
+    "id": 3970,
+    "success": 1,
+    "name": "Prey",
+    "appid": 3970,
+    "type": 14,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Humanhead Studios"
+      }
+     ]
+    }
+   },
+   {
+    "id": 7670,
+    "success": 1,
+    "name": "BioShock™ (2007)",
+    "appid": 7670,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "2K Boston"
+      },
+      {
+       "name": "2K Australia"
+      }
+     ]
+    }
+   },
+   {
+    "id": 17470,
+    "success": 1,
+    "name": "Dead Space (2008)",
+    "appid": 17470,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "EA Redwood Shores"
+      }
+     ]
+    }
+   },
+   {
+    "id": 20900,
+    "success": 1,
+    "name": "The Witcher: Enhanced Edition Director's Cut",
+    "appid": 20900,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ]
+    }
+   },
+   {
+    "id": 20920,
+    "success": 1,
+    "name": "The Witcher 2: Assassins of Kings Enhanced Edition",
+    "appid": 20920,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ]
+    }
+   },
+   {
+    "id": 22380,
+    "success": 1,
+    "name": "Fallout: New Vegas",
+    "appid": 22380,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Obsidian Entertainment"
+      }
+     ]
+    }
+   },
+   {
+    "id": 22490,
+    "success": 15,
+    "name": "Fallout: New Vegas",
+    "appid": 22490
+   },
+   {
+    "id": 43110,
+    "success": 1,
+    "name": "Metro 2033",
+    "appid": 43110,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "4A Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 49520,
+    "success": 1,
+    "name": "Borderlands 2",
+    "appid": 49520,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Gearbox Software"
+      },
+      {
+       "name": "Aspyr (Mac)"
+      },
+      {
+       "name": "Aspyr (Linux)"
+      }
+     ]
+    }
+   },
+   {
+    "id": 73170,
+    "success": 1,
+    "name": "Darkest Hour: A Hearts of Iron Game",
+    "appid": 73170,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Martin Ivanov"
+      }
+     ]
+    }
+   },
+   {
+    "id": 100004,
+    "success": 15,
+    "name": "",
+    "appid": 0
+   },
+   {
+    "id": 100009,
+    "success": 15,
+    "name": "",
+    "appid": 0
+   },
+   {
+    "id": 252950,
+    "success": 1,
+    "name": "Rocket League®",
+    "appid": 252950,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Psyonix LLC"
+      }
+     ]
+    }
+   },
+   {
+    "id": 286690,
+    "success": 1,
+    "name": "METRO 2033 Redux",
+    "appid": 286690,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "4A Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 292030,
+    "success": 1,
+    "name": "The Witcher 3: Wild Hunt \u2014 Remastered",
+    "appid": 292030,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ]
+    }
+   },
+   {
+    "id": 379720,
+    "success": 1,
+    "name": "DOOM",
+    "appid": 379720,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "id Software"
+      }
+     ]
+    }
+   },
+   {
+    "id": 397540,
+    "success": 1,
+    "name": "Borderlands 3",
+    "appid": 397540,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Gearbox Software"
+      }
+     ]
+    }
+   },
+   {
+    "id": 406970,
+    "success": 1,
+    "name": "The Uncertain: Last Quiet Day",
+    "appid": 406970,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "ComonGames"
+      }
+     ]
+    }
+   },
+   {
+    "id": 409710,
+    "success": 1,
+    "name": "BioShock: Legacy Edition",
+    "appid": 409710,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "2K Boston"
+      },
+      {
+       "name": "2K Australia"
+      },
+      {
+       "name": "Blind Squirrel"
+      },
+      {
+       "name": "Feral Interactive (Mac)"
+      }
+     ]
+    }
+   },
+   {
+    "id": 420699,
+    "success": 15,
+    "name": "",
+    "appid": 0
+   },
+   {
+    "id": 480490,
+    "success": 1,
+    "name": "Prey",
+    "appid": 480490,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Arkane Studios"
+      }
+     ]
+    }
+   },
+   {
+    "id": 521890,
+    "success": 1,
+    "name": "Hello Neighbor",
+    "appid": 521890,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Dynamic Pixels"
+      }
+     ]
+    }
+   },
+   {
+    "id": 526870,
+    "success": 1,
+    "name": "Satisfactory",
+    "appid": 526870,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Coffee Stain Studios"
+      }
+     ]
+    }
+   },
+   {
+    "id": 541470,
+    "success": 1,
+    "name": "Blair Witch",
+    "appid": 541470,
+    "type": 7,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Lionsgate"
+      }
+     ]
+    }
+   },
+   {
+    "id": 597820,
+    "success": 1,
+    "name": "BIOMUTANT",
+    "appid": 597820,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Experiment 101"
+      }
+     ]
+    }
+   },
+   {
+    "id": 649950,
+    "success": 1,
+    "name": "Ashen",
+    "appid": 649950,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "A44"
+      }
+     ]
+    }
+   },
+   {
+    "id": 670880,
+    "success": 15,
+    "name": "",
+    "appid": 0
+   },
+   {
+    "id": 783170,
+    "success": 1,
+    "name": "INSOMNIA: The Ark",
+    "appid": 783170,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Mono Studio"
+      }
+     ]
+    }
+   },
+   {
+    "id": 895870,
+    "success": 1,
+    "name": "Project Wingman",
+    "appid": 895870,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Sector D2"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1060210,
+    "success": 1,
+    "name": "Disaster Report 4: Summer Memories",
+    "appid": 1060210,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Granzella Inc."
+      }
+     ]
+    }
+   },
+   {
+    "id": 1091500,
+    "success": 1,
+    "name": "Cyberpunk 2077",
+    "appid": 1091500,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "CD PROJEKT RED"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1092660,
+    "success": 1,
+    "name": "Blair Witch",
+    "appid": 1092660,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Bloober Team SA"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1096570,
+    "success": 1,
+    "name": "SONG OF HORROR COMPLETE EDITION",
+    "appid": 1096570,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Protocol Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1105510,
+    "success": 1,
+    "name": "Yakuza 5 Remastered",
+    "appid": 1105510,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "RGG Studio"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1145350,
+    "success": 1,
+    "name": "Hades II",
+    "appid": 1145350,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1145360,
+    "success": 1,
+    "name": "Hades",
+    "appid": 1145360,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Supergiant Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1593500,
+    "success": 1,
+    "name": "God of War",
+    "appid": 1593500,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Santa Monica Studio"
+      },
+      {
+       "name": "Jetpack Interactive"
+      }
+     ]
+    }
+   },
+   {
+    "id": 1693980,
+    "success": 1,
+    "name": "Dead Space",
+    "appid": 1693980,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Motive"
+      }
+     ]
+    }
+   },
+   {
+    "id": 2067160,
+    "success": 1,
+    "name": "Simulakros",
+    "appid": 2067160,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Sirio Games"
+      }
+     ]
+    }
+   },
+   {
+    "id": 2552430,
+    "success": 1,
+    "name": "KINGDOM HEARTS -HD 1.5+2.5 ReMIX-",
+    "appid": 2552430,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Square Enix"
+      }
+     ]
+    }
+   },
+   {
+    "id": 3513350,
+    "success": 1,
+    "name": "Wuthering Waves",
+    "appid": 3513350,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "KURO GAMES"
+      }
+     ]
+    }
+   },
+   {
+    "id": 3681810,
+    "success": 1,
+    "name": "Blue Protocol: Star Resonance",
+    "appid": 3681810,
+    "type": 0,
+    "basic_info": {
+     "developers": [
+      {
+       "name": "Shanghai Bokura Network Technology Co.Ltd"
+      }
+     ]
+    }
+   },
+   {
+    "id": 4113810,
+    "success": 15,
+    "name": "Blue Protocol: Star Resonance",
+    "appid": 4113810
+   }
+  ]
+ }
+}
