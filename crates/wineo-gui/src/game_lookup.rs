@@ -420,7 +420,6 @@ impl App {
     /// The question shows: there's no answer yet, and something to ask about.
     pub(crate) fn lookup_asks(&self) -> bool {
         self.lookup.saved.lookup.is_none()
-            && self.loaded
             && self.may_look_up()
             && self.cards.iter().any(|card| card.store_id.is_some())
     }

@@ -385,6 +385,24 @@ fn the_open_panel_gets_every_other_turn_and_asks_alone() {
 }
 
 #[test]
+fn a_panel_that_always_has_a_new_game_leaves_the_fill_its_turns() {
+    let f = Fixture::new();
+    for id in 1..=6 {
+        f.add(&format!("g{id}"), &format!("gog:{id}"));
+    }
+    let server = finding();
+    let mut fill = f.fill(&server);
+    for name in ["g1", "g2", "g2", "g3", "g3"] {
+        f.open(Some(name));
+        f.turn(&mut fill);
+    }
+    assert_eq!(
+        requests(&server),
+        ["gog:1", "gog:6", "gog:2", "gog:5", "gog:3"]
+    );
+}
+
+#[test]
 fn the_panel_asks_in_its_language_and_the_fill_does_not() {
     let f = Fixture::new();
     f.add("a", "steam:1");

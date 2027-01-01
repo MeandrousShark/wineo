@@ -318,6 +318,16 @@ fn a_cache_that_cannot_be_written_stops_it_until_a_restart() {
 }
 
 #[test]
+fn work_nobody_listens_to_ends() {
+    let desk = Desk::default();
+    let running = desk.begin();
+    let token = running.0.clone();
+    assert!(!token.is_canceled());
+    drop(running);
+    assert!(token.is_canceled());
+}
+
+#[test]
 fn leaving_ends_the_work() {
     let (_root, mut app) = library(&["1"]);
     send(&mut app, Event::Answer(true));
@@ -505,7 +515,6 @@ fn window() -> Window {
     for card in &mut window.app.cards {
         card.store_id = StoreId::new(Store::Gog, &card.name);
     }
-    window.app.loaded = true;
     assert!(window.app.lookup_asks());
     window
 }
@@ -543,6 +552,26 @@ fn the_keyboard_answers_and_a_held_enter_hides_nothing() {
 }
 
 #[test]
+fn each_button_gives_its_own_answer() {
+    let (_root, mut app) = library(&["1"]);
+    let press = |app: &App, id| crate::library_states::tests::press_control(app, id);
+    for (id, yes) in [(YES_ID, true), (NO_ID, false)] {
+        let pressed = press(&app, id);
+        assert!(
+            matches!(pressed[..], [Message::Lookup(Event::Answer(answer))] if answer == yes),
+            "{pressed:?}"
+        );
+    }
+    app.set_lookup(answered(Some(true), false));
+    app.lookup.progress = Some(count(0, 2));
+    let pressed = press(&app, HIDE_ID);
+    assert!(
+        matches!(pressed[..], [Message::Lookup(Event::Hide)]),
+        "{pressed:?}"
+    );
+}
+
+#[test]
 fn a_controller_gets_to_the_strip_from_the_top_of_the_panel() {
     for yes in [true, false] {
         let mut window = window();
@@ -556,6 +585,14 @@ fn a_controller_gets_to_the_strip_from_the_top_of_the_panel() {
         if yes {
             window.tap(Raw::DPadLeft);
         }
+        let card = window.app.panel_card().unwrap();
+        let spot = window.app.highlighted().unwrap();
+        let buttons = window.app.panel_buttons(card);
+        let button = buttons.iter().find(|button| button.spot == spot).unwrap();
+        assert!(matches!(
+            button.message,
+            Message::Lookup(Event::Answer(answer)) if answer == yes
+        ));
         window.confirm();
         write_answer(&mut window, yes);
         assert_eq!(window.app.lookup.saved.lookup, Some(yes));
@@ -759,7 +796,10 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
         1,
     );
     read_again(&mut live.app);
+    let began = Instant::now();
     let said = live.run(|app| app.lookup.progress == Some(count(5, 5)));
+    // Sooner than it looks by itself.
+    assert!(began.elapsed() < Duration::from_secs(10));
     assert!(!said.is_empty());
     assert!(!live.app.lookup_row_shown());
 }
