@@ -47,7 +47,7 @@
 #   host/bin/                       fake dolphin-emu, duckstation-qt, retroarch
 #   host/config/retroarch/cores/    two fake RetroArch cores that both play .sfc
 #   host/config/wineo/environments/ one game already imported from host/roms,
-#                                   five for the panel's details, and 15 for
+#                                   seven for the details and genres, and 15 for
 #                                   the progress of looking details up (below)
 #   host/roms/                      the ROM folders, one per emulator
 #   host/epic/                      a fake Legendary, the owned list it prints,
@@ -55,7 +55,7 @@
 #   host/data/wineo/epic/legendary/ its saved login
 #   host/data/wineo/runners/fake/   the fake Wine runner, for new Epic games
 #   host/config/wineo/config.toml   [epic] legendary and the "fake" runner
-#   host/cache/wineo/details/       saved details for four of those five
+#   host/cache/wineo/details/       saved details for six of those seven
 # The imported game's ROM argument is absolute, so DIR/host can't be moved
 # after it's written. The fakes come first on PATH, and wineo takes the first
 # match, so a real emulator with the same command name is hidden behind its
@@ -1406,6 +1406,18 @@ saved_details steam 413150 199f71bc8b15760aae5e2b1f108f762645a2a02b37510074ec9c1
     2026-01-05T10:00:00Z 2026-02-04T10:00:00Z \
     '{"summary":"An old copy: a farm, a valley, and a lot of parsnips.","developers":["ConcernedApe"],"publishers":["ConcernedApe"],"tags":[599,122,492],"on_steam":"2016-02-26"}'
 
+# For the Library's genre filter: one game with twelve genres, and one with
+# saved details and no genre, which No genre finds along with those that have
+# nothing saved.
+details_game details-many-genres Terraria app_id=105600 "${steam_lines[@]}"
+saved_details steam 105600 97347eb733ee8bf08411ccc6188993ff2feb97137c2e25a50edf2c5a827d74c0 \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+    '{"summary":"Dig, fight, and build, in nearly every genre there is.","developers":["Re-Logic"],"publishers":["Re-Logic"],"tags":[1662,1625,1646,1774,128,3799,1664,1773,1667,1743,19,122]}'
+details_game details-no-genre "Wallpaper Engine" app_id=431960 "${steam_lines[@]}"
+saved_details steam 431960 af6d7260dfa5e71fb2befa7196ad1570bcd21f0d9825bbeb28ca401fd03ccd67 \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+    '{"summary":"Moving wallpapers, which are no genre of game.","developers":["Wallpaper Engine Team"],"tags":[]}'
+
 # Nothing saved: only the Links row.
 details_game details-none "Dota 2" app_id=570 "${steam_lines[@]}"
 
@@ -1741,3 +1753,5 @@ echo "and Import from Epic. The script's Epic notes say how to reach each card s
 echo "The games tagged details have saved details for the panel, all but details-none and"
 echo "the Nobody Knows ones. Look them up, over the library there, goes online and asks about"
 echo "those, which takes about half a minute and shows the progress bar."
+echo "Filters has a Genre section there: details-many-genres has twelve, and No genre finds"
+echo "details-no-genre and every game with nothing saved."

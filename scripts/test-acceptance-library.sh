@@ -487,7 +487,8 @@ fi
 if [[ $system == Darwin ]]; then hash_of() { shasum -a 256; }; else hash_of() { sha256sum; }; fi
 host=$tmp/one/host
 for game in "steam app_id 1145360 details-steam -en" "gog gog_id 1207664643 details-gog" \
-    "epic epic_id AppHotel details-epic" "steam app_id 413150 details-old -en"; do
+    "epic epic_id AppHotel details-epic" "steam app_id 413150 details-old -en" \
+    "steam app_id 105600 details-many-genres -en" "steam app_id 431960 details-no-genre -en"; do
     read -r store key id name suffix <<<"$game"
     hash=$(printf '%s' "$id" | hash_of)
     file=$host/cache/wineo/details/$store-${hash%% *}$suffix.json
@@ -499,7 +500,7 @@ for game in "steam app_id 1145360 details-steam -en" "gog gog_id 1207664643 deta
         fail "$name has no saved details wineo would read"
     fi
 done
-if [[ $(find "$host/cache/wineo/details" -type f | wc -l) -eq 4 && -f $host/cache/wineo/gog-product-1207664643.json ]] &&
+if [[ $(find "$host/cache/wineo/details" -type f | wc -l) -eq 6 && -f $host/cache/wineo/gog-product-1207664643.json ]] &&
     grep -qxF 'app_id = "570"' "$host/config/wineo/environments/details-none.toml"; then
     pass
 else
