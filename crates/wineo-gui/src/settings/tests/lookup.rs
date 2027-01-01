@@ -143,6 +143,30 @@ fn the_app_follows_what_the_page_saved() {
 }
 
 #[test]
+fn a_reload_from_before_the_page_saved_doesnt_take_the_answer_back() {
+    let (_root, paths) = setup();
+    library::set_details_lookup_quietly(&paths, true).unwrap();
+    let mut app = open_global_app(&paths);
+    assert_eq!(app.lookup.saved().lookup, Some(true));
+    let mut stale = Vec::new();
+    crate::test_tasks::each_action(app.reload_library(), |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            stale.push(message);
+        }
+    });
+    library::set_details_lookup_quietly(&paths, false).unwrap();
+    let generation = app.settings.as_ref().unwrap().generation;
+    let snapshot = load::snapshot_global(&paths);
+    let _ = app.settings.as_mut().unwrap().reload(&paths, Mode::Replace);
+    let _ = app.update(Message::Settings(Event::Loaded(generation, snapshot)));
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+    for message in stale {
+        let _ = app.update(message);
+    }
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+}
+
+#[test]
 fn the_section_says_what_goes_where_and_how_far_it_is() {
     let (_root, paths) = setup();
     let mut app = open_global_app(&paths);

@@ -6,7 +6,7 @@ use wineo_core::paths::Paths;
 use wineo_core::steam::Discovery;
 
 use crate::language::{Saying, tr};
-use crate::library::{Card, Loaded, load_library_and_problem_on};
+use crate::library::{Card, Loaded, load_library_and_saved};
 use crate::{App, Message, order, rescan, sidebar, task, trash_page};
 
 impl App {
@@ -16,18 +16,30 @@ impl App {
         let generation = self.library_generation;
         let (paths, capabilities) = (self.paths.clone(), self.capabilities);
         let watch = self.shown.clone();
+        let revisions = self.shown.revisions();
         task::blocking_value(
             move || {
-                let (loaded, problem) =
-                    load_library_and_problem_on(&paths, capabilities, watch.genres());
-                (loaded.map_err(|e| Saying::top_of(&e)), problem)
+                let (loaded, saved) = load_library_and_saved(&paths, capabilities, watch.genres());
+                let scan = rescan::Scan {
+                    revisions,
+                    presets: rescan::presets_of(&saved),
+                    lookup: rescan::lookup_of(&saved),
+                    ..rescan::Scan::default()
+                };
+                (loaded.map_err(|e| Saying::top_of(&e)), saved.problem, scan)
             },
-            move |result| match result {
-                Ok((Ok(Loaded { cards, discovery }), problem)) => {
-                    Message::LibraryScanned(generation, Box::new(discovery), Ok(cards), problem)
-                }
-                Ok((Err(error), problem)) => Message::LibraryRead(generation, Err(error), problem),
-                Err(error) => Message::LibraryReloaded(generation, Err(error)),
+            move |result| {
+                let (loaded, problem, scan) = match result {
+                    Ok(read) => read,
+                    Err(error) => return Message::LibraryReloaded(generation, Err(error)),
+                };
+                let library = match loaded {
+                    Ok(Loaded { cards, discovery }) => {
+                        Message::LibraryScanned(generation, Box::new(discovery), Ok(cards), problem)
+                    }
+                    Err(error) => Message::LibraryRead(generation, Err(error), problem),
+                };
+                Message::LibrarySaved(Box::new(scan), Box::new(library))
             },
         )
     }
@@ -66,12 +78,7 @@ impl App {
         if let Some(problem) = scan.problem {
             self.problem_read(problem);
         }
-        if let Some(details) = scan.lookup {
-            self.set_lookup(details);
-        }
-        if let Some(presets) = scan.presets {
-            self.presets_read(presets);
-        }
+        self.saved_read(scan.lookup, scan.presets);
         let library = match scan.library {
             Some(result) if !self.refreshing => self.update(Message::Loaded(result)),
             _ => Task::none(),
@@ -96,6 +103,20 @@ impl App {
             .details
             .map_or_else(Task::none, |details| self.details_rescanned(details));
         Task::batch([library, trash, art, recording, details])
+    }
+
+    /// Takes `[details]` and the presets from a read of `library.toml`.
+    pub(crate) fn saved_read(
+        &mut self,
+        lookup: Option<saved::Details>,
+        presets: Option<crate::presets::List>,
+    ) {
+        if let Some(details) = lookup {
+            self.set_lookup(details);
+        }
+        if let Some(presets) = presets {
+            self.presets_read(presets);
+        }
     }
 
     /// Has the rescan compare against `discovery`, and records what it

@@ -497,28 +497,28 @@ pub(super) fn load_read(paths: &Paths) -> anyhow::Result<Loaded> {
 
 #[cfg(test)]
 pub(super) fn load_read_on(paths: &Paths, capabilities: Capabilities) -> anyhow::Result<Loaded> {
-    load_library_and_problem_on(paths, capabilities, &GenreCache::default()).0
+    load_library_and_saved(paths, capabilities, &GenreCache::default()).0
 }
 
 #[cfg(test)]
 pub(super) fn load_library_and_problem(
     paths: &Paths,
 ) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
-    load_library_and_problem_on(paths, Capabilities::LINUX, &GenreCache::default())
+    let genres = GenreCache::default();
+    let (loaded, saved) = load_library_and_saved(paths, Capabilities::LINUX, &genres);
+    (loaded, saved.problem)
 }
 
-/// `load_read_on` with `library.toml`'s problem from the same read, so an
-/// explicit reload shows or clears the banner itself.
-pub(super) fn load_library_and_problem_on(
+/// `load_read_on` with `library.toml` from the same read, so an explicit
+/// reload shows or clears its banner and brings its presets itself.
+pub(super) fn load_library_and_saved(
     paths: &Paths,
     capabilities: Capabilities,
     genres: &GenreCache,
-) -> (anyhow::Result<Loaded>, Option<wineo_core::library::Problem>) {
+) -> (anyhow::Result<Loaded>, wineo_core::library::Library) {
     let saved = wineo_core::library::load(paths);
-    (
-        load_library_caching(paths, capabilities, &saved, None, None, genres),
-        saved.problem,
-    )
+    let loaded = load_library_caching(paths, capabilities, &saved, None, None, genres);
+    (loaded, saved)
 }
 
 /// `load_library` with `library.toml` already read and, when given, the

@@ -477,7 +477,7 @@ pub(crate) fn read_with(
         library: Some(library),
         problem: Some(saved.problem.clone()),
         presets: presets_of(saved),
-        lookup: saved.problem.is_none().then_some(saved.details),
+        lookup: lookup_of(saved),
         discovery,
         trash: Some(if trash_page {
             Trash::Page(crate::trash_work::read(paths))
@@ -497,8 +497,13 @@ pub(crate) fn read_with(
 /// falls back to none, and the window keeps showing the ones it last read
 /// rather than lose them, and the active one's name, to a broken file
 /// that refuses every write anyway.
-fn presets_of(saved: &saved::Library) -> Option<List> {
+pub(crate) fn presets_of(saved: &saved::Library) -> Option<List> {
     saved.problem.is_none().then(|| List::of(saved))
+}
+
+/// Its `[details]`, likewise.
+pub(crate) fn lookup_of(saved: &saved::Library) -> Option<saved::Details> {
+    saved.problem.is_none().then_some(saved.details)
 }
 
 /// Sleeps first: a new stream starts at boot, whose load is already running,

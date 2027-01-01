@@ -1295,6 +1295,50 @@ fn rescan(app: &mut App) {
     }
 }
 
+/// A rename and an answer written elsewhere just before the focus goes: the
+/// rescan's reply is too late to show, and coming back shows both with the
+/// reload, before the timer's first rescan.
+#[test]
+fn what_was_saved_as_the_focus_went_is_there_once_its_back() {
+    let (_root, mut app) = booted(FILE);
+    let _ = app.update(app.window_event(iced::window::Event::Focused));
+    let renamed = FILE.replace("[presets.Tools]", "[presets.Utilities]");
+    write_file(
+        &app.paths,
+        &format!("{renamed}\n[details]\nlookup = false\n"),
+    );
+    let scan = crate::rescan::read(&app.paths, &app.shown, false, None);
+    let found = app.shown.changes(scan, jiff::Timestamp::now());
+    let queued = Message::Rescanned(Box::new(found.expect("the rename is news")));
+    let _ = app.update(app.window_event(iced::window::Event::Unfocused));
+    let _ = app.update(queued);
+    assert_eq!(names(&app), ["Couch co-op", "Tools"]);
+
+    let task = app.update(app.window_event(iced::window::Event::Focused));
+    let mut reloaded = Vec::new();
+    crate::test_tasks::each_action(task, |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            reloaded.push(message);
+        }
+    });
+    // A write since the reload started is newer than what it read.
+    let stale = reloaded.clone();
+    for message in reloaded {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+
+    write_file(&app.paths, FILE);
+    let presets = List::of(&library::load(&app.paths));
+    app.presets_read(presets);
+    let _ = app.outdate_reads();
+    for message in stale {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Tools"]);
+}
+
 /// Another window saved the same name after this one last read the file:
 /// Save never overwrites it, and shows the name as taken, offering Update.
 #[test]

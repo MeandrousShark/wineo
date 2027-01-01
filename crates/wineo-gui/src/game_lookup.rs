@@ -533,12 +533,14 @@ impl App {
             .settings
             .as_ref()
             .and_then(|page| page.details_lookup());
+        let mut reads = Task::none();
         if page != self.lookup.page {
             self.lookup.page = page;
             if let Some(lookup) = page.filter(|lookup| *lookup != self.lookup.saved.lookup) {
                 // A yes given there counts the strip as done.
                 let strip_done = self.lookup.saved.strip_done || lookup == Some(true);
                 self.set_lookup(saved::Details { lookup, strip_done });
+                reads = self.outdate_reads();
             }
         }
         let status = self.lookup_status();
@@ -573,9 +575,11 @@ impl App {
             front,
             language: Language::for_tag(language.tag),
         });
-        self.lookup
+        let rested = self
+            .lookup
             .wake
-            .arm(due, |generation| Message::Lookup(Event::Rested(generation)))
+            .arm(due, |generation| Message::Lookup(Event::Rested(generation)));
+        Task::batch([reads, rested])
     }
 
     /// The strip's buttons, as they are in the panel's order.

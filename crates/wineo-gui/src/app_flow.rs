@@ -6,7 +6,7 @@ use std::time::Instant;
 
 use iced::Task;
 
-use crate::library::{Card, Loaded, load_library_and_problem_on};
+use crate::library::{Card, Loaded, load_library_and_saved};
 use crate::{App, Early, Message, flow, sidebar, task};
 
 impl App {
@@ -120,7 +120,7 @@ impl App {
             self.shown.reloading_library();
             return task::blocking(
                 move || {
-                    load_library_and_problem_on(&paths, capabilities, watch.genres())
+                    load_library_and_saved(&paths, capabilities, watch.genres())
                         .0
                         .map_err(|e| Saying::top_of(&e))
                 },

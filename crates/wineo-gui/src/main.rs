@@ -657,6 +657,9 @@ pub(crate) enum Message {
         Result<Vec<Card>, Saying>,
         Option<wineo_core::library::Problem>,
     ),
+    /// An explicit reload's presets and `[details]`, which a rescan would
+    /// bring too, before the rest of what it read.
+    LibrarySaved(Box<rescan::Scan>, Box<Message>),
     /// A write of what a scan proposed for the Steam game record finished.
     SteamRecorded(Result<(), Saying>),
     /// The banner's Import, with the app ids it showed.
@@ -2029,9 +2032,8 @@ impl App {
                 Task::none()
             }
             Message::Refresh => self.refresh(),
-            // One already on its way when the focus went. What it found still
-            // differs from what's shown, so the reload on focus or the rescan
-            // after it finds it again.
+            // One already on its way when the focus went. The reload on focus
+            // finds it all again.
             Message::Rescanned(_) if !self.focused => Task::none(),
             Message::Rescanned(scan) => self.rescanned(*scan),
             Message::SettingsTick => self.settings_tick(),
@@ -2089,6 +2091,12 @@ impl App {
                     self.motion.system_reduced = reduced;
                 }
                 Task::none()
+            }
+            Message::LibrarySaved(scan, rest) => {
+                // Nothing read before a write here takes it back.
+                let scan = self.shown.current(*scan);
+                self.saved_read(scan.lookup, scan.presets);
+                self.update(*rest)
             }
             Message::LibraryScanned(generation, discovery, result, problem) => {
                 let recording = if generation == self.library_generation {
