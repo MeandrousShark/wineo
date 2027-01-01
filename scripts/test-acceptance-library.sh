@@ -482,6 +482,30 @@ else
     fail "$tekken doesn't store its rom under ~"
 fi
 
+# The panel's details (plan 0094): each saved file is named after its id's
+# SHA-256, is JSON, and belongs to a game in host/, and one game has none.
+if [[ $system == Darwin ]]; then hash_of() { shasum -a 256; }; else hash_of() { sha256sum; }; fi
+host=$tmp/one/host
+for game in "steam app_id 1145360 details-steam -en" "gog gog_id 1207664643 details-gog" \
+    "epic epic_id AppHotel details-epic" "steam app_id 413150 details-old -en"; do
+    read -r store key id name suffix <<<"$game"
+    hash=$(printf '%s' "$id" | hash_of)
+    file=$host/cache/wineo/details/$store-${hash%% *}$suffix.json
+    if grep -qxF "$key = \"$id\"" "$host/config/wineo/environments/$name.toml" &&
+        grep -qF "\"store\":\"$store\",\"id\":\"$id\"" "$file" &&
+        perl -MJSON::PP -0777 -ne 'exit !eval { JSON::PP->new->utf8->decode($_) }' "$file"; then
+        pass
+    else
+        fail "$name has no saved details wineo would read"
+    fi
+done
+if [[ $(find "$host/cache/wineo/details" -type f | wc -l) -eq 4 && -f $host/cache/wineo/gog-product-1207664643.json ]] &&
+    grep -qxF 'app_id = "570"' "$host/config/wineo/environments/details-none.toml"; then
+    pass
+else
+    fail "there are details too many, or no GOG product or details-none"
+fi
+
 # A tool that fails part way stops the script, with an empty DIR left empty and
 # no work folder left. Each tool is a stub that counts its calls and fails one of
 # them: first none, to learn how many there are, then the first and the last.

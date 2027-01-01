@@ -1384,6 +1384,7 @@ impl App {
                     palette,
                 ));
             }
+            inner = inner.push(self.details_block(card));
             inner = inner.push(self.notes_block(card));
         }
         if !self.panel_log_visible() && !version_visible && !self.checkup_visible() {

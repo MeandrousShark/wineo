@@ -106,6 +106,8 @@ panel-last-played
 panel-log
 panel-log-install
 panel-log-output
+panel-publisher
+panel-links
 menu-version
 bar-clear
 filters-clear

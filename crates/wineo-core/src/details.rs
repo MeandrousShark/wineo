@@ -33,7 +33,7 @@ pub use ask::{Answered, End, Report};
 pub use clean::name as clean_name;
 pub use genre::{Genre, Genres};
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
-pub use show::{Day, Details, Links, Shown, genres, show, show_with};
+pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};

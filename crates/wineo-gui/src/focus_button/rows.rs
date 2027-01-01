@@ -60,14 +60,7 @@ pub(crate) fn land<M: Send + 'static>(
             (changed && !ids.is_empty()).then(|| reveal(ids))
         }
         Landing::Focus(id) => Some(iced::widget::operation::focus(Id::from(id)).chain(reveal(ids))),
-        Landing::FocusIfIdle(id) => Some(
-            iced::advanced::widget::operate(FocusIfIdle {
-                id: Id::from(id),
-                busy: false,
-            })
-            .discard()
-            .chain(reveal(ids)),
-        ),
+        Landing::FocusIfIdle(id) => Some(focus_if_idle(Id::from(id)).chain(reveal(ids))),
     }
 }
 
@@ -226,6 +219,11 @@ fn landing(before: Option<&ListRows>, after: Option<&ListRows>) -> Landing {
         Some(before) if before.list == after.list => Landing::Stay,
         _ => Landing::Focus(first.clone()),
     }
+}
+
+/// Focuses `id` unless something has the focus.
+pub(crate) fn focus_if_idle<M: Send + 'static>(id: Id) -> Task<M> {
+    iced::advanced::widget::operate(FocusIfIdle { id, busy: false }).discard()
 }
 
 struct FocusIfIdle {

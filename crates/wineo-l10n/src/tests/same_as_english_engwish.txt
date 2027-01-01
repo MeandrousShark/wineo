@@ -19,5 +19,6 @@ ago-hours
 ago-days
 day-today
 day-date
+day-date-year
 answer-yes
 answer-no

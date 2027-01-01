@@ -201,7 +201,7 @@ impl App {
 
     fn feature_navigation_blocked(&self) -> bool {
         self.close_prompt
-            || self.notes.is_some()
+            || self.panel_view_open()
             || self.flow.is_some()
             || self.removal.is_some()
             || self.settings.is_some()

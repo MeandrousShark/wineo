@@ -202,7 +202,7 @@ impl App {
             && self.action_bar_shown()
             && !self.panel_hidden()
             && self.hook_stop_confirm.is_none()
-            && self.notes.is_none()
+            && !self.panel_view_open()
     }
 
     /// The value every marked game has, when they all have the same one.

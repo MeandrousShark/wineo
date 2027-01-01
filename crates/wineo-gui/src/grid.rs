@@ -724,7 +724,7 @@ impl App {
             Message::Section,
             (self.toast.is_some()
                 && self.removal.is_none()
-                && self.notes.is_none()
+                && !self.panel_view_open()
                 && !self.trash_confirm_open()
                 && !self.downloads_confirm_open()
                 && self.hook_stop_confirm.is_none()
@@ -844,6 +844,19 @@ impl App {
                 mouse_area(container(notes).align_right(Fill).height(Fill).style(|_| {
                     container::Style::default().background(Color::BLACK.scale_alpha(0.55))
                 }))
+                .on_scroll(|_| Message::OverlayInput),
+            ));
+        }
+        if let Some(summary) = self.summary_view() {
+            page = page.push(iced::widget::opaque(
+                mouse_area(
+                    container(summary)
+                        .align_right(Fill)
+                        .height(Fill)
+                        .style(|_| {
+                            container::Style::default().background(Color::BLACK.scale_alpha(0.55))
+                        }),
+                )
                 .on_scroll(|_| Message::OverlayInput),
             ));
         }

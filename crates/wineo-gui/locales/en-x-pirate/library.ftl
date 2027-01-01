@@ -100,6 +100,21 @@ progress-beaten = Vanquished
 progress-completed = Plundered dry
 progress-abandoned = Marooned
 
+## What a store says about a game, in the panel. $store is the store's
+## name, and $error is why the browser didn't open.
+
+panel-about = The yarn
+panel-about-more = Spin the rest
+panel-developer = Shipwright
+panel-publisher = Backed by
+panel-genres = Genres
+panel-released = Set sail
+panel-on-steam-since = On Steam since
+panel-links = Bearin's
+panel-store-page = { $store } page
+panel-pcgamingwiki = PCGamingWiki
+panel-link-failed = Couldn't get the page open: { $error }
+
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
 

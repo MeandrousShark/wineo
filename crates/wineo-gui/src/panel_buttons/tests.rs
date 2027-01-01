@@ -68,7 +68,9 @@ impl Window {
     }
 
     /// Runs what a task asks of the widgets, and the answers to what the
-    /// app asked them. What other threads send is dropped.
+    /// app asked them. What other threads send is dropped, a game's details
+    /// too: a test sends those itself, or whether they're in time would be
+    /// up to the machine.
     pub(crate) fn run(&mut self, task: Task<Message>) {
         // Laying the window out is slow, and most updates ask it nothing.
         if task.units() == 0 && self.app.highlighted().is_none() {
@@ -95,6 +97,7 @@ impl Window {
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
                     | Message::PadChose(..)
+                    | Message::GameDetails(crate::panel_details::Event::Placed(..))
             ) {
                 match &mut self.waiting {
                     Some(waiting) => waiting.push_back(message),
@@ -543,10 +546,14 @@ fn states() -> Vec<(&'static str, Change, Vec<Spot>)> {
     ]
 }
 
-/// `work` and the four every panel has, in the panel's order.
+/// `work` and the four every panel has, in the panel's order. PCGamingWiki's
+/// link is there whenever the notes are.
 fn whole(work: &[Spot]) -> Vec<Spot> {
     let mut spots = work.to_vec();
     spots.extend([Spot::Star, Spot::Settings, Spot::Art, Spot::Actions]);
+    if work.contains(&Spot::Notes) {
+        spots.push(Spot::Wiki);
+    }
     spots.sort_by_key(|spot| spot.place());
     spots
 }
@@ -717,7 +724,7 @@ fn a_held_stick_goes_on_through_the_buttons_only_from_a_new_push() {
     let input = window.app.pads.repeat(due).unwrap();
     let task = window.app.pad_input(input);
     window.run(task);
-    assert_eq!(window.at(), Some(Spot::Star));
+    assert_eq!(window.at(), Some(Spot::Wiki));
     // Its button gone, a held stick doesn't pick another.
     window.pad(down(0.0));
     window.go(Spot::Play);
@@ -1247,6 +1254,7 @@ fn the_highlight_brings_its_button_into_view() {
     window.push();
     assert_eq!(window.at(), Some(Spot::Settings));
     assert!(offset(&mut window) > 0.0);
+    window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);
     window.right_stick(Axis::Y, 1.0);

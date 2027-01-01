@@ -133,8 +133,9 @@ impl App {
             Task::none()
         } else if self.foreground_busy() {
             self.close_prompt = true;
-            // Typing mustn't land in the notes behind the prompt.
-            if self.notes.is_some() {
+            // Typing mustn't land in the notes behind the prompt, or Enter
+            // close a summary there.
+            if self.panel_view_open() {
                 unfocus()
             } else {
                 Task::none()
@@ -307,8 +308,8 @@ impl App {
         iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::QUIT_KEEP_ID))
     }
 
-    /// Back to the notes after the running-work prompt is answered with
-    /// Keep working.
+    /// Back to the notes or an open summary after the running-work prompt is
+    /// answered with Keep working.
     pub(crate) fn notes_refocus(&self) -> Task<Message> {
         match &self.notes {
             // Kept though no path leaves the question showing under the prompt.
@@ -318,6 +319,7 @@ impl App {
             Some(_) => iced::widget::operation::focus(iced::widget::Id::new(
                 crate::notes_dialog::EDITOR_ID,
             )),
+            None if self.summary_open() => self.focus_summary(),
             None => Task::none(),
         }
     }

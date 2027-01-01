@@ -897,7 +897,7 @@ pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
 
 /// Runs an opener and says which one failed, since each platform has its
 /// own. Waited on, so the child is reaped rather than left a zombie.
-fn run_opener(mut opener: std::process::Command) -> Result<(), Saying> {
+pub(crate) fn run_opener(mut opener: std::process::Command) -> Result<(), Saying> {
     let program = opener.get_program().to_string_lossy().into_owned();
     let status = opener.status().map_err(|error| {
         let program = program.clone();

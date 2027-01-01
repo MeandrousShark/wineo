@@ -198,6 +198,10 @@ panel-sessions
 panel-tags
 panel-version-change
 panel-log
+panel-about
+panel-on-steam-since
+panel-store-page
+panel-pcgamingwiki
 panel-settings
 panel-actions
 panel-switch-runner

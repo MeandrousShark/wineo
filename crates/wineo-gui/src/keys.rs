@@ -125,6 +125,15 @@ impl App {
         }
     }
 
+    /// Shows the control Tab went to, when it's one the panel scrolls.
+    pub(crate) fn reveal_tabbed(&self) -> Task<Message> {
+        let panel = iced::advanced::widget::operate(crate::library_menu::reveal_focused_with(
+            crate::panel::PANEL_SCROLL_ID,
+            crate::panel_buttons::REVEAL_ROOM,
+        ));
+        self.version_reveal().chain(panel.discard())
+    }
+
     pub(crate) fn handle_key(
         &mut self,
         key: Key,
@@ -231,14 +240,15 @@ impl App {
         }
         if key == Key::Named(Named::Tab) && !captured && !crate::modifiers::primary(modifiers) {
             if self.filter_tab().is_some() {
-                return crate::filter_tab::step(self, modifiers.shift());
+                return crate::filter_tab::step(self, modifiers.shift())
+                    .chain(self.reveal_tabbed());
             }
             let walk = if modifiers.shift() {
                 iced::widget::operation::focus_previous()
             } else {
                 iced::widget::operation::focus_next()
             };
-            return walk.chain(self.version_reveal());
+            return walk.chain(self.reveal_tabbed());
         }
         if captured
             && !search_focused

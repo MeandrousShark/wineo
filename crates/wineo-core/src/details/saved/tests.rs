@@ -223,6 +223,35 @@ fn a_file_that_cant_be_trusted_is_no_file() {
 }
 
 #[test]
+fn a_summary_in_a_file_is_cleaned_like_one_that_just_came() {
+    let (_root, paths) = setup();
+    let id = epic("a");
+    let english = Language::English;
+    keep(&paths, &id, english, known("x"), now());
+    let file = path(&paths, &id, english);
+    let good = fs::read_to_string(&file).unwrap();
+    let long = "x".repeat(5000);
+    for (written, read) in [
+        ("a\u{1b}[31mb\u{7}\0", Some("a[31mb")),
+        ("a\u{202e}b\u{2066}c\u{200f}", Some("abc")),
+        (" \n One\r\ntwo \n\n", Some("One\ntwo")),
+        (" \t\n", None),
+        (" \u{202e}\u{7}\n", None),
+        ("", None),
+        (&long, Some(&long[..4000])),
+        // Its HTML went as it came, so what looks like some is text.
+        ("<b> is &amp;lt;b&gt;", Some("<b> is &amp;lt;b&gt;")),
+    ] {
+        let written = serde_json::to_string(written).unwrap();
+        let bad = good.replace(r#""summary":"x""#, &format!(r#""summary":{written}"#));
+        assert_ne!(bad, good);
+        fs::write(&file, bad).unwrap();
+        let saved = load(&paths, &id, english).unwrap();
+        assert_eq!(saved.copy.unwrap().record.summary.as_deref(), read);
+    }
+}
+
+#[test]
 fn an_answer_that_cant_be_written_still_comes_back() {
     let (_root, paths) = setup();
     let dir = paths.details_dir();

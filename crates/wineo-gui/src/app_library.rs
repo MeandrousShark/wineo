@@ -87,7 +87,10 @@ impl App {
         let recording = scan
             .discovery
             .map_or_else(Task::none, |discovery| self.discovery_read(discovery));
-        Task::batch([library, trash, art, recording])
+        let details = scan
+            .details
+            .map_or_else(Task::none, |details| self.details_rescanned(details));
+        Task::batch([library, trash, art, recording, details])
     }
 
     /// Has the rescan compare against `discovery`, and records what it
@@ -307,6 +310,7 @@ impl App {
             self.tray.held_error = None;
         }
         self.runner_switch.drop_gone(&cards);
+        self.reread_details();
         self.refreshing = false;
         self.loaded = true;
         if self.hook_stop_confirm.as_ref().is_some_and(|name| {

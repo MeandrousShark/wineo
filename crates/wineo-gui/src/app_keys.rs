@@ -6,7 +6,7 @@ use iced::{Task, keyboard};
 
 use crate::{App, Early, Message, downloads_page, flow, removal, sidebar};
 
-/// Keys a flow or the notes dialog takes once per press: a held number key,
+/// Keys a flow, the notes dialog, or an open summary takes once per press: a held number key,
 /// Esc, or Ctrl+Enter would otherwise walk on across pages, and on into the
 /// library.
 fn once_per_press(key: &keyboard::Key, modifiers: keyboard::Modifiers) -> bool {
@@ -33,7 +33,7 @@ fn menu_once_per_press(key: &keyboard::Key) -> bool {
 
 impl App {
     /// A held key's repeat as the press it repeats, or None when it's a
-    /// number key, Esc, or Ctrl+Enter and a flow or the notes dialog is open,
+    /// number key, Esc, or Ctrl+Enter and a flow or a view in the panel's place is open,
     /// or Esc, Enter, or Space while a Library menu is open, or repeats the
     /// key one of them took the first press of, whatever its modifiers are
     /// by now. Any other press forgets the held key.
@@ -44,7 +44,7 @@ impl App {
     /// controls drop repeats themselves. Text fields still get every repeat,
     /// since a widget sees its keys before this does.
     pub(crate) fn unrepeated(&mut self, message: Message) -> Option<Message> {
-        let guarded = self.flow.is_some() || self.notes.is_some();
+        let guarded = self.flow.is_some() || self.panel_view_open();
         // The Library itself, with no page or dialog over it.
         let library = !self.panel_hidden();
         let menu = library && (self.library_menu_shown() || self.action_menu.is_some());

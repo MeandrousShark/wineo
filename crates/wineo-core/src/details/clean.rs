@@ -45,8 +45,13 @@ const BLOCKS: [&str; 28] = [
 /// characters that change which way text runs, and cut. None when nothing is
 /// left.
 pub(super) fn summary(text: &str) -> Option<String> {
-    let text = without_html(text).replace(turns_text, "");
-    let text = library::clean_notes(&text)?;
+    plain(&without_html(text))
+}
+
+/// `summary` for text whose HTML is out already. Taking it out twice would
+/// lose a `<b>` that was meant as text.
+pub(super) fn plain(text: &str) -> Option<String> {
+    let text = library::clean_notes(&text.replace(turns_text, ""))?;
     let cut: String = text.trim().chars().take(SUMMARY_MAX_CHARS).collect();
     Some(cut.trim_end().to_owned())
 }
