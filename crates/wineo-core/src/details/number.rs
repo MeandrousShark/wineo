@@ -1,5 +1,6 @@
 //! Which Steam number a GOG or Epic game has: what was decided, kept beside
-//! its details with GamesDB's answer it was decided from.
+//! its details with GamesDB's answer it was decided from. One that someone gave
+//! the game goes before it, which `game::Lookup` sees to.
 
 use std::path::PathBuf;
 

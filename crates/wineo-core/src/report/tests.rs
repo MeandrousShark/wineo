@@ -793,3 +793,34 @@ fn a_components_line_says_what_latest_picks_and_whats_still_to_come() {
         "latest (nothing installed), will be installed on the next launch"
     );
 }
+
+#[test]
+fn a_game_added_by_hand_is_looked_up_by_the_number_it_was_given() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    fs::create_dir_all(paths.environments_dir()).unwrap();
+    let wine = "schema_version = 1\nrunner = \"system\"\narch = \"win64\"\nprefix = \"~/p\"\n";
+    for (name, config) in [("given", wine), ("none", wine)] {
+        fs::write(paths.environment_config(name), config).unwrap();
+    }
+    let entry = crate::library::Entry {
+        app_id: crate::library::AppId::parse("8"),
+        ..Default::default()
+    };
+    crate::library::put(&paths, "given", Some(&entry)).unwrap();
+    let filter = OverviewFilter {
+        tags: None,
+        running_only: false,
+    };
+    let library = crate::library::load(&paths);
+    let overview = super::overview(&paths, filter, &library).unwrap();
+    let ids = overview.environments.into_iter();
+    let ids: Vec<_> = ids.map(|game| (game.name, game.store_id)).collect();
+    assert_eq!(
+        ids,
+        [
+            ("given".to_owned(), Some(StoreId::steam(8))),
+            ("none".to_owned(), None)
+        ]
+    );
+}

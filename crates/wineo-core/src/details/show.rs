@@ -7,9 +7,9 @@ use reqwest::Url;
 
 use super::Source;
 use super::clean;
+use super::game::Game;
 use super::genre::Genres;
 use super::saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
-use crate::config::EnvironmentConfig;
 use crate::gog::product;
 use crate::paths::Paths;
 
@@ -83,27 +83,27 @@ impl Shown {
 
 /// What to show for a game called `title`: the copy in `language`, or else
 /// the English one. Never goes online.
-pub fn show(
+pub fn show<'a>(
     paths: &Paths,
-    config: &EnvironmentConfig,
+    game: impl Into<Game<'a>>,
     title: &str,
     language: Language,
     now: Timestamp,
 ) -> Shown {
-    show_with(paths, config, title, language, None, now)
+    show_with(paths, game, title, language, None, now)
 }
 
 /// `show` for a game that was just asked about in `language`. `fresh` is what
 /// came of it, which goes before the file, since saving it may have failed.
-pub fn show_with(
+pub fn show_with<'a>(
     paths: &Paths,
-    config: &EnvironmentConfig,
+    game: impl Into<Game<'a>>,
     title: &str,
     language: Language,
     fresh: Option<&Saved>,
     now: Timestamp,
 ) -> Shown {
-    let id = StoreId::of(config);
+    let id = game.into().store_id();
     let (details, only_genres) = id
         .as_ref()
         .map(|id| details(paths, id, language, fresh, now))

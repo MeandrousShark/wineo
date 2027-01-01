@@ -7,6 +7,7 @@ use super::super::genre::Genre;
 use super::super::saved::{Said, keep};
 use super::super::steam;
 use super::*;
+use crate::config::EnvironmentConfig;
 
 const STEAM: &str = "schema_version = 1\nkind = \"proxied\"\nlauncher = \"steam\"\napp_id = ";
 const NATIVE: &str = "schema_version = 1\nkind = \"native\"\n";
@@ -405,4 +406,34 @@ fn a_saved_summary_of_nothing_isnt_shown() {
     assert_eq!(known.genres.known, [Genre::Action]);
     f.keep(Language::English, record(" \u{202e}\n", &[]), 0);
     assert_eq!(f.show(&hades(), Language::English).known(), None);
+}
+
+#[test]
+fn a_game_added_by_hand_shows_what_steam_says_about_its_number() {
+    let f = Fixture::new();
+    f.keep(Language::English, record("Escape.", &[19]), 1);
+    let plain = config(WINE);
+    let given = crate::library::AppId::parse("1145360");
+    let game = Game::new(&plain, given);
+    let shown = show(&f.paths, game, "My game", Language::English, now());
+    let details = shown.details.unwrap();
+    assert_eq!(details.source, Source::Steam);
+    assert_eq!(details.summary.as_deref(), Some("Escape."));
+    assert_eq!(
+        shown.links.store.as_deref(),
+        Some("https://store.steampowered.com/app/1145360")
+    );
+    assert!(shown.links.pcgamingwiki.ends_with("search=My+game"));
+    assert_eq!(f.show(&plain, Language::English).details, None);
+
+    // A GOG game's details stay GOG's.
+    let gog = config(&format!("{WINE}gog_id = \"1\"\n"));
+    let shown = show(
+        &f.paths,
+        Game::new(&gog, given),
+        "Hades",
+        Language::English,
+        now(),
+    );
+    assert_eq!((shown.details, shown.links.store), (None, None));
 }

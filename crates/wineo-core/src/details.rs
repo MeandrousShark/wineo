@@ -24,6 +24,7 @@ mod again;
 mod ask;
 mod clean;
 mod fill;
+mod game;
 mod genre;
 mod genre_cache;
 mod matching;
@@ -39,6 +40,7 @@ pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
+pub use game::{Game, steam_title};
 pub use genre::{Genre, Genres};
 pub use genre_cache::GenreCache;
 pub use rating::{
