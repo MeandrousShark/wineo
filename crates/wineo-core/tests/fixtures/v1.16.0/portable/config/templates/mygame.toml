@@ -1,0 +1,15 @@
+schema_version = 1
+runner = "wine"
+arch = "win64"
+gamemode = true
+tags = ["game", "co-op"]
+winetricks = ["corefonts"]
+mangohud = true
+
+[hooks]
+before = "true"
+started = "true"
+after = "true"
+
+[env]
+WINEDEBUG = "-all"
