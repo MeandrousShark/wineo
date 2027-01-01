@@ -362,6 +362,28 @@ fn a_played_line_with_only_heroic_time_says_so() {
 }
 
 #[test]
+fn a_last_played_day_from_another_year_has_its_year() {
+    let status = Status {
+        state: State::Inactive,
+        run: None,
+        lost: false,
+    };
+    let mut report = report(status);
+    report.played = Some(wineo_core::report::Played {
+        seconds: 349_200,
+        sessions: 0,
+        last_played: Some(ts("2024-02-01T12:00:00Z")),
+        source: Source::Wineo,
+        playtime_unknown: false,
+    });
+    let text = render(&report, now(), &TimeZone::UTC);
+    assert!(
+        text.contains("\n  played      97 h from Heroic, last Feb 1, 2024\n"),
+        "{text}"
+    );
+}
+
+#[test]
 fn a_never_played_environment_has_no_played_line() {
     let status = Status {
         state: State::Inactive,

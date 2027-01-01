@@ -14,7 +14,7 @@ use crate::commands::table::unfinished_install;
 use crate::language::{self, tr};
 use crate::style;
 use crate::text;
-use crate::words::{self, day_label, duration_hm};
+use crate::words::{self, day_label_with_year, duration_hm};
 
 /// What a column holds for a game that has nothing to put there.
 const NOTHING: &str = "-";
@@ -163,7 +163,7 @@ impl<'a> Table<'a> {
                         },
                         match (state, game.last_played) {
                             (Some(state), _) => state.cell(now),
-                            (None, Some(last)) => day_label(now, last, tz),
+                            (None, Some(last)) => day_label_with_year(now, last, tz),
                             (None, None) => NOTHING.to_owned(),
                         },
                     ],
