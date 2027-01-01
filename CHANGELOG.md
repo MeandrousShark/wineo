@@ -4,6 +4,14 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.16.1 - 2027-01-01
+
+The first published build of 1.16. The 1.16.0 tag was never published: a new advisory stopped its release build.
+
+Fixes:
+
+- zbus is updated for a deadlock that could stop the tray and other D-Bus services from answering (RUSTSEC-2026-0752).
+
 ## 1.16.0 - 2027-01-01
 
 The game panel's buttons from a controller (plan 0087, done), a controller type and an A and B swap (plan 0088, done), leftover prefix cleanup (plan 0090, done), and English (UK) (plan 0091, done).
