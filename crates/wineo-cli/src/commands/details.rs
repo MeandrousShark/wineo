@@ -229,7 +229,8 @@ fn ask_all(
 fn stopped(store: Store, end: End) -> Option<anyhow::Error> {
     let source = match store {
         Store::Steam => "Steam",
-        Store::Gog | Store::Epic => "GamesDB",
+        // GamesDB is GOG's, and Settings in the app calls it that too.
+        Store::Gog | Store::Epic => "GOG",
     };
     let said = match end {
         End::Done | End::Canceled => return None,

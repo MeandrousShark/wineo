@@ -47,7 +47,8 @@
 #   host/bin/                       fake dolphin-emu, duckstation-qt, retroarch
 #   host/config/retroarch/cores/    two fake RetroArch cores that both play .sfc
 #   host/config/wineo/environments/ one game already imported from host/roms,
-#                                   and five for the panel's details (below)
+#                                   five for the panel's details, and 15 for
+#                                   the progress of looking details up (below)
 #   host/roms/                      the ROM folders, one per emulator
 #   host/epic/                      a fake Legendary, the owned list it prints,
 #                                   and the versions Epic lists (below)
@@ -1408,6 +1409,17 @@ saved_details steam 413150 199f71bc8b15760aae5e2b1f108f762645a2a02b37510074ec9c1
 # Nothing saved: only the Links row.
 details_game details-none "Dota 2" app_id=570 "${steam_lines[@]}"
 
+# The question about looking details up shows in DIR/host's library, since
+# nothing answered it there. After a yes wineo really goes online and asks
+# about Dota 2 and these, one every 2 seconds, so the progress bar stays for
+# about half a minute. Their GOG ids are made up, so none is found, which
+# counts as tried. A portable folder never asks, so DIR itself shows neither
+# the question nor the bar, and locks the switch in Settings.
+for number in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
+    details_game "details-fill-$number" "Nobody Knows $number" "gog_id=99999999$number" \
+        "$(wine_lines "details-fill-$number")"
+done
+
 # Epic games (plan 0073 step 7). Epic games live in the host library, so they
 # share DIR/host with the emulated games. A fake Legendary, set as [epic]
 # legendary, answers from the files under host/epic and never reaches Epic:
@@ -1726,4 +1738,6 @@ printf 'env HOME=%q XDG_CONFIG_HOME=%q XDG_DATA_HOME=%q XDG_STATE_HOME=%q XDG_CA
 echo "Its ROM folders are in $final/host/roms."
 echo "Epic games are there too, with a fake Legendary set in its config.toml: see Settings"
 echo "and Import from Epic. The script's Epic notes say how to reach each card state."
-echo "The games tagged details have saved details for the panel, all but details-none."
+echo "The games tagged details have saved details for the panel, all but details-none and"
+echo "the Nobody Knows ones. Look them up, over the library there, goes online and asks about"
+echo "those, which takes about half a minute and shows the progress bar."

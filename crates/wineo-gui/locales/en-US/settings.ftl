@@ -215,6 +215,7 @@ settings-section-desktop = Desktop
 settings-section-coverflow = Coverflow
 settings-section-launch-defaults = Launch defaults
 settings-section-art = Art to fetch
+settings-section-details = Game details
 settings-section-retroarch = RetroArch
 settings-section-steam = Steam
 settings-section-gog = GOG
@@ -255,6 +256,15 @@ settings-on-stop-restore = Bring back a hidden window
 settings-on-stop-show = Always show the window
 settings-coverflow-fullscreen = Open coverflow in full screen
 settings-coverflow-note = Leaving coverflow leaves full screen too. F11 toggles it in any layout.
+settings-lookup = Look up game details
+settings-lookup-note = Looks up descriptions and genres for games from Steam, GOG, and Epic, and ratings for them. Their store ids go to Steam, GOG, and ProtonDB. GOG may know a GOG or Epic game's Steam numbers, and those go to Steam. The list of anti-cheat problems comes from GitHub, with nothing about your games sent.
+# $source is a service, like Steam, and $when a time of day, or a date and time.
+settings-lookup-slow-down = { $source } asked wineo to slow down. It's asked again at { $when }.
+settings-lookup-unreachable = { $source } can't be reached. It's asked again at { $when }.
+# It failed or asked to slow down a while ago, and the wait isn't over.
+settings-lookup-paused = wineo isn't asking { $source } anything for now. It's asked again at { $when }.
+# $reason is why an answer couldn't be saved, or a request sent, without a full stop.
+settings-lookup-stopped = Looking up stopped until wineo restarts: { $reason }.
 settings-retroarch-quit = Quit RetroArch when its game closes
 settings-retroarch-quit-note = While it's on, settings changed from RetroArch's menu during these games aren't saved when it quits. Save Current Configuration in its menu also saves wineo's quit settings into RetroArch's own config.
 

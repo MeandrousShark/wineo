@@ -215,6 +215,7 @@ settings-section-desktop = Desktop
 settings-section-coverflow = Covewfwow
 settings-section-launch-defaults = Waunch defauwts
 settings-section-art = Awt to fetch
+settings-section-details = Game detaiws
 settings-section-retroarch = RetroArch
 settings-section-steam = Steam
 settings-section-gog = GOG
@@ -255,6 +256,15 @@ settings-on-stop-restore = Bwing back a hidden window
 settings-on-stop-show = Awways show the window
 settings-coverflow-fullscreen = Open covewfwow in full scween
 settings-coverflow-note = Weaving covewfwow leaves full scween too. F11 toggwes it in any wayout.
+settings-lookup = Wook up game detaiws
+settings-lookup-note = Wooks up descwiptions and genwes for games fwom Steam, GOG, and Epic, and watings for them. Their stowe ids go to Steam, GOG, and ProtonDB. GOG may know a GOG or Epic game's Steam numbers, and those go to Steam. The wist of anti-cheat pwobwems comes fwom GitHub, with nothing about your games sent.
+# $source is a service, like Steam, and $when a time of day, or a date and time.
+settings-lookup-slow-down = { $source } asked wineo to swow down. It's asked again at { $when }.
+settings-lookup-unreachable = { $source } can't be weached. It's asked again at { $when }.
+# It failed or asked to slow down a while ago, and the wait isn't over.
+settings-lookup-paused = wineo is weaving { $source } awone for now. It's asked again at { $when }.
+# $reason is why an answer couldn't be saved, or a request sent, without a full stop.
+settings-lookup-stopped = Wooking up stopped untiw wineo westawts: { $reason }.
 settings-retroarch-quit = Quit RetroArch when its game cwoses
 settings-retroarch-quit-note = Whiwe it's on, settings changed fwom RetroArch's menu duwing these games aren't saved when it quits. Save Current Configuration in its menu awso saves wineo's quit settings into RetroArch's own config.
 

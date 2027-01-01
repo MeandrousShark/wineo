@@ -312,6 +312,7 @@ pub(crate) struct App {
     notes: Option<notes_dialog::Draft>,
     /// What stores say about the panel's game.
     game_details: panel_details::GameDetails,
+    lookup: game_lookup::Lookup,
     /// Numbers the notes saves, so a late answer is told apart.
     notes_generation: u64,
     sort_opening: library_menu::Opening,
@@ -815,6 +816,7 @@ pub(crate) enum Message {
     Notes(notes_dialog::Event),
     /// The panel's details of the game, and the view of its whole summary.
     GameDetails(panel_details::Event),
+    Lookup(game_lookup::Event),
     Zoom(zoom::Event),
     /// The list header's column handles.
     Columns(column_resize::Event),
@@ -1000,6 +1002,7 @@ impl App {
             notes: None,
             notes_generation: 0,
             game_details: panel_details::GameDetails::default(),
+            lookup: game_lookup::Lookup::default(),
             facts: prefix_facts::Stored::default(),
             selected: None,
             cursor: None,
@@ -1148,6 +1151,8 @@ impl App {
         // Midnight did before themes.
         app.appearance = saved.appearance;
         app.desktop = saved.desktop;
+        app.lookup = game_lookup::Lookup::new(saved.details);
+        app.shown.show_lookup(saved.details);
         app.input = saved.input.clone();
         app.sync_input();
         app.themes = theme::customs(&wineo_core::themes::list(&app.paths));
@@ -1540,6 +1545,7 @@ impl App {
         };
         Subscription::batch([
             rescan,
+            self.lookup_subscription(),
             settings_tick,
             tray,
             tray_poll,
@@ -1676,6 +1682,7 @@ impl App {
         }
         let details = self.sync_game_details(details.as_ref());
         let panel_buttons = self.sync_panel_buttons();
+        let lookup = self.sync_lookup();
         let focus = if poll_focus {
             self.poll_toast_focus()
         } else {
@@ -1705,6 +1712,7 @@ impl App {
             strip,
             details,
             panel_buttons,
+            lookup,
             focus,
             wakes,
             rescaled,
@@ -1801,6 +1809,7 @@ impl App {
                 || matches!(message, Message::Progress(event) if event.is_input())
                 || matches!(message, Message::Notes(event) if event.is_input())
                 || matches!(message, Message::GameDetails(event) if event.is_input())
+                || matches!(message, Message::Lookup(event) if event.is_input())
                 || matches!(message, Message::Random(event) if event.is_input())
                 || matches!(message, Message::Layout(event) if event.is_input())
                 || matches!(message, Message::Strip(event) if event.is_input())
@@ -1876,6 +1885,7 @@ impl App {
             Message::Progress(event) => panel_progress::update(self, event),
             Message::Notes(event) => notes_dialog::update(self, event),
             Message::GameDetails(event) => panel_details::update(self, event),
+            Message::Lookup(event) => game_lookup::update(self, event),
             Message::Zoom(event) => zoom::update(self, event),
             Message::Columns(event) => column_resize::update(self, event),
             Message::Random(event) => random_pick::update(self, event),
@@ -2580,6 +2590,7 @@ impl App {
             || self.progress_writes.pending()
             || self.notes_saving()
             || self.presets.writing.is_some()
+            || self.lookup.writing()
             || self.steam_auto.running()
     }
 
@@ -3027,5 +3038,6 @@ pub(crate) fn event_message(event: iced::Event, status: iced::event::Status) -> 
 
 #[cfg(test)]
 mod capability_tests;
+mod game_lookup;
 #[cfg(test)]
 mod tests;

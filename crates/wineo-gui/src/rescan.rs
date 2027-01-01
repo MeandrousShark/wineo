@@ -35,6 +35,8 @@ struct Shown {
     problem: Option<Problem>,
     /// Its presets, as last shown.
     presets: List,
+    /// `[details]`, as last shown.
+    lookup: saved::Details,
     /// What's new in Steam, as last applied, for the library nudge to read.
     discovery: Discovery,
     /// The next scan's discovery goes to the app even if it's the same, since
@@ -192,6 +194,10 @@ impl Watch {
         self.shown().problem = problem;
     }
 
+    pub(crate) fn show_lookup(&self, lookup: saved::Details) {
+        self.shown().lookup = lookup;
+    }
+
     pub(crate) fn show_presets(&self, presets: List) {
         self.shown().presets = presets;
     }
@@ -281,6 +287,7 @@ impl Watch {
             scan.library = None;
             scan.problem = None;
             scan.presets = None;
+            scan.lookup = None;
             scan.discovery = None;
         }
         if scan.revisions.trash != now.trash {
@@ -309,6 +316,9 @@ impl Watch {
         let presets = scan
             .presets
             .filter(|presets| shown.library.is_some() && shown.presets != *presets);
+        let lookup = scan
+            .lookup
+            .filter(|lookup| shown.library.is_some() && shown.lookup != *lookup);
         let discovery = scan.discovery.filter(|discovery| {
             shown.library.is_some() && (shown.discovery_due || shown.discovery != *discovery)
         });
@@ -334,6 +344,7 @@ impl Watch {
         let changed = library.is_some()
             || problem.is_some()
             || presets.is_some()
+            || lookup.is_some()
             || discovery.is_some()
             || trash.is_some()
             || art.is_some()
@@ -343,6 +354,7 @@ impl Watch {
             library,
             problem,
             presets,
+            lookup,
             discovery,
             trash,
             art,
@@ -360,6 +372,8 @@ pub(crate) struct Scan {
     pub(crate) problem: Option<Option<Problem>>,
     /// Its presets, from the same read.
     pub(crate) presets: Option<List>,
+    /// Its `[details]`, likewise.
+    pub(crate) lookup: Option<saved::Details>,
     /// What's new in Steam, read with `library`. A new install changes no
     /// card, so it's compared on its own.
     pub(crate) discovery: Option<Discovery>,
@@ -455,6 +469,7 @@ pub(crate) fn read_with(
         library: Some(library),
         problem: Some(saved.problem.clone()),
         presets: presets_of(saved),
+        lookup: saved.problem.is_none().then_some(saved.details),
         discovery,
         trash: Some(if trash_page {
             Trash::Page(crate::trash_work::read(paths))

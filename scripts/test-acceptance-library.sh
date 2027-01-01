@@ -505,6 +505,13 @@ if [[ $(find "$host/cache/wineo/details" -type f | wc -l) -eq 4 && -f $host/cach
 else
     fail "there are details too many, or no GOG product or details-none"
 fi
+# Nothing answers the question there, and the bar has games to count.
+if [[ $(grep -lxE 'gog_id = "99999999[0-9]{2}"' "$host"/config/wineo/environments/details-fill-*.toml | wc -l) -eq 15 &&
+    ! -e $host/config/wineo/library.toml ]]; then
+    pass
+else
+    fail "the question or the progress bar wouldn't show in host/"
+fi
 
 # A tool that fails part way stops the script, with an empty DIR left empty and
 # no work folder left. Each tool is a stub that counts its calls and fails one of

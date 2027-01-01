@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use rustix::fs::{FlockOperation, OFlags, fcntl_getfl, fcntl_setfl, flock};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
+use wineo_core::details::{TEST_ADDRESS, is_test_address};
 
 use common::details_server::{Reply, Server};
 use common::pty::Pty;
@@ -48,8 +49,14 @@ fn native(f: &Fixture, name: &str) {
 }
 
 fn command(f: &Fixture, base: &str, args: &[&str]) -> Command {
+    // The binary's core is built the way this test's is, and one without debug
+    // assertions would ask the real stores.
+    assert!(
+        is_test_address(Some(base)),
+        "wineo would ask the real stores"
+    );
     let mut command = f.wineo_at_home();
-    command.env("WINEO_TEST_DETAILS_API", base).args(args);
+    command.env(TEST_ADDRESS, base).args(args);
     command
 }
 
@@ -372,13 +379,13 @@ fn a_refresh_shows_the_new_answer_or_the_saved_copy() {
     assert_eq!(summary(plain), clean("Second words."));
     assert_eq!(
         summary(refresh),
-        kept("GamesDB asked wineo to slow down. It can be asked again at WHEN.")
+        kept("GOG asked wineo to slow down. It can be asked again at WHEN.")
     );
     assert_eq!(server.count(), 4);
     // A refresh doesn't get past a pause.
     assert_eq!(
         summary(refresh),
-        kept("wineo isn't asking GamesDB anything for now. It can be asked again at WHEN.")
+        kept("wineo isn't asking GOG anything for now. It can be asked again at WHEN.")
     );
     assert_eq!(server.count(), 4);
 }

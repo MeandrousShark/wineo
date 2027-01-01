@@ -84,6 +84,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         kind: None,
         display_title: name.into(),
         steam: None,
+        store_id: None,
         state,
         lost: false,
         prefix: None,

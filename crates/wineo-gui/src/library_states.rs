@@ -33,6 +33,9 @@ pub(crate) enum Empty {
     NoMatches { hidden_matching: usize },
 }
 
+/// Above and below a strip.
+pub(crate) const STRIP_PADDING: f32 = 8.0;
+
 impl App {
     /// Which empty state applies, from the counts the last rebuild took.
     pub(crate) fn empty_state(&self) -> Option<Empty> {
@@ -196,10 +199,22 @@ impl App {
         words: String,
         action: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let message = text(words).size(13).color(palette.foreground).width(Fill);
+        let message = text(words)
+            .size(13)
+            .color(self.palette.foreground)
+            .width(Fill);
+        self.strip_around(tone, message.into(), action)
+    }
+
+    /// `strip` with something else in the words' place.
+    pub(crate) fn strip_around<'a>(
+        &'a self,
+        tone: iced::Color,
+        message: Element<'a, Message>,
+        action: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let content: Element<'_, Message> = match action {
-            None => message.into(),
+            None => message,
             Some(action) => crate::ends::ends(message, action, 12.0, crate::ends::MIN_LEFT),
         };
         container(
@@ -208,7 +223,7 @@ impl App {
                 .width(Fill)
                 .style(move |_| strip_style(tone)),
         )
-        .padding([8, 16])
+        .padding([STRIP_PADDING, 16.0])
         .into()
     }
 }

@@ -1905,6 +1905,24 @@ fn details_are_unanswered_until_a_true_or_false() {
 }
 
 #[test]
+fn a_yes_in_settings_counts_the_strip_as_done() {
+    let fixture = Fixture::new();
+    assert!(set_details_lookup_quietly(&fixture.paths, false).unwrap());
+    assert_eq!(
+        fixture.read(),
+        "schema_version = 1\n\n[details]\nlookup = false\n"
+    );
+    assert!(!set_details_lookup_quietly(&fixture.paths, false).unwrap());
+    assert!(set_details_lookup_quietly(&fixture.paths, true).unwrap());
+    let on = "schema_version = 1\n\n[details]\nlookup = true\nstrip_done = true\n";
+    assert_eq!(fixture.read(), on);
+    assert!(!set_details_lookup_quietly(&fixture.paths, true).unwrap());
+    // Off leaves the strip alone.
+    assert!(set_details_lookup_quietly(&fixture.paths, false).unwrap());
+    assert!(load(&fixture.paths).details.strip_done);
+}
+
+#[test]
 fn set_details_writes_one_field_and_skips_no_ops() {
     let fixture = Fixture::new();
     assert!(!set_details_strip_done(&fixture.paths, false).unwrap());

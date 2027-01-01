@@ -1758,6 +1758,7 @@ mod tests {
             kind: None,
             display_title: "game".into(),
             steam: None,
+            store_id: None,
             state,
             lost: false,
             prefix: None,

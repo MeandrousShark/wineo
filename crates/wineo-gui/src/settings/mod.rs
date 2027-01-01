@@ -110,6 +110,8 @@ pub(crate) enum Event {
     GlobalAutoImport(bool),
     /// Coverflow's Open coverflow in full screen.
     GlobalCoverflowFullscreen(bool),
+    /// Game details' Look them up online.
+    GlobalLookup(bool),
     /// Desktop's Show a tray icon.
     GlobalTray(bool),
     /// Desktop's Closing the window.
@@ -376,6 +378,7 @@ impl Event {
                 | Event::GlobalRetroArchQuit(_)
                 | Event::GlobalAutoImport(_)
                 | Event::GlobalCoverflowFullscreen(_)
+                | Event::GlobalLookup(_)
                 | Event::GlobalTray(_)
                 | Event::GlobalClose(_)
                 | Event::GlobalOnStart(_)
@@ -455,6 +458,7 @@ impl ChangedFile {
             || disk.auto_import != texts.auto_import
             || disk.desktop != texts.desktop
             || disk.coverflow_fullscreen != texts.coverflow_fullscreen
+            || disk.details_lookup != texts.details_lookup
             || disk.input != texts.input
         {
             Self::Library
@@ -538,6 +542,8 @@ pub(crate) struct Page {
     pub(crate) reveal: Option<Reveal>,
     /// The controllers connected, by name, which the app keeps current.
     pub(crate) pads: Vec<Saying>,
+    /// How far looking game details up is, which the app keeps current.
+    pub(crate) lookup: crate::game_lookup::Status,
     /// What the last pad pressed was taken for, else the first connected,
     /// else Xbox. The draft's type applies on top.
     pub(crate) pad_style: crate::pad::Style,
@@ -736,6 +742,7 @@ impl Page {
             gog: gog::Settings::default(),
             epic: epic::Settings::default(),
             reveal: None,
+            lookup: crate::game_lookup::Status::default(),
             pads: Vec::new(),
             pad_style: crate::pad::Style::default(),
             last_press: None,
@@ -882,6 +889,13 @@ impl Page {
     pub(crate) fn coverflow_fullscreen(&self) -> Option<bool> {
         match &self.view {
             View::Global(editor) => Some(editor.form.loaded.coverflow_fullscreen),
+            _ => None,
+        }
+    }
+    /// `[details] lookup` as the global page last read it.
+    pub(crate) fn details_lookup(&self) -> Option<Option<bool>> {
+        match &self.view {
+            View::Global(editor) => Some(editor.form.loaded.details_lookup),
             _ => None,
         }
     }
@@ -1179,6 +1193,7 @@ impl App {
         self.steam_key_work.sequence = self.steam_key_work.sequence.max(page.steam_key_sequence);
         page.gog.sequence = self.gog_work.sequence;
         page.pads = self.pads.names();
+        page.lookup = self.lookup_status();
         page.pad_style = self.pads.recent_style();
         page.adapter = self.adapter.shown;
         if let Some((sequence, busy)) = self.gog_work.pending {

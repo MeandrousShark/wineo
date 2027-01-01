@@ -320,6 +320,21 @@ steam-import-failed = Could not welcome in new Steam games: { $error }
 steam-dismiss-failed = Could not dismiss the Steam games: { $error }
 steam-record-failed = Could not mend the Steam game record: { $error }
 
+## Looking up game details, in a strip over the library. $tried is how many
+## games were tried so far, of $count, and $error is why the answer wasn't
+## saved.
+
+lookup-question = Shall wineo seek out descriptions, genres, and ratings for thy games? This sendeth their store ids to Steam, GOG, and ProtonDB, and fetcheth a list of anti-cheat troubles from GitHub.
+lookup-yes = Seek them out
+lookup-no = Nay, I thank thee
+lookup-progress =
+    { $count ->
+        [one] { $tried } of { $count } game sought
+       *[other] { $tried } of { $count } games sought
+    }
+lookup-hide = Draw the curtain
+lookup-answer-failed = Could not inscribe thine answer, so nought is sought: { $error }
+
 ## Why an action on an environment waits. $name is an environment's or a
 ## build's name.
 
