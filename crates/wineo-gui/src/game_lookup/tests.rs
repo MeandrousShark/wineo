@@ -487,7 +487,7 @@ fn a_strip_coming_and_going_keeps_the_scroll_and_the_offers_focus() {
         app.lookup.progress = progress;
         let mut laid = relay_out(app.view(), tree, app.window_size);
         assert_eq!(laid.offsets(), before, "{details:?}");
-        assert_eq!(laid.focused(), [import.clone()], "{details:?}");
+        assert_eq!(laid.focused(), std::slice::from_ref(&import), "{details:?}");
         tree = laid.into_tree();
     }
 }
