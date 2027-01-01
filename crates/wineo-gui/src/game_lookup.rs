@@ -8,8 +8,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use iced::futures::{SinkExt as _, Stream};
-use iced::widget::{Space, column, row};
-use iced::{Element, Subscription, Task};
+use iced::widget::{Space, column, row, text};
+use iced::{Element, Length, Subscription, Task};
 use wineo_core::cancel::Token;
 #[cfg(test)]
 use wineo_core::details;
@@ -21,7 +21,9 @@ use wineo_core::text::Message as CoreMessage;
 use crate::language::{Saying, tr};
 use crate::library::Card;
 use crate::panel_buttons::{PanelButton, Spot};
-use crate::{App, Message, clock, focus_button, progress, rescan, task, ui, wake};
+use crate::{App, Message, clock, focus_button, library_states, progress, rescan, task, ui, wake};
+
+mod bar;
 
 pub(crate) const YES_ID: &str = "library-lookup-yes";
 pub(crate) const NO_ID: &str = "library-lookup-no";
@@ -644,10 +646,17 @@ impl App {
             HIDE_ID,
             hide,
         );
-        let strip = self.strip_around(
+        let count = text(words(progress)).size(12).color(palette.muted);
+        let strip = library_states::strip_box(
             palette.primary,
-            progress::bar(progress.tried, progress.total, words(progress), palette),
-            Some(self.at_spot(hide, Spot::HideLookup)),
+            bar::row(
+                library_states::mark(palette.primary),
+                progress::track(progress.tried, progress.total, palette)
+                    .length(Length::Fill)
+                    .into(),
+                count.into(),
+                self.at_spot(hide, Spot::HideLookup),
+            ),
         );
         // There with or without the filter tab, so it doesn't move with it.
         column![Space::new().height(crate::filter_tab::STRIP_ROOM), strip].into()

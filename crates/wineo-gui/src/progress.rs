@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use iced::widget::{progress_bar, row, text};
+use iced::widget::{ProgressBar, progress_bar, row, text};
 use iced::{Center, Element, Length, Task, border};
 
 use crate::theme::Palette;
@@ -13,7 +13,7 @@ use crate::wake::Wake;
 pub(crate) const REVEAL_AFTER: Duration = Duration::from_millis(500);
 
 const GIRTH: f32 = 4.0;
-const LENGTH: f32 = 120.0;
+pub(crate) const LENGTH: f32 = 120.0;
 
 /// A bar for `done` of `total` with `label` beside it. The label carries the
 /// state in words, so the bar is never the only signal.
@@ -24,19 +24,23 @@ pub(crate) fn bar<'a, Message: 'a>(
     palette: Palette,
 ) -> Element<'a, Message> {
     row![
-        progress_bar(0.0..=total.max(1) as f32, done as f32)
-            .length(Length::Fixed(LENGTH))
-            .girth(GIRTH)
-            .style(move |_| progress_bar::Style {
-                background: palette.muted.scale_alpha(0.3).into(),
-                bar: palette.primary.into(),
-                border: border::rounded(GIRTH / 2.0),
-            }),
+        track(done, total, palette).length(Length::Fixed(LENGTH)),
         text(label).size(12).color(palette.muted),
     ]
     .spacing(8)
     .align_y(Center)
     .into()
+}
+
+/// The bar on its own, for a place that lays the words out itself.
+pub(crate) fn track<'a>(done: usize, total: usize, palette: Palette) -> ProgressBar<'a> {
+    progress_bar(0.0..=total.max(1) as f32, done as f32)
+        .girth(GIRTH)
+        .style(move |_| progress_bar::Style {
+            background: palette.muted.scale_alpha(0.3).into(),
+            bar: palette.primary.into(),
+            border: border::rounded(GIRTH / 2.0),
+        })
 }
 
 /// Counts finished work against the work asked for, and says when the bar is

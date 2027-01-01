@@ -724,6 +724,224 @@ fn check_strip(app: &App, words: &str, ids: &[&'static str], tag: &str) {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Shape {
+    /// The dot, bar, count, and Hide.
+    OneLine,
+    /// The count and Hide, then the bar.
+    TwoLines,
+    /// The count, then the bar, then Hide.
+    HideUnder,
+}
+
+/// The room the strips have in a window this wide.
+fn strip_room(app: &App) -> Size {
+    let size = app.window_size;
+    Size::new(size.width - crate::sidebar::WIDTH, size.height)
+}
+
+/// Where the bar's dot, bar, count, and Hide are, among the strips.
+fn parts(app: &App) -> [iced::Rectangle; 4] {
+    let laid = lay_out(app.lookup_row(), strip_room(app));
+    let strip = iced::advanced::Layout::new(&laid.node).child(1);
+    let found: Vec<_> = strip
+        .child(0)
+        .child(0)
+        .children()
+        .map(|part| part.bounds())
+        .collect();
+    found.try_into().unwrap()
+}
+
+fn shape(app: &App) -> Shape {
+    let [dot, bar, count, hide] = parts(app);
+    // Inside the padding around the strip and inside its box.
+    let left = 28.0;
+    let right = strip_room(app).width - 28.0;
+    let near = |a: f32, b: f32| (a - b).abs() < 0.01;
+    // One line of 12 px words.
+    assert!(count.height < 20.0, "{count:?}");
+    assert!(near(hide.x + hide.width, right), "{hide:?}");
+    if dot.width > 0.0 {
+        assert_eq!((dot.x, dot.size()), (left, Size::new(8.0, 8.0)));
+        assert!(
+            near(bar.x, dot.x + 18.0) && near(bar.width, 120.0),
+            "{bar:?}"
+        );
+        assert!(near(count.x, bar.x + 128.0), "{count:?}");
+        assert!(count.x + count.width + 12.0 <= hide.x + 0.01, "{count:?}");
+        for part in [dot, bar, count] {
+            assert!(near(part.center_y(), hide.center_y()), "{part:?}");
+        }
+        return Shape::OneLine;
+    }
+    assert_eq!(dot.size(), Size::ZERO);
+    assert!(
+        near(bar.x, left) && near(bar.x + bar.width, right),
+        "{bar:?}"
+    );
+    assert!(near(count.x, left) && count.x + count.width <= right);
+    if hide.y < bar.y {
+        assert!(
+            near(count.center_y(), hide.center_y()),
+            "{count:?} {hide:?}"
+        );
+        assert!(count.x + count.width + 12.0 <= hide.x + 0.01, "{count:?}");
+        assert!(near(bar.y, hide.y + hide.height + 8.0), "{bar:?}");
+        Shape::TwoLines
+    } else {
+        assert!(near(bar.y, count.y + count.height + 8.0), "{bar:?}");
+        assert!(near(hide.y, bar.y + bar.height + 8.0), "{hide:?}");
+        Shape::HideUnder
+    }
+}
+
+/// The width `element` has with all the room it likes.
+fn natural(element: iced::Element<'_, Message>) -> f32 {
+    let mut element = element;
+    crate::layout_probe::layout(&mut element, Size::new(2000.0, 100.0))
+        .size()
+        .width
+}
+
+#[test]
+fn the_bar_takes_two_lines_where_one_cant_hold_the_count() {
+    let (_root, mut app) = library(&["1"]);
+    app.set_lookup(answered(Some(true), false));
+    for tag in LANGUAGES {
+        wineo_l10n::with_language(tag, || {
+            // These two can't keep Hide beside the count below the smallest
+            // window, as a tiling compositor can force.
+            let tightest = if matches!(tag, "en-x-engwish" | "en-x-bard") {
+                Shape::HideUnder
+            } else {
+                Shape::TwoLines
+            };
+            for (width, expected) in [
+                (1200.0, Shape::OneLine),
+                (500.0, Shape::TwoLines),
+                (400.0, tightest),
+            ] {
+                for progress in [count(212, 300), count(1999, 2000)] {
+                    app.window_size = Size::new(width, 300.0);
+                    app.lookup.progress = Some(progress);
+                    assert_eq!(shape(&app), expected, "{tag} {width} {progress:?}");
+                    // Never cut short either.
+                    let words = iced::widget::text(words(progress)).size(12);
+                    assert_eq!(parts(&app)[2].width, natural(words.into()), "{tag}");
+                }
+            }
+            // Not even with less room than the words, where the window can't go.
+            app.window_size = Size::new(250.0, 300.0);
+            let count = parts(&app)[2];
+            assert!(count.height < 20.0, "{tag}: {count:?}");
+        });
+    }
+}
+
+#[test]
+fn the_bar_changes_exactly_where_the_parts_stop_fitting() {
+    let (_root, mut app) = library(&["1"]);
+    app.set_lookup(answered(Some(true), false));
+    for tag in LANGUAGES {
+        wineo_l10n::with_language(tag, || {
+            for progress in [count(212, 300), count(1999, 2000)] {
+                app.lookup.progress = Some(progress);
+                let words = iced::widget::text(words(progress)).size(12);
+                let hide = ui::secondary_button(tr!("lookup-hide"), app.palette);
+                let beside = natural(words.into()) + 12.0 + natural(hide.into());
+                // The sidebar, then the padding on both sides of the box.
+                let around = crate::sidebar::WIDTH + 56.0;
+                for (needed, fits, folds) in [
+                    // The dot, the bar, and the gaps after them.
+                    (beside + 146.0, Shape::OneLine, Shape::TwoLines),
+                    (beside, Shape::TwoLines, Shape::HideUnder),
+                ] {
+                    for (spare, expected) in [(0.5, fits), (-0.5, folds)] {
+                        app.window_size = Size::new(needed + around + spare, 300.0);
+                        assert_eq!(shape(&app), expected, "{tag} {progress:?} {spare}");
+                    }
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn the_bars_parts_are_drawn_in_both_layouts() {
+    let (_root, mut app) = library(&["1"]);
+    app.set_lookup(answered(Some(true), false));
+    app.lookup.progress = Some(count(212, 300));
+    let primary = app.palette.primary.into_rgba8();
+    for width in [1200.0, 500.0] {
+        app.window_size = Size::new(width, 300.0);
+        let [dot, bar, words, hide] = parts(&app);
+        let room = strip_room(&app);
+        let mut row = app.lookup_row();
+        let pixels = crate::layout_probe::render(&mut row, room);
+        let at = |x: f32, y: f32| {
+            let start = (y as usize * room.width as usize + x as usize) * 4;
+            <[u8; 4]>::try_from(&pixels[start..start + 4]).unwrap()
+        };
+        let colors = |area: iced::Rectangle| {
+            let columns = area.x as usize..(area.x + area.width) as usize;
+            columns
+                .flat_map(|x| {
+                    let rows = area.y as usize..(area.y + area.height) as usize;
+                    rows.map(move |y| (x, y))
+                })
+                .map(|(x, y)| at(x as f32, y as f32))
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+        };
+        assert_eq!(at(bar.x + 10.0, bar.center_y()), primary, "{width}");
+        assert!(colors(words) > 1 && colors(hide) > 1, "{width}");
+        if dot.width > 0.0 {
+            assert_eq!(at(dot.center_x(), dot.center_y()), primary);
+        }
+    }
+}
+
+#[test]
+fn hide_works_and_keeps_focus_in_the_narrow_bar() {
+    let (_root, mut app) = library(&["1"]);
+    app.set_lookup(answered(Some(true), false));
+    app.lookup.progress = Some(count(212, 300));
+
+    // A click.
+    app.window_size = Size::new(500.0, 300.0);
+    assert_eq!(shape(&app), Shape::TwoLines);
+    let pressed = crate::library_states::tests::press_control(&app, HIDE_ID);
+    assert!(
+        matches!(pressed[..], [Message::Lookup(Event::Hide)]),
+        "{pressed:?}"
+    );
+    let over = bounds(&app, HIDE_ID).unwrap().center();
+    let laid = lay_out(app.view(), app.window_size);
+    assert_eq!(
+        laid.interaction_at(iced::mouse::Cursor::Available(over)),
+        iced::mouse::Interaction::Pointer
+    );
+    drop(laid);
+
+    let _ = app.window_resized(Size::new(1200.0, 300.0));
+    let mut window = crate::more_menu::tests::Window::new(&mut app);
+    for _ in 0..60 {
+        if window.focused(&app) == [Id::new(HIDE_ID)] {
+            break;
+        }
+        window.key(&mut app, Named::Tab, Default::default());
+    }
+    // It stays on Hide as the window narrows and the bar folds.
+    for width in [500.0, 400.0] {
+        let _ = app.window_resized(Size::new(width, 300.0));
+        window.frame(&mut app);
+        assert_eq!(window.focused(&app), [Id::new(HIDE_ID)], "{width}");
+    }
+    window.key(&mut app, Named::Space, Default::default());
+    assert!(app.lookup.hidden);
+}
+
 #[test]
 fn words_for_one_game_and_for_several() {
     assert_eq!(words(count(212, 300)), "212 of 300 games");
