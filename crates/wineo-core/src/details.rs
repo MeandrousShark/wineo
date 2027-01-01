@@ -39,6 +39,8 @@ mod steam;
 mod turn;
 
 pub use again::{ask_again, is_due};
+#[cfg(any(test, feature = "test-support"))]
+pub use anticheat::keep_fresh_anticheat_list;
 pub use anticheat::{
     AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning, warned,
 };

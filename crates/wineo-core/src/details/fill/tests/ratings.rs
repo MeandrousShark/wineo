@@ -654,7 +654,7 @@ fn details_that_recover_do_not_bring_the_bar_back() {
 
     // A cleared cache is a new start.
     fs::remove_dir_all(f.paths.details_dir()).unwrap();
-    super::super::anticheat::keep_fresh(&f.paths);
+    crate::details::keep_fresh_anticheat_list(&f.paths);
     fill.look_again();
     fill.refresh();
     assert_eq!(fill.progress(), Some(count(0, 1)));

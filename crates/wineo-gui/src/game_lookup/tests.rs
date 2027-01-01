@@ -972,7 +972,9 @@ struct Live {
 }
 
 impl Live {
+    /// The anti-cheat list is there already, so only games are asked about.
     fn new(app: App) -> Self {
+        details::keep_fresh_anticheat_list(&app.paths);
         let mut live = Self {
             app,
             runtime: tokio::runtime::Runtime::new().unwrap(),

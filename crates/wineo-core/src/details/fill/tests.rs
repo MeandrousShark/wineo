@@ -47,7 +47,7 @@ impl Fixture {
         let root = tempfile::tempdir().unwrap();
         let paths = paths_at(root.path(), "one");
         library::set_details_lookup(&paths, true).unwrap();
-        super::super::anticheat::keep_fresh(&paths);
+        crate::details::keep_fresh_anticheat_list(&paths);
         let wants = Wants {
             front: None,
             language: EN,

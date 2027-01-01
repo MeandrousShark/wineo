@@ -438,8 +438,11 @@ impl Online {
     }
 }
 
-#[cfg(test)]
-pub(super) fn keep_fresh(paths: &Paths) {
+/// Saves a list with nothing on it that isn't due for a week, for tests of
+/// what else is asked for.
+#[cfg(any(test, feature = "test-support"))]
+#[doc(hidden)]
+pub fn keep_fresh_anticheat_list(paths: &Paths) {
     let copy = Copy {
         fetched: Timestamp::now(),
         etag: None,
