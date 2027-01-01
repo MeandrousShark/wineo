@@ -11,11 +11,14 @@ use jiff::SignedDuration;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use super::super::rating::{self, Rating};
 use super::super::request::Address;
 use super::super::saved::{Record, Said};
 use super::super::tests::server::{Reply, Server};
 use super::*;
 use crate::text::Text;
+
+mod ratings;
 
 const EN: Language = Language::English;
 const LIMIT: Duration = Duration::from_secs(30);
@@ -104,7 +107,18 @@ impl Fixture {
     }
 }
 
+/// A Steam game has its rating already, so that only details are asked for.
+/// `ratings` has the tests where it doesn't.
 fn add_to(paths: &Paths, name: &str, id: &str) {
+    add_unrated(paths, name, id);
+    if let Some(number) = id.strip_prefix("steam:") {
+        let number = number.parse().unwrap();
+        let (_, unsaved) = rating::keep(paths, number, Ok(Rating::NoReports), Timestamp::now());
+        assert_eq!(unsaved, None);
+    }
+}
+
+fn add_unrated(paths: &Paths, name: &str, id: &str) {
     let config = paths.environment_config(name);
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     let before = library::load(paths).environments.len();

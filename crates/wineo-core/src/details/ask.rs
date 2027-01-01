@@ -330,6 +330,12 @@ impl Online {
                 };
                 kept = self.keep(id, Language::English, said);
                 is_dropped = kept.is_none();
+                // Most of the time there's a number to ask Steam about first.
+                if let Err(reason) = self.decide_number(id)
+                    && let Some(report) = &mut kept
+                {
+                    report.unsaved.get_or_insert(reason);
+                }
                 None
             },
             cancel,
@@ -363,7 +369,7 @@ impl Online {
 }
 
 impl End {
-    fn of(outcome: &Outcome) -> Option<Self> {
+    pub(super) fn of(outcome: &Outcome) -> Option<Self> {
         match *outcome {
             Outcome::SlowDown { until } => Some(Self::SlowDown { until }),
             Outcome::NoConnection { until } => Some(Self::NoConnection { until }),

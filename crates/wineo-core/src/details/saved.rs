@@ -6,10 +6,11 @@
 
 use std::fs::File;
 use std::io::Read as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
 use jiff::civil::Date;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use wineo_gog::gamesdb::{self, Named};
@@ -90,6 +91,20 @@ impl StoreId {
 
     pub fn as_str(&self) -> &str {
         &self.id
+    }
+
+    /// The store and the id for a file's name. The id only as a hash, since
+    /// an Epic one can hold anything.
+    pub(super) fn file_name(&self) -> String {
+        let hash = Sha256::digest(self.id.as_bytes());
+        format!("{}-{hash:x}", self.store.as_str())
+    }
+
+    /// A Steam game's own number.
+    pub(super) fn steam_number(&self) -> Option<u32> {
+        (self.store == Store::Steam)
+            .then(|| self.id.parse().ok())
+            .flatten()
     }
 
     pub(super) fn gamesdb_url(&self) -> Option<String> {
@@ -259,6 +274,9 @@ pub struct Saved {
     /// no copy, the source doesn't know the game.
     pub failures: u32,
     pub ask_again: Timestamp,
+    /// The last answer had nothing in it, whatever older copy is kept.
+    #[serde(default)]
+    pub is_unknown: bool,
 }
 
 impl Saved {
@@ -276,20 +294,17 @@ struct Contents {
     saved: Saved,
 }
 
-/// The id only as a hash, since an Epic one can hold anything.
 pub(super) fn path(paths: &Paths, id: &StoreId, language: Language) -> PathBuf {
-    let hash = Sha256::digest(id.id.as_bytes());
-    let mut name = format!("{}-{hash:x}", id.store.as_str());
+    let mut name = id.file_name();
     if id.store == Store::Steam {
         name = format!("{name}-{}", language.tag());
     }
     paths.details_dir().join(name + ".json")
 }
 
-/// What's saved for `id`. A file that can't be read, is too large, or is
-/// about something else is the same as none. Never goes online.
-pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
-    let path = path(paths, id, language);
+/// What's in the small file at `path`, or None when it can't be read, is too
+/// large, or holds something else.
+pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
     // Opening a pipe would wait for somebody to write to it.
     if !path.metadata().ok()?.is_file() {
         return None;
@@ -304,7 +319,21 @@ pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
     if bytes.len() > FILE_LIMIT {
         return None;
     }
-    let mut contents: Contents = serde_json::from_slice(&bytes).ok()?;
+    serde_json::from_slice(&bytes).ok()
+}
+
+/// Gives back why it couldn't be written.
+pub(super) fn write(path: &Path, contents: &impl Serialize) -> Option<Message> {
+    let bytes = serde_json::to_vec(contents).expect("text, numbers, and times are JSON");
+    files::write_atomic(path, bytes)
+        .err()
+        .map(|error| Message::of(&error.into()))
+}
+
+/// What's saved for `id`. A file that can't be read, is too large, or is
+/// about something else is the same as none. Never goes online.
+pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
+    let mut contents: Contents = read(&path(paths, id, language))?;
     // Something else may have written it.
     if let Some(copy) = &mut contents.saved.copy {
         copy.record.summary = copy.record.summary.as_deref().and_then(clean::plain);
@@ -324,6 +353,7 @@ pub(super) fn keep(
 ) -> (Saved, Option<Message>) {
     let (old, failed_before) =
         load(paths, id, language).map_or((None, 0), |saved| (saved.copy, saved.failures));
+    let is_unknown = matches!(said, Said::Unknown);
     let (copy, failures, outcome) = match said {
         Said::Known(record) => {
             let copy = GoodCopy {
@@ -348,12 +378,10 @@ pub(super) fn keep(
             copy,
             failures,
             ask_again: again::ask_again(&outcome, failures, now).unwrap_or(now),
+            is_unknown,
         },
     };
-    let bytes = serde_json::to_vec(&contents).expect("text, numbers, and times are JSON");
-    let unsaved = files::write_atomic(&path(paths, id, language), bytes)
-        .err()
-        .map(|error| Message::of(&error.into()));
+    let unsaved = write(&path(paths, id, language), &contents);
     (contents.saved, unsaved)
 }
 

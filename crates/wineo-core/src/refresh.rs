@@ -6,7 +6,7 @@
 //! cleanup changes them.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::config::{EnvironmentConfig, GlobalConfig, Launcher};
@@ -14,6 +14,7 @@ use crate::environment::{self, Environment};
 use crate::error::{Error, Result};
 use crate::library::Library;
 use crate::paths::Paths;
+use crate::source::Platform;
 use crate::steam;
 use crate::text::{Message, Text, text};
 use crate::trash::PendingScan;
@@ -156,6 +157,7 @@ pub(crate) struct SteamFiles<'a> {
     appinfo_cache: Option<&'a steam::AppInfoCache>,
     appinfo: OnceCell<Option<AppInfoRead>>,
     scan: OnceCell<Option<steam::Scan>>,
+    tools: OnceCell<HashMap<String, String>>,
 }
 
 type AppInfoRead = Arc<std::result::Result<steam::appinfo::AppInfo, steam::appinfo::ReadError>>;
@@ -180,10 +182,11 @@ impl<'a> SteamFiles<'a> {
             appinfo_cache: None,
             appinfo: OnceCell::new(),
             scan: OnceCell::new(),
+            tools: OnceCell::new(),
         }
     }
 
-    fn with_appinfo(mut self, cache: Option<&'a steam::AppInfoCache>) -> Self {
+    pub(crate) fn with_appinfo(mut self, cache: Option<&'a steam::AppInfoCache>) -> Self {
         self.appinfo_cache = cache;
         self
     }
@@ -232,6 +235,17 @@ impl<'a> SteamFiles<'a> {
                 })
             })
             .as_deref()
+    }
+
+    /// What the game `app_id` runs on. None when Steam doesn't show it.
+    pub(crate) fn platform(&self, app_id: &str) -> Option<Platform> {
+        let scan = self.scan()?;
+        let entry = scan.manifests.iter().find(|entry| entry.app_id == app_id);
+        let tools = self
+            .tools
+            .get_or_init(|| self.install().map(steam::compat_tools).unwrap_or_default());
+        let appinfo = || self.appinfo().and_then(|read| read.as_ref().ok());
+        steam::place(entry, tools, app_id, appinfo).platform
     }
 
     pub(crate) fn playtime(&self, app_id: &str) -> steam::Playtime {
