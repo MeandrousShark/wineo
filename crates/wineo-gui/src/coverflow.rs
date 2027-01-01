@@ -451,7 +451,10 @@ impl Strip {
         let gone = passed
             .filter(|stop| match stop {
                 Stop::Card(index) => now.index(&before.ids[*index]).is_none(),
-                Stop::Collapsed { .. } => false,
+                Stop::Collapsed { header, .. } => {
+                    let key = &before.headers[*header].header.key;
+                    !now.headers.iter().any(|place| place.header.key == *key)
+                }
             })
             .count();
         self.target -= gone;
