@@ -271,6 +271,47 @@ fn a_decided_number_goes_by_the_answer_it_came_from() {
 }
 
 #[test]
+fn a_reply_with_nothing_in_it_is_decided_as_no_number() {
+    let (_root, paths) = setup();
+    let now = Timestamp::now();
+    let online = Online::new(&paths).unwrap();
+    let hear = |said: Said| {
+        keep(&paths, &gog(), EN, said, now);
+    };
+    hear(Said::about(record_with(&[1])));
+    save(&paths, 1, is_game(0), now);
+    assert_eq!(online.decide_in_turn(&gog()), Ok(true));
+
+    // A failure says nothing new.
+    hear(failed());
+    assert_eq!(state(&paths, &gog(), now), State::Settled(Some(1)));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(false));
+
+    let only_a_title = Record {
+        titles: vec!["Game".into()],
+        ..Record::default()
+    };
+    hear(Said::about(only_a_title));
+    let saved = saved::load(&paths, &gog(), EN).unwrap();
+    assert!(saved.is_unknown && saved.copy.is_some());
+    assert_eq!(state(&paths, &gog(), now), State::Decide(None));
+    // Nor does one before or after it's decided take that back.
+    hear(failed());
+    assert_eq!(state(&paths, &gog(), now), State::Decide(None));
+    assert_eq!(current(&paths, &gog()), Some(1), "the old one stays");
+    assert_eq!(online.decide_in_turn(&gog()), Ok(true));
+    assert_eq!(current(&paths, &gog()), None);
+    hear(failed());
+    assert_eq!(state(&paths, &gog(), now), State::Settled(None));
+
+    // The very answer the first one came from.
+    hear(Said::about(record_with(&[1])));
+    assert_eq!(state(&paths, &gog(), now), State::Decide(Some(1)));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(true));
+    assert_eq!(current(&paths, &gog()), Some(1));
+}
+
+#[test]
 fn a_new_summary_has_steams_newer_answer_gone_by() {
     let (_root, paths) = setup();
     let now = Timestamp::now();

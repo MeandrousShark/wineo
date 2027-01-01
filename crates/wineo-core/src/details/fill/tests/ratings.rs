@@ -493,6 +493,56 @@ fn a_changed_number_shows_the_old_rating_until_the_new_one_is_decided() {
 }
 
 #[test]
+fn a_game_gamesdb_says_nothing_about_any_more_loses_its_rating() {
+    let only_a_title = json!({
+        "external_id": "1",
+        "platform_id": "gog",
+        "title": {"*": "One"},
+        "game": {},
+    });
+    // In the open panel, and in the fill after a run that was stopped.
+    for is_panel in [true, false] {
+        let f = Fixture::new();
+        f.add_new("a", "gog:1");
+        let world = World::default();
+        world
+            .game("gog:1", "One", &[11])
+            .item(11, "One")
+            .rating(11, "gold");
+        let server = world.server();
+        f.run(&mut f.fill(&server));
+        let old = Some((11, Some(Tier::Gold)));
+        assert_eq!(f.shown("a"), old);
+
+        f.open(is_panel.then_some("a"));
+        if is_panel {
+            f.age(&gog("1"));
+            world.fail("gog:1");
+            f.run(&mut f.fill(&server));
+            assert_eq!(server.count(), 4);
+            assert_eq!(f.shown("a"), old, "a failure");
+            f.age(&gog("1"));
+            world.set("gog:1", only_a_title.clone());
+        } else {
+            f.keep(&gog("1"), EN, Said::Unknown, 1);
+            assert_eq!(f.shown("a"), old, "until it's decided");
+        }
+        let before = server.count();
+        f.turn(&mut f.fill(&server));
+        assert_eq!(server.count() - before, usize::from(is_panel));
+        assert!(f.saved(&gog("1")).unwrap().is_unknown);
+        assert_eq!(f.shown("a"), None);
+
+        // Its numbers are back.
+        f.keep(&gog("1"), EN, Said::Unknown, 24 * 31);
+        world.game("gog:1", "One", &[11]);
+        f.open(Some("a"));
+        f.run(&mut f.fill(&server));
+        assert_eq!(f.shown("a"), old);
+    }
+}
+
+#[test]
 fn answers_saved_by_a_run_that_was_stopped_only_have_to_be_gone_by() {
     for is_panel in [false, true] {
         let f = Fixture::new();

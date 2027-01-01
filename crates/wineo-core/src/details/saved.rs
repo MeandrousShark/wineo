@@ -280,7 +280,8 @@ pub struct Saved {
     /// no copy, the source doesn't know the game.
     pub failures: u32,
     pub ask_again: Timestamp,
-    /// The last answer had nothing in it, whatever older copy is kept.
+    /// The last answer had nothing in it, whatever older copy is kept. A
+    /// failure since then is no answer.
     #[serde(default)]
     pub is_unknown: bool,
 }
@@ -357,9 +358,15 @@ pub(super) fn keep(
     said: Said,
     now: Timestamp,
 ) -> (Saved, Option<Message>) {
-    let (old, failed_before) =
-        load(paths, id, language).map_or((None, 0), |saved| (saved.copy, saved.failures));
-    let is_unknown = matches!(said, Said::Unknown);
+    let (old, failed_before, was_unknown) = load(paths, id, language)
+        .map_or((None, 0, false), |saved| {
+            (saved.copy, saved.failures, saved.is_unknown)
+        });
+    let is_unknown = match said {
+        Said::Known(_) => false,
+        Said::Unknown => true,
+        Said::Failed(_) => was_unknown,
+    };
     let (copy, failures, outcome) = match said {
         Said::Known(record) => {
             let copy = GoodCopy {

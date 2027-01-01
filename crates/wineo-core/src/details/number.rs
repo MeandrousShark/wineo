@@ -64,8 +64,14 @@ fn about(paths: &Paths, number: u32) -> Option<Saved> {
     saved::load(paths, &StoreId::steam(number), Language::English)
 }
 
+/// What GamesDB said last. A game it has nothing about has no numbers, though
+/// an older copy is kept to show.
 fn record(paths: &Paths, id: &StoreId) -> Option<Record> {
-    Some(saved::load(paths, id, Language::English)?.copy?.record)
+    let saved = saved::load(paths, id, Language::English)?;
+    if saved.is_unknown {
+        return Some(Record::default());
+    }
+    Some(saved.copy?.record)
 }
 
 pub(super) fn state(paths: &Paths, id: &StoreId, now: Timestamp) -> State {
