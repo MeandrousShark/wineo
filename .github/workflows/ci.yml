@@ -1,14 +1,12 @@
 name: CI
 
 # Never on push: the Gitea mirror pushes every branch, and the release
-# workflow reuses this one through workflow_call. The schedule runs only the
-# advisory check.
+# workflow reuses this one through workflow_call. The advisory check also
+# runs every day by itself, in advisory-watch.yml.
 on:
   pull_request:
   workflow_dispatch:
   workflow_call:
-  schedule:
-    - cron: '17 6 * * 1'
 
 permissions:
   contents: read
@@ -18,7 +16,6 @@ env:
 
 jobs:
   ci:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -68,7 +65,7 @@ jobs:
   # job doesn't fail the release that calls this workflow. Delete the
   # variable afterwards.
   macos:
-    if: github.event_name != 'schedule' && vars.SKIP_MACOS_CI != 'true'
+    if: vars.SKIP_MACOS_CI != 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -128,7 +125,6 @@ jobs:
   # The release guard only runs on tags, so its tests run here to keep it
   # from breaking unnoticed between releases.
   scripts:
-    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -142,6 +138,9 @@ jobs:
 
       - name: Release guard tests
         run: scripts/test-release-guard.sh
+
+      - name: Advisory issue tests
+        run: scripts/test-advisory-issue.sh
 
       - name: Stage install tests
         run: scripts/test-stage-install.sh
@@ -199,8 +198,9 @@ jobs:
       - name: Publish script tests
         run: scripts/test-publish.sh
 
-  # Advisories appear against code that hasn't changed, so this runs weekly as
-  # well. The release workflow reuses this one, so a failure stops a release.
+  # Advisories appear against code that hasn't changed, so advisory-watch.yml
+  # runs this check daily as well. The release workflow reuses this one, so a
+  # failure stops a release.
   # The license check keeps the vendored crates acceptable to the package
   # repositories (see deny.toml).
   advisories:
