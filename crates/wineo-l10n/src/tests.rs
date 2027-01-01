@@ -734,6 +734,53 @@ fn a_full_date_has_its_year_and_each_languages_order() {
 }
 
 #[test]
+fn a_day_from_another_year_has_its_year() {
+    let now = ts("2026-09-26T20:00:00Z");
+    let day = |date: &str| shared::day_label_with_year(now, ts(date), &TimeZone::UTC);
+    assert_eq!(day("2026-09-26T09:00:00Z"), "today");
+    assert_eq!(day("2026-09-25T09:00:00Z"), "yesterday");
+    assert_eq!(day("2026-01-01T00:00:00Z"), "Jan 1");
+    assert_eq!(day("2025-12-31T23:59:59Z"), "Dec 31, 2025");
+    // Clock skew can put a time after now.
+    assert_eq!(day("2027-02-01T09:00:00Z"), "Feb 1, 2027");
+    // The year is the one in the zone shown, for the day and for now.
+    let east = TimeZone::fixed(jiff::tz::offset(2));
+    let east_day = |now: &str, date: &str| shared::day_label_with_year(ts(now), ts(date), &east);
+    assert_eq!(
+        east_day("2026-09-26T20:00:00Z", "2025-12-31T23:00:00Z"),
+        "Jan 1"
+    );
+    assert_eq!(
+        east_day("2026-12-31T23:00:00Z", "2026-09-04T09:00:00Z"),
+        "Sep 4, 2026"
+    );
+    for (tag, said) in [
+        ("en-GB", "4 Sep 2024"),
+        ("en-x-pirate", "Sep 4, 2024"),
+        ("en-x-bard", "Sep 4, 2024"),
+        ("en-x-engwish", "Sep 4, 2024"),
+    ] {
+        with_language(tag, || {
+            assert_eq!(day("2024-09-04T09:00:00Z"), said, "{tag}");
+        });
+    }
+    with_language("en-x-pseudo", || {
+        let said = day("2024-09-04T09:00:00Z");
+        assert!(said.contains("2024"), "{said}");
+        assert_eq!(said.matches('[').count(), 1, "{said}");
+    });
+}
+
+#[test]
+fn yesterday_stays_a_word_when_it_was_last_year() {
+    let now = ts("2027-01-01T12:00:00Z");
+    let day = |date: &str| shared::day_label_with_year(now, ts(date), &TimeZone::UTC);
+    assert_eq!(day("2027-01-01T00:00:00Z"), "today");
+    assert_eq!(day("2026-12-31T09:00:00Z"), "yesterday");
+    assert_eq!(day("2026-12-30T09:00:00Z"), "Dec 30, 2026");
+}
+
+#[test]
 fn english_uk_may_leave_out_only_what_reads_the_same() {
     let english = "a = Add to favorites\nb = Unfavorite\nc = Colors\nd = Plain\n\
                    e = Behavior\nf = Center\ng = Gray\nh = License\ni = Organize\n\

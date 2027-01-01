@@ -296,6 +296,37 @@ fn a_dropped_column_gives_its_room_back_to_titles() {
 }
 
 #[test]
+fn a_day_from_another_year_keeps_the_columns_in_line_in_every_language() {
+    let mut games = library();
+    // The longest form a day takes.
+    games[0].last_played = Some("2024-09-28T12:00:00Z".parse().unwrap());
+    games[1].last_played = Some(ago(24 * 60));
+    let tags = wineo_l10n::listed()
+        .map(|language| language.tag)
+        .chain(["en-x-pseudo"]);
+    for tag in tags {
+        wineo_l10n::with_language(tag, || {
+            let old = day_label_with_year(now(), games[0].last_played.unwrap(), &TimeZone::UTC);
+            assert!(old.contains("2024"), "{tag}: {old}");
+            for width in [200, 100, 80, 62] {
+                let lines = shown(&games, Some(width), SortKey::LastPlayed);
+                for line in &lines {
+                    assert!(text::width(line) <= width, "{tag} {width}: {line}");
+                }
+                // The column starts at one place in the header and each row.
+                let start = |line: &str, cell: &str| {
+                    let before = line.strip_suffix(cell);
+                    text::width(before.unwrap_or_else(|| panic!("{tag} {width}: {line}")))
+                };
+                let column = start(&lines[0], &tr!("list-column-last-played"));
+                assert_eq!(start(&lines[1], &old), column, "{tag} {width}");
+                assert_eq!(start(&lines[3], NOTHING), column, "{tag} {width}");
+            }
+        });
+    }
+}
+
+#[test]
 fn a_terminal_without_a_width_gets_everything() {
     let games = library();
     let lines = shown(&games, None, SortKey::Name);

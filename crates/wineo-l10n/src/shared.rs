@@ -78,6 +78,18 @@ pub fn day_label(now: Timestamp, ts: Timestamp, tz: &TimeZone) -> String {
     }
 }
 
+/// `day_label`, with the year on a date from another year. Yesterday stays a
+/// word on New Year's Day.
+pub fn day_label_with_year(now: Timestamp, ts: Timestamp, tz: &TimeZone) -> String {
+    let today = now.to_zoned(tz.clone()).date();
+    let day = ts.to_zoned(tz.clone()).date();
+    if day.year() == today.year() || today.yesterday().is_ok_and(|yesterday| day == yesterday) {
+        day_label(now, ts, tz)
+    } else {
+        date(day)
+    }
+}
+
 /// A day in full, like `Sep 17, 2020`, for one that can be years ago.
 pub fn date(date: Date) -> String {
     tr!(

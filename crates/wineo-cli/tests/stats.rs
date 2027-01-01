@@ -173,14 +173,14 @@ fn steam_stats_distinguish_known_zero_and_unknown_playtime() {
     steam_environment(&f, "known", "100", &[]);
     steam_environment(&f, "zero", "200", &[]);
     steam_environment(&f, "unknown", "300", &[]);
-    steam_playtime_files(&f, &[("100", "22200", "1788523200"), ("300", "bad", "0")]);
+    steam_playtime_files(&f, &[("100", "22200", "1725451200"), ("300", "bad", "0")]);
     f.write_stats_log("known", "not a session\n");
 
     let known = f.run_at_home(&["stats", "known"]);
     assert_success(&known);
     assert_eq!(
         stdout(&known),
-        "known\n  played      370 h on Steam, last Sep 4\n"
+        "known\n  played      370 h on Steam, last Sep 4, 2024\n"
     );
     assert!(stderr(&known).is_empty(), "{}", stderr(&known));
 
@@ -641,22 +641,22 @@ fn tagged_library() -> Fixture {
         "hades",
         &session(
             "game",
-            "2026-09-04T18:00:00Z",
-            "2026-09-04T19:00:00Z",
+            "2024-09-04T18:00:00Z",
+            "2024-09-04T19:00:00Z",
             3600,
             "exited",
         ),
     );
     f.write_stats_log(
         "celeste",
-        "{\"imported\":{\"seconds\":7200,\"last_played\":\"2026-09-05T18:00:00Z\"}}\n",
+        "{\"imported\":{\"seconds\":7200,\"last_played\":\"2024-09-05T18:00:00Z\"}}\n",
     );
     f.write_stats_log(
         "browser",
         &session(
             "app",
-            "2026-09-17T18:00:00Z",
-            "2026-09-17T23:00:00Z",
+            "2024-09-17T18:00:00Z",
+            "2024-09-17T23:00:00Z",
             18_000,
             "stopped",
         ),
@@ -673,8 +673,8 @@ fn tag_filter_prints_the_overview_with_filtered_totals() {
         stdout(&output),
         concat!(
             "         played  sessions  last played\n",
-            "celeste  2 h            0  Sep 5\n",
-            "hades    1 h            1  Sep 4\n",
+            "celeste  2 h            0  Sep 5, 2024\n",
+            "hades    1 h            1  Sep 4, 2024\n",
             "1 never played. Total 3 h.\n",
         )
     );
@@ -693,10 +693,10 @@ fn by_tag_prints_membership_sorted_totals_and_the_untagged_row_last() {
         stdout(&output),
         concat!(
             "            played  sessions  played by  last played\n",
-            "game        3 h            1  2 of 3     Sep 5\n",
-            "co-op       1 h            1  1 of 1     Sep 4\n",
+            "game        3 h            1  2 of 3     Sep 5, 2024\n",
+            "co-op       1 h            1  1 of 1     Sep 4, 2024\n",
             "work        0 m            0  0 of 2\n",
-            "(untagged)  5 h            1  1 of 1     Sep 17\n",
+            "(untagged)  5 h            1  1 of 1     Sep 17, 2024\n",
             "An environment with several tags counts under each.\n",
         )
     );
@@ -785,11 +785,11 @@ fn by_tag_json_matches_the_planned_shape_and_null_untagged_bucket() {
         json,
         serde_json::json!({
             "tags": [
-                {"tag": "game", "seconds": 10800, "sessions": 1, "environments": 3, "played_environments": 2, "last_played": "2026-09-05T18:00:00Z"},
-                {"tag": "co-op", "seconds": 3600, "sessions": 1, "environments": 1, "played_environments": 1, "last_played": "2026-09-04T18:00:00Z"},
+                {"tag": "game", "seconds": 10800, "sessions": 1, "environments": 3, "played_environments": 2, "last_played": "2024-09-05T18:00:00Z"},
+                {"tag": "co-op", "seconds": 3600, "sessions": 1, "environments": 1, "played_environments": 1, "last_played": "2024-09-04T18:00:00Z"},
                 {"tag": "work", "seconds": 0, "sessions": 0, "environments": 2, "played_environments": 0, "last_played": null}
             ],
-            "untagged": {"seconds": 18000, "sessions": 1, "environments": 1, "played_environments": 1, "last_played": "2026-09-17T18:00:00Z"},
+            "untagged": {"seconds": 18000, "sessions": 1, "environments": 1, "played_environments": 1, "last_played": "2024-09-17T18:00:00Z"},
             "errors": []
         })
     );

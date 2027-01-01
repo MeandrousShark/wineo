@@ -162,8 +162,8 @@ fn a_terminal_gets_a_header_and_a_count_and_a_pipe_only_the_games() {
         terminal(&f, &[], 80),
         "Title  Name  Source  Played  Last played\n\
          Abzu   c     Native  -       -\n\
-         Myst   b     GOG     2 h     Feb 1\n\
-         Zork   a     Native  1 m     Mar 1\n\
+         Myst   b     GOG     2 h     Feb 1, 2024\n\
+         Zork   a     Native  1 m     Mar 1, 2024\n\
          \n3 games\n"
     );
     let piped = list(&f, &[]);
@@ -171,8 +171,8 @@ fn a_terminal_gets_a_header_and_a_count_and_a_pipe_only_the_games() {
     assert_eq!(
         stdout(&piped),
         "Abzu  c  Native  -    -\n\
-         Myst  b  GOG     2 h  Feb 1\n\
-         Zork  a  Native  1 m  Mar 1\n"
+         Myst  b  GOG     2 h  Feb 1, 2024\n\
+         Zork  a  Native  1 m  Mar 1, 2024\n"
     );
     assert_eq!(stderr(&piped), "");
     assert!(terminal(&f, &["--tag", "old"], 80).ends_with("\n\n1 of 3 games\n"));
