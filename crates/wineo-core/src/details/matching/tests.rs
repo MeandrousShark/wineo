@@ -47,6 +47,32 @@ fn six_numbers_are_too_many_once_copies_and_mistakes_are_out() {
 }
 
 #[test]
+fn nothing_is_read_after_the_sixth_number() {
+    let six = ["1", "x", "2", "2", "3", "4", "5", "1", "6"];
+    let more = std::iter::from_fn(|| panic!("it read on"));
+    assert_eq!(numbers_in(six.into_iter().chain(more)), [0; 0]);
+}
+
+#[test]
+fn case_is_folded_as_unicode_does_it() {
+    for same in [
+        ["Straße", "STRASSE", "STRAẞE"],
+        ["ΣΑΣ", "σας", "σασ"],
+        ["ǅ", "ǆ", "Ǆ"],
+        ["ŉ", "ʼn", "ʼN"],
+        ["Ꭰ", "ꭰ", "Ꭰ"],
+    ] {
+        assert_eq!(title(same[0]), title(same[1]), "{same:?}");
+        assert_eq!(title(same[0]), title(same[2]), "{same:?}");
+    }
+    // The dotless one is another letter in Turkish, whatever its capital.
+    for (ours, theirs) in [("Kır", "Kir"), ("Kır", "KIR"), ("ı", "I"), ("ı", "İ")] {
+        assert_ne!(title(ours), title(theirs), "{ours} {theirs}");
+    }
+    assert_eq!(title("KIR"), title("Kir"));
+}
+
+#[test]
 fn titles_are_the_same_without_case_accents_spaces_and_signs() {
     for (ours, theirs) in [
         ("NieR:Automata™", "nier automata"),

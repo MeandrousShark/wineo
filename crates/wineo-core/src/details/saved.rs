@@ -43,6 +43,14 @@ impl Store {
     }
 }
 
+/// The Steam number `text` is, written the one way Steam writes it: as digits
+/// that don't start with 0. Steam's own files are looked up by the same text,
+/// so another spelling would be another game there.
+pub(super) fn steam_number(text: &str) -> Option<u32> {
+    let number: u32 = text.parse().ok()?;
+    (number != 0 && number.to_string() == text).then_some(number)
+}
+
 /// A game's id in its store, checked to be one that can be asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StoreId {
@@ -58,13 +66,11 @@ impl StoreId {
         }
     }
 
-    /// None for an id that can't be asked for: a Steam one that isn't digits
-    /// or doesn't fit, and an empty one, `.`, or `..` from the other stores.
+    /// None for an id that can't be asked for: a Steam one that isn't a
+    /// `steam_number`, and an empty one, `.`, or `..` from the other stores.
     pub fn new(store: Store, id: &str) -> Option<Self> {
         if store == Store::Steam {
-            // `parse` takes a plus sign too.
-            let digits = id.bytes().all(|byte| byte.is_ascii_digit());
-            return digits.then(|| id.parse().ok()).flatten().map(Self::steam);
+            return steam_number(id).map(Self::steam);
         }
         let id = Self {
             store,

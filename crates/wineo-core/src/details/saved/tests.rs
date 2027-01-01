@@ -333,6 +333,8 @@ fn an_id_that_cant_be_asked_for_is_none() {
         (Store::Steam, "-1"),
         (Store::Steam, ""),
         (Store::Steam, "4294967296"),
+        (Store::Steam, "0"),
+        (Store::Steam, "0007"),
         (Store::Epic, "."),
         (Store::Epic, ".."),
         (Store::Epic, ""),

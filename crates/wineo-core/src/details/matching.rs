@@ -7,7 +7,7 @@ use icu_normalizer::DecomposingNormalizerBorrowed;
 use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory, Script};
 use icu_properties::{CodePointMapData, CodePointSetData};
 
-use super::saved::Record;
+use super::saved::{Record, steam_number};
 
 /// With more numbers than this, there's no telling.
 const MOST_NUMBERS: usize = 5;
@@ -35,23 +35,23 @@ const COMPANY_WORDS: [&str; 15] = [
 /// The Steam numbers to look at for a game GamesDB described, without its
 /// mistakes and each once. None at all when there are too many.
 pub(super) fn numbers(game: &Record) -> Vec<u32> {
-    let mut numbers = Vec::new();
-    for id in &game.steam_ids {
-        if let Some(number) = number(id)
-            && !numbers.contains(&number)
-        {
-            numbers.push(number);
-        }
-    }
-    if numbers.len() > MOST_NUMBERS {
-        numbers.clear();
-    }
-    numbers
+    numbers_in(game.steam_ids.iter().map(String::as_str))
 }
 
-fn number(id: &str) -> Option<u32> {
-    let is_number = id.bytes().all(|byte| byte.is_ascii_digit()) && !id.starts_with('0');
-    is_number.then(|| id.parse().ok()).flatten()
+/// Reads no further than it takes to know there are too many, since an
+/// answer can list thousands.
+fn numbers_in<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<u32> {
+    let mut numbers = Vec::new();
+    for number in ids.filter_map(steam_number) {
+        if numbers.contains(&number) {
+            continue;
+        }
+        if numbers.len() == MOST_NUMBERS {
+            return Vec::new();
+        }
+        numbers.push(number);
+    }
+    numbers
 }
 
 /// Whether `steam` is the game that GamesDB says `game` is.
@@ -91,13 +91,7 @@ fn words(text: &str) -> Vec<String> {
     // Folding would make letters of these.
     let text = text.replace(['™', '®', '©'], "");
     let nfkd = DecomposingNormalizerBorrowed::new_nfkd();
-    // Both ways, so that "ß" and "SS" are the same too.
-    let cased: String = nfkd
-        .normalize(&text)
-        .chars()
-        .flat_map(char::to_uppercase)
-        .flat_map(char::to_lowercase)
-        .collect();
+    let cased: String = nfkd.normalize(&text).chars().flat_map(fold_case).collect();
     let mut words = vec![String::new()];
     let mut has_accents = false;
     for letter in nfkd.normalize(&cased).chars() {
@@ -126,6 +120,23 @@ fn words(text: &str) -> Vec<String> {
     }
     words.retain(|word| word.chars().any(|letter| !is_mark(letter)));
     words
+}
+
+/// Unicode's full case folding, by which "ß" and "SS" are the same. Letters
+/// fold together when their capitals do, but for the Turkish "ı", which is a
+/// letter of its own though its capital is "I".
+fn fold_case(letter: char) -> impl Iterator<Item = char> {
+    let (kept, folded) = match letter {
+        'ı' => (Some(letter), None),
+        _ => (None, Some(letter)),
+    };
+    // Small first, since a capital "ẞ" is its own capital.
+    let folded = folded
+        .into_iter()
+        .flat_map(char::to_lowercase)
+        .flat_map(char::to_uppercase)
+        .flat_map(char::to_lowercase);
+    kept.into_iter().chain(folded)
 }
 
 fn is_mark(letter: char) -> bool {
