@@ -373,6 +373,25 @@ fn a_number_is_decided_while_no_other_wineo_can() {
 }
 
 #[test]
+fn nothing_is_decided_once_canceled_though_the_lock_is_free() {
+    let (_root, paths) = setup();
+    let now = Timestamp::now();
+    keep(&paths, &gog(), EN, Said::about(record_with(&[1])), now);
+    save(&paths, 1, is_game(0), now);
+    let online = Online::new(&paths).unwrap();
+    let token = Token::new();
+    token.cancel();
+    assert_eq!(online.decide_number(&gog(), &token).unwrap(), None);
+    assert!(load(&paths, &gog()).is_none());
+    assert_eq!(
+        online.decide_number(&gog(), &Token::new()).unwrap(),
+        None,
+        "nothing else was in the way"
+    );
+    assert!(load(&paths, &gog()).is_some());
+}
+
+#[test]
 fn nothing_is_decided_after_a_no() {
     let (_root, paths) = setup();
     let now = Timestamp::now();

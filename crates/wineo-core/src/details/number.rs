@@ -136,6 +136,10 @@ impl Online {
         let Some(_lock) = self.turns.hold(&|| {}, cancel)? else {
             return Ok(None);
         };
+        // `hold` looks at the token only while it waits.
+        if cancel.is_canceled() {
+            return Ok(None);
+        }
         Ok(self.decide_in_turn(id).err())
     }
 
