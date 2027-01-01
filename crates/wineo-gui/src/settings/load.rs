@@ -910,6 +910,19 @@ pub(crate) fn open_task(path: PathBuf) -> Task<Message> {
     )
 }
 
+/// Asks the browser for `url`. A test only notes it.
+pub(super) fn open_link(url: &'static str) -> Task<Message> {
+    #[cfg(test)]
+    {
+        super::tests::LINKS.with_borrow_mut(|links| links.push(url));
+        Task::none()
+    }
+    #[cfg(not(test))]
+    crate::panel_details::wait_on_opener(crate::open::command(url), |opened| {
+        Message::Settings(Event::Opened(opened))
+    })
+}
+
 /// Runs an opener and says which one failed, since each platform has its
 /// own. Waited on, so the child is reaped rather than left a zombie.
 pub(crate) fn run_opener(mut opener: std::process::Command) -> Result<(), Saying> {

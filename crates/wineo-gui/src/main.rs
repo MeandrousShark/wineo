@@ -1374,6 +1374,7 @@ impl App {
             .and_then(|page| page.appearance_mut())
         {
             form.language_overridden = overridden;
+            form.language_unchecked = self.language.is_unchecked();
         }
     }
 

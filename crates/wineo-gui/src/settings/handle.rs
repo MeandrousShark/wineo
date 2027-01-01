@@ -520,6 +520,7 @@ impl Page {
             } else {
                 paths.environment_config(&self.name)
             })),
+            Event::OpenLink(url) => Step::task(load::open_link(url)),
             Event::Opened(result) => {
                 self.error = result.err();
                 self.error_checkup = false;

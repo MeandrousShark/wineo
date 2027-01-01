@@ -14,6 +14,8 @@ appearance-language-unshipped = { $tag } (dwelleth not in this version)
 appearance-language-matched = { $tag } ({ $language })
 appearance-language-malformed = { $tag } (no true language tag)
 appearance-language-overridden = { $variable } is set and overrideth this
+appearance-language-unchecked = None fluent hath yet examined this translation.
+appearance-language-report = Report an error
 
 ## An environment's launch switches and where each one's value comes from.
 

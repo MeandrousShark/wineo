@@ -201,6 +201,8 @@ pub(crate) enum Event {
     /// A dropdown's list opening, moving its highlight, or closing.
     Menu(MenuEvent),
     OpenConfig,
+    /// Opens an address in the browser.
+    OpenLink(&'static str),
     Opened(Result<(), Saying>),
     Loaded(u64, Snapshot),
     /// The page's generation and the check's sequence number.
