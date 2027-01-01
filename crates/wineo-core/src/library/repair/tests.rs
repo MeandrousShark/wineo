@@ -2453,3 +2453,36 @@ fn repair_keeps_a_group_string_a_newer_release_may_have_written() {
         crate::library::GroupBy::Progress
     );
 }
+
+#[test]
+fn repair_keeps_preset_genre_lists_of_text_and_drops_the_rest() {
+    let (fixture, report) = repaired(
+        r#"[presets.Evening]
+genres = ["rpg", "soulslike"]
+not_genres = ["none"]
+
+[presets.Odd]
+genres = "rpg"
+not_genres = ["none", 3]
+sort = "added"
+
+[presets.Evening
+"#,
+    );
+    assert_eq!(report.presets, ViewRecovery::Partly);
+    assert_eq!(
+        fixture.read(),
+        r#"schema_version = 1
+
+[presets.Evening]
+genres = ["rpg", "soulslike"]
+not_genres = ["none"]
+
+[presets.Odd]
+sort = "added"
+"#
+    );
+    let evening = load(&fixture.paths).preset("Evening").cloned().unwrap();
+    assert_eq!(evening.genres, [Some(crate::details::Genre::Rpg)].into());
+    assert_eq!(evening.not_genres, [None].into());
+}

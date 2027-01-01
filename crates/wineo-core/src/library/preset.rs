@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use toml_edit::{DocumentMut, Entry, Item, Key, Table, TableLike, Value};
 
 use super::{GroupBy, Progress, SortKey, ViewLayout, edit, store_value, table_mut};
+use crate::details::Genre;
 use crate::error::{Error, Result};
 use crate::name::fold_case;
 use crate::paths::Paths;
@@ -28,7 +29,8 @@ pub const PRESET_NAME_MAX_CHARS: usize = 60;
 /// Filter ids are the lowercase `Store::id` and `Platform::id`; tags are
 /// kept as typed, and a tag no environment has any more is kept too.
 /// Progress filters hold `Progress::as_str` keys, with `none` standing for
-/// games that have no value, which is what `None` in the sets means.
+/// games that have no value, which is what `None` in the sets means. Genre
+/// filters hold `Genre::key` keys the same way.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Preset {
     pub sort: SortKey,
@@ -42,6 +44,8 @@ pub struct Preset {
     pub not_tags: BTreeSet<String>,
     pub progress: BTreeSet<Option<Progress>>,
     pub not_progress: BTreeSet<Option<Progress>>,
+    pub genres: BTreeSet<Option<Genre>>,
+    pub not_genres: BTreeSet<Option<Genre>>,
     pub show_hidden: bool,
     pub group: GroupBy,
     pub layout: ViewLayout,
@@ -141,6 +145,8 @@ fn read_preset(table: &dyn TableLike) -> Preset {
         not_tags: read_list(table.get("not_tags"), tag),
         progress: read_list(table.get("progress"), progress_filter),
         not_progress: read_list(table.get("not_progress"), progress_filter),
+        genres: read_list(table.get("genres"), genre_filter),
+        not_genres: read_list(table.get("not_genres"), genre_filter),
         show_hidden: flag("show_hidden"),
         group: text("group").and_then(GroupBy::parse).unwrap_or_default(),
         layout: text("layout")
@@ -164,6 +170,19 @@ pub(super) fn progress_filter(value: &str) -> Option<Option<Progress>> {
 
 fn progress_filter_key(value: &Option<Progress>) -> String {
     value.map_or("none", Progress::as_str).to_owned()
+}
+
+/// A genre filter's key: `none` for a game without one, else a genre's. None
+/// when this wineo doesn't know it.
+pub(super) fn genre_filter(value: &str) -> Option<Option<Genre>> {
+    match value {
+        "none" => Some(None),
+        key => Genre::from_key(key).map(Some),
+    }
+}
+
+fn genre_filter_key(value: &Option<Genre>) -> String {
+    value.map_or("none", Genre::key).to_owned()
 }
 
 /// The ids in a list that this wineo knows, so one it doesn't, or a value
@@ -424,6 +443,20 @@ fn write_preset(document: &mut DocumentMut, name: &str, preset: &Preset) -> bool
         &preset.not_progress,
         progress_filter,
         progress_filter_key,
+    );
+    changed |= set_list(
+        table,
+        "genres",
+        &preset.genres,
+        genre_filter,
+        genre_filter_key,
+    );
+    changed |= set_list(
+        table,
+        "not_genres",
+        &preset.not_genres,
+        genre_filter,
+        genre_filter_key,
     );
     changed |= set_flag(table, "show_hidden", preset.show_hidden, fresh);
     changed |= set_choice(

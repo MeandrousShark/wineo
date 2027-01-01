@@ -1317,7 +1317,7 @@ fn valid_preset_field(key: &str, item: &Item) -> bool {
         // its repair.
         "group" | "layout" => item.as_str().is_some(),
         "stores" | "platforms" | "tags" | "not_stores" | "not_platforms" | "not_tags"
-        | "progress" | "not_progress" => item
+        | "progress" | "not_progress" | "genres" | "not_genres" => item
             .as_array()
             .is_some_and(|list| list.iter().all(|value| value.is_str())),
         _ => true,

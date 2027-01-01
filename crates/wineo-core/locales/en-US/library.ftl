@@ -89,6 +89,7 @@ core-library-expected-stores = expected a list of store ids: { $ids }
 core-library-expected-platforms = expected a list of platform ids: { $ids }
 core-library-expected-tags = expected a list of tag names
 core-library-expected-progress = expected a list of progress keys: { $keys }
+core-library-expected-genres = expected a list of genre keys: { $keys }
 core-library-expected-folders = expected a list of folder paths
 core-library-expected-app-id = expected a Steam app id as the key
 core-library-expected-font = expected a font family name

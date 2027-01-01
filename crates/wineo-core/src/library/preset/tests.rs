@@ -96,6 +96,8 @@ fn everything() -> Preset {
         not_tags: tags(&["vr", "demo"]),
         progress: set([Some(Progress::Playing), None]),
         not_progress: set([Some(Progress::Abandoned)]),
+        genres: set([Some(Genre::Rpg), None]),
+        not_genres: set([Some(Genre::HackAndSlash)]),
         show_hidden: true,
         group: GroupBy::State,
         layout: ViewLayout::List,
@@ -146,6 +148,8 @@ not_platforms = ["windows"]
 not_tags = ["demo", "vr"]
 progress = ["none", "playing"]
 not_progress = ["abandoned"]
+genres = ["none", "rpg"]
+not_genres = ["hack-and-slash"]
 show_hidden = true
 group = "state"
 layout = "list"
@@ -223,6 +227,14 @@ fn every_field_round_trips_alone() {
         },
         Preset {
             not_progress: set([None, Some(Progress::OnHold)]),
+            ..base.clone()
+        },
+        Preset {
+            genres: set(Genre::ALL.map(Some).into_iter().chain([None])),
+            ..base.clone()
+        },
+        Preset {
+            not_genres: set([None, Some(Genre::VisualNovel)]),
             ..base.clone()
         },
         Preset {
@@ -1503,4 +1515,36 @@ future = 1
     assert!(!text.contains("not_progress"), "{text}");
     assert!(text.contains("future = 1\n"), "{text}");
     assert_eq!(fixture.preset("Backlog"), changed);
+}
+
+#[test]
+fn a_genre_a_newer_wineo_knows_is_skipped_and_kept() {
+    let original = r#"[presets.Evening]
+genres = ["rpg", "none", "soulslike", "RPG", 3] # soulslike is from later
+not_genres = ["roguelike"]
+"#;
+    let fixture = Fixture::with(original);
+    let read = fixture.preset("Evening");
+    assert_eq!(read.genres, set([Some(Genre::Rpg), None]));
+    assert_eq!(read.not_genres, BTreeSet::new());
+    assert!(!set_preset(&fixture.paths, "Evening", &read).unwrap());
+    assert_eq!(fixture.read(), original);
+
+    let changed = Preset {
+        genres: set([Some(Genre::Puzzle)]),
+        not_genres: set([Some(Genre::Horror)]),
+        ..read
+    };
+    assert!(set_preset(&fixture.paths, "Evening", &changed).unwrap());
+    assert!(rename_preset(&fixture.paths, "Evening", "Night").unwrap());
+    let text = fixture.read();
+    assert!(
+        text.contains(r#"genres = ["soulslike", "RPG", 3, "puzzle"] # soulslike is from later"#),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#"not_genres = ["roguelike", "horror"]"#),
+        "{text}"
+    );
+    assert_eq!(fixture.preset("Night"), changed);
 }
