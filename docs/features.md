@@ -30,40 +30,28 @@ CrossOver (plan 0078) with Shakespearean English in 1.14.0, and Signed Mac
 downloads (plan 0080), Fixed-name downloads (plan 0081), Settings from the
 keyboard (plan 0082), Button hints on the game panel (plan 0083), Engwish with
 core structured errors (plan 0084), and Per-game emulator settings (plan 0085)
-in 1.15.0. The rest get a plan when they come up, and the rows below have the
+in 1.15.0, and the game panel's other buttons from a controller (plan 0087), a
+controller type with an A and B swap (plan 0088), leftover cleanup (plan
+0090), and English (UK) (plan 0091) in 1.16.0. The rest get a plan when they come up, and the rows below have the
 details.
 
-For 1.16.0 (maintainer, 2026-12-25). Plans 0087, 0088, 0090, and 0091 are
-approved, and the small fixes need none. Plan 0086, an HDR switch, was moved out
-of 1.16.0 on 2026-12-26: the maintainer's monitors claim HDR but can't show it,
-so it waits for their new one and has no release yet. 1.16.0 is
-published about five days after 1.15.0 is fully published, meaning every
-package destination and not only the GitHub Release (maintainer, 2026-12-26,
-card 1268). Once it's accepted, it's installed locally on the maintainer's
-machine and published when the five days are up.
-Plan 0089, a GOG login window, was dropped on 2026-12-26: a throwaway browser
-window has no password manager, and the maintainer doesn't want a built-in
-browser either. Pasting the address stays the way to log in:
-
-1. The game panel's other buttons from a controller (plan 0087).
-2. A choice of button icons, and a switch that swaps A and B on Nintendo
-   controllers (plan 0088).
-3. Clean up leftovers no environment owns (plan 0090).
-4. English (UK) (plan 0091).
-5. Small fixes: the whole reason when a remove fails, and Update from the
-   poster badge.
-
 For 1.17.0 (maintainer, 2026-12-27), a release about knowing your games. The
-plans are approved, and building starts once 1.16.0 is out:
+plans are approved, and building goes on in the branch `0094-1.17`:
 
 1. Game details in the panel, with links to the store and a PCGamingWiki search
    (plan 0094), and a Library filter by genre.
 2. ProtonDB ratings, in the app and the terminal, and a warning before starting
    a game whose anti-cheat doesn't work on Linux (plan 0100).
-3. Crisper small icons and hairlines at fractional scales.
-4. German, built last so it covers the new text (plan 0101).
+3. A `wineo list` that's readable with a large library: titles, sources,
+   playtime, sorting, and more filters (plan 0102).
+4. Crisper small icons and hairlines at fractional scales.
+5. German, built last so it covers the new text (plan 0101).
 
 IGDB as a source is left for later.
+
+For 1.18.0 (maintainer, 2026-12-30): terminal views that explain themselves, so
+`trash`, `desktop`, `runners`, `status`, `stats`, and `validate` get the care
+`list` got (plan 0103, approved 2026-12-31).
 
 itch.io and Amazon Games wait until someone asks for them (maintainer,
 2026-12-02).
@@ -109,7 +97,6 @@ the first 1.x releases from 1.0 on:
 | Feature | Category | Priority | Depends on | Why | Notes |
 |---|---|---:|---|---|---|
 | Launch variables | Core | **4** | 0046 | Write paths in targets that work anywhere | Variables like `{install_dir}` or `{prefix}` in a target's `exe`, `args`, and `cwd`. From the Playnite comparison (2026-10-14). Parked by the maintainer (2026-12-02): drafted beside the `started` hook, which is plan 0077, and taken out after review found the design unworkable as written. Details in the [sketch](sketches/launch-variables.md). |
-| Clean up leftovers no environment owns | Core | **2** | 0028, 0030 | Find and remove prefixes and GOG folder records left behind after an environment is gone | `validate` warnings and fixes for prefixes and GOG folder records that nothing owns anymore. Details in the [sketch](sketches/leftover-cleanup.md). |
 | Crisper small icons and hairlines at fractional scales | UX | **2** | wineo-gui | Keep the filter check, the exclude x, other small marks, and 1 px dividers even on a 1.25 or 1.5 scaled display | From 0062 acceptance (2026-11-04): on a 1.25 scale the Filters popup's check and x look pixelly. Each icon goes through `library_menu::icon`, which iced 0.14 rasterizes once per physical size and draws with nearest sampling and linear-light blending, so a 12 px mark becomes a 15 px bitmap with a stroke under 2 px; a screenshot looked blockier still, not yet explained. Reproduce headless in Xvfb with `WINIT_X11_SCALE_FACTOR=1.25` before changing anything. Candidates: shapes tuned to whole pixels, drawing the marks on a `canvas`, or a fix upstream. The thinner icons (the chevron, the tab's x) may need it too; check them in the same repro (maintainer). From 0064 acceptance (2026-11-14): list dividers look unevenly bright, some twice the others. `ui::separator` is a 1 px quad, and iced's crisp snapping rounds each edge to whole physical pixels, so at 1.25 a divider becomes 1 or 2 px depending on its y; integer scales are fine. A page-local unsnapped separator was rejected for consistency; the fix is app-wide (the window scale in the separator, or upstream). |
 | Fake Steam with the 64-bit client layout | Testing | **2** | | Test a cold Steam launch end to end the way Steam runs it now | Steam broke wineo twice in November 2026: 1.5.2 (client and reapers moved to `steamrt64/`) and 1.6.1 (pressure-vessel: a bootstrap that verifies and restarts itself, the client in a container, and games started through `srt-launcher-service` and `steam-runtime-supervisor`). Core covers both with fake process tables, and the CLI's fake Steam (`crates/wineo-cli/tests/common/steam.rs`) now writes `steam.pid` and holds `steam.pipe`, but it still builds only `ubuntu12_32` with the reaper as the client's child. A variant with the real chain plus one cold-start launch-and-stop test would cover the paths that broke. Priority set by the primary session; the maintainer may move it. |
 | Proton family order | Compatibility | **3** | 0074 | Make `runner = "proton"` pick the newest Proton by version, not by name | Found in plan 0074 (Q8, 2026-11-24). `version_order` compares build names piece by piece, so every `proton-cachyos` build sorts above every `GE-Proton` build whatever their versions, and Steam's `Proton-9.0` outranks GE-Proton the same way when other launchers' builds are on. The docs say so (`downloads-and-imports.md`). Needs a decision on what "newest" means across families: compare within a family by version, then a set order between families, or something else. Priority set by the primary session; the maintainer may move it. |
@@ -120,7 +107,6 @@ the first 1.x releases from 1.0 on:
 | Store library import: Amazon Games | UX | **4** | wineo-gui | Show an Amazon Games library in wineo, Prime Gaming's free games included, and install its games | From the maintainer (2026-11-24), while lining up the Epic plan. There is no official API; Heroic's `nile` shows the route: a device login, then manifests and chunked downloads, the same shape as Epic's with different formats. Most games are DRM-free Windows builds. Needs a plan, after Epic's. |
 | A scrollbar in the notes editor | UX | **3** | | Show how much more there is in long notes | The notes editor has a fixed height while it's open so it follows the caret, which leaves it without a scrollbar; the wheel and arrow keys scroll it. Left out of plan 0076 by the maintainer (2026-12-03). |
 | The whole reason when a remove fails | UX | **2** | | Show every cause when the app can't remove something, not only the outermost one | A failed remove in the app shows the top of the error chain (`remove_work.rs`), so the cause underneath is lost; the CLI prints all of it. Restore got this in 1.12.0. Left as it is by the maintainer (2026-12-03). |
-| Update from the poster badge | UX | **3** | 0049, 0073 | Start a GOG or Epic update by clicking the Update available badge on a poster or list row | From the maintainer (2026-12-13), as the harder half of a 1.13.1 fix that made the game panel's Update available text a button. The card is a `mouse_area` (press selects, double-click starts the game, right-click opens Actions), so the badge needs to win the press the way the favorite star does, a focus target for the keyboard and controller, and `message_blocked` entries so overlays stop it. Priority set by the primary session; the maintainer may move it. |
 | Flush cloned art | Portability/Data | **3** | 0078 | Clone syncs the art it copies before writing the new config, as it does the prefix | Found during plan 0078 step 2 (2026-12-13). `wineo clone` copies art through art's own `copy_tree` (`StagedArt::stage` and `publish` in `art.rs`) and writes the config without syncing it, on Linux and macOS alike, so a crash right after a clone could leave the new environment's art empty or truncated. Cosmetic and recoverable, since art can be fetched again. Backlogged by the maintainer; priority set by the primary session, and the maintainer may move it. |
 | Settling when `wineserver -w` fails | Core | **3** | 0078 | Decide whether a failing `wineserver -w` should count as unsettled | Found during plan 0078 step 4 (2026-12-14). `Runner::wait_idle` (`runner.rs`) returns an error only when `wineserver -w` is ended by a signal; any other exit, including a nonzero code, counts as settled, so callers carry on as if the prefix were idle. Check what a real `wineserver -w` returns when it fails before changing it. Backlogged by the maintainer; priority set by the primary session, and the maintainer may move it. |
 | Process-table reads under fork bursts on macOS | Core | **3** | 0078 | Keep stops and checks working while something forks hard | Found during plan 0078's kill fix (2026-12-17). The macOS process layer reads the whole table through `kern.proc.all` (`os/kinfo.rs`), and under a heavy fork burst (three members forking at once in a test amplifier on the maintainer's Mac) those reads failed in several tests at the same moment, likely when `read_retrying`'s four tries ran out on a growing table. wineo fails safe, so a stop or check reports it couldn't confirm ownership instead of acting, but a game that forks a lot could see that more often. Confirm the cause before changing it: more or adaptive retries, or a read sized with more headroom. Backlogged by the maintainer; priority set by the primary session, and the maintainer may move it. |
@@ -137,7 +123,6 @@ the first 1.x releases from 1.0 on:
 | Publish to the AUR | Distribution | **3** | 0059 | Install on Arch with an AUR helper instead of building from the repo | Left out of 0059: AUR registration has been closed to new accounts since 2026-10-30, with no reopening date. The maintainer checks once a week. The recipes are ready, `wineo` and `wineo-bin` in `packaging/aur` and `wineo-git` as the root `PKGBUILD`, and the publish script already covers them. |
 | Collections | UX | **3** | 0062 | Gather games into named groups beyond tags, built from a multi-select in the Library | Asked for by the maintainer at the 0062 step 8 checkpoint (2026-11-06). Needs its own plan first: what a collection holds that a tag doesn't (an order, its own art, a place in the sidebar), and how it shows in the CLI. |
 | Winetricks cleanup when SIGINT starts ignored | Compatibility | **3** | winetricks | Let a cancelled winetricks run clean up its partial work even when wineo started with SIGINT ignored | A non-interactive shell can't trap a signal that was ignored when it started, and an ignored disposition survives exec. So when wineo or wineo-gui is started with SIGINT ignored (`cmd &` from a non-job-control shell, some launchers), the cancel's SIGINT never reaches winetricks' cleanup trap. Found while fixing the cancel test's flake (f9a0eaaf, 2026-11-17), which now starts its child with `env --default-signal=INT`. The proper fix resets SIGINT to default for the winetricks child itself, with a test that starts wineo with it ignored. The same cause makes a canceled Epic install or update wait for wineo's five-second kill instead of Legendary's own clean stop (found in plan 0073). |
-| The panel's other buttons from a controller | UX | **3** | 0083 | Reach Stop, Log, Settings, Art, and Actions without a mouse | Left out of plan 0083 (maintainer, 2026-12-23). No controller button presses them today, so they show no badge. Could be one button for Stop with a confirmation, or the D-pad moving through the panel. |
 | Keyboard controls outside Settings | UX | **3** | 0082 | Reach every switch, dropdown, and button in the flows and dialogs with Tab | Left out of plan 0082 (maintainer, 2026-12-23): about 40 controls in the Add and import flows, Run, snapshots, art, and downloads. Settings' `switch` and `choice` controls can move over as they are. The Winetricks page has no Tab handling at all. |
 | Homebrew cask | Distribution | **3** | 0080 | Install the Mac app and put `wineo` on the `PATH` with one `brew install` | Left out of plan 0080 (maintainer, 2026-12-23) until a release or two has gone out as a signed `.dmg`. A cask can link the command inside the app, and `brew upgrade` would update both. |
 | wineo updates itself | Distribution | **3** | 0080, 0081 | Downloads outside a package manager never hear about a new version | Asked for by the maintainer (2026-12-27), to go with the one-line install script (plan 0099, a draft). In every build, and off for a copy a package manager updates. On for the `.dmg`, `.deb`, and `.rpm` from the Release, and it offers the update instead of just installing it. The install script could also install into `~/.local`, as Claude Code's does, and that copy could update with no `sudo` (maintainer, 2026-12-27). Left to simmer before it's planned. To settle: how a copy knows where it came from (the repositories build their own packages, so those can be marked at build time, but a Homebrew cask would install the same `.dmg`), the password a `.deb` or `.rpm` needs, how a download is trusted when nothing on Linux is signed, and what the terminal does. |
