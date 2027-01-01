@@ -78,6 +78,10 @@ impl App {
         if let Some(problem) = scan.problem {
             self.problem_read(problem);
         }
+        // A reload that read before this can't put back what it had of them.
+        if scan.lookup.is_some() || scan.presets.is_some() {
+            self.shown.reloading_library();
+        }
         self.saved_read(scan.lookup, scan.presets);
         let library = match scan.library {
             Some(result) if !self.refreshing => self.update(Message::Loaded(result)),

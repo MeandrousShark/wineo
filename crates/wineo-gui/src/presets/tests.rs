@@ -1339,6 +1339,44 @@ fn what_was_saved_as_the_focus_went_is_there_once_its_back() {
     assert_eq!(names(&app), ["Couch co-op", "Tools"]);
 }
 
+/// A reload reads the file, then a rescan shows a rename and a no saved
+/// since, and the reload lands last: its cards count, and its presets and
+/// unanswered question don't.
+#[test]
+fn a_reload_landing_after_a_newer_rescan_takes_no_preset_or_answer_back() {
+    let (_root, mut app) = booted(FILE);
+    let config = app.paths.environment_config("gog");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let game = "schema_version = 1\nprefix = '/games/gog'\nrunner = 'wine'\narch = 'win64'\ngog_id = '1'\n";
+    fs::write(config, game).unwrap();
+    rescan(&mut app);
+    assert!(app.lookup_asks());
+
+    let mut late = Vec::new();
+    crate::test_tasks::each_action(app.reload_library(), |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            late.push(message);
+        }
+    });
+    let renamed = FILE.replace("[presets.Tools]", "[presets.Utilities]");
+    write_file(
+        &app.paths,
+        &format!("{renamed}\n[details]\nlookup = false\n"),
+    );
+    rescan(&mut app);
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert!(!app.lookup_asks());
+
+    app.cards.clear();
+    for message in late {
+        let _ = app.update(message);
+    }
+    assert_eq!(names(&app), ["Couch co-op", "Utilities"]);
+    assert_eq!(app.lookup.saved().lookup, Some(false));
+    assert!(!app.lookup_asks());
+    assert_eq!(app.cards.len(), 1, "its cards still show");
+}
+
 /// Another window saved the same name after this one last read the file:
 /// Save never overwrites it, and shows the name as taken, offering Update.
 #[test]
