@@ -237,22 +237,23 @@ fn a_decided_number_goes_by_the_answer_it_came_from() {
         keep(&paths, &gog(), EN, Said::about(record), now);
     };
     about_game(record_with(&[1]));
-    assert_eq!(online.decide_number(&gog()), Ok(false));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(false));
     save(&paths, 1, is_game(0), now);
     assert_eq!(current(&paths, &gog()), None);
-    assert_eq!(online.decide_number(&gog()), Ok(true));
-    assert_eq!(online.decide_number(&gog()), Ok(false));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(true));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(false));
     assert_eq!(current(&paths, &gog()), Some(1));
 
-    // Another summary, or a newer answer about the number, changes nothing.
-    about_game(Record {
-        summary: Some("New words.".into()),
-        ..record_with(&[1])
-    });
+    // The same answer again, or a newer one about the number.
+    about_game(record_with(&[1]));
     save(&paths, 1, Said::Unknown, now);
     assert_eq!(state(&paths, &gog(), now), State::Settled(Some(1)));
 
     for changed in [
+        Record {
+            summary: Some("New words.".into()),
+            ..record_with(&[1])
+        },
         record_with(&[2]),
         Record {
             titles: vec!["Other".into()],
@@ -270,13 +271,74 @@ fn a_decided_number_goes_by_the_answer_it_came_from() {
 }
 
 #[test]
+fn a_new_summary_has_steams_newer_answer_gone_by() {
+    let (_root, paths) = setup();
+    let now = Timestamp::now();
+    let online = Online::new(&paths).unwrap();
+    let month_ago = now - hours(24 * 31);
+    let about_game = |words: &str, at| {
+        let record = Record {
+            summary: Some(words.into()),
+            ..record_with(&[1])
+        };
+        keep(&paths, &gog(), EN, Said::about(record), at);
+    };
+    about_game("Old words.", month_ago);
+    save(&paths, 1, is_game(0), now);
+    online.decide_in_turn(&gog()).unwrap();
+    save(&paths, 1, is_game(0), month_ago);
+    about_game("New words.", now);
+    assert_eq!(state(&paths, &gog(), now), State::Ask(vec![1]));
+    assert_eq!(current(&paths, &gog()), Some(1));
+    save(&paths, 1, Said::Unknown, now);
+    assert_eq!(online.decide_in_turn(&gog()), Ok(true));
+    assert_eq!(current(&paths, &gog()), None);
+    assert_eq!(state(&paths, &gog(), now), State::Settled(None));
+}
+
+#[test]
+fn a_number_is_decided_while_no_other_wineo_can() {
+    use rustix::fs::{FlockOperation, flock};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (_root, paths) = setup();
+    let now = Timestamp::now();
+    keep(&paths, &gog(), EN, Said::about(record_with(&[1])), now);
+    save(&paths, 1, is_game(0), now);
+    let (lock, looks) = (
+        paths.details_lock(),
+        std::sync::Arc::new(AtomicUsize::new(0)),
+    );
+    let looked = looks.clone();
+    // Runs right before the file is written.
+    let online = Online::new(&paths).unwrap().only_while(move || {
+        let file = std::fs::File::open(&lock).expect("somebody took the lock");
+        let taken = flock(&file, FlockOperation::NonBlockingLockExclusive);
+        assert_eq!(taken, Err(rustix::io::Errno::WOULDBLOCK));
+        looked.fetch_add(1, Ordering::Relaxed);
+        true
+    });
+    assert_eq!(online.decide_number(&gog(), &Token::new()).unwrap(), None);
+    assert_eq!(looks.load(Ordering::Relaxed), 1);
+    assert_eq!(current(&paths, &gog()), Some(1));
+
+    // Waiting for it can be canceled.
+    std::fs::remove_file(path(&paths, &gog())).unwrap();
+    let _held = online.turns.hold(&|| {}, &Token::new()).unwrap();
+    let token = Token::new();
+    token.cancel();
+    assert_eq!(online.decide_number(&gog(), &token).unwrap(), None);
+    assert_eq!(current(&paths, &gog()), None);
+}
+
+#[test]
 fn nothing_is_decided_after_a_no() {
     let (_root, paths) = setup();
     let now = Timestamp::now();
     keep(&paths, &gog(), EN, Said::about(record_with(&[1])), now);
     save(&paths, 1, is_game(0), now);
     let online = Online::new(&paths).unwrap().only_while(|| false);
-    assert_eq!(online.decide_number(&gog()), Ok(false));
+    assert_eq!(online.decide_in_turn(&gog()), Ok(false));
     assert!(load(&paths, &gog()).is_none());
 }
 
@@ -287,12 +349,15 @@ fn a_file_about_another_game_or_damaged_is_none() {
     keep(&paths, &gog(), EN, Said::about(record_with(&[1])), now);
     save(&paths, 1, is_game(0), now);
     let online = Online::new(&paths).unwrap();
-    online.decide_number(&gog()).unwrap();
+    online.decide_in_turn(&gog()).unwrap();
     let file = path(&paths, &gog());
     let text = std::fs::read_to_string(&file).unwrap();
     for other in [
         text.replace(r#""store":"gog""#, r#""store":"epic""#),
         text.replace(r#""id":"1""#, r#""id":"2""#),
+        // Never one of its numbers, and no longer one.
+        text.replace(r#""app_id":1"#, r#""app_id":12"#),
+        text.replace(r#""steam_ids":["1"]"#, r#""steam_ids":["2"]"#),
         text[1..].to_owned(),
     ] {
         assert_ne!(other, text);

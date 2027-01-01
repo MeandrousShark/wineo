@@ -21,6 +21,7 @@ use super::number::{self, State};
 use super::saved::{self, Language, Saved, Store, StoreId};
 use super::{End, Online, Report, Source, rating};
 use crate::cancel::Token;
+use crate::capabilities::Capabilities;
 use crate::config::Kind;
 use crate::environment::{self, Environment};
 use crate::library;
@@ -52,7 +53,7 @@ pub struct Progress {
 impl Progress {
     /// None when the library can't be read.
     pub fn of(paths: &Paths) -> Option<Self> {
-        List::read(paths, &AppInfoCache::new()).map(|list| list.progress())
+        List::read(paths, &AppInfoCache::new(), Capabilities::current()).map(|list| list.progress())
     }
 
     pub fn is_done(self) -> bool {
@@ -161,7 +162,7 @@ struct List {
 impl List {
     /// None when it can't be told which games there are, which isn't the same
     /// as none.
-    fn read(paths: &Paths, appinfo: &AppInfoCache) -> Option<Self> {
+    fn read(paths: &Paths, appinfo: &AppInfoCache, capabilities: Capabilities) -> Option<Self> {
         let names = environment::names(paths).ok()?;
         let entries = library::load(paths).environments;
         let steam = SteamFiles::new(paths).with_appinfo(Some(appinfo));
@@ -170,7 +171,7 @@ impl List {
             .filter_map(|name| {
                 let environment = Environment::load(paths, name).ok()?;
                 let id = StoreId::of(&environment.config)?;
-                let is_rated = is_rated(&environment, &steam);
+                let is_rated = is_rated(&environment, &steam, capabilities);
                 let added = entries.get(name).and_then(|entry| entry.added);
                 let name = name.clone();
                 Some((added, Game { name, id, is_rated }))
@@ -221,12 +222,12 @@ fn id_of(paths: &Paths, name: &str) -> Option<StoreId> {
     StoreId::of(&Environment::load(paths, name).ok()?.config)
 }
 
-fn is_rated(environment: &Environment, steam: &SteamFiles<'_>) -> bool {
+fn is_rated(environment: &Environment, steam: &SteamFiles<'_>, capabilities: Capabilities) -> bool {
     let platform = match &environment.config.kind {
         Kind::Proxied(proxied) => steam.platform(&proxied.app_id),
         Kind::Wine(_) | Kind::Native => None,
     };
-    rating::can_be_rated(&environment.config, platform)
+    rating::can_be_rated_on(capabilities, &environment.config, platform)
 }
 
 /// Whether the number or the rating of a game that gets one is still to be
@@ -308,6 +309,7 @@ pub struct Fill {
     /// number would bring the bar back.
     counted: HashSet<StoreId>,
     appinfo: AppInfoCache,
+    capabilities: Capabilities,
     /// Each with when it ends by a clock nobody can set.
     waiting: Vec<(Waiting, Instant)>,
     /// The last request was for the panel, so the fill has the next one.
@@ -333,6 +335,7 @@ impl Fill {
             numbers: HashMap::new(),
             counted: HashSet::new(),
             appinfo: AppInfoCache::new(),
+            capabilities: Capabilities::current(),
             waiting: Vec::new(),
             panel_was_last: false,
             listed: None,
@@ -422,7 +425,7 @@ impl Fill {
 
     fn read_list(&mut self) {
         self.looked = Some(Instant::now());
-        let list = List::read(&self.paths, &self.appinfo);
+        let list = List::read(&self.paths, &self.appinfo, self.capabilities);
         self.is_list_whole = list.is_some();
         let Some(list) = list else {
             // Read again before the next turn.
@@ -516,7 +519,8 @@ impl Fill {
 
     fn is_rated_now(&self, name: &str) -> bool {
         let steam = SteamFiles::new(&self.paths).with_appinfo(Some(&self.appinfo));
-        Environment::load(&self.paths, name).is_ok_and(|game| is_rated(&game, &steam))
+        Environment::load(&self.paths, name)
+            .is_ok_and(|game| is_rated(&game, &steam, self.capabilities))
     }
 
     /// The fill's next game and what to ask for. A game's step is worked out
@@ -790,10 +794,10 @@ impl Fill {
                     cancel,
                 )?;
                 if !asked.reports.is_empty() {
-                    self.decide(id, &mut asked);
+                    self.decide(id, &mut asked, cancel)?;
                 }
             }
-            Step::Decide => self.decide(id, &mut asked),
+            Step::Decide => self.decide(id, &mut asked, cancel)?,
             Step::Rating(number) => {
                 asked.end = self.online.ask_rating(
                     *number,
@@ -813,9 +817,10 @@ impl Fill {
         Ok(asked)
     }
 
-    fn decide(&self, id: &StoreId, asked: &mut Asked) {
+    fn decide(&self, id: &StoreId, asked: &mut Asked, cancel: &Token) -> Result<()> {
         asked.changed.push(id.clone());
-        asked.unsaved = self.online.decide_number(id).err();
+        asked.unsaved = self.online.decide_number(id, cancel)?;
+        Ok(())
     }
 
     fn games_with(&self, number: u32) -> Vec<StoreId> {

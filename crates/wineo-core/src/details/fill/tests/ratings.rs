@@ -3,7 +3,8 @@
 use std::collections::BTreeMap;
 
 use super::*;
-use crate::details::{NumberFrom, Tier, rated};
+use crate::capabilities::Feature;
+use crate::details::{NumberFrom, Tier};
 use crate::steam::appinfo_fixture::{self, App};
 
 /// What the stand-in server knows, by what's asked for: `gog:1` for
@@ -123,7 +124,7 @@ impl Fixture {
     /// The number and the tier that are shown for a game.
     fn shown(&self, name: &str) -> Option<(u32, Option<Tier>)> {
         let config = Environment::load(&self.paths, name).unwrap().config;
-        let shown = rated(&self.paths, &config, None)?;
+        let shown = rating::rated_on(Capabilities::LINUX, &self.paths, &config, None)?;
         let tier = shown.rating.and_then(|copy| match copy.rating {
             Rating::Rated { tier, .. } => Some(tier),
             _ => None,
@@ -163,14 +164,15 @@ fn a_gog_game_gets_its_details_its_number_and_its_rating() {
         assert!(found.contains(&gog("1")), "{asked} {found:?}");
         assert_eq!(all_requests(&server).last().unwrap(), asked);
         assert_eq!(fill.progress(), Some(count(tried, 1)), "{asked}");
-        assert_eq!(Progress::of(&f.paths), Some(count(tried, 1)));
+        let list = List::read(&f.paths, &AppInfoCache::new(), Capabilities::LINUX);
+        assert_eq!(list.unwrap().progress(), count(tried, 1));
     }
     // Titles are compared in English, whatever wineo speaks.
     assert!(server.seen()[1].target.contains("english"));
     assert_eq!(f.shown("a"), Some((10, Some(Tier::Gold))));
     let config = Environment::load(&f.paths, "a").unwrap().config;
-    let from = rated(&f.paths, &config, None).unwrap().from;
-    assert_eq!(from, NumberFrom::Match);
+    let shown = rating::rated_on(Capabilities::LINUX, &f.paths, &config, None);
+    assert_eq!(shown.unwrap().from, NumberFrom::Match);
     assert!(matches!(f.run(&mut fill), Next::Wait(_)));
     assert!(matches!(f.run(&mut f.fill(&server)), Next::Wait(_)));
     assert_eq!(server.count(), 3);
@@ -272,6 +274,10 @@ fn a_native_gog_game_gets_details_and_nothing_more() {
 
 #[test]
 fn a_steam_game_gets_a_rating_unless_it_runs_natively() {
+    // Steam's files are never looked at without it.
+    if !Capabilities::current().has(Feature::Steam) {
+        return;
+    }
     let f = Fixture::new();
     let root = f.root.path().join(".local/share/Steam");
     fs::create_dir_all(root.join("steamapps")).unwrap();
@@ -315,6 +321,46 @@ fn a_steam_game_gets_a_rating_unless_it_runs_natively() {
     ratings.retain(|asked| asked.starts_with("rating:"));
     assert_eq!(ratings, ["rating:5", "rating:4", "rating:3", "rating:2"]);
     assert_eq!(fill.progress(), Some(count(5, 5)));
+}
+
+#[test]
+fn another_spelling_of_a_native_games_number_asks_for_nothing() {
+    let f = Fixture::new();
+    let root = f.root.path().join(".local/share/Steam");
+    fs::create_dir_all(root.join("steamapps")).unwrap();
+    fs::create_dir_all(root.join("appcache")).unwrap();
+    let info = appinfo_fixture::build(&[appinfo_fixture::game(7, Some("linux"))]);
+    fs::write(root.join("appcache/appinfo.vdf"), info).unwrap();
+    let manifest = "\"AppState\" { \"appid\" \"7\" \"name\" \"G\" \"StateFlags\" \"4\" }";
+    fs::write(root.join("steamapps/appmanifest_7.acf"), manifest).unwrap();
+    f.add_new("a", "steam:0007");
+    f.open(Some("a"));
+    let world = World::default();
+    world.item(7, "G");
+    let server = world.server();
+    let mut fill = f.fill(&server);
+    f.run(&mut fill);
+    assert_eq!(all_requests(&server), [""; 0]);
+    assert_eq!(fill.progress(), Some(count(0, 0)));
+}
+
+#[test]
+fn on_a_mac_games_get_details_and_nothing_more() {
+    let f = Fixture::new();
+    f.add_new("a", "gog:1");
+    f.add_new("s", "steam:5");
+    f.open(Some("a"));
+    let world = World::default();
+    world
+        .game("gog:1", "One", &[11])
+        .item(11, "One")
+        .item(5, "Five");
+    let server = world.server();
+    let mut fill = f.fill(&server);
+    fill.capabilities = Capabilities::MACOS;
+    f.run(&mut fill);
+    assert_eq!(all_requests(&server), ["gog:1", "steam:5"]);
+    assert_eq!(fill.progress(), Some(count(2, 2)));
 }
 
 #[test]
@@ -663,29 +709,34 @@ fn a_no_stops_numbers_and_ratings_too() {
 
 #[test]
 fn a_rating_or_number_that_cannot_be_saved_stops_it() {
-    for before in [1, 2] {
+    let number = |f: &Fixture| number::path(&f.paths, &gog("1"));
+    let rating = |f: &Fixture| rating::path(&f.paths, 11);
+    // Each with the request whose answer can't be saved. With no numbers,
+    // GamesDB's answer decides at once.
+    let cases: [(&[u32], usize); 3] = [(&[], 1), (&[11], 2), (&[11], 3)];
+    for (numbers, last) in cases {
         let f = Fixture::new();
+        let file = if last == 3 { rating(&f) } else { number(&f) };
         f.add_new("a", "gog:1");
         let world = World::default();
         world
-            .game("gog:1", "One", &[11])
+            .game("gog:1", "One", numbers)
             .item(11, "One")
             .rating(11, "gold");
         let server = world.server();
         let mut fill = f.fill(&server);
-        for _ in 0..before {
-            f.turn(&mut fill);
+        for _ in 1..last {
+            let next = f.turn(&mut fill);
+            assert!(matches!(next, Next::Again(_)), "{last} {next:?}");
         }
-        let dir = f.paths.details_dir();
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o500)).unwrap();
-        if fs::write(dir.join("probe"), "").is_ok() {
-            // Root writes anywhere.
-            return;
-        }
+        // Not even root can put a file in the place of a folder.
+        fs::create_dir_all(file.join("in the way")).unwrap();
         let next = f.turn(&mut fill);
-        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(matches!(next, Next::Stuck(_)), "{next:?}");
-        assert_eq!(server.count(), before + 1);
+        assert!(matches!(next, Next::Stuck(_)), "{last} {next:?}");
+        assert_eq!(server.count(), last);
+        // Everything else was saved.
+        assert!(f.saved(&gog("1")).unwrap().copy.is_some());
+        assert_eq!(f.saved(&steam(11)).is_some(), last > 1);
     }
 }
 

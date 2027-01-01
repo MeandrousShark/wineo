@@ -138,7 +138,10 @@ fn add_unrated(paths: &Paths, name: &str, id: &str) {
 
 fn fill_at(paths: &Paths, server: &Server, gap: Duration) -> Fill {
     let address = Address::select(true, Some(&server.base)).unwrap();
-    Fill::with(paths, Online::at(paths, address, gap, LIMIT).unwrap())
+    let mut fill = Fill::with(paths, Online::at(paths, address, gap, LIMIT).unwrap());
+    // Whatever this runs on, and in a release build too.
+    fill.capabilities = Capabilities::LINUX;
+    fill
 }
 
 fn steam(id: u32) -> StoreId {

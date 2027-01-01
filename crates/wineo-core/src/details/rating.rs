@@ -122,7 +122,7 @@ pub fn can_be_rated(config: &EnvironmentConfig, steam_platform: Option<Platform>
     can_be_rated_on(Capabilities::current(), config, steam_platform)
 }
 
-fn can_be_rated_on(
+pub(super) fn can_be_rated_on(
     capabilities: Capabilities,
     config: &EnvironmentConfig,
     steam_platform: Option<Platform>,
@@ -143,7 +143,16 @@ pub fn rated(
     config: &EnvironmentConfig,
     steam_platform: Option<Platform>,
 ) -> Option<Rated> {
-    if !can_be_rated(config, steam_platform) {
+    rated_on(Capabilities::current(), paths, config, steam_platform)
+}
+
+pub(super) fn rated_on(
+    capabilities: Capabilities,
+    paths: &Paths,
+    config: &EnvironmentConfig,
+    steam_platform: Option<Platform>,
+) -> Option<Rated> {
+    if !can_be_rated_on(capabilities, config, steam_platform) {
         return None;
     }
     let id = StoreId::of(config)?;
@@ -159,7 +168,7 @@ pub fn rated(
     })
 }
 
-fn path(paths: &Paths, app_id: u32) -> PathBuf {
+pub(super) fn path(paths: &Paths, app_id: u32) -> PathBuf {
     paths.details_dir().join(format!("protondb-{app_id}.json"))
 }
 

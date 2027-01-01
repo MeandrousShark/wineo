@@ -255,17 +255,20 @@ fn games_that_run_through_wine_or_proton_get_one() {
 #[test]
 fn what_is_shown_is_the_rating_of_the_games_own_number() {
     let f = Fixture::new();
+    let rated = |config: &_, platform| rated_on(Capabilities::LINUX, &f.paths, config, platform);
     let gold = rating(Tier::Gold, None, 3);
     let steam = config(&f.paths, STEAM);
-    let shown = rated(&f.paths, &steam, None).unwrap();
+    let shown = rated(&steam, None).unwrap();
     assert_eq!(
         (shown.app_id, shown.from, shown.rating),
         (7, NumberFrom::Steam, None)
     );
     keep(&f.paths, 7, Ok(gold), Timestamp::now());
-    let shown = rated(&f.paths, &steam, None).unwrap();
+    let shown = rated(&steam, None).unwrap();
     assert_eq!(shown.rating.unwrap().rating, gold);
-    assert_eq!(rated(&f.paths, &steam, Some(Platform::Native)), None);
+    assert_eq!(rated(&steam, Some(Platform::Native)), None);
     let wine = config(&f.paths, &format!("{WINE}gog_id = \"1\"\n"));
-    assert_eq!(rated(&f.paths, &wine, None), None);
+    assert_eq!(rated(&wine, None), None);
+    let on_a_mac = rated_on(Capabilities::MACOS, &f.paths, &steam, None);
+    assert_eq!(on_a_mac, None);
 }

@@ -331,7 +331,7 @@ impl Online {
                 kept = self.keep(id, Language::English, said);
                 is_dropped = kept.is_none();
                 // Most of the time there's a number to ask Steam about first.
-                if let Err(reason) = self.decide_number(id)
+                if let Err(reason) = self.decide_in_turn(id)
                     && let Some(report) = &mut kept
                 {
                     report.unsaved.get_or_insert(reason);

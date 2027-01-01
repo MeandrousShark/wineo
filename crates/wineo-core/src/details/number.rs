@@ -1,40 +1,26 @@
 //! Which Steam number a GOG or Epic game has: what was decided, kept beside
-//! its details with the part of GamesDB's answer it was decided from.
+//! its details with GamesDB's answer it was decided from.
 
 use std::path::PathBuf;
 
+use anyhow::Result;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use super::Online;
 use super::matching;
 use super::saved::{self, Language, Record, Saved, Store, StoreId};
+use crate::cancel::Token;
 use crate::paths::Paths;
 use crate::text::Message;
-
-/// What of GamesDB's answer decides. Another summary changes nothing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Basis {
-    titles: Vec<String>,
-    developers: Vec<String>,
-    steam_ids: Vec<String>,
-}
-
-impl Basis {
-    fn of(record: &Record) -> Self {
-        Self {
-            titles: record.titles.clone(),
-            developers: record.developers.clone(),
-            steam_ids: record.steam_ids.clone(),
-        }
-    }
-}
 
 #[derive(Serialize, Deserialize)]
 struct Contents {
     store: Store,
     id: String,
-    from: Basis,
+    /// What GamesDB said then. Any change in it is a reason to decide again,
+    /// since Steam may say something else by now too.
+    from: Record,
     /// None when no number, or more than one, is the game's.
     app_id: Option<u32>,
 }
@@ -52,14 +38,19 @@ pub(super) enum State {
     Later,
 }
 
-fn path(paths: &Paths, id: &StoreId) -> PathBuf {
+pub(super) fn path(paths: &Paths, id: &StoreId) -> PathBuf {
     let name = format!("number-{}.json", id.file_name());
     paths.details_dir().join(name)
 }
 
+/// None too for a number that can't have come from the answer beside it.
 fn load(paths: &Paths, id: &StoreId) -> Option<Contents> {
     let contents: Contents = saved::read(&path(paths, id))?;
-    (contents.store == id.store() && contents.id == id.as_str()).then_some(contents)
+    let is_listed = |number| matching::numbers(&contents.from).contains(&number);
+    (contents.store == id.store()
+        && contents.id == id.as_str()
+        && contents.app_id.is_none_or(is_listed))
+    .then_some(contents)
 }
 
 /// The game's number on Steam as last decided, which stays until there's a
@@ -86,7 +77,7 @@ pub(super) fn state(paths: &Paths, id: &StoreId, now: Timestamp) -> State {
         return State::Settled(decided.and_then(|contents| contents.app_id));
     };
     match decided {
-        Some(contents) if contents.from == Basis::of(&record) => State::Settled(contents.app_id),
+        Some(contents) if contents.from == record => State::Settled(contents.app_id),
         _ => undecided(paths, &record, now),
     }
 }
@@ -131,15 +122,24 @@ pub(super) fn were_tried(paths: &Paths, numbers: &[u32]) -> bool {
 
 impl Online {
     /// Decides the number of `id` if Steam has answered for all that could be
-    /// it, and says whether it did. Sends nothing. An error is why it
-    /// couldn't be saved.
-    pub(super) fn decide_number(&self, id: &StoreId) -> Result<bool, Message> {
+    /// it. Sends nothing. Gives back why it couldn't be saved.
+    ///
+    /// Waits for its turn as a request does: an answer another wineo saves
+    /// meanwhile would leave this one's decision the older of the two.
+    pub(super) fn decide_number(&self, id: &StoreId, cancel: &Token) -> Result<Option<Message>> {
+        let Some(_lock) = self.turns.hold(&|| {}, cancel)? else {
+            return Ok(None);
+        };
+        Ok(self.decide_in_turn(id).err())
+    }
+
+    /// `decide_number` for who holds the lock already. Says whether it did.
+    pub(super) fn decide_in_turn(&self, id: &StoreId) -> std::result::Result<bool, Message> {
         let Some(record) = record(&self.paths, id) else {
             return Ok(false);
         };
-        let from = Basis::of(&record);
         if id.steam_number().is_some()
-            || load(&self.paths, id).is_some_and(|decided| decided.from == from)
+            || load(&self.paths, id).is_some_and(|decided| decided.from == record)
         {
             return Ok(false);
         }
@@ -152,7 +152,7 @@ impl Online {
         let contents = Contents {
             store: id.store(),
             id: id.as_str().to_owned(),
-            from,
+            from: record,
             app_id,
         };
         saved::write(&path(&self.paths, id), &contents).map_or(Ok(true), Err)
