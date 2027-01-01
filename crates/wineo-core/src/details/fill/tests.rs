@@ -712,6 +712,10 @@ fn a_library_not_read_yet_is_not_taken_for_an_empty_one() {
     let next = fill.turn(&wants, &Token::new()).unwrap();
     assert_eq!(next, Next::Again(vec![gog("1")]));
     assert_eq!(fill.progress().unwrap(), count(1, 1));
+    // Nor is one it may no longer look at.
+    library::set_details_lookup(&f.paths, false).unwrap();
+    fill.refresh();
+    assert_eq!(fill.progress(), None);
 }
 
 #[test]
