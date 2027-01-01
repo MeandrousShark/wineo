@@ -19,7 +19,7 @@ mod messages;
 mod negotiate;
 pub mod shared;
 
-pub use languages::{EN_US, Language, find, listed};
+pub use languages::{Checked, EN_US, Language, find, listed};
 pub use messages::Messages;
 pub use negotiate::{matching, resolve};
 
@@ -60,15 +60,19 @@ macro_rules! catalog {
 /// `tr!("library-empty")`, `tr!("import-done", count = n, title = name)`.
 /// A missing message or argument falls back to `en-US`, then to the id
 /// itself. The id is always a literal, so the guard checks can find it.
+///
+/// An argument that `fell` back to English while it was worked out has the
+/// whole message in English, so an error is never half in one language.
 #[macro_export]
 macro_rules! tr {
     ($id:literal $(,)?) => {
         $crate::__message($id, None)
     };
     ($id:literal, $($name:ident = $value:expr),+ $(,)?) => {{
+        let fallen = $crate::fallen();
         let mut args = $crate::FluentArgs::new();
         $(args.set(stringify!($name), $value);)+
-        $crate::__message($id, Some(&args))
+        $crate::__message_since(fallen, $id, &args)
     }};
 }
 
@@ -81,13 +85,25 @@ pub const SHARED: &[Catalog] = &[
     catalog!("en-x-engwish", "shared.ftl"),
 ];
 
+/// The shared words of the language only the tests have. A front end's tests
+/// register the rest of its messages.
+#[cfg(feature = "check")]
+const TESTING: Catalog = Catalog {
+    tag: languages::TESTING,
+    file: "check/testing.ftl",
+    source: include_str!("check/testing.ftl"),
+};
+
 struct Registry {
     catalogs: Vec<Catalog>,
     bundles: Bundles,
 }
 
 static REGISTRY: LazyLock<RwLock<Registry>> = LazyLock::new(|| {
+    #[cfg(not(feature = "check"))]
     let catalogs = SHARED.to_vec();
+    #[cfg(feature = "check")]
+    let catalogs = [SHARED, &[TESTING]].concat();
     RwLock::new(Registry {
         bundles: Bundles::new(&catalogs),
         catalogs,
@@ -102,6 +118,19 @@ thread_local! {
     /// How many times this thread's override changed, so caches a test
     /// builds see `with_language` the way they'd see a switch.
     static OVERRIDES: Cell<u64> = const { Cell::new(0) };
+    static FALLEN: Cell<u64> = const { Cell::new(0) };
+}
+
+/// Notes that something was worded in English because the language in effect
+/// can't word all of it.
+pub fn fell() {
+    FALLEN.set(FALLEN.get() + 1);
+}
+
+/// How many times this thread `fell` back, for a sentence to compare before
+/// and after it words what goes in it.
+pub fn fallen() -> u64 {
+    FALLEN.get()
 }
 
 /// Adds a front end's catalogs beside the shared ones, once at startup.
@@ -139,7 +168,30 @@ pub fn active() -> &'static Language {
 /// Changes whenever the process's language or catalogs do, or this thread's
 /// `with_language` starts or ends, for caches of text to key on.
 pub fn generation() -> u64 {
-    GENERATION.load(Ordering::SeqCst) + OVERRIDES.get()
+    GENERATION
+        .load(Ordering::SeqCst)
+        .wrapping_add(OVERRIDES.get())
+}
+
+/// Runs `f` with `tr!` speaking `language` on this thread only, for a
+/// sentence that has to be in one language whatever the reader's is. Once it
+/// ends, `generation` is what it was, so a cache of text stays good.
+pub fn speaking<T>(language: &'static Language, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<&'static Language>, u64);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            OVERRIDE.set(self.0);
+            OVERRIDES.set(self.1);
+        }
+    }
+    if active() == language {
+        return f();
+    }
+    let before = OVERRIDES.get();
+    let _restore = Restore(OVERRIDE.replace(Some(language)), before);
+    // Further than any count of switches gets, and its own for each language.
+    OVERRIDES.set(before.wrapping_add((language.index() as u64 + 1) << 32));
+    f()
 }
 
 /// Runs `f` with `tr!` speaking the shipped language `tag` on this thread
@@ -248,6 +300,17 @@ fn replaced(language: &Language, id: &str, args: &FluentArgs) -> Option<Option<S
 pub fn __message(id: &str, args: Option<&FluentArgs>) -> String {
     let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
     registry.bundles.format(active(), id, args)
+}
+
+#[doc(hidden)]
+pub fn __message_since(fallen: u64, id: &str, args: &FluentArgs) -> String {
+    let language = if self::fallen() == fallen {
+        active()
+    } else {
+        EN_US
+    };
+    let registry = REGISTRY.read().unwrap_or_else(PoisonError::into_inner);
+    registry.bundles.format(language, id, Some(args))
 }
 
 #[cfg(test)]

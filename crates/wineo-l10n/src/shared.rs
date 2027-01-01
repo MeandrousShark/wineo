@@ -1,13 +1,13 @@
-//! Words every front end shows, in the active language. In `en-US` each
-//! matches core's formatter of the same name byte for byte (`units::size`,
-//! `time::duration_hm`, `time::relative`, `time::day_label`), which stay
-//! for core's own text.
+//! Words and numbers every front end shows, in the active language. In `en-US`
+//! a size or a time matches core's formatter of the same name byte for byte
+//! (`units::size`, `time::duration_hm`, `time::relative`, `time::day_label`),
+//! which stay for core's own text.
 
 use jiff::Timestamp;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 
-use crate::tr;
+use crate::{EN_US, Language, active, speaking, tr};
 
 /// A byte count in binary units, like `320 MiB`, rounded to one decimal
 /// place.
@@ -20,7 +20,9 @@ pub fn size(bytes: u64) -> String {
     }
     // Rounded to tenths, a number prints with at most one decimal place and
     // none when it's whole.
-    let size = (value * 10.0).round() / 10.0;
+    let size = ((value * 10.0).round() / 10.0)
+        .to_string()
+        .replace('.', active().decimal.encode_utf8(&mut [0; 4]));
     match unit {
         0 => tr!("size-bytes", size = bytes),
         1 => tr!("size-kib", size = size),
@@ -29,6 +31,37 @@ pub fn size(bytes: u64) -> String {
         4 => tr!("size-tib", size = size),
         _ => tr!("size-pib", size = size),
     }
+}
+
+/// `size` in `language`, for core, which never reads the active one.
+///
+/// The pseudo-locale brackets what a front end words, and core's numbers go
+/// inside a message that's bracketed already, so those stay plain.
+pub fn size_in(language: &'static Language, bytes: u64) -> String {
+    let language = if language.is_pseudo() {
+        EN_US
+    } else {
+        language
+    };
+    speaking(language, || size(bytes))
+}
+
+/// A count that can be big, with its digits in threes, like `1,421`.
+pub fn count(n: u64) -> String {
+    count_in(active(), n)
+}
+
+/// `count` in `language`.
+pub fn count_in(language: &Language, n: u64) -> String {
+    let digits = n.to_string();
+    let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            grouped.push(language.thousands);
+        }
+        grouped.push(digit);
+    }
+    grouped
 }
 
 /// A duration in hours and minutes: `107 h 19 m`, `13 m` under an hour,
