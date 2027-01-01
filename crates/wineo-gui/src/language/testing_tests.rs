@@ -72,8 +72,10 @@ fn a_name_from_core_goes_with_the_sentence_it_is_in() {
         result: Err(no_space()),
     };
     testing(|| {
-        let said = named.label();
-        assert!(said.starts_with("Failed to delete"), "{said}");
+        assert_eq!(
+            named.label(),
+            format!("Failed to delete a, b (1): {}", no_space())
+        );
     });
 }
 

@@ -151,11 +151,11 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         for error in &batch.errors {
             eprintln!(
                 "{}",
-                language::as_one(|| tr!(
+                language::as_one(|| language::message(&error.message).within(|reason| tr!(
                     "update-failed",
                     name = language::text(&error.subject()),
-                    reason = language::message(&error.message).whole()
-                ))
+                    reason = reason
+                )))
                 .whole()
             );
         }

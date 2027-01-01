@@ -222,7 +222,7 @@ pub(crate) fn top(error: &(dyn std::error::Error + 'static)) -> Worded {
 struct Around {
     sentence: Arc<dyn Fn() -> String + Send + Sync>,
     /// Everything the error said before.
-    below: Arc<dyn Fn() -> Worded + Send + Sync>,
+    below: Later,
 }
 
 impl Around {
@@ -266,9 +266,19 @@ impl<T, E: Into<anyhow::Error>> Told<T> for Result<T, E> {
     }
 }
 
+/// Something worded each time it's asked for, so a sentence with another of
+/// core's messages in it can have both in English.
+pub(crate) type Later = Arc<dyn Fn() -> Worded + Send + Sync>;
+
+/// `said`, to be worded later.
+pub(crate) fn later(said: &Message) -> Later {
+    let said = said.clone();
+    Arc::new(move || message(&said))
+}
+
 /// What `error` says, to be worded later. One that already holds a sentence
 /// of the terminal's keeps it that way, which core's `Message` can't.
-fn below(error: &anyhow::Error) -> Arc<dyn Fn() -> Worded + Send + Sync> {
+pub(crate) fn below(error: &anyhow::Error) -> Later {
     if let Some(around) = error.downcast_ref::<Around>() {
         let around = around.clone();
         return Arc::new(move || around.worded());
@@ -281,8 +291,7 @@ fn below(error: &anyhow::Error) -> Arc<dyn Fn() -> Worded + Send + Sync> {
         let said = said.clone();
         return Arc::new(move || said.worded());
     }
-    let said = Message::of(error);
-    Arc::new(move || message(&said))
+    later(&Message::of(error))
 }
 
 /// Picks and switches to the language for this run: `WINEO_LANGUAGE`, then

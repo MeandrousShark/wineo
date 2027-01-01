@@ -44,13 +44,15 @@ impl Outcome {
         let name = || language::text(&self.name);
         match &self.result {
             Ok(()) => tr!("trash-deleted", name = name(), id = self.id.as_str()),
-            Err(error) => language::message(error).within(|error| {
-                tr!(
-                    "trash-delete-failed",
-                    name = name(),
-                    id = self.id.as_str(),
-                    error = error
-                )
+            Err(error) => language::as_one(|| {
+                language::message(error).within(|error| {
+                    tr!(
+                        "trash-delete-failed",
+                        name = name(),
+                        id = self.id.as_str(),
+                        error = error
+                    )
+                })
             }),
         }
     }

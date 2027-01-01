@@ -4,7 +4,6 @@
 //! packages; a Galaxy game is updated, repaired, or moved file by file.
 
 use std::process::ExitCode;
-use wineo_core::text::Worded;
 use wineo_core::text::{Message, Text};
 
 use wineo_core::gog::account::{AccountError, Session};
@@ -29,7 +28,7 @@ use crate::commands::gog_support::{
 use crate::commands::setup::watched_message;
 use crate::commands::table;
 use crate::commands::transfer::Cancellation;
-use crate::language::{self, tr};
+use crate::language::{self, Later, tr};
 use crate::prompt::{self, Ask, Canceled, Reply, terminal};
 use crate::style;
 
@@ -419,7 +418,10 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         None if epic_games => {
             for name in wineo_core::environment::names(paths)? {
                 if let Ok(Some(_)) = update::recorded_gog_id(paths, &name) {
-                    gog_logged_out.push((Text::plain(name), logged_out_message().into()));
+                    gog_logged_out.push((
+                        Text::plain(name),
+                        std::sync::Arc::new(|| logged_out_message().into()) as Later,
+                    ));
                 }
             }
             update::Batch::default()
@@ -430,7 +432,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     // A game that couldn't even be checked is a failure like one that can't
     // be planned, unless it has a journal: finishing one needs no check, and
     // may not need GOG at all.
-    let mut failures: Vec<(Text, Worded)> = gog_logged_out;
+    let mut failures: Vec<(Text, Later)> = gog_logged_out;
     let mut journaled: Vec<(String, wineo_core::gog::folder::Journal)> = Vec::new();
     for error in &batch.errors {
         match error
@@ -439,7 +441,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .and_then(|name| update::journal_of(paths, name).map(|journal| (name, journal)))
         {
             Some((name, journal)) => journaled.push((name.to_owned(), journal)),
-            None => failures.push((error.subject(), language::message(&error.message))),
+            None => failures.push((error.subject(), language::later(&error.message))),
         }
     }
     let mut names = Vec::new();
@@ -464,7 +466,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             // way forward, so it counts as a failure the rest don't wait on.
             failures.push((
                 Text::plain(status.environment.as_str()),
-                language::message(&reason.note()),
+                language::later(&reason.note()),
             ));
         } else if let Some(reason) = &status.reason {
             skipped.push(language::message(&reason.note()).within(|reason| {
@@ -514,16 +516,16 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             Ok(Planned::Ready(item)) => ready.push(item),
             Ok(Planned::UpToDate(_) | Planned::Pinned(..)) => {}
             Err(error) if stopped(&error).is_some() => return Err(error),
-            Err(error) => failures.push((Text::plain(name.as_str()), language::error(&error))),
+            Err(error) => failures.push((Text::plain(name.as_str()), language::below(&error))),
         }
     }
     drop(planning);
     let epic = epic::plan_all(paths, args)?;
-    failures.extend(
-        epic.failures
-            .iter()
-            .map(|(name, reason)| (Text::plain(name.as_str()), reason.clone())),
-    );
+    failures.extend(epic.failures.iter().map(|(name, reason)| {
+        let reason = reason.clone();
+        let reason: Later = std::sync::Arc::new(move || reason.clone());
+        (Text::plain(name.as_str()), reason)
+    }));
 
     // Only something to confirm needs a terminal, so a library with nothing
     // to update is fine without one.
@@ -566,14 +568,16 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     }
     if args.dry_run {
         for (name, reason) in &failures {
-            let line = reason.clone().within(|reason| {
-                tr!(
-                    "update-would-fail",
-                    name = language::text(name),
-                    reason = reason
-                )
+            let line = language::as_one(|| {
+                reason().within(|reason| {
+                    tr!(
+                        "update-would-fail",
+                        name = language::text(name),
+                        reason = reason
+                    )
+                })
             });
-            eprintln!("{line}");
+            eprintln!("{}", line.whole());
         }
         println!("{}", tr!("update-dry-run"));
         return Ok(failure_code(&failures));
@@ -603,7 +607,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((Text::plain(item.environment()), language::error(&error))),
+            Err(error) => failures.push((Text::plain(item.environment()), language::below(&error))),
         }
     }
     for plan in &epic.ready {
@@ -624,18 +628,20 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((Text::plain(plan.environment()), language::error(&error))),
+            Err(error) => failures.push((Text::plain(plan.environment()), language::below(&error))),
         }
     }
     for (name, reason) in &failures {
-        let line = reason.clone().within(|reason| {
-            tr!(
-                "update-failed",
-                name = language::text(name),
-                reason = reason
-            )
+        let line = language::as_one(|| {
+            reason().within(|reason| {
+                tr!(
+                    "update-failed",
+                    name = language::text(name),
+                    reason = reason
+                )
+            })
         });
-        eprintln!("{line}");
+        eprintln!("{}", line.whole());
     }
     if total > 0 {
         println!(
@@ -663,7 +669,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     Ok(failure_code(&failures))
 }
 
-fn failure_code(failures: &[(Text, Worded)]) -> ExitCode {
+fn failure_code(failures: &[(Text, Later)]) -> ExitCode {
     if failures.is_empty() {
         ExitCode::SUCCESS
     } else {
