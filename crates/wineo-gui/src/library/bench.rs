@@ -14,6 +14,9 @@
 //! or `motion_frames`.
 //! `WINEO_BENCH_ITERS` sets the iterations per measurement (default 100).
 //!
+//! `rescan_with_and_without_details` needs no `WINEO_BENCH_ROOT`: it writes its
+//! own libraries of Steam games beside the crate and removes them.
+//!
 //! The profile is release with debug assertions on for iced_core only, which
 //! is what builds iced's null renderer; the numbers match `--release`. These
 //! tests refuse to run in a build with debug assertions, since that would
@@ -30,6 +33,9 @@ use std::hint::black_box;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use serde_json::json;
+use wineo_core::capabilities::Capabilities;
+use wineo_core::details::GenreCache;
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::refresh::RefreshSnapshot;
@@ -37,7 +43,9 @@ use wineo_core::report::{self, OverviewFilter};
 use wineo_core::stats::{self, End, Session};
 use wineo_core::trash::PendingScan;
 
-use super::{Card, load_library, load_read};
+use super::{Card, load_library, load_library_and_saved, load_read};
+use crate::Message;
+use crate::panel_details::tests::save;
 use crate::rescan::{self, Watch};
 
 fn iterations() -> usize {
@@ -772,4 +780,223 @@ fn motion_frames() {
             report(&format!("{label}, per frame"), all, "ms", 1e3);
         }
     }
+}
+
+const STEAM_GAMES: u32 = 2000;
+
+/// Saves details for a Steam game. The first twelve tags are each a genre's,
+/// so a game gets as many genres as wineo keeps.
+fn save_details(paths: &Paths, id: u32, tags: usize) {
+    let all: [u32; 20] = [
+        19, 21, 122, 9, 599, 701, 699, 597, 492, 128, 1774, 1625, 3834, 1695, 4182, 1742, 3942,
+        4166, 5350, 1756,
+    ];
+    let record = json!({
+        "titles": [format!("Game {id}")],
+        "summary": "A long way from home, with a map and a bad plan. ".repeat(6),
+        "developers": ["Harbor Works"],
+        "publishers": ["Lantern"],
+        "tags": &all[..tags],
+        "kind": 0,
+        "released": "2020-05-01",
+        "on_steam": "2020-05-01",
+    });
+    save(paths, "steam", &id.to_string(), "en", record);
+}
+
+/// A library of Steam games, each with an installed manifest and, if
+/// `details`, a details file. Beside the crate, since /tmp may be RAM.
+fn steam_library(details: bool) -> (tempfile::TempDir, Paths) {
+    let root = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+    let home = root.path().to_owned();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| home.clone().into_os_string())).unwrap();
+    let steamapps = home.join(".local/share/Steam/steamapps");
+    fs::create_dir_all(&steamapps).unwrap();
+    let config = paths.environment_config("steam-1");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    for id in 1..=STEAM_GAMES {
+        fs::write(
+            paths.environment_config(&format!("steam-{id}")),
+            format!("kind = 'proxied'\nlauncher = 'steam'\napp_id = '{id}'\n"),
+        )
+        .unwrap();
+        fs::write(
+            steamapps.join(format!("appmanifest_{id}.acf")),
+            format!(
+                r#""AppState" {{ "appid" "{id}" "name" "Game {id}" "installdir" "G{id}" "StateFlags" "4" "SizeOnDisk" "1000000" }}"#
+            ),
+        )
+        .unwrap();
+        if details {
+            save_details(&paths, id, 20);
+        }
+    }
+    (root, paths)
+}
+
+/// One library on screen, with the caches its rescans keep.
+struct OnScreen {
+    label: &'static str,
+    genres: usize,
+    _root: tempfile::TempDir,
+    paths: Paths,
+    watch: Watch,
+    cards: Vec<Card>,
+}
+
+/// Each of `works` in turn, round after round, so a change in the machine's
+/// load falls on all of them alike.
+fn interleaved(iterations: usize, works: &mut [Box<dyn FnMut() + '_>]) -> Vec<Vec<Duration>> {
+    let mut samples = vec![Vec::new(); works.len()];
+    for round in 0..iterations + 5 {
+        for step in 0..works.len() {
+            let index = (round + step) % works.len();
+            let start = Instant::now();
+            works[index]();
+            if round >= 5 {
+                samples[index].push(start.elapsed());
+            }
+        }
+    }
+    samples
+}
+
+/// Plan 0094's "a library of 2,000 games with details rescans as fast as one
+/// without": the first load, a quiet rescan, and one after a details file
+/// changed.
+#[test]
+#[ignore = "writes two libraries of 2,000 games, needs a release-test build"]
+fn rescan_with_and_without_details() {
+    if cfg!(debug_assertions) {
+        panic!("build with --profile release-test, a debug build's timings mean nothing");
+    }
+    let iterations = iterations().max(30);
+    let libraries = [("without details", false), ("with details", true)].map(|(label, details)| {
+        let (root, paths) = steam_library(details);
+        let (loaded, _) =
+            load_library_and_saved(&paths, Capabilities::LINUX, &GenreCache::default());
+        let loaded = loaded.unwrap();
+        let genres = if details { 10 } else { 0 };
+        assert_eq!(loaded.cards.len(), STEAM_GAMES as usize);
+        assert!(loaded.cards.iter().all(|card| {
+            card.error.is_none() && card.steam.is_some() && card.genres.len() == genres
+        }));
+        let watch = Watch::default();
+        watch.show_library(Ok(loaded.cards.clone()));
+        watch.show_discovery(loaded.discovery);
+        OnScreen {
+            label,
+            genres,
+            _root: root,
+            paths,
+            watch,
+            cards: loaded.cards,
+        }
+    });
+    let now = jiff::Timestamp::now;
+    let print = |what: &str, samples: Vec<Vec<Duration>>| {
+        header(what, iterations);
+        for (library, samples) in libraries.iter().zip(samples) {
+            millis(library.label, samples);
+        }
+    };
+
+    let mut works: Vec<Box<dyn FnMut()>> = Vec::new();
+    for library in &libraries {
+        works.push(Box::new(|| {
+            let genres = GenreCache::default();
+            let loaded = load_library_and_saved(&library.paths, Capabilities::LINUX, &genres);
+            black_box(loaded.0.unwrap());
+        }));
+    }
+    print(
+        "first load (warm page cache)",
+        interleaved(iterations, &mut works),
+    );
+
+    // The first rescan fills the watch's caches.
+    for library in &libraries {
+        black_box(rescan::read(&library.paths, &library.watch, false, None));
+    }
+    let reads = libraries.each_ref().map(|l| l.watch.genres().reads());
+    assert_eq!(reads, [0, STEAM_GAMES as usize]);
+    let mut works: Vec<Box<dyn FnMut()>> = Vec::new();
+    for library in &libraries {
+        works.push(Box::new(move || {
+            let scan = rescan::read(&library.paths, &library.watch, false, None);
+            assert!(library.watch.changes(scan, now()).is_none());
+        }));
+    }
+    print("quiet rescan", interleaved(iterations, &mut works));
+    assert_eq!(
+        libraries.each_ref().map(|l| l.watch.genres().reads()),
+        reads
+    );
+
+    let mut works: Vec<Box<dyn FnMut()>> = Vec::new();
+    for library in &libraries {
+        works.push(Box::new(|| {
+            let ids = library.cards.iter().filter_map(|c| c.store_id.as_ref());
+            black_box(library.watch.genres().known(&library.paths, ids));
+        }));
+    }
+    print(
+        "genre cache alone, quiet",
+        interleaved(iterations, &mut works),
+    );
+
+    let mut works: Vec<Box<dyn FnMut()>> = Vec::new();
+    for library in &libraries {
+        works.push(Box::new(|| {
+            let ids = library.cards.iter().filter_map(|c| c.store_id.as_ref());
+            black_box(GenreCache::default().known(&library.paths, ids));
+        }));
+    }
+    print(
+        "genre cache alone, first load",
+        interleaved(iterations, &mut works),
+    );
+    drop(works);
+
+    // One details file changes between rounds, its genres with it.
+    let library = &libraries[1];
+    assert_eq!(library.genres, 10);
+    let mut app = crate::tests::app();
+    let _ = app.update(Message::Loaded(Ok(library.cards.clone())));
+    let watch = app.shown.clone();
+    watch.show_discovery(
+        load_library_and_saved(&library.paths, Capabilities::LINUX, &GenreCache::default())
+            .0
+            .unwrap()
+            .discovery,
+    );
+    black_box(rescan::read(&library.paths, &watch, false, None));
+    let (mut read, mut applied) = (Vec::new(), Vec::new());
+    for round in 0..iterations + 5 {
+        let tags = if round % 2 == 0 { 3 } else { 20 };
+        save_details(&library.paths, 1, tags);
+        let before = watch.genres().reads();
+        let start = Instant::now();
+        let scan = rescan::read(&library.paths, &watch, false, None);
+        let changes = watch.changes(scan, now());
+        let scanned = start.elapsed();
+        let changes = changes.expect("a changed details file shows");
+        assert_eq!(watch.genres().reads(), before + 1);
+        let start = Instant::now();
+        let _ = app.update(Message::Rescanned(Box::new(changes)));
+        if round >= 5 {
+            read.push(scanned);
+            applied.push(start.elapsed());
+        }
+        let card = app
+            .cards
+            .iter()
+            .find(|card| card.name == "steam-1")
+            .unwrap();
+        assert_eq!(card.genres.len(), tags.min(10));
+    }
+    header("one details file changed, with details", iterations);
+    millis("rescan", read);
+    millis("the app applying it", applied);
 }
