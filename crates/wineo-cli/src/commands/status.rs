@@ -16,7 +16,7 @@ use super::{details as looked_up, json, library_state};
 use wineo_core::time::{LocalZone, Zone, absolute};
 
 use crate::language::{self, tr};
-use crate::words::{self, day_label, duration_hm, relative};
+use crate::words::{self, day_label_with_year, duration_hm, relative};
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -435,7 +435,7 @@ fn played_value(played: &report::Played, now: Timestamp, tz: &dyn Zone) -> Strin
     if let Some(last_played) = played.last_played {
         value.push_str(&tr!(
             "status-played-last",
-            day = day_label(now, last_played, tz)
+            day = day_label_with_year(now, last_played, tz)
         ));
     }
     value

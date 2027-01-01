@@ -16,12 +16,8 @@ use crate::language::tr;
 
 pub use wineo_l10n::shared::{duration_hm, relative, size};
 
-/// Today, yesterday, or a date like `Sep 4`, in `tz`.
-pub fn day_label(now: jiff::Timestamp, ts: jiff::Timestamp, tz: &dyn Zone) -> String {
-    wineo_l10n::shared::day_label(now, ts, tz.zone())
-}
-
-/// `day_label`, with the year on a date from another year, like `Sep 4, 2024`.
+/// Today, yesterday, or a date like `Sep 4`, in `tz`, with the year on one
+/// from another year, like `Sep 4, 2024`.
 pub fn day_label_with_year(now: jiff::Timestamp, ts: jiff::Timestamp, tz: &dyn Zone) -> String {
     wineo_l10n::shared::day_label_with_year(now, ts, tz.zone())
 }
