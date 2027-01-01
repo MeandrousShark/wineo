@@ -44,6 +44,7 @@ pub use genre_cache::GenreCache;
 pub use rating::{
     NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated, rated,
 };
+pub(crate) use saved::steam_number;
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
 

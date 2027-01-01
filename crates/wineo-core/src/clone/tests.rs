@@ -542,6 +542,24 @@ fn a_clone_starts_with_no_progress_and_no_notes() {
     assert_eq!(source.notes, entry.notes);
 }
 
+#[test]
+fn a_clone_starts_with_no_steam_number() {
+    let root = crate::test_script::tempdir();
+    let (paths, _, _) = setup(root.path(), false);
+    let entry = crate::library::Entry {
+        app_id: crate::library::AppId::parse("1145360"),
+        ..crate::library::Entry::default()
+    };
+    crate::library::put(&paths, "source", Some(&entry)).unwrap();
+    crate::library::put(&paths, "copy", Some(&entry)).unwrap();
+    let global = GlobalConfig::default();
+    let review = inspect(&paths, &global, "source", "copy", None).unwrap();
+    execute_reviewed(&paths, &global, &review, &Token::new(), |_| {}).unwrap();
+    let library = crate::library::load(&paths);
+    assert_eq!(library.environments["copy"].app_id, None);
+    assert_eq!(library.environments["source"].app_id, entry.app_id);
+}
+
 /// Clones a Wine environment whose config starts with `head`, which holds
 /// the root keys under test. Returns the review's changed settings and the
 /// copy's config text.

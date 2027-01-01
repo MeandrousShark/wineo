@@ -51,6 +51,15 @@ core-error-theme-unknown = There is no custom theme `{ $id }`.
 core-error-theme-id-invalid = invalid theme id `{ $id }`
 # $most and $length have their digits grouped already.
 core-error-notes-too-long = Notes can be at most { $most } characters long, and these are { $length }.
+# $number is what was typed.
+core-error-app-id-invalid = invalid Steam number `{ $number }`: use only digits, with no 0 in front, up to 4294967295
+# $kind is what the game is.
+core-error-app-id-refused =
+    { $kind ->
+        [steam] A Steam game has its own Steam number, so it can't be given one.
+        [native] A native game can't be given a Steam number. Only Windows games can.
+       *[emulated] An emulated game can't be given a Steam number. Only Windows games can.
+    }
 core-error-library-newer = library.toml was written by a newer wineo; update wineo to use it.
 # Checkup is a page of the desktop app.
 core-error-library-unreadable = Can't save to library.toml: it can't be read. Fix it, or repair it in Checkup.

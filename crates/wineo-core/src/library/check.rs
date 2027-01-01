@@ -15,7 +15,7 @@ use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
     Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
-    edit, notes, read_document, read_zoom,
+    app_id, edit, notes, read_document, read_zoom,
 };
 use crate::details::Genre;
 use crate::paths::Paths;
@@ -57,7 +57,7 @@ pub(crate) struct Inspection {
     pub(crate) findings: Vec<Finding>,
 }
 
-/// How much of a found `progress` or `notes` a finding prints, since notes
+/// How much of a found `progress`, `notes`, or `app_id` a finding prints, since notes
 /// can be long.
 const FOUND_MAX_CHARS: usize = 60;
 
@@ -94,6 +94,17 @@ pub(crate) fn inspect(paths: &Paths) -> Inspection {
         }
     }
     inspection.findings.extend(conflict_findings(&document));
+    inspection
+        .findings
+        .extend(app_id::unused(paths, &document).map(|(name, why)| Finding {
+            kind: FindingKind::FieldInvalid,
+            environment: Some(name.to_owned()),
+            message: text!(
+                "core-library-app-id-unused",
+                path = display_path(&["environments", name, "app_id"]),
+                reason = why.text()
+            ),
+        }));
     inspection
 }
 
@@ -769,6 +780,16 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
                     environment.clone(),
                     &path,
                     &text!("core-library-expected-text"),
+                    value,
+                ));
+                continue;
+            }
+            "app_id" if app_id::read(Some(value)).is_some() => continue,
+            "app_id" => {
+                inspection.findings.push(invalid_cut(
+                    environment.clone(),
+                    &path,
+                    &text!("core-library-expected-app-number"),
                     value,
                 ));
                 continue;

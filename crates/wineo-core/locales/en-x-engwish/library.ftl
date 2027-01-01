@@ -46,6 +46,8 @@ core-library-value-progress =
        *[abandoned] pwogwess abandoned
     }
 core-library-value-notes = notes
+# $number is a game's number on Steam, like 1145360.
+core-library-value-app-id = Steam numbew { $number }
 
 ## The file can't be read at all. $reason is the parser's or the system's own
 ## words, or core-library-schema-version.
@@ -69,6 +71,8 @@ core-library-back-up = faiwed to back up { $path } to { $copy }
 
 core-library-field-invalid = library.toml: { $path }: { $expected }, found { $found }
 core-library-key-unknown = library.toml: { $path }: unknown key, ignowed
+# $reason is core-error-app-id-refused.
+core-library-app-id-unused = library.toml: { $path }: ignowed. { $reason }
 # Two actions on one controller button. $action and $taken_by are actions, and
 # $wanted and $button are buttons.
 core-library-button-taken = library.toml: input.buttons: { $action } can't use { $wanted }, which { $taken_by } uses; { $action } uses { $button } instead
@@ -92,6 +96,8 @@ core-library-expected-progress = expected a wist of pwogwess keys: { $keys }
 core-library-expected-genres = expected a wist of genwe keys: { $keys }
 core-library-expected-folders = expected a wist of fowder paths
 core-library-expected-app-id = expected a Steam app id as the key
+# A game's number on Steam, like "1145360".
+core-library-expected-app-number = expected a Steam numbew in quotes, with no 0 in fwont
 core-library-expected-font = expected a font famiwy name
 core-library-expected-language = expected a wocawe tag wike en-US
 core-library-expected-preset = expected a pweset name that isn't empty

@@ -3161,6 +3161,39 @@ fn a_damaged_answer_about_game_details_is_reported() {
 }
 
 #[test]
+fn a_damaged_steam_number_and_one_a_game_cannot_have_are_warnings() {
+    let f = Fixture::new();
+    f.wine("hades", HEALTHY);
+    f.wine("halo", HEALTHY);
+    fs::write(
+        f.paths.environment_config("native"),
+        "schema_version = 1\nkind = \"native\"\n",
+    )
+    .unwrap();
+    write_library(
+        &f,
+        "[environments.hades]\napp_id = \"0007\"\n[environments.halo]\napp_id = \"7\"\n[environments.native]\napp_id = \"7\"\n",
+    );
+    let expected = [
+        (
+            Code::LibraryFieldInvalid,
+            Some("hades".to_owned()),
+            None,
+            "library.toml: environments.hades.app_id: expected a Steam number in quotes, with no 0 in front, found \"0007\"".to_owned(),
+        ),
+        (
+            Code::LibraryFieldInvalid,
+            Some("native".to_owned()),
+            None,
+            "library.toml: environments.native.app_id: ignored. A native game can't be given a Steam number. Only Windows games can.".to_owned(),
+        ),
+    ];
+    assert_eq!(library_problems(&f.check()), expected);
+    let only = check_environment(&f.paths, "native").unwrap();
+    assert_eq!(library_problems(&only), expected[1..]);
+}
+
+#[test]
 fn check_environment_reports_only_its_own_library_entry() {
     let f = Fixture::new();
     f.wine("hades", HEALTHY);

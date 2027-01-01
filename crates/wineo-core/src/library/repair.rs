@@ -1301,7 +1301,7 @@ fn valid_entry_field(key: &str, item: &Item) -> bool {
         "added" => is_offset_datetime(item),
         "id" => is_id(item),
         // Any text, so a progress value newer than this release survives.
-        "progress" | "notes" => item.as_str().is_some(),
+        "progress" | "notes" | "app_id" => item.as_str().is_some(),
         // A newer release may have written it.
         _ => true,
     }

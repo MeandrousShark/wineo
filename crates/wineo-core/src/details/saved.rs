@@ -46,7 +46,7 @@ impl Store {
 /// The Steam number `text` is, written the one way Steam writes it: as digits
 /// that don't start with 0. Steam's own files are looked up by the same text,
 /// so another spelling would be another game there.
-pub(super) fn steam_number(text: &str) -> Option<u32> {
+pub(crate) fn steam_number(text: &str) -> Option<u32> {
     let number: u32 = text.parse().ok()?;
     (number != 0 && number.to_string() == text).then_some(number)
 }

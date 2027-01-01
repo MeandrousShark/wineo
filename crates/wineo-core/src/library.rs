@@ -20,6 +20,7 @@ use crate::operation::Locks;
 use crate::paths::Paths;
 use crate::text::{Message, Text, ToArg, text};
 
+mod app_id;
 mod cache;
 mod check;
 mod columns;
@@ -32,6 +33,7 @@ mod record;
 mod repair;
 mod sort;
 
+pub use app_id::{AppId, NoAppId, set_app_id_for};
 pub use cache::Cache;
 pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
@@ -504,6 +506,11 @@ pub struct Entry {
         skip_serializing_if = "Option::is_none"
     )]
     pub notes: Option<Arc<str>>,
+    #[serde(
+        deserialize_with = "app_id::lenient",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub app_id: Option<AppId>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1447,6 +1454,7 @@ fn read_entry(item: &Item) -> Entry {
         id: table.get("id").and_then(Item::as_str).and_then(Id::parse),
         progress: progress::read(table.get("progress")),
         notes: notes::read(table.get("notes")),
+        app_id: app_id::read(table.get("app_id")),
     }
 }
 
@@ -1660,6 +1668,7 @@ fn entry_matches(item: &Item, expected: &Entry) -> bool {
         && id_matches
         && progress::matches(table.get("progress"), expected.progress)
         && notes::matches(table.get("notes"), expected.notes.as_deref())
+        && app_id::matches(table.get("app_id"), expected.app_id)
 }
 
 fn entry_item(entry: &Entry) -> Item {
@@ -1686,6 +1695,9 @@ fn entry_item(entry: &Entry) -> Item {
     // The form `entry_matches` compares, so writing it again is a no-op.
     if let Some(notes) = entry.notes.as_deref().and_then(notes::read_form) {
         table.insert("notes", Item::Value(notes::value(&notes)));
+    }
+    if let Some(app_id) = entry.app_id {
+        table.insert("app_id", Item::Value(app_id::value(app_id)));
     }
     Item::Table(table)
 }

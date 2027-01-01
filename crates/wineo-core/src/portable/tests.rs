@@ -1203,3 +1203,25 @@ fn a_file_that_was_there_first_isnt_listed_as_left() {
 }
 
 mod english_text;
+
+#[test]
+fn portable_copies_carry_a_steam_number_over_a_stale_one() {
+    let f = Fixture::new(false);
+    let with = |number| Entry {
+        app_id: library::AppId::parse(number),
+        ..test_entry(false, false, Some(1_792_254_000))
+    };
+    library::put(&f.from, "game", Some(&with("1145360"))).unwrap();
+    library::put(&f.to, "game", Some(&with("7"))).unwrap();
+    let review = inspect(&f.from, &f.to, &f.global, "game").unwrap();
+    execute_reviewed_with(
+        &f.from,
+        &f.to,
+        &f.global,
+        &review,
+        &Token::new(),
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(library::load(&f.to).environments["game"], with("1145360"));
+}

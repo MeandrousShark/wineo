@@ -3234,3 +3234,30 @@ fn an_ordinary_removal_cant_be_canceled_once_its_reading() {
     .unwrap();
     assert_eq!(entry.phase, Phase::Trashed);
 }
+
+#[test]
+fn remove_and_restore_carry_a_steam_number() {
+    let f = Fixture::new();
+    let saved = crate::library::Entry {
+        app_id: crate::library::AppId::parse("1145360"),
+        ..library_entry()
+    };
+    f.config("game", "kind = 'native'\n");
+    crate::library::put(&f.paths, "game", Some(&saved)).unwrap();
+    let entry = remove(&f.paths, "game", false).unwrap();
+    assert!(
+        !crate::library::load(&f.paths)
+            .environments
+            .contains_key("game")
+    );
+    assert!(restore(&f.paths, &entry.id).unwrap().is_empty());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+
+    // And one that can't be put back is named.
+    let f = Fixture::new();
+    let (_, warnings) = restore_into_a_broken_library(&f, &saved);
+    assert!(
+        warnings[0].ends_with("added 2026-10-17, Steam number 1145360."),
+        "{warnings:?}"
+    );
+}
