@@ -366,6 +366,23 @@ fn a_no_while_an_answer_is_saved_drops_the_rest_of_it() {
     assert_eq!((end, reports.len()), (End::Canceled, 1));
     assert_eq!([1, 2, 3].map(|id| f.has_copy(id)), [true, false, false]);
     assert_eq!(server.count(), 1);
+
+    let f = Fixture::new();
+    let (online, _) = allowed_for(&f, &server, 1);
+    let id = StoreId::new(Store::Gog, "1").unwrap();
+    let mut reports = 0;
+    let end = online
+        .ask_gamesdb(
+            &id,
+            &mut |_| true,
+            &mut |_| {},
+            &mut |_| reports += 1,
+            &Token::new(),
+        )
+        .unwrap();
+    assert_eq!((end, reports), (End::Canceled, 0));
+    assert_eq!(load(&f.paths, &id, EN), None);
+    assert_eq!(server.count(), 2);
 }
 
 #[test]
