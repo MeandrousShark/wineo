@@ -1887,6 +1887,39 @@ not_genres = ["strategy", "deckbuilder"]
     assert_eq!(filters_of(copy), app.filters);
 }
 
+/// A new preset is the view, so it has nothing this wineo can't show,
+/// whichever filter that is for. Saving over or renaming one keeps it.
+#[test]
+fn a_new_preset_leaves_out_what_this_wineo_doesnt_know_in_every_filter() {
+    let fields = [
+        "stores",
+        "not_stores",
+        "platforms",
+        "not_platforms",
+        "progress",
+        "not_progress",
+        "genres",
+        "not_genres",
+    ];
+    let lists: String = fields
+        .map(|field| format!("{field} = [\"future\"]\n"))
+        .concat();
+    let (_root, mut app) = booted(&format!("schema_version = 1\n\n[presets.New]\n{lists}"));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::Apply("New".into()));
+    open_filters(&mut app);
+    let _ = send(&mut app, Event::StartSave);
+    let _ = send(&mut app, Event::Draft("Copy".into()));
+    let _ = send(&mut app, Event::Submit);
+    let _ = finish(&mut app);
+    let text = file(&app);
+    let (original, copy) = text.split_once("[presets.Copy]").expect("saved");
+    for field in fields {
+        assert!(original.contains(&format!("\n{field} = ")), "{text}");
+        assert!(!copy.contains(&format!("\n{field} = ")), "{text}");
+    }
+}
+
 /// Under the pseudo-locale the presets in the Filters popup read from
 /// catalogs, besides their names: the list, saving one, a row's actions,
 /// renaming, and the delete question.
