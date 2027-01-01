@@ -217,15 +217,23 @@ impl App {
             None => message,
             Some(action) => crate::ends::ends(message, action, 12.0, crate::ends::MIN_LEFT),
         };
-        container(
-            container(row![mark(tone), content].spacing(10).align_y(Center))
-                .padding([8, 12])
-                .width(Fill)
-                .style(move |_| strip_style(tone)),
-        )
-        .padding([STRIP_PADDING, 16.0])
-        .into()
+        strip_box(tone, row![mark(tone), content].spacing(10).align_y(Center))
     }
+}
+
+/// The tinted box around whatever a strip shows.
+pub(crate) fn strip_box<'a>(
+    tone: iced::Color,
+    content: impl Into<Element<'a, Message>>,
+) -> Element<'a, Message> {
+    container(
+        container(content)
+            .padding([8, 12])
+            .width(Fill)
+            .style(move |_| strip_style(tone)),
+    )
+    .padding([STRIP_PADDING, 16.0])
+    .into()
 }
 
 /// The empty states' Show hidden, reachable from the keyboard.
@@ -238,7 +246,7 @@ fn show_hidden(button: iced::widget::Button<'_, Message>) -> Element<'_, Message
     )
 }
 
-fn mark(tone: iced::Color) -> Element<'static, Message> {
+pub(crate) fn mark(tone: iced::Color) -> Element<'static, Message> {
     container(Space::new().width(8).height(8))
         .style(move |_| {
             container::Style::default()
