@@ -34,8 +34,7 @@ use crate::operation::Guard;
 use crate::paths::Paths;
 use crate::supervisor::Watched;
 use crate::targets::{self, Batch, Spec, Written};
-use crate::text::{Message, Text, count, fail, text};
-use crate::units;
+use crate::text::{Message, Text, count, fail, size, text};
 
 /// The target a new game's environment gets, as a native one does.
 pub(super) const TARGET: &str = "game";
@@ -99,8 +98,8 @@ impl SetupError {
                 place,
             } => text!(
                 "core-gog-setup-no-space",
-                needed = units::size(*needed),
-                free = units::size(*free),
+                needed = size(*needed),
+                free = size(*free),
                 place
             ),
             Self::NotStarted { label, code, .. } => {

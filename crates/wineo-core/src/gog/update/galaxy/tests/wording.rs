@@ -45,6 +45,51 @@ core-config-value-language = LIKE en-US
     assert_eq!(said(OWN, Message::of(&error)), "BAD TAG: LIKE en-US");
 }
 
+/// The review's sizes, in a language that has other separators.
+#[test]
+fn a_reviews_sizes_are_written_as_the_language_writes_them() {
+    const OWN: &str = "
+core-gog-size = { $size }
+core-gog-galaxy-download-most = höchstens { $size }
+core-gog-galaxy-check-all = { $files } Dateien, { $size }
+core-gog-galaxy-support-files = { $files } Hilfsdateien
+core-gog-galaxy-progress-check = { $files } / { $total } ({ $done } / { $size })
+core-gog-galaxy-progress-download = { $done } / { $size }
+";
+    let said = |message: Text| {
+        let message = Message::from(message);
+        with_catalog("qaa", OWN, || message.worded(find("qaa").unwrap()).whole())
+    };
+    let line = |progress| {
+        let line = Reporter::new(Duration::ZERO).line(&progress).unwrap();
+        (said(line.clone()), line.to_string())
+    };
+    let mib = 1024 * 1024;
+    assert_eq!(
+        line(install::Progress::Verify {
+            files: 1000,
+            files_total: 2839,
+            bytes: 3 * mib / 2,
+            bytes_total: 2048 * mib,
+        }),
+        (
+            "1.000 / 2.839 (1,5 MiB / 2 GiB)".to_owned(),
+            "Checking files: 1,000 / 2,839 (1.5 MiB / 2 GiB)".to_owned()
+        )
+    );
+    assert_eq!(
+        line(install::Progress::Download {
+            done: 1536,
+            total: 9 * mib / 2,
+        })
+        .0,
+        "1,5 KiB / 4,5 MiB"
+    );
+    let files = crate::gog::update::galaxy::present::support_value(1421).unwrap();
+    assert_eq!(said(files.clone()), "1.421 Hilfsdateien");
+    assert!(files.to_string().contains("1,421"), "{files}");
+}
+
 #[test]
 fn refusals_are_worded_whole() {
     const OWN: &str = r#"

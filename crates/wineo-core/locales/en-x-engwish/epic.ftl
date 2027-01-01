@@ -61,7 +61,8 @@ core-epic-command-signal = kiwwed by signal { $signal }
 # $ended is how it ended: one of the two messages above. $line is the last
 # line it printed.
 core-epic-command-said = { $ended }: { $line }
-core-epic-command-long = it pwinted mowe than { $size } MiB
+# $most is a size, like 64 MiB.
+core-epic-command-long = it pwinted mowe than { $most }
 core-epic-command-timed-out =
     { $count ->
         [one] `legendary { $command }` didn't finish in { $seconds } second.

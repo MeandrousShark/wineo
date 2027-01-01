@@ -76,6 +76,9 @@ pub struct Worded {
     pub(super) excerpt: Option<String>,
     /// What must be shown and is in the text already, as in English.
     pub(super) held: Option<String>,
+    /// Whether it's in English for want of a translation, so a sentence
+    /// around it has to be too.
+    pub(super) fallen: bool,
 }
 
 /// A front end's own words, where core's go too.
@@ -85,7 +88,14 @@ impl From<String> for Worded {
             text,
             excerpt: None,
             held: None,
+            fallen: false,
         }
+    }
+}
+
+impl From<&str> for Worded {
+    fn from(text: &str) -> Self {
+        text.to_owned().into()
     }
 }
 
@@ -96,7 +106,9 @@ impl Worded {
     }
 
     /// The message inside a sentence of the caller's own, with any excerpt
-    /// after that sentence.
+    /// after that sentence. Around one that fell back to English, `sentence`
+    /// runs in English, here and in the others like this, so it words
+    /// everything it uses itself.
     pub fn within(self, sentence: impl FnOnce(String) -> String) -> String {
         let mut lines = Vec::new();
         let sentence = self.within_apart(&mut lines, sentence);
@@ -111,7 +123,12 @@ impl Worded {
         excerpts: &mut Vec<String>,
         sentence: impl FnOnce(String) -> String,
     ) -> String {
-        let said = sentence(self.text.clone());
+        let text = self.text.clone();
+        let said = if self.fallen {
+            wineo_l10n::speaking(wineo_l10n::EN_US, || sentence(text))
+        } else {
+            sentence(text)
+        };
         // A sentence can leave out its argument, and the excerpt with it.
         if !said.contains(&self.text) {
             excerpts.extend(self.held);
@@ -123,7 +140,7 @@ impl Worded {
     /// `within` for a sentence that goes on into another, with what must come
     /// last still apart from it.
     pub fn inside(self, sentence: impl FnOnce(String) -> String) -> Self {
-        let held = self.held.clone();
+        let (held, fallen) = (self.held.clone(), self.fallen);
         let mut excerpts = Vec::new();
         let text = self.within_apart(&mut excerpts, sentence);
         // Left out of the sentence, it's the excerpt from here on.
@@ -132,6 +149,22 @@ impl Worded {
             text,
             excerpt: joined(excerpts),
             held,
+            fallen,
+        }
+    }
+
+    /// What `sentence` makes of several messages, all in English when any of
+    /// them fell back to it. `tr!` sees to its own words, so this is for a
+    /// sentence with other translated words in it.
+    pub fn as_one(sentence: impl Fn() -> Self) -> Self {
+        let before = wineo_l10n::fallen();
+        let said = sentence();
+        if wineo_l10n::fallen() == before {
+            return said;
+        }
+        Self {
+            fallen: true,
+            ..wineo_l10n::speaking(wineo_l10n::EN_US, sentence)
         }
     }
 
@@ -152,7 +185,9 @@ impl Worded {
     /// Each on a line of its own, with every excerpt after them all.
     pub fn lines(lines: impl IntoIterator<Item = Self>) -> Self {
         let (mut texts, mut excerpts, mut held) = (Vec::new(), Vec::new(), Vec::new());
+        let mut fallen = false;
         for line in lines {
+            fallen |= line.fallen;
             texts.push(line.text);
             excerpts.extend(line.excerpt);
             held.extend(line.held);
@@ -161,6 +196,7 @@ impl Worded {
             text: texts.join("\n"),
             excerpt: joined(excerpts),
             held: joined(held),
+            fallen,
         }
     }
 }
@@ -255,7 +291,7 @@ impl Message {
 
     /// The message in `language`, or all of it in English when any part of it
     /// can't be worded there.
-    pub fn worded(&self, language: &Language) -> Worded {
+    pub fn worded(&self, language: &'static Language) -> Worded {
         let parts = self.parts();
         let mut excerpts = Vec::new();
         parts.excerpts(&mut excerpts);
@@ -269,18 +305,25 @@ impl Message {
                 text,
                 excerpt,
                 held: None,
+                fallen: false,
             },
-            None => Worded {
-                text: parts.english.clone(),
-                excerpt: None,
-                held: excerpt,
-            },
+            None => {
+                if speaks {
+                    wineo_l10n::fell();
+                }
+                Worded {
+                    text: parts.english.clone(),
+                    excerpt: None,
+                    held: excerpt,
+                    fallen: speaks,
+                }
+            }
         }
     }
 }
 
 impl Parts {
-    pub(super) fn say(&self, voice: Voice<'_>) -> Option<String> {
+    pub(super) fn say(&self, voice: Voice) -> Option<String> {
         if matches!(voice, Voice::English) {
             return Some(self.english.clone());
         }
@@ -339,7 +382,7 @@ impl Arg {
             Self::List { items, .. } | Self::Lines(items) => {
                 items.iter().for_each(|item| item.excerpts(found))
             }
-            Self::Word(_) | Self::Path(_) | Self::Count(_) => {}
+            Self::Word(_) | Self::Path(_) | Self::Count(_) | Self::Size(_) | Self::Grouped(_) => {}
         }
     }
 }

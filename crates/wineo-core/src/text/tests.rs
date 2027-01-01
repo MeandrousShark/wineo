@@ -10,6 +10,7 @@ use crate::paths::Paths;
 
 mod held;
 mod known;
+mod testing;
 
 const PSEUDO: &str = "en-x-pseudo";
 

@@ -72,7 +72,9 @@ impl Arg {
                     && items.iter().all(Self::is_known)
             }
             Self::Lines(items) => items.iter().all(Self::is_known),
-            Self::Word(_) | Self::Path(_) | Self::Count(_) => true,
+            Self::Word(_) | Self::Path(_) | Self::Count(_) | Self::Size(_) | Self::Grouped(_) => {
+                true
+            }
         }
     }
 }
