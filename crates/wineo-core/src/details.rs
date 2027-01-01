@@ -8,7 +8,8 @@
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
 //! comes back, and `show` says what there is to show of it, without going
 //! online. `Online::ask_rating` and `rated` do the same for ProtonDB's rating,
-//! which goes by a game's number on Steam.
+//! which goes by a game's number on Steam. `check_number` asks what a number is
+//! before a game is given it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -22,6 +23,7 @@ use crate::text::{Text, text};
 
 mod again;
 mod ask;
+mod check;
 mod clean;
 mod fill;
 mod game;
@@ -38,6 +40,7 @@ mod turn;
 
 pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
+pub use check::{Check, Found, NotAsked, check_number};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use game::{Game, steam_title};

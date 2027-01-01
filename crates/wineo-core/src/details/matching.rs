@@ -12,7 +12,7 @@ use super::saved::{Record, steam_number};
 /// With more numbers than this, there's no telling.
 const MOST_NUMBERS: usize = 5;
 /// Steam's type for a game.
-const GAME: u32 = 0;
+pub(super) const GAME: u32 = 0;
 /// What a developer may have in its name in one place and not in another.
 const COMPANY_WORDS: [&str; 15] = [
     "inc",
