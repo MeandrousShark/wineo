@@ -103,6 +103,7 @@ fn every_global_switch_flips_from_the_keyboard_and_the_mouse() {
         "settings-art-grid",
         "settings-art-hero",
         "settings-art-logo",
+        "settings-lookup",
         "settings-retroarch-quit",
     ];
     let mut general = vec!["settings-tray"];
@@ -136,6 +137,7 @@ fn every_global_switch_flips_from_the_keyboard_and_the_mouse() {
                 "settings-art-grid",
                 "settings-art-hero",
                 "settings-art-logo",
+                "settings-lookup",
             ][..],
         ),
         (

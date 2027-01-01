@@ -270,6 +270,7 @@ impl App {
             || self.library_problem.is_some()
             || self.trash_banner_text().is_some()
             || self.steam_offer().is_some()
+            || self.lookup_row_shown()
             || self.error.is_some()
             // It hangs from the Filters button, which More holds then.
             || self

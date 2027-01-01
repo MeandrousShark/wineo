@@ -73,6 +73,7 @@ settings/global.rs: match "defaults.vkd3d_root": a config key
 settings/global.rs: match "external_runners": a config key
 settings/global.rs: match "stop_timeout": a config key
 settings/global.rs: match "log_limit_mb": a config key
+settings/global.rs: match "details.lookup": a config key
 words.rs: match "installed": core's Steam install state value
 words.rs: match "updating": core's Steam install state value
 words.rs: match "not_installed": core's Steam install state value

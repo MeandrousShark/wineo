@@ -4092,3 +4092,5 @@ mod buttons;
 
 #[path = "tests/emulator.rs"]
 mod emulator;
+
+mod lookup;

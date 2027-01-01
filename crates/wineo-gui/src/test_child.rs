@@ -18,12 +18,31 @@ pub(crate) fn is(test: &str) -> bool {
 /// Runs `test`, by its full path, in a child on `platform`'s list, with both
 /// CrossOver names at `app`. Panics with its output when it fails.
 pub(crate) fn run(test: &str, platform: &str, app: &std::path::Path) {
-    let child = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test, "--nocapture", "--test-threads=1"])
-        .env(CHILD, test)
+    let mut child = command(test);
+    child
         .env(wineo_core::crossover::TEST_SWITCH, OsStr::new(app))
         .env(wineo_core::capabilities::TEST_SWITCH, platform)
-        .env_remove("WINEO_TEST_LINUX_RUNNERS")
+        .env_remove("WINEO_TEST_LINUX_RUNNERS");
+    finish(child);
+}
+
+/// Runs `test` in a child that asks the server at `base` for game details.
+pub(crate) fn run_online(test: &str, base: &str) {
+    let mut child = command(test);
+    child.env("WINEO_TEST_DETAILS_API", base);
+    finish(child);
+}
+
+fn command(test: &str) -> Command {
+    let mut child = Command::new(std::env::current_exe().unwrap());
+    child
+        .args(["--exact", test, "--nocapture", "--test-threads=1"])
+        .env(CHILD, test);
+    child
+}
+
+fn finish(mut child: Command) {
+    let child = child
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()

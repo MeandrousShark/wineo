@@ -83,6 +83,7 @@ fn launch_button_label_uses_the_exact_game_tag() {
         kind: None,
         display_title: "My App".into(),
         steam: None,
+        store_id: None,
         state: State::Inactive,
         lost: false,
         prefix: None,

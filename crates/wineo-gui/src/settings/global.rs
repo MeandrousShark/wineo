@@ -116,6 +116,8 @@ pub(crate) struct Values {
     /// `library.toml`'s, read here so the toolbar's `[view]` writes and
     /// another window's don't look like an outside change to this form.
     pub(crate) coverflow_fullscreen: bool,
+    /// `[details] lookup`, which reads as off until it's answered.
+    pub(crate) details_lookup: Option<bool>,
     pub(crate) input: wineo_core::library::Input,
 }
 
@@ -153,6 +155,7 @@ impl Values {
             auto_import: false,
             desktop: wineo_core::library::Desktop::default(),
             coverflow_fullscreen: false,
+            details_lookup: None,
             input: wineo_core::library::Input::default(),
             env: config
                 .env
@@ -254,7 +257,7 @@ impl Form {
         self.draft = self.loaded.clone();
     }
     /// The new base can differ in `auto_import`, `[desktop]`,
-    /// `coverflow_fullscreen`, or `[input]` alone, from another window, and
+    /// `coverflow_fullscreen`, `[details]`, or `[input]` alone, from another window, and
     /// an untouched control follows it.
     pub(crate) fn rebase(&mut self, values: Values) {
         if self.draft.auto_import == self.loaded.auto_import {
@@ -274,6 +277,9 @@ impl Form {
         }
         if self.draft.coverflow_fullscreen == self.loaded.coverflow_fullscreen {
             self.draft.coverflow_fullscreen = values.coverflow_fullscreen;
+        }
+        if self.details_lookup_edit().is_none() {
+            self.draft.details_lookup = values.details_lookup;
         }
         if self.draft.input.controller == self.loaded.input.controller {
             self.draft.input.controller = values.input.controller;
@@ -374,6 +380,7 @@ impl Form {
             + edits.unset.len()
             + usize::from(self.auto_import_edit().is_some())
             + usize::from(self.coverflow_fullscreen_edit().is_some())
+            + usize::from(self.details_lookup_edit().is_some())
             + usize::from(self.draft.desktop.tray != self.loaded.desktop.tray)
             + usize::from(self.draft.desktop.close != self.loaded.desktop.close)
             + usize::from(self.draft.desktop.on_start != self.loaded.desktop.on_start)
@@ -399,6 +406,7 @@ impl Form {
             auto_import: self.auto_import_edit(),
             desktop: (self.draft.desktop != self.loaded.desktop).then_some(self.draft.desktop),
             coverflow_fullscreen: self.coverflow_fullscreen_edit(),
+            details_lookup: self.details_lookup_edit(),
             input: (!same_input(&self.draft.input, &self.loaded.input))
                 .then(|| self.draft.input.clone()),
         }
@@ -407,6 +415,12 @@ impl Form {
     pub(crate) fn coverflow_fullscreen_edit(&self) -> Option<bool> {
         (self.draft.coverflow_fullscreen != self.loaded.coverflow_fullscreen)
             .then_some(self.draft.coverflow_fullscreen)
+    }
+    /// What to save for `[details] lookup`, if it changed. Turned on and off
+    /// again, the question still has no answer.
+    pub(crate) fn details_lookup_edit(&self) -> Option<bool> {
+        let on = self.draft.details_lookup.unwrap_or_default();
+        (on != self.loaded.details_lookup.unwrap_or_default()).then_some(on)
     }
     /// What to save for `auto_import`, if it changed.
     pub(crate) fn auto_import_edit(&self) -> Option<bool> {
@@ -542,7 +556,8 @@ pub(crate) fn tab_of(key: &str) -> Option<Tab> {
         | "art.fetch"
         | "retroarch.quit_with_game"
         | "desktop"
-        | "view.coverflow_fullscreen" => Some(Tab::General),
+        | "view.coverflow_fullscreen"
+        | "details.lookup" => Some(Tab::General),
         "input" => Some(Tab::Controller),
         "defaults.games_root" | "gog.language" | "steam.auto_import" => Some(Tab::Stores),
         "defaults.runner"
@@ -566,12 +581,14 @@ pub(crate) fn library_keys(edits: &LibraryEdits) -> Vec<&'static str> {
         auto_import,
         desktop,
         coverflow_fullscreen,
+        details_lookup,
         input,
     } = edits;
     [
         auto_import.map(|_| "steam.auto_import"),
         desktop.map(|_| "desktop"),
         coverflow_fullscreen.map(|_| "view.coverflow_fullscreen"),
+        details_lookup.map(|_| "details.lookup"),
         input.as_ref().map(|_| "input"),
     ]
     .into_iter()

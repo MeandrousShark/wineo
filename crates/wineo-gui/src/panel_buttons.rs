@@ -36,6 +36,11 @@ const LOG_STEP: f32 = 60.0;
 /// its own, as is Force stop in Cancel's, so one never passes for another.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Spot {
+    /// The strip over the Library isn't the panel's, but it's above it, and
+    /// these are the only buttons there that wait for an answer.
+    LookUp,
+    NoLookup,
+    HideLookup,
     Star,
     EpicUpdate,
     Version,
@@ -69,26 +74,28 @@ impl Spot {
     /// nothing.
     fn place(self) -> (u8, u8) {
         match self {
-            Self::Star => (0, 0),
-            Self::EpicUpdate => (1, 0),
-            Self::Version => (2, 0),
-            Self::GogUpdate => (3, 0),
-            Self::Progress => (4, 0),
-            Self::About => (5, 0),
-            Self::StorePage => (6, 0),
-            Self::Wiki => (6, 1),
-            Self::Notes => (7, 0),
-            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (8, 0),
-            Self::Stop => (8, 1),
-            Self::Log => (9, 0),
-            Self::Settings => (9, 1),
-            Self::Art => (9, 2),
-            Self::Actions => (9, 3),
-            Self::CheckCancel => (10, 0),
-            Self::CheckLog => (10, 1),
-            Self::Cancel | Self::ForceCancel => (11, 0),
-            Self::CleanUp => (12, 0),
-            Self::SwitchRunner => (13, 0),
+            Self::LookUp | Self::HideLookup => (0, 0),
+            Self::NoLookup => (0, 1),
+            Self::Star => (1, 0),
+            Self::EpicUpdate => (2, 0),
+            Self::Version => (3, 0),
+            Self::GogUpdate => (4, 0),
+            Self::Progress => (5, 0),
+            Self::About => (6, 0),
+            Self::StorePage => (7, 0),
+            Self::Wiki => (7, 1),
+            Self::Notes => (8, 0),
+            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (9, 0),
+            Self::Stop => (9, 1),
+            Self::Log => (10, 0),
+            Self::Settings => (10, 1),
+            Self::Art => (10, 2),
+            Self::Actions => (10, 3),
+            Self::CheckCancel => (11, 0),
+            Self::CheckLog => (11, 1),
+            Self::Cancel | Self::ForceCancel => (12, 0),
+            Self::CleanUp => (13, 0),
+            Self::SwitchRunner => (14, 0),
         }
     }
 
@@ -101,6 +108,9 @@ impl Spot {
     pub(crate) fn id(self, name: &str) -> Id {
         let checkup = |suffix| Id::from(Scope::Environment(name.to_owned()).id(suffix));
         Id::new(match self {
+            Self::LookUp => crate::game_lookup::YES_ID,
+            Self::NoLookup => crate::game_lookup::NO_ID,
+            Self::HideLookup => crate::game_lookup::HIDE_ID,
             Self::Star => crate::library_actions::PANEL_FAVORITE_ID,
             Self::EpicUpdate | Self::GogUpdate => panel::PANEL_UPDATE_ID,
             Self::Version => panel::PANEL_VERSION_ID,
@@ -280,7 +290,7 @@ impl App {
     /// ones too. The close button and the target picker aren't here: Back
     /// closes the panel, and a controller can't choose from the picker.
     pub(crate) fn panel_buttons(&self, card: &Card) -> Vec<PanelButton> {
-        let mut buttons = Vec::new();
+        let mut buttons = self.lookup_buttons();
         let mut add = |spot, enabled, message| {
             buttons.push(PanelButton {
                 spot,

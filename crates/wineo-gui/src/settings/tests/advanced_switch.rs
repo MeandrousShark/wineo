@@ -552,6 +552,7 @@ fn every_saved_key_belongs_to_exactly_one_tab() {
         auto_import,
         desktop,
         coverflow_fullscreen,
+        details_lookup,
         input,
     } = &mut form.draft;
     *gamemode = Some(true);
@@ -578,6 +579,7 @@ fn every_saved_key_belongs_to_exactly_one_tab() {
     *auto_import = true;
     desktop.tray = !desktop.tray;
     *coverflow_fullscreen = true;
+    *details_lookup = Some(true);
     input.controller = !input.controller;
 
     let edits = form.edits();
@@ -614,8 +616,8 @@ fn every_saved_key_belongs_to_exactly_one_tab() {
         ]
     );
     assert_eq!(form.advanced_changes(), advanced.len());
-    // Every field above made a key: 21 fields, one of them two env keys.
-    assert_eq!(keys.len(), 22, "{keys:?}");
+    // Every field above made a key: 22 fields, one of them two env keys.
+    assert_eq!(keys.len(), 23, "{keys:?}");
 }
 
 fn wine_app(paths: &Paths) -> App {

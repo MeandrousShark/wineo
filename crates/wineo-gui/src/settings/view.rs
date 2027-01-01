@@ -23,7 +23,7 @@ use super::switch::switch;
 use super::{Editor, Event, Page, TargetEdit, View, tabs};
 use crate::chips::{Chips, input_style};
 use crate::fold_row::fold_row;
-use crate::language::{Saying, tr};
+use crate::language::{self, Saying, tr};
 use crate::panel::error_box;
 use crate::theme::Palette;
 use crate::ui::{
@@ -57,6 +57,7 @@ pub(super) const PREFIX_ID: &str = "settings-prefix";
 const GAME_ID_ID: &str = "settings-game-id";
 const STORE_ID: &str = "settings-store";
 pub(super) const RUNNER_ID: &str = "settings-runner";
+pub(super) const LOOKUP_SWITCH_ID: &str = "settings-lookup";
 const DEFAULT_RUNNER_ID: &str = "settings-default-runner";
 pub(super) const DEFAULT_ARCH_ID: &str = "settings-default-arch";
 const CLOSE_ID: &str = "settings-closing-window";
@@ -701,6 +702,17 @@ fn general_tab<'a>(
         ),
         launch,
         section(tr!("settings-section-art"), art.into(), palette),
+        section(
+            tr!("settings-section-details"),
+            lookup_rows(
+                draft.details_lookup.unwrap_or_default(),
+                &page.lookup,
+                paths.portable_root().is_some(),
+                locked,
+                palette,
+            ),
+            palette
+        ),
         retroarch,
     ]
     .spacing(24)
@@ -1408,6 +1420,57 @@ fn coverflow_rows<'a>(on: bool, locked: bool, palette: Palette) -> Element<'a, M
     ]
     .spacing(12)
     .into()
+}
+
+/// What the switch sends where, and the line for each source that's waiting
+/// or that stopped it.
+fn lookup_rows<'a>(
+    on: bool,
+    status: &crate::game_lookup::Status,
+    portable: bool,
+    locked: bool,
+    palette: Palette,
+) -> Element<'a, Message> {
+    let note = if portable {
+        tr!("settings-portable-unused")
+    } else {
+        tr!("settings-lookup-note")
+    };
+    let mut rows = column![
+        switch_row(
+            LOOKUP_SWITCH_ID,
+            tr!("settings-lookup"),
+            on,
+            None,
+            |on| send(Event::GlobalLookup(on)),
+            None,
+            locked || portable,
+            palette,
+        ),
+        text(note).size(13).color(palette.muted),
+    ]
+    .spacing(12);
+    if let Some(progress) = status.progress {
+        rows = rows.push(crate::progress::bar(
+            progress.tried,
+            progress.total,
+            crate::game_lookup::words(progress),
+            palette,
+        ));
+    }
+    for waiting in &status.waiting {
+        rows = rows.push(
+            text(crate::game_lookup::waiting_line(waiting))
+                .size(13)
+                .color(palette.muted),
+        );
+    }
+    if let Some(reason) = &status.stuck {
+        let line = language::message(&reason.clone().without_stop())
+            .within(|reason| tr!("settings-lookup-stopped", reason = reason));
+        rows = rows.push(text(line).size(13).color(palette.warning));
+    }
+    rows.into()
 }
 
 pub(super) fn retroarch_quit_note() -> String {

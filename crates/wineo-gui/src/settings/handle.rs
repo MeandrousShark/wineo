@@ -263,6 +263,14 @@ impl Page {
                 }
                 Step::none()
             }
+            Event::GlobalLookup(_) if paths.portable_root().is_some() => Step::none(),
+            Event::GlobalLookup(on) => {
+                self.edited();
+                if let View::Global(editor) = &mut self.view {
+                    editor.form.draft.details_lookup = Some(on);
+                }
+                Step::none()
+            }
             Event::GlobalTray(on) => {
                 self.edited();
                 if let View::Global(editor) = &mut self.view {
@@ -551,6 +559,7 @@ impl Page {
                     | Event::GlobalRetroArchQuit(_)
                     | Event::GlobalAutoImport(_)
                     | Event::GlobalCoverflowFullscreen(_)
+                    | Event::GlobalLookup(_)
                     | Event::GlobalTray(_)
                     | Event::GlobalClose(_)
                     | Event::GlobalOnStart(_)
@@ -585,6 +594,7 @@ impl Page {
                     | Event::GlobalRetroArchQuit(_)
                     | Event::GlobalAutoImport(_)
                     | Event::GlobalCoverflowFullscreen(_)
+                    | Event::GlobalLookup(_)
                     | Event::GlobalTray(_)
                     | Event::GlobalClose(_)
                     | Event::GlobalOnStart(_)
@@ -682,6 +692,7 @@ impl Page {
                         disk.auto_import = snapshot.texts.auto_import;
                         disk.desktop = snapshot.texts.desktop;
                         disk.coverflow_fullscreen = snapshot.texts.coverflow_fullscreen;
+                        disk.details_lookup = snapshot.texts.details_lookup;
                         disk.input = snapshot.texts.input;
                         disk.themes = snapshot.texts.themes;
                     }

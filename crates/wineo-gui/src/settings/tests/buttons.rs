@@ -418,7 +418,7 @@ fn tab_walks_each_global_tab() {
             "settings-wayland",
         ][..],
         &ART,
-        &["settings-retroarch-quit"],
+        &["settings-lookup", "settings-retroarch-quit"],
     ]
     .concat();
     walks_tab(&mut window, &TABS, Tab::General, &general, &[]);
@@ -503,7 +503,7 @@ fn tab_walks_the_macs_shorter_pages() {
         "settings-when-stops",
         "settings-coverflow-fullscreen",
     ];
-    let general = [&dock[..], &ART].concat();
+    let general = [&dock[..], &ART, &["settings-lookup"]].concat();
     walks_tab(&mut window, &bar, Tab::General, &general, &[]);
     let remaps = remaps();
     let mut controller = vec![

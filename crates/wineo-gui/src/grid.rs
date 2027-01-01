@@ -1233,6 +1233,7 @@ impl App {
         if let Some(banner) = self.trash_banner() {
             strips = strips.push(banner);
         }
+        strips = strips.push(self.lookup_row());
         // Problems come first; the offer sits nearest the grid.
         if let Some(banner) = self.steam_banner() {
             strips = strips.push(banner);

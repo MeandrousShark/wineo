@@ -9,6 +9,7 @@ use jiff::tz::TimeZone;
 use wineo_core::art::{self, ArtConfig};
 use wineo_core::capabilities::{self, Capabilities, Feature};
 use wineo_core::config::Kind;
+use wineo_core::details::StoreId;
 use wineo_core::launch;
 use wineo_core::paths::Paths;
 use wineo_core::refresh::RefreshSnapshot;
@@ -85,6 +86,8 @@ pub(super) struct Card {
     pub(super) kind: Option<CardKind>,
     pub(super) display_title: String,
     pub(super) steam: Option<SteamDetails>,
+    /// What its details are looked up by.
+    pub(super) store_id: Option<StoreId>,
     pub(super) state: State,
     pub(super) lost: bool,
     pub(super) prefix: Option<PathBuf>,
@@ -681,6 +684,7 @@ pub(super) fn load_library_on(
             kind,
             display_title: title,
             steam,
+            store_id: item.store_id,
             state: item.status.state,
             lost: item.status.lost,
             prefix,
@@ -727,6 +731,7 @@ pub(super) fn load_library_on(
             kind: None,
             display_title: title,
             steam: None,
+            store_id: None,
             state: State::Inactive,
             lost: false,
             prefix: None,

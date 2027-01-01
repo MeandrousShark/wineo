@@ -196,10 +196,22 @@ impl App {
         words: String,
         action: Option<Element<'a, Message>>,
     ) -> Element<'a, Message> {
-        let palette = self.palette;
-        let message = text(words).size(13).color(palette.foreground).width(Fill);
+        let message = text(words)
+            .size(13)
+            .color(self.palette.foreground)
+            .width(Fill);
+        self.strip_around(tone, message.into(), action)
+    }
+
+    /// `strip` with something else in the words' place.
+    pub(crate) fn strip_around<'a>(
+        &'a self,
+        tone: iced::Color,
+        message: Element<'a, Message>,
+        action: Option<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
         let content: Element<'_, Message> = match action {
-            None => message.into(),
+            None => message,
             Some(action) => crate::ends::ends(message, action, 12.0, crate::ends::MIN_LEFT),
         };
         container(

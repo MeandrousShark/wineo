@@ -203,6 +203,7 @@ impl App {
             flow.cancel_fetch();
         }
         self.epic_calls.close();
+        self.lookup.cancel();
         if self.left {
             return;
         }
@@ -248,6 +249,7 @@ impl App {
         if self.view_writes.pending()
             || self.tag_writes.flags_pending()
             || self.progress_writes.pending()
+            || self.lookup.writing()
         {
             work.push("a library write".to_owned());
         }

@@ -320,6 +320,21 @@ steam-import-failed = Oh noes, couldn't impowt new Steam games: { $error }
 steam-dismiss-failed = Couldn't dismiss the Steam games: { $error }
 steam-record-failed = Couldn't update the Steam game wecowd: { $error }
 
+## Looking up game details, in a strip over the library. $tried is how many
+## games were tried so far, of $count, and $error is why the answer wasn't
+## saved.
+
+lookup-question = Wook up descwiptions, genwes, and watings for your games? This sends their stowe ids to Steam, GOG, and ProtonDB, and gets a wist of anti-cheat pwobwems fwom GitHub.
+lookup-yes = Wook them up
+lookup-no = No thank chu
+lookup-progress =
+    { $count ->
+        [one] { $tried } of { $count } game so faw
+       *[other] { $tried } of { $count } games so faw
+    }
+lookup-hide = Hide pwease
+lookup-answer-failed = Couldn't save your answer, so nothing is wooked up: { $error }
+
 ## Why an action on an environment waits. $name is an environment's or a
 ## build's name.
 

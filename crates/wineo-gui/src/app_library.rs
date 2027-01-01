@@ -64,6 +64,9 @@ impl App {
         if let Some(problem) = scan.problem {
             self.problem_read(problem);
         }
+        if let Some(details) = scan.lookup {
+            self.set_lookup(details);
+        }
         if let Some(presets) = scan.presets {
             self.presets_read(presets);
         }
@@ -181,6 +184,7 @@ impl App {
     /// Shows `cards`, and returns the scroll a motion it settled was
     /// waiting for.
     fn merge_cards(&mut self, mut cards: Vec<Card>) -> Task<Message> {
+        self.lookup_cards_changed(&cards);
         self.tag_writes.reconcile(&mut cards);
         self.progress_writes.reconcile(&mut cards);
         self.order.carry(&self.cards, &cards);
