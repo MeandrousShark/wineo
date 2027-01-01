@@ -393,3 +393,15 @@ fn details_are_empty_when_nothing_in_them_can_be_shown() {
         assert!(!is_empty(record.clone()), "{record:?}");
     }
 }
+
+#[test]
+fn a_saved_summary_of_nothing_isnt_shown() {
+    let f = Fixture::new();
+    f.keep(Language::English, record(" \u{202e}\n", &[19]), 0);
+    let shown = f.show(&hades(), Language::English);
+    let known = shown.known().unwrap();
+    assert_eq!(known.summary, None);
+    assert_eq!(known.genres.known, [Genre::Action]);
+    f.keep(Language::English, record(" \u{202e}\n", &[]), 0);
+    assert_eq!(f.show(&hades(), Language::English).known(), None);
+}

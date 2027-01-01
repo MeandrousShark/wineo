@@ -304,7 +304,11 @@ pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
     if bytes.len() > FILE_LIMIT {
         return None;
     }
-    let contents: Contents = serde_json::from_slice(&bytes).ok()?;
+    let mut contents: Contents = serde_json::from_slice(&bytes).ok()?;
+    // Something else may have written it.
+    if let Some(copy) = &mut contents.saved.copy {
+        copy.record.summary = copy.record.summary.as_deref().and_then(clean::plain);
+    }
     (contents.store == id.store && contents.id == id.id && contents.language == language)
         .then_some(contents.saved)
 }
