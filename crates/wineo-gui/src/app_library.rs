@@ -15,9 +15,11 @@ impl App {
         self.shown.reloading_library();
         let generation = self.library_generation;
         let (paths, capabilities) = (self.paths.clone(), self.capabilities);
+        let watch = self.shown.clone();
         task::blocking_value(
             move || {
-                let (loaded, problem) = load_library_and_problem_on(&paths, capabilities);
+                let (loaded, problem) =
+                    load_library_and_problem_on(&paths, capabilities, watch.genres());
                 (loaded.map_err(|e| Saying::top_of(&e)), problem)
             },
             move |result| match result {
@@ -188,8 +190,10 @@ impl App {
         self.tag_writes.reconcile(&mut cards);
         self.progress_writes.reconcile(&mut cards);
         self.order.carry(&self.cards, &cards);
+        let filters = self.filters_holding_open(&cards);
         // A rescan that changed nothing the order reads keeps the order.
-        let new_order = (self.cards.len() != cards.len()
+        let new_order = (filters != self.filters
+            || self.cards.len() != cards.len()
             || !self
                 .cards
                 .iter()
@@ -201,7 +205,7 @@ impl App {
                     cards: &cards,
                     search: &self.search,
                     query: self.query,
-                    filters: &self.filters,
+                    filters: &filters,
                     group: self.group,
                     collapsed: &self.collapsed,
                 },
@@ -240,6 +244,7 @@ impl App {
         }
         self.shown.show_library(Ok(cards.clone()));
         self.cards = cards;
+        self.filters = filters;
         let of = order::Of {
             cards: &self.cards,
             search: &self.search,

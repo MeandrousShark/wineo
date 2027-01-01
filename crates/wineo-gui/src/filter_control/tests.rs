@@ -6,6 +6,7 @@ use wineo_core::runtime::State;
 use wineo_core::source::{Facts, Source};
 
 use super::*;
+use crate::genre_filter::tests::{ACTION, GAMES, RPG, with};
 use crate::library::Card;
 use crate::sort_control::tests::{answers, focus_after, press};
 use crate::tests::card;
@@ -471,6 +472,7 @@ fn the_popup_offers_the_library_stores_platforms_and_tags_in_order() {
         Offered {
             stores: vec![Store::Gog, Store::Steam],
             platforms: vec![Platform::Native, Platform::Windows],
+            genres: vec![],
             tags: ["game", "Indie", "rpg", "tool"].map(str::to_owned).to_vec(),
         }
     );
@@ -487,6 +489,7 @@ fn the_popup_lists_only_present_values_and_omits_empty_groups() {
         Offered {
             stores: vec![Store::Steam],
             platforms: vec![],
+            genres: vec![],
             tags: vec![],
         }
     );
@@ -1760,4 +1763,62 @@ fn the_popup_draws_the_progress_rows_between_platforms_and_tags() {
             .any(|message| matches!(message, Message::Filter(Event::ExcludeProgress(None)))),
         "{messages:?}"
     );
+}
+
+#[test]
+fn the_section_has_the_librarys_genres_and_any_chosen_with_no_genre_last() {
+    let (_root, mut app) = with(&[("nothing", &[])]);
+    assert_eq!(app.offered().genres, [], "nothing to narrow by");
+    let _ = app.update(Message::Loaded(Ok(with(&GAMES).1.cards)));
+    assert_eq!(app.offered().genres, [ACTION, RPG, None]);
+    let ids = app.filter_menu_ids();
+    let at = |id: &str| ids.iter().position(|other| other == id).unwrap();
+    assert_eq!(
+        ids[at("library-filter-progress-abandoned") + 1..][..3],
+        [
+            "library-filter-genre-action",
+            "library-filter-genre-rpg",
+            "library-filter-genre-none"
+        ]
+    );
+
+    // Chosen, they stay when the last game with them goes.
+    let _ = filter(&mut app, Event::ToggleGenre(RPG));
+    let _ = filter(&mut app, Event::ExcludeGenre(ACTION));
+    let _ = app.update(Message::Loaded(Ok(with(&[("nothing", &[])]).1.cards)));
+    assert_eq!(app.offered().genres, [ACTION, RPG, None]);
+    let _ = filter(&mut app, Event::Clear);
+    assert_eq!(app.offered().genres, []);
+    let _ = filter(&mut app, Event::ExcludeGenre(None));
+    assert_eq!(app.offered().genres, [None]);
+}
+
+#[test]
+fn the_keyboard_reaches_picks_and_excludes_a_genre_in_a_small_window() {
+    let (_root, mut app) = with(&GAMES);
+    app.window_size = iced::Size::new(500.0, 300.0);
+    crate::more_menu::tests::settle(&mut app);
+    open_filters(&mut app);
+    let mut keys = crate::more_menu::tests::Window::new(&mut app);
+    let rpg = "library-filter-genre-rpg";
+    let count = app.filter_menu_ids().len();
+    for _ in 0..=count {
+        if keys.focused(&app) == [iced::widget::Id::new(rpg)] {
+            break;
+        }
+        keys.press(&mut app, Named::ArrowDown);
+    }
+    assert_eq!(keys.focused(&app), [iced::widget::Id::new(rpg)]);
+    keys.press(&mut app, Named::Enter);
+    assert_eq!(app.filters.genres, [RPG].into());
+    assert!(app.filter_menu, "it stays open for more");
+    keys.press(&mut app, Named::Space);
+    assert!(app.filters.genres.is_empty());
+
+    keys.event_at(
+        &mut app,
+        char_key("x", Modifiers::empty()),
+        iced::Point::ORIGIN,
+    );
+    assert_eq!(app.filters.not_genres, [RPG].into());
 }

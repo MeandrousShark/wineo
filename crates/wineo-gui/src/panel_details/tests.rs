@@ -186,7 +186,7 @@ fn give_id(paths: &Paths, key: &str, id: &str) {
 }
 
 /// A file of details as core keeps them.
-fn save(paths: &Paths, store: &str, id: &str, language: &str, record: Value) {
+pub(crate) fn save(paths: &Paths, store: &str, id: &str, language: &str, record: Value) {
     let hash = Sha256::digest(id.as_bytes());
     let suffix = if store == "steam" {
         format!("-{language}")

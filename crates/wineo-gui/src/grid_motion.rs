@@ -210,6 +210,12 @@ impl Spring {
         self.present(target, deadline, now);
     }
 
+    /// Goes on as it was, `by` further along.
+    pub(crate) fn shift(&mut self, by: f32) {
+        self.position += by;
+        self.raw_position += by;
+    }
+
     pub(crate) fn rest(&mut self, target: f32) {
         self.position = target;
         self.velocity = 0.0;

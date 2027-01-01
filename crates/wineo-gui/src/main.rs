@@ -51,6 +51,7 @@ mod forward;
 mod fullscreen;
 #[cfg(test)]
 mod galaxy_fake;
+mod genre_filter;
 #[cfg(test)]
 mod gog_fake;
 // Shared with the other crates, which include the same file.
@@ -1630,6 +1631,8 @@ impl App {
         // One place for every path that changes the selection.
         self.sync_cursor();
         let strip = self.sync_strip();
+        // After the strip, which fades from the middle it had.
+        let held = self.sync_held();
         // One place for every path that changes the hover or selection.
         self.sync_hover_fades();
         self.sync_star_pops();
@@ -1710,6 +1713,7 @@ impl App {
             task,
             prompt,
             strip,
+            held,
             details,
             panel_buttons,
             lookup,
@@ -2711,6 +2715,7 @@ impl App {
     /// Rebuilds the shown order after the cards, search, sort, or filters
     /// changed.
     pub(crate) fn reorder(&mut self) {
+        self.drop_stale_held();
         let of = order::Of {
             cards: &self.cards,
             search: &self.search,

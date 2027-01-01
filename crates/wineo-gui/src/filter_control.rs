@@ -1,4 +1,4 @@
-//! The library's Filters popup: store, platform, progress, and tag filters,
+//! The library's Filters popup: store, platform, progress, genre, and tag filters,
 //! Show hidden, and Clear filters. None of it is saved, so each launch shows everything.
 
 use std::collections::BTreeSet;
@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::{Column, Row, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Center, Element, Font, Point, Rectangle, Task, border};
+use wineo_core::details::Genre;
 use wineo_core::library::Progress;
 use wineo_core::source::{Platform, Store};
 
@@ -43,18 +44,21 @@ pub(crate) enum Event {
     TogglePlatform(Platform),
     /// A progress row, None being "No progress".
     ToggleProgress(Option<Progress>),
+    /// A genre, None being "No genre".
+    ToggleGenre(Option<Genre>),
     ToggleTag(String),
     /// A right-click, or X on the focused row, which excludes an off value
     /// and turns a chosen one off.
     ExcludeStore(Store),
     ExcludePlatform(Platform),
     ExcludeProgress(Option<Progress>),
+    ExcludeGenre(Option<Genre>),
     ExcludeTag(String),
     ToggleShowHidden,
     /// An empty state's Show hidden, which only turns it on.
     ShowHidden,
-    /// Clears the search and the store, platform, progress, and tag filters,
-    /// included and excluded, leaving the sort and Show hidden alone.
+    /// Clears the search and every filter, included and excluded, leaving
+    /// the sort and Show hidden alone.
     Clear,
     /// Where the Filters button is now, for the filter tab.
     ButtonBounds(Rectangle),
@@ -167,6 +171,8 @@ fn platform_id(platform: Platform) -> String {
 pub(crate) struct Offered {
     pub(crate) stores: Vec<Store>,
     pub(crate) platforms: Vec<Platform>,
+    /// Ending with None, "No genre".
+    pub(crate) genres: Vec<Option<Genre>>,
     pub(crate) tags: Vec<String>,
 }
 
@@ -195,6 +201,10 @@ fn progress_id(progress: Option<Progress>) -> String {
     )
 }
 
+fn genre_id(genre: Option<Genre>) -> String {
+    format!("library-filter-genre-{}", crate::genre_filter::key(genre))
+}
+
 fn tag_id(tag: &str) -> String {
     format!("library-filter-tag-{tag}")
 }
@@ -213,8 +223,8 @@ impl App {
         !self.search.is_empty() || self.filters.active() > 0
     }
 
-    /// What the popup offers: the library's stores, platforms, and tags,
-    /// plus any chosen or excluded one it no longer has, so a filter never
+    /// What the popup offers: the library's stores, platforms, genres, and
+    /// tags, plus any chosen or excluded one it no longer has, so a filter never
     /// turns off behind your back and can still be turned off here.
     pub(crate) fn offered(&self) -> Offered {
         let options = self.order.options(self.order_inputs());
@@ -230,6 +240,13 @@ impl App {
             &self.filters.not_platforms,
             Platform::label,
         );
+        // "No genre" alone would narrow nothing, so it comes with the rest.
+        let picked = || self.filters.genres.iter().chain(&self.filters.not_genres);
+        let genres = options.genres.iter().copied();
+        let genres = crate::genre_filter::sorted(genres.chain(picked().copied().flatten()));
+        let has_none = !genres.is_empty() || picked().any(Option::is_none);
+        let genres = genres.into_iter().map(Some);
+        let genres = genres.chain(has_none.then_some(None)).collect();
         let mut tags = options.tags.clone();
         let mut gone = false;
         for chosen in self.filters.tags.iter().chain(&self.filters.not_tags) {
@@ -244,6 +261,7 @@ impl App {
         Offered {
             stores,
             platforms,
+            genres,
             tags,
         }
     }
@@ -262,6 +280,7 @@ impl App {
         let mut ids: Vec<String> = offered.stores.into_iter().map(store_id).collect();
         ids.extend(offered.platforms.into_iter().map(platform_id));
         ids.extend(crate::panel_progress::choices().map(progress_id));
+        ids.extend(offered.genres.into_iter().map(genre_id));
         ids.extend(offered.tags.iter().map(|tag| tag_id(tag)));
         ids.push(SHOW_HIDDEN_ID.to_owned());
         if self.filters_clearable() {
@@ -310,10 +329,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::ToggleStore(store) => press_store(app, store, Press::Click),
         Event::TogglePlatform(platform) => press_platform(app, platform, Press::Click),
         Event::ToggleProgress(progress) => press_progress(app, progress, Press::Click),
+        Event::ToggleGenre(genre) => press_genre(app, genre, Press::Click),
         Event::ToggleTag(tag) => press_tag(app, tag, Press::Click),
         Event::ExcludeStore(store) => press_store(app, store, Press::Exclude),
         Event::ExcludePlatform(platform) => press_platform(app, platform, Press::Exclude),
         Event::ExcludeProgress(progress) => press_progress(app, progress, Press::Exclude),
+        Event::ExcludeGenre(genre) => press_genre(app, genre, Press::Exclude),
         Event::ExcludeTag(tag) => press_tag(app, tag, Press::Exclude),
         Event::ToggleShowHidden => {
             app.filters.show_hidden = !app.filters.show_hidden;
@@ -388,6 +409,12 @@ fn press_progress(app: &mut App, progress: Option<Progress>, press: Press) -> Ta
     app.resorted()
 }
 
+fn press_genre(app: &mut App, genre: Option<Genre>, press: Press) -> Task<Message> {
+    let filters = &mut app.filters;
+    press_row(&mut filters.genres, &mut filters.not_genres, genre, press);
+    app.resorted()
+}
+
 fn press_tag(app: &mut App, tag: String, press: Press) -> Task<Message> {
     let filters = &mut app.filters;
     press_row(&mut filters.tags, &mut filters.not_tags, tag, press);
@@ -429,8 +456,7 @@ pub(crate) fn key(app: &mut App, key: &Key, modifiers: Modifiers) -> Task<Messag
 }
 
 /// The Filters button's label: the active preset while the view matches
-/// it, or else how many store, platform, progress, and tag filters are on,
-/// included or excluded.
+/// it, or else how many filters are on, included or excluded.
 pub(crate) fn button_label(app: &App) -> String {
     if let Some(name) = app.preset_shown() {
         let name = crate::tile_title::fit(name, crate::presets::BUTTON_NAME, 14.0, Font::DEFAULT);
@@ -503,27 +529,33 @@ fn mark_box(mark: Mark, palette: Palette) -> Element<'static, Message> {
     }
 }
 
-/// A tag that toggles its filter. Included, it has a check mark and the
+/// A genre or tag that toggles its filter. Included, it has a check mark and the
 /// accent tint and border the sidebar's selected item uses; excluded, a drawn
 /// x with the same tint and border in the danger color. Either way it reads
 /// as chosen without color alone, and the focus ring stays outside it.
-fn chip(tag: String, mark: Mark, palette: Palette) -> Element<'static, Message> {
-    let id = tag_id(&tag);
-    let message = Message::Filter(Event::ToggleTag(tag.clone()));
-    let exclude = Message::Filter(Event::ExcludeTag(tag.clone()));
+fn chip(
+    name: String,
+    mark: Mark,
+    id: String,
+    toggle: Event,
+    exclude: Event,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let message = Message::Filter(toggle);
+    let exclude = Message::Filter(exclude);
     let label: Element<'static, Message> = match mark {
-        Mark::Included => row![icon(CHECK, palette.primary, 12.0), text(tag).size(13)]
+        Mark::Included => row![icon(CHECK, palette.primary, 12.0), text(name).size(13)]
             .spacing(4)
             .align_y(Center)
             .into(),
         Mark::Excluded => row![
             icon(crate::filter_tab::CROSS, palette.danger, 12.0),
-            text(tag).size(13)
+            text(name).size(13)
         ]
         .spacing(4)
         .align_y(Center)
         .into(),
-        Mark::Off => text(tag).size(13).into(),
+        Mark::Off => text(name).size(13).into(),
     };
     let chip = button(label)
         .padding([4, 10])
@@ -554,6 +586,22 @@ fn chip(tag: String, mark: Mark, palette: Palette) -> Element<'static, Message> 
     mouse_area(control).on_right_press(exclude).into()
 }
 
+/// A group of chips under its heading, wrapping to the popup's width.
+fn chips(
+    title: String,
+    chips: impl Iterator<Item = Element<'static, Message>>,
+    palette: Palette,
+) -> [Element<'static, Message>; 2] {
+    let chips = Row::with_children(chips)
+        .spacing(6)
+        .wrap()
+        .vertical_spacing(6);
+    [
+        heading(title, palette),
+        container(chips).padding([4, 0]).into(),
+    ]
+}
+
 impl App {
     /// The open Filters popup over the page, placed like the Sort menu. It
     /// grows with its content up to the window's bottom edge, then scrolls.
@@ -564,6 +612,7 @@ impl App {
         let Offered {
             stores,
             platforms,
+            genres,
             tags,
         } = self.offered();
         let counts = self.order.counts(self.order_inputs());
@@ -637,21 +686,29 @@ impl App {
                 ));
             }
         }
-        if !tags.is_empty() {
-            rows = rows.push(heading(tr!("filters-tags"), palette));
-            let chips = tags.into_iter().map(|tag| {
-                let mark = Mark::of(&self.filters.tags, &self.filters.not_tags, &tag);
-                chip(tag, mark, palette)
-            });
-            rows = rows.push(
-                container(
-                    Row::with_children(chips)
-                        .spacing(6)
-                        .wrap()
-                        .vertical_spacing(6),
+        if !genres.is_empty() {
+            let pills = genres.into_iter().map(|genre| {
+                chip(
+                    crate::genre_filter::label(genre),
+                    Mark::of(&filters.genres, &filters.not_genres, &genre),
+                    genre_id(genre),
+                    Event::ToggleGenre(genre),
+                    Event::ExcludeGenre(genre),
+                    palette,
                 )
-                .padding([4, 0]),
-            );
+            });
+            rows = rows.extend(chips(tr!("filters-genre"), pills, palette));
+        }
+        if !tags.is_empty() {
+            let pills = tags.into_iter().map(|tag| {
+                let mark = Mark::of(&filters.tags, &filters.not_tags, &tag);
+                let (toggle, exclude) = (
+                    Event::ToggleTag(tag.clone()),
+                    Event::ExcludeTag(tag.clone()),
+                );
+                chip(tag.clone(), mark, tag_id(&tag), toggle, exclude, palette)
+            });
+            rows = rows.extend(chips(tr!("filters-tags"), pills, palette));
         }
         let clear_enabled = self.filters_clearable();
         let clear_message = Message::Filter(Event::Clear);

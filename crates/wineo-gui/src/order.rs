@@ -5,10 +5,12 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
+use wineo_core::details::Genre;
 use wineo_core::library::{self, GroupBy, Progress, SortFields, SortKey};
 use wineo_core::search::{Field, Search};
 use wineo_core::source::{Platform, Store};
 
+use crate::genre_filter::{self, Held};
 use crate::library::Card;
 use crate::slot::{SectionKey, SourceKey};
 
@@ -55,34 +57,45 @@ pub(crate) struct Filters {
     pub(crate) progress: BTreeSet<Option<Progress>>,
     /// Progress values, None included, that take a card out.
     pub(crate) not_progress: BTreeSet<Option<Progress>>,
+    /// A card matches when it has any of these genres. None stands for "No
+    /// genre".
+    pub(crate) genres: BTreeSet<Option<Genre>>,
+    /// Genres, None included, that take a card out.
+    pub(crate) not_genres: BTreeSet<Option<Genre>>,
+    /// The open game, which the genre filters keep for now.
+    pub(crate) held: Option<Held>,
     pub(crate) show_hidden: bool,
 }
 
 impl Filters {
-    /// How many store, platform, progress, and tag filters are on,
+    /// How many store, platform, progress, genre, and tag filters are on,
     /// included or excluded, for the Filters button.
     pub(crate) fn active(&self) -> usize {
         self.stores.len()
             + self.platforms.len()
             + self.tags.len()
             + self.progress.len()
+            + self.genres.len()
             + self.not_stores.len()
             + self.not_platforms.len()
             + self.not_tags.len()
             + self.not_progress.len()
+            + self.not_genres.len()
     }
 
-    /// Turns every store, platform, progress, and tag filter off, leaving
-    /// Show hidden.
+    /// Turns every store, platform, progress, genre, and tag filter off,
+    /// leaving Show hidden.
     pub(crate) fn clear(&mut self) {
         self.stores.clear();
         self.platforms.clear();
         self.tags.clear();
         self.progress.clear();
+        self.genres.clear();
         self.not_stores.clear();
         self.not_platforms.clear();
         self.not_tags.clear();
         self.not_progress.clear();
+        self.not_genres.clear();
     }
 
     /// Any checked value within a group matches, every group with a check
@@ -98,6 +111,8 @@ impl Filters {
             && !platform.is_some_and(|platform| self.not_platforms.contains(&platform))
             && !card.tags.iter().any(|tag| self.not_tags.contains(tag))
             && !self.not_progress.contains(&card.progress)
+            && (self.admit_genres(&card.genres)
+                || self.held.as_ref().is_some_and(|held| held.is(card)))
     }
 }
 
@@ -111,13 +126,16 @@ pub(crate) struct Counts {
     pub(crate) hidden: usize,
 }
 
-/// The stores, platforms, and tags the library has, for the filter popup.
+/// The stores, platforms, genres, and tags the library has, for the filter
+/// popup.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Options {
     /// Stores, A to Z by label.
     pub(crate) stores: Vec<Store>,
     /// Platforms, A to Z by label.
     pub(crate) platforms: Vec<Platform>,
+    /// Genres, A to Z by name.
+    pub(crate) genres: Vec<Genre>,
     /// Tags, A to Z ignoring case.
     pub(crate) tags: Vec<String>,
 }
@@ -139,6 +157,8 @@ impl Options {
             .collect();
         platforms
             .sort_by_cached_key(|platform| SourceKey::Platform(*platform).name().to_lowercase());
+        let genres =
+            genre_filter::sorted(cards.iter().flat_map(|card| card.genres.iter().copied()));
         let mut tags: Vec<String> = cards
             .iter()
             .flat_map(|card| card.tags.iter().cloned())
@@ -149,6 +169,7 @@ impl Options {
         Self {
             stores,
             platforms,
+            genres,
             tags,
         }
     }
@@ -450,9 +471,9 @@ impl Inputs {
 
 impl Order {
     /// The shown indices for `of`, with the empty states' counts. Hidden
-    /// cards go unless Show hidden is on, then the store, platform, and tag filters
-    /// and the search narrow, and what's left is sorted. Sort keys are
-    /// computed once here, not per comparison. `prepared` is reused when it
+    /// cards go unless Show hidden is on, then the filters and the search
+    /// narrow, and what's left is sorted. Sort keys are computed once here,
+    /// not per comparison. `prepared` is reused when it
     /// was made from these cards; otherwise new ones are made and returned.
     pub(crate) fn sorted(of: Of<'_>, prepared: Option<&Prepared>) -> Built {
         let Of {
@@ -582,7 +603,7 @@ impl Order {
     }
 
     /// The cards changed where they are, which their address can't tell,
-    /// so the next rebuild lists their stores, platforms, and tags again.
+    /// so the next rebuild lists what they offer the filters again.
     pub(crate) fn cards_edited(&mut self) {
         self.built_from.cards = (0, 0);
         self.prepared = None;
@@ -618,8 +639,8 @@ impl Order {
     }
 
     /// Records that the order still fits new cards whose sort, filter, and
-    /// search inputs match the old ones card for card, so their stores,
-    /// platforms, and tags are the same too.
+    /// search inputs match the old ones card for card, so what they offer the
+    /// filters is the same too.
     pub(crate) fn keep(&mut self, of: Of<'_>) {
         // Fields made from the old cards fit the new ones too, so a quiet
         // rescan makes none. Any others are for cards long gone.
@@ -856,4 +877,5 @@ fn same_order_inputs(a: &Card, b: &Card) -> bool {
         && a.source == b.source
         && a.tags == b.tags
         && a.progress == b.progress
+        && a.genres == b.genres
 }

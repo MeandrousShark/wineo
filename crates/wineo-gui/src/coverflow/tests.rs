@@ -3385,3 +3385,39 @@ fn the_label_keeps_its_focus_as_the_arrows_bring_in_the_next_section() {
     assert!(app.collapsed.contains(&tag("b")));
     assert!(!app.collapsed.contains(&tag("a")));
 }
+
+/// A game the genre filter held goes when another takes the middle: what's
+/// drawn goes on from where it was, rather than jump by the stop that went.
+#[test]
+fn a_held_game_leaves_without_the_strip_jumping() {
+    use wineo_core::details::Genre;
+    for (key, selected_now, target, drawn) in [
+        (Named::ArrowRight, "game-06", 5, 4.0),
+        (Named::ArrowLeft, "game-04", 4, 5.0),
+    ] {
+        let (_root, mut app, mut clock) = moving(12, 5);
+        let _ = app.update(Message::Filter(crate::filter_control::Event::ToggleGenre(
+            None,
+        )));
+        let _ = app.update(Message::OpenCard("game-05".into()));
+        let mut cards = app.cards.clone();
+        cards[5].genres = vec![Genre::Rpg];
+        app.merge(cards);
+        let _ = app.update(Message::ClosePanel);
+        assert_eq!(
+            (middle(&app).as_str(), app.strip.position()),
+            ("game-05", 5.0)
+        );
+        press(&mut app, key);
+        assert_eq!(selected(&app), selected_now);
+        assert_eq!(middle(&app), selected_now);
+        assert_eq!(app.grid_places().strip.len(), 11);
+        assert_eq!((app.strip.target(), app.strip.position()), (target, drawn));
+        assert!(!app.strip.settled());
+        frame(&mut app, &mut clock, 16);
+        let at = app.strip.position();
+        assert!(at > 4.0 && at < 5.0, "{at}");
+        frame(&mut app, &mut clock, 1000);
+        assert_eq!(app.strip.position(), target as f32);
+    }
+}

@@ -85,6 +85,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         display_title: name.into(),
         steam: None,
         store_id: None,
+        genres: Vec::new(),
         state,
         lost: false,
         prefix: None,
