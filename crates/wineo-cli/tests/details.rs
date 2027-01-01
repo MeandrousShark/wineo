@@ -379,13 +379,13 @@ fn a_refresh_shows_the_new_answer_or_the_saved_copy() {
     assert_eq!(summary(plain), clean("Second words."));
     assert_eq!(
         summary(refresh),
-        kept("GamesDB asked wineo to slow down. It can be asked again at WHEN.")
+        kept("GOG asked wineo to slow down. It can be asked again at WHEN.")
     );
     assert_eq!(server.count(), 4);
     // A refresh doesn't get past a pause.
     assert_eq!(
         summary(refresh),
-        kept("wineo isn't asking GamesDB anything for now. It can be asked again at WHEN.")
+        kept("wineo isn't asking GOG anything for now. It can be asked again at WHEN.")
     );
     assert_eq!(server.count(), 4);
 }
