@@ -329,9 +329,11 @@ fn a_controller_closes_the_popup_and_changes_no_genre() {
     window.edit(|card| card.genres = vec![Genre::Rpg]);
     window.send(Message::Filter(Event::ToggleGenre(RPG)));
     open_filters(&mut window.app);
-    for raw in [Raw::South, Raw::West, Raw::North] {
+    let focused = window.focused();
+    for raw in [Raw::DPadDown, Raw::South, Raw::West, Raw::North] {
         window.tap(raw);
     }
+    assert_eq!(window.focused(), focused, "the arrows don't move in it");
     assert!(window.app.filter_menu && window.app.operation.is_none());
     assert_eq!(window.app.selected.as_deref(), Some("alpha"));
     window.tap(Raw::East);
