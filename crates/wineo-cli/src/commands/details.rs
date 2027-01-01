@@ -14,6 +14,7 @@ use wineo_core::details::{
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
 use wineo_core::report;
+use wineo_core::text::Worded;
 use wineo_core::time::{LocalZone, clock};
 use wineo_core::view::{LookedUpOutput, NamedDetailsOutput};
 
@@ -128,7 +129,7 @@ fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
     if let Some(problem) = problem {
         warn(
             language::error(&problem)
-                .within(|reason| tr!("details-not-refreshed", reason = reason)),
+                .inside(|reason| tr!("details-not-refreshed", reason = reason)),
         );
     }
     if args.json {
@@ -249,19 +250,22 @@ fn failed(name: &str, report: &Report) -> Option<anyhow::Error> {
     let Answered::Failed(reason) = &report.answered else {
         return None;
     };
-    Some(anyhow!(tr!(
-        "details-failed",
-        name = name,
-        reason = language::text(reason),
-        when = when(report.saved.ask_again)
-    )))
+    let (name, reason, again) = (name.to_owned(), reason.clone(), report.saved.ask_again);
+    Some(language::told(move || {
+        tr!(
+            "details-failed",
+            name = name.as_str(),
+            reason = language::text(&reason),
+            when = when(again)
+        )
+    }))
 }
 
-fn unsaved(name: &str, report: &Report) -> Option<String> {
+fn unsaved(name: &str, report: &Report) -> Option<Worded> {
     let reason = report.unsaved.as_ref()?;
     Some(
         language::message(reason)
-            .within(|reason| tr!("details-unsaved", name = name, reason = reason)),
+            .inside(|reason| tr!("details-unsaved", name = name, reason = reason)),
     )
 }
 

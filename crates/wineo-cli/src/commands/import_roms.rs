@@ -1079,11 +1079,16 @@ impl Flow<'_> {
                 return Ok(Some(ExitCode::SUCCESS));
             }
             if let Some(failure) = batch.failures.first() {
-                anyhow::bail!(language::message(&failure.reason).within(|reason| tr!(
-                    "roms-cant-import-title",
-                    title = failure.title.as_str(),
-                    reason = reason
-                )));
+                let failure = failure.clone();
+                return Err(language::told(move || {
+                    language::message(&failure.reason).within(|reason| {
+                        tr!(
+                            "roms-cant-import-title",
+                            title = failure.title.as_str(),
+                            reason = reason
+                        )
+                    })
+                }));
             }
         }
         print_skipped(listing);

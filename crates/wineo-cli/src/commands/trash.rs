@@ -54,12 +54,14 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
                 .collect();
             rows.extend(survey.unreadable.into_iter().map(|entry| {
                 let scope = tr!("trash-blocks", scope = language::text(&entry.scope()));
-                let reason = language::message(&entry.reason).whole();
                 [
                     entry.id,
                     scope,
                     tr!("trash-unreadable"),
-                    tr!("trash-unreadable-reason", reason = reason),
+                    tr!(
+                        "trash-unreadable-reason",
+                        reason = language::message(&entry.reason).whole()
+                    ),
                 ]
             }));
             if rows.is_empty() {

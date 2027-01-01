@@ -3,7 +3,7 @@
 
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
-use wineo_core::text::Message;
+use wineo_core::text::{Message, Worded};
 
 use clap::builder::{PossibleValuesParser, TypedValueParser};
 use serde::Serialize;
@@ -89,10 +89,7 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
     }
     let mut failures = check_failures(&report);
     for (_, message) in &failures {
-        eprintln!(
-            "{}",
-            style::error_stderr(tr!("error-line", message = message.as_str()))
-        );
+        eprintln!("{}", style::error_stderr(error_line(message.clone())));
     }
     if mode.check {
         if !failures.is_empty() {
@@ -120,17 +117,14 @@ fn update(paths: &Paths, families: &[Provider], mode: Mode) -> anyhow::Result<Ex
             // A canceled batch says so once, not once per family it skipped.
             Outcome::Failed(error) if stopped && cancel::core(error) => {}
             Outcome::Failed(error) => {
-                let message = language::error(error).within(|error| {
+                let message = language::error(error).inside(|error| {
                     tr!(
                         "build-update-download-failed",
                         name = release.installed_name.as_str(),
                         error = error
                     )
                 });
-                eprintln!(
-                    "{}",
-                    style::error_stderr(tr!("error-line", message = message.as_str()))
-                );
+                eprintln!("{}", style::error_stderr(error_line(message.clone())));
                 failures.push((provider.label(), message));
             }
         }
@@ -253,7 +247,7 @@ fn table(report: &Report) -> Vec<String> {
 }
 
 /// Each family that couldn't be checked, with what went wrong, in order.
-fn check_failures(report: &Report) -> Vec<(&'static str, String)> {
+fn check_failures(report: &Report) -> Vec<(&'static str, Worded)> {
     report
         .families
         .iter()
@@ -267,10 +261,14 @@ fn check_failures(report: &Report) -> Vec<(&'static str, String)> {
         .collect()
 }
 
+fn error_line(message: Worded) -> String {
+    message.within(|message| tr!("error-line", message = message))
+}
+
 /// What a person reads for a family that couldn't be checked.
-fn failure_text(provider: Provider, error: &anyhow::Error) -> String {
+fn failure_text(provider: Provider, error: &anyhow::Error) -> Worded {
     if error.is::<NotInstalled>() {
-        language::message(&Message::top(error)).within(|error| {
+        language::message(&Message::top(error)).inside(|error| {
             tr!(
                 "build-update-not-installed",
                 error = error,
@@ -278,7 +276,7 @@ fn failure_text(provider: Provider, error: &anyhow::Error) -> String {
             )
         })
     } else {
-        language::error(error).within(|error| {
+        language::error(error).inside(|error| {
             tr!(
                 "build-update-check-failed",
                 provider = provider.label(),
@@ -302,7 +300,7 @@ fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
 }
 
 /// The closing line after one or more families failed.
-fn summary(verb: Verb, failures: &[(&str, String)], report: &Report) -> String {
+fn summary(verb: Verb, failures: &[(&str, Worded)], report: &Report) -> String {
     let total = report.families.len();
     let names = language::list(&failures.iter().map(|(label, _)| *label).collect::<Vec<_>>());
     let failed = failures.len();

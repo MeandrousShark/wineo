@@ -116,17 +116,17 @@ pub fn run(paths: &Paths, args: Args, verbose: bool) -> anyhow::Result<ExitCode>
         ..
     } = apply_all(paths, &chosen);
     for failed in &failed {
-        let line = language::message(&failed.message).within(|error| {
+        let line = language::as_one(|| {
             tr!(
                 "error-line",
                 message = tr!(
                     "validate-fix-failed",
                     fix = language::text(&failed.fix),
-                    error = error
+                    error = language::message(&failed.message).whole()
                 )
             )
         });
-        eprintln!("{}", style::error_stderr(line));
+        eprintln!("{}", style::error_stderr(line.whole()));
     }
     for report in &reports {
         writeln!(out, "{}", language::message(report).whole())?;

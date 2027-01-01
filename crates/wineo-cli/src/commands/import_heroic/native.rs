@@ -357,7 +357,7 @@ pub(super) fn list_lines(candidate: &HeroicCandidate) {
         );
     }
     for issue in &candidate.issues {
-        print_issue(&format!("  {}", tr!("import-heroic-label-issue")), issue);
+        print_issue(|| format!("  {}", tr!("import-heroic-label-issue")), issue);
     }
 }
 

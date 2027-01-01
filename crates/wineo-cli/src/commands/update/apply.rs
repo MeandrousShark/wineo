@@ -419,7 +419,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         None if epic_games => {
             for name in wineo_core::environment::names(paths)? {
                 if let Ok(Some(_)) = update::recorded_gog_id(paths, &name) {
-                    gog_logged_out.push((name, logged_out_message().into()));
+                    gog_logged_out.push((Text::plain(name), logged_out_message().into()));
                 }
             }
             update::Batch::default()
@@ -430,7 +430,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     // A game that couldn't even be checked is a failure like one that can't
     // be planned, unless it has a journal: finishing one needs no check, and
     // may not need GOG at all.
-    let mut failures: Vec<(String, Worded)> = gog_logged_out;
+    let mut failures: Vec<(Text, Worded)> = gog_logged_out;
     let mut journaled: Vec<(String, wineo_core::gog::folder::Journal)> = Vec::new();
     for error in &batch.errors {
         match error
@@ -439,10 +439,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .and_then(|name| update::journal_of(paths, name).map(|journal| (name, journal)))
         {
             Some((name, journal)) => journaled.push((name.to_owned(), journal)),
-            None => failures.push((
-                language::text(&error.subject()),
-                language::message(&error.message),
-            )),
+            None => failures.push((error.subject(), language::message(&error.message))),
         }
     }
     let mut names = Vec::new();
@@ -466,7 +463,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             // Unlike a game that can't be compared for good, this one has a
             // way forward, so it counts as a failure the rest don't wait on.
             failures.push((
-                status.environment.clone(),
+                Text::plain(status.environment.as_str()),
                 language::message(&reason.note()),
             ));
         } else if let Some(reason) = &status.reason {
@@ -517,12 +514,16 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             Ok(Planned::Ready(item)) => ready.push(item),
             Ok(Planned::UpToDate(_) | Planned::Pinned(..)) => {}
             Err(error) if stopped(&error).is_some() => return Err(error),
-            Err(error) => failures.push((name.clone(), language::error(&error))),
+            Err(error) => failures.push((Text::plain(name.as_str()), language::error(&error))),
         }
     }
     drop(planning);
     let epic = epic::plan_all(paths, args)?;
-    failures.extend(epic.failures.iter().cloned());
+    failures.extend(
+        epic.failures
+            .iter()
+            .map(|(name, reason)| (Text::plain(name.as_str()), reason.clone())),
+    );
 
     // Only something to confirm needs a terminal, so a library with nothing
     // to update is fine without one.
@@ -542,7 +543,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             .any(|item| item.environment() == status.environment)
         {
             for warning in &status.warnings {
-                warn(language::message(warning).within(|warning| {
+                warn(language::message(warning).inside(|warning| {
                     tr!(
                         "update-game-warning",
                         name = status.environment.as_str(),
@@ -565,9 +566,13 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     }
     if args.dry_run {
         for (name, reason) in &failures {
-            let line = reason
-                .clone()
-                .within(|reason| tr!("update-would-fail", name = name.as_str(), reason = reason));
+            let line = reason.clone().within(|reason| {
+                tr!(
+                    "update-would-fail",
+                    name = language::text(name),
+                    reason = reason
+                )
+            });
             eprintln!("{line}");
         }
         println!("{}", tr!("update-dry-run"));
@@ -598,7 +603,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((item.environment().to_owned(), language::error(&error))),
+            Err(error) => failures.push((Text::plain(item.environment()), language::error(&error))),
         }
     }
     for plan in &epic.ready {
@@ -619,13 +624,17 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
                 stop = Some(error);
                 break;
             }
-            Err(error) => failures.push((plan.environment().to_owned(), language::error(&error))),
+            Err(error) => failures.push((Text::plain(plan.environment()), language::error(&error))),
         }
     }
     for (name, reason) in &failures {
-        let line = reason
-            .clone()
-            .within(|reason| tr!("update-failed", name = name.as_str(), reason = reason));
+        let line = reason.clone().within(|reason| {
+            tr!(
+                "update-failed",
+                name = language::text(name),
+                reason = reason
+            )
+        });
         eprintln!("{line}");
     }
     if total > 0 {
@@ -638,7 +647,10 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         return Err(error);
     }
     if !failures.is_empty() {
-        let names: Vec<_> = failures.iter().map(|(name, _)| name.as_str()).collect();
+        let names: Vec<_> = failures
+            .iter()
+            .map(|(name, _)| language::text(name))
+            .collect();
         println!(
             "{}",
             tr!(
@@ -651,7 +663,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     Ok(failure_code(&failures))
 }
 
-fn failure_code(failures: &[(String, Worded)]) -> ExitCode {
+fn failure_code(failures: &[(Text, Worded)]) -> ExitCode {
     if failures.is_empty() {
         ExitCode::SUCCESS
     } else {
@@ -832,32 +844,39 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
         detail,
     }) = error.downcast_ref()
     {
-        return anyhow::anyhow!(tr!(
-            "update-setup-stopped",
-            title = title.as_str(),
-            label = language::text(label),
-            detail = language::message(detail).whole(),
-            name = name
-        ));
+        let (title, label, detail) = (title.clone(), label.clone(), detail.clone());
+        let name = name.to_owned();
+        return language::told(move || {
+            tr!(
+                "update-setup-stopped",
+                title = title.as_str(),
+                label = language::text(&label),
+                detail = language::message(&detail).whole(),
+                name = name.as_str()
+            )
+        });
     }
     match error.downcast_ref::<SetupError>() {
         Some(SetupError::NoGraphicalSession) => anyhow::anyhow!(tr!("update-needs-desktop")),
         Some(SetupError::Canceled { .. }) if recovery => interrupted(),
         Some(SetupError::NotStarted { label, code, .. }) => {
-            if recovery {
-                anyhow::anyhow!(tr!(
-                    "update-installer-not-started-finish",
-                    label = language::text(label),
-                    code = code.to_string(),
-                    name = name
-                ))
-            } else {
-                anyhow::anyhow!(tr!(
-                    "update-installer-not-started",
-                    label = language::text(label),
-                    code = code.to_string()
-                ))
-            }
+            let (label, code, name) = (label.clone(), code.to_string(), name.to_owned());
+            language::told(move || {
+                if recovery {
+                    tr!(
+                        "update-installer-not-started-finish",
+                        label = language::text(&label),
+                        code = code.as_str(),
+                        name = name.as_str()
+                    )
+                } else {
+                    tr!(
+                        "update-installer-not-started",
+                        label = language::text(&label),
+                        code = code.as_str()
+                    )
+                }
+            })
         }
         _ => error,
     }

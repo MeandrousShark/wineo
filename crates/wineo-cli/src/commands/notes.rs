@@ -285,14 +285,19 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         Err(error) => {
             return kept(
                 &path,
-                &language::top(&error)
-                    .within(|error| tr!("notes-editor-did-not-start", error = error)),
+                {
+                    let said = Message::top_error(&error);
+                    move || {
+                        language::message(&said)
+                            .within(|error| tr!("notes-editor-did-not-start", error = error))
+                    }
+                },
                 Some(&written),
             );
         }
     };
     if !status.success() {
-        return kept(&path, &editor_failed(status), Some(&written));
+        return kept(&path, move || editor_failed(status), Some(&written));
     }
     let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
@@ -304,10 +309,16 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
             });
         }
         Err(error) => {
-            let message = tr!("notes-file-unreadable", path = path.display().to_string());
+            let said = Message::top_error(&error);
+            let shown = path.display().to_string();
             return kept(
                 &path,
-                &language::top(&error).within(|error| format!("{message}: {error}")),
+                move || {
+                    language::message(&said).within(|error| {
+                        let message = tr!("notes-file-unreadable", path = shown.as_str());
+                        format!("{message}: {error}")
+                    })
+                },
                 None,
             );
         }
@@ -318,14 +329,16 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
         // that can't be read now can't say, so the file is kept.
         let now = match library_state::strict(paths) {
             Ok(now) => now,
-            Err(error) => return kept(&path, &language::error(&error).whole(), None),
+            Err(error) => {
+                return kept(&path, move || language::error(&error).whole(), None);
+            }
         };
         remove(&path);
         say_saved(name, notes(&now, name), false);
         return Ok(ExitCode::SUCCESS);
     }
     let Ok(text) = String::from_utf8(bytes) else {
-        return kept(&path, &tr!("notes-not-utf8"), None);
+        return kept(&path, || tr!("notes-not-utf8"), None);
     };
     let reason = match library::set_notes_for(paths, name, added, from, &text) {
         Ok(NotesSaved::Set(changed)) => {
@@ -336,11 +349,11 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
             say_saved(name, stored.as_deref(), changed);
             return Ok(ExitCode::SUCCESS);
         }
-        Ok(NotesSaved::Gone) => library_state::shown(&gone(name)),
-        Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name),
-        Err(error) => language::error(&error.into()).whole(),
+        Ok(NotesSaved::Gone) => library_state::shown(&gone(name)).into(),
+        Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name).into(),
+        Err(error) => language::error(&error.into()),
     };
-    kept(&path, &reason, None)
+    kept(&path, move || reason.clone().whole(), None)
 }
 
 /// Ctrl+C ignored until this drops, as git does while an editor runs, so it
@@ -377,16 +390,20 @@ fn editor_failed(status: ExitStatus) -> String {
 /// Fails with `reason` and where the text is. `written` is given when the
 /// editor never ran or failed, so a file still holding only what wineo
 /// wrote goes: nothing in it was typed.
-fn kept(path: &Path, reason: &str, written: Option<&[u8]>) -> anyhow::Result<ExitCode> {
+fn kept(
+    path: &Path,
+    reason: impl Fn() -> String + Send + Sync + 'static,
+    written: Option<&[u8]>,
+) -> anyhow::Result<ExitCode> {
     if let Some(written) = written
         && fs::read(path).is_ok_and(|bytes| bytes == written)
     {
         remove(path);
-        anyhow::bail!("{reason}");
+        return Err(language::told(reason));
     }
     eprintln!(
         "{}",
-        style::error_stderr(tr!("error-line", message = reason))
+        style::error_stderr(tr!("error-line", message = reason()))
     );
     eprintln!(
         "{}",

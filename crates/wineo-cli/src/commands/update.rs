@@ -183,11 +183,12 @@ fn check(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         for error in &batch.errors {
             eprintln!(
                 "{}",
-                language::message(&error.message).within(|reason| tr!(
+                language::as_one(|| tr!(
                     "update-failed",
                     name = language::text(&error.subject()),
-                    reason = reason
+                    reason = language::message(&error.message).whole()
                 ))
+                .whole()
             );
         }
         if batch.statuses.is_empty() && batch.errors.is_empty() {
@@ -212,22 +213,22 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     let (offered, epic_warnings) = epic::offered(paths, args.refresh)?;
     let epic = epic::check_all(paths, &offered)?;
     // Each warning as `--json` says it, in English, and as stderr says it.
-    let mut warnings: Vec<(String, String)> = gog
+    let mut warnings: Vec<(String, Worded)> = gog
         .statuses
         .iter()
         .flat_map(|status| &status.warnings)
-        .map(|warning| (warning.to_string(), language::message(warning).whole()))
+        .map(|warning| (warning.to_string(), language::message(warning)))
         .collect();
     warnings.extend(epic_warnings);
     for (_, shown) in &warnings {
-        warn(shown);
+        warn(shown.clone());
     }
     let warnings: Vec<String> = warnings.into_iter().map(|(json, _)| json).collect();
     let mut rows: Vec<Row> = gog.statuses.iter().map(Row::Gog).collect();
     rows.extend(epic.statuses.iter().map(Row::Epic));
     rows.sort_by(|a, b| a.name().cmp(b.name()));
     // Each error's JSON, which stays English, beside its reason as stderr says it.
-    let mut errors: Vec<(Option<&str>, serde_json::Value, String, Worded)> = gog
+    let mut errors: Vec<(Option<&str>, serde_json::Value, Text, Worded)> = gog
         .errors
         .iter()
         .map(|error| {
@@ -237,12 +238,7 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
             } else {
                 language::message(&error.message)
             };
-            (
-                error.environment.as_deref(),
-                json,
-                language::text(&error.subject()),
-                shown,
-            )
+            (error.environment.as_deref(), json, error.subject(), shown)
         })
         .collect();
     errors.extend(epic.errors.iter().map(|error| {
@@ -251,7 +247,7 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         (
             Some(error.environment.as_str()),
             json,
-            error.environment.clone(),
+            Text::plain(error.environment.as_str()),
             shown,
         )
     }));
@@ -265,9 +261,13 @@ fn check_stores(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
     } else {
         print_table(&rows);
         for (_, _, subject, shown) in &errors {
-            let line = shown
-                .clone()
-                .within(|reason| tr!("update-failed", name = subject.as_str(), reason = reason));
+            let line = shown.clone().within(|reason| {
+                tr!(
+                    "update-failed",
+                    name = language::text(subject),
+                    reason = reason
+                )
+            });
             eprintln!("{line}");
         }
     }

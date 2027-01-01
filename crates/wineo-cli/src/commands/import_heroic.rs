@@ -11,6 +11,7 @@ use wineo_core::heroic_import::{
 };
 use wineo_core::paths::Paths;
 use wineo_core::steamgriddb::Key;
+use wineo_core::text::Message;
 
 use super::art::{Access, AutoFetch, KeyCheck, Pick};
 use super::desktop;
@@ -355,10 +356,11 @@ fn run_with_access(
         if imported.runner.source.is_some()
             && let Err(error) = inspect_copyable_runner(&imported)
         {
-            bail!(
-                language::error(&error)
+            let said = Message::of(&error);
+            return Err(language::told(move || {
+                language::message(&said)
                     .within(|error| tr!("import-heroic-runner-not-copyable", error = error))
-            );
+            }));
         }
     }
     anyhow::ensure!(
@@ -480,7 +482,7 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
         )
     );
     for issue in &listing.issues {
-        print_issue(&tr!("import-heroic-label-source"), issue);
+        print_issue(|| tr!("import-heroic-label-source"), issue);
     }
     for candidate in listing.candidates {
         println!(
@@ -513,7 +515,7 @@ fn list(paths: &Paths, global: &GlobalConfig, source: &HeroicSource) -> anyhow::
             );
         }
         for issue in candidate.issues {
-            print_issue(&format!("  {}", tr!("import-heroic-label-issue")), &issue);
+            print_issue(|| format!("  {}", tr!("import-heroic-label-issue")), &issue);
         }
     }
     Ok(())
@@ -724,14 +726,22 @@ pub(super) fn report_playtime(playtime: &Playtime) {
     match playtime {
         Playtime::None | Playtime::Imported => {}
         Playtime::Unreadable(reason) => {
-            let message = language::message(reason)
-                .within(|reason| tr!("import-heroic-playtime-unreadable", reason = reason));
-            eprintln!("{}", tr!("warning-line", message = message));
+            let line = language::message(reason).within(|reason| {
+                tr!(
+                    "warning-line",
+                    message = tr!("import-heroic-playtime-unreadable", reason = reason)
+                )
+            });
+            eprintln!("{line}");
         }
         Playtime::NotRecorded(reason) => {
-            let message = language::message(reason)
-                .within(|reason| tr!("import-heroic-playtime-not-recorded", reason = reason));
-            eprintln!("{}", tr!("warning-line", message = message));
+            let line = language::message(reason).within(|reason| {
+                tr!(
+                    "warning-line",
+                    message = tr!("import-heroic-playtime-not-recorded", reason = reason)
+                )
+            });
+            eprintln!("{line}");
         }
     }
 }
@@ -775,8 +785,9 @@ fn field_label(field: &str) -> String {
     }
 }
 
-fn print_issue(prefix: &str, issue: &HeroicIssue) {
-    eprintln!("{}", issue_line(prefix, issue));
+fn print_issue(prefix: impl Fn() -> String, issue: &HeroicIssue) {
+    let line = language::as_one(|| issue_line(&prefix(), issue));
+    eprintln!("{}", line.whole());
 }
 
 fn issue_line(prefix: &str, issue: &HeroicIssue) -> String {

@@ -123,6 +123,8 @@ static REGISTERED: Once = Once::new();
 pub(crate) fn register() {
     REGISTERED.call_once(|| {
         wineo_l10n::register(&[CATALOGS, wineo_core::text::CATALOGS].concat());
+        #[cfg(test)]
+        wineo_l10n::register(&[testing_tests::CATALOG]);
     });
 }
 
@@ -165,15 +167,47 @@ pub(crate) fn ending_in(rest: &[&str], word: &str, last: &str) -> String {
     list(&items)
 }
 
+/// The terminal's own sentence with several parts in it, all in English when
+/// one of core's has no translation. A sentence around one message, and a
+/// `tr!` with one for an argument and no other words, see to that themselves.
+pub(crate) fn as_one(sentence: impl Fn() -> String) -> Worded {
+    Worded::as_one(|| sentence().into())
+}
+
+/// An error that's the terminal's own sentence with core's words in it, which
+/// `error` words when it's shown. A plain string would stay in the language it
+/// was made in, and wouldn't say that it came out in English.
+pub(crate) fn told(sentence: impl Fn() -> String + Send + Sync + 'static) -> anyhow::Error {
+    Said(Arc::new(sentence)).into()
+}
+
+#[derive(Clone)]
+struct Said(Arc<dyn Fn() -> String + Send + Sync>);
+
+impl Said {
+    fn worded(&self) -> Worded {
+        as_one(|| (self.0)())
+    }
+}
+
+impl std::fmt::Debug for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Said({self})")
+    }
+}
+
+/// In English, like core's errors, for `--json` and the logs.
+impl std::fmt::Display for Said {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&wineo_l10n::speaking(wineo_l10n::EN_US, || (self.0)()))
+    }
+}
+
+impl std::error::Error for Said {}
+
 /// Everything `error` says, like `{error:#}`, in the language in effect.
 pub(crate) fn error(error: &anyhow::Error) -> Worded {
-    if let Some(around) = error.downcast_ref::<Around>() {
-        return around.worded();
-    }
-    if let Some(unfinished) = error.downcast_ref::<FinishHint>() {
-        return unfinished.worded();
-    }
-    message(&Message::of(error))
+    below(error)()
 }
 
 /// Only the outermost thing `error` says, like `{error}`, in the language in
@@ -193,7 +227,7 @@ struct Around {
 
 impl Around {
     fn worded(&self) -> Worded {
-        (self.below)().inside(|below| format!("{}: {below}", (self.sentence)()))
+        Worded::as_one(|| (self.below)().inside(|below| format!("{}: {below}", (self.sentence)())))
     }
 }
 
@@ -243,6 +277,10 @@ fn below(error: &anyhow::Error) -> Arc<dyn Fn() -> Worded + Send + Sync> {
         let unfinished = unfinished.clone();
         return Arc::new(move || unfinished.worded());
     }
+    if let Some(said) = error.downcast_ref::<Said>() {
+        let said = said.clone();
+        return Arc::new(move || said.worded());
+    }
     let said = Message::of(error);
     Arc::new(move || message(&said))
 }
@@ -267,5 +305,7 @@ pub(crate) fn warning_line(warning: &Message) -> String {
 
 #[cfg(test)]
 mod core_tests;
+#[cfg(test)]
+mod testing_tests;
 #[cfg(test)]
 mod tests;

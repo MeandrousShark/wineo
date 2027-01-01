@@ -9,6 +9,7 @@ use std::process::ExitCode;
 use wineo_core::details::{Answered, End, Language, Online, Report, Store, StoreId, Wait, load};
 use wineo_core::environment::{self, Environment};
 use wineo_core::paths::Paths;
+use wineo_core::text::Worded;
 
 use super::{Need, ask, failed, language, stopped, unsaved};
 use crate::cancel;
@@ -168,7 +169,7 @@ impl<'a> Work<'a> {
         }
         if let Some(said) = names.first().and_then(|name| unsaved(name, report)) {
             self.is_stuck = true;
-            self.error(&said);
+            self.error(said);
         } else {
             match report.answered {
                 Answered::Found => self.looked_up += names.len(),
@@ -205,13 +206,14 @@ impl<'a> Work<'a> {
         }
     }
 
-    fn error(&mut self, message: &str) {
+    fn error(&mut self, message: Worded) {
         self.has_problem = true;
-        self.say(&style::error_stderr(tr!("error-line", message = message)));
+        let line = message.within(|message| tr!("error-line", message = message));
+        self.say(&style::error_stderr(line));
     }
 
     fn problem(&mut self, error: &anyhow::Error) {
-        self.error(&words::error(error).whole());
+        self.error(words::error(error));
     }
 
     fn finish(mut self) -> ExitCode {
@@ -222,11 +224,11 @@ impl<'a> Work<'a> {
             println!("{}", tr!("details-not-known", count = self.unknown));
         }
         if self.later > 0 {
-            self.error(&tr!("details-wait-longer", count = self.later));
+            self.error(tr!("details-wait-longer", count = self.later).into());
         }
         let not_asked = self.not_asked();
         if not_asked > 0 {
-            self.error(&tr!("details-not-asked", count = not_asked));
+            self.error(tr!("details-not-asked", count = not_asked).into());
         }
         if self.has_problem {
             ExitCode::FAILURE

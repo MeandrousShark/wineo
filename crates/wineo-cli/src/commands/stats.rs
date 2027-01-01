@@ -399,35 +399,44 @@ fn import_heroic(paths: &Paths) -> anyhow::Result<ExitCode> {
     for result in stats::import_heroic_all(paths, &sources)? {
         match result {
             HeroicImportResult::EnvironmentError { name, error } => {
-                let message = language::error(&error.into()).within(|error| {
+                let line = language::error(&error.into()).within(|error| {
                     tr!(
-                        "stats-heroic-unreadable-environment",
-                        name = name.as_str(),
-                        error = error
+                        "warning-line",
+                        message = tr!(
+                            "stats-heroic-unreadable-environment",
+                            name = name.as_str(),
+                            error = error
+                        )
                     )
                 });
-                eprintln!("{}", tr!("warning-line", message = message));
+                eprintln!("{line}");
                 failed = true;
             }
             HeroicImportResult::PlaytimeError { name, error } => {
-                let message = language::error(&error.into()).within(|error| {
+                let line = language::error(&error.into()).within(|error| {
                     tr!(
-                        "stats-heroic-unreadable-playtime",
-                        name = name.as_str(),
-                        error = error
+                        "warning-line",
+                        message = tr!(
+                            "stats-heroic-unreadable-playtime",
+                            name = name.as_str(),
+                            error = error
+                        )
                     )
                 });
-                eprintln!("{}", tr!("warning-line", message = message));
+                eprintln!("{line}");
             }
             HeroicImportResult::ImportError { name, error } => {
-                let message = language::error(&error.into()).within(|error| {
+                let line = language::error(&error.into()).within(|error| {
                     tr!(
-                        "stats-heroic-import-failed",
-                        name = name.as_str(),
-                        error = error
+                        "warning-line",
+                        message = tr!(
+                            "stats-heroic-import-failed",
+                            name = name.as_str(),
+                            error = error
+                        )
                     )
                 });
-                eprintln!("{}", tr!("warning-line", message = message));
+                eprintln!("{line}");
                 failed = true;
             }
             HeroicImportResult::Imported { name, seconds } => {

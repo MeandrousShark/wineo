@@ -11,6 +11,7 @@ use wineo_core::epic::owned::{self, Game, Owned};
 use wineo_core::epic::update::UpdateState;
 use wineo_core::epic::{self, Error};
 use wineo_core::paths::Paths;
+use wineo_core::text::Worded;
 
 use super::Args;
 use super::setup::{self, Found};
@@ -110,7 +111,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         owned
             .warning
             .iter()
-            .map(|warning| (warning.to_string(), language::message(warning).whole())),
+            .map(|warning| (warning.to_string(), language::message(warning))),
     );
 
     let mut games: Vec<&Game> = owned.games.iter().collect();
@@ -121,7 +122,7 @@ pub(super) fn run(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
 
     // On stderr in both modes, and in the JSON for scripts.
     for (_, shown) in &warnings {
-        warn(shown);
+        warn(shown.clone());
     }
     if args.json {
         let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
@@ -209,7 +210,7 @@ pub(crate) fn dry_run(
     // Said only where a real run would have fetched the list again.
     let not_refreshed = (
         "Dry run, so the list wasn't refreshed.".to_owned(),
-        tr!("epic-dry-run-not-refreshed"),
+        tr!("epic-dry-run-not-refreshed").into(),
     );
     match found {
         Found::Usable(_) if args.refresh || !owned::cache_is_fresh(paths) => {
@@ -231,20 +232,20 @@ pub(crate) fn not_listed(missing: Option<&Missing>) -> Error {
 }
 
 /// Warnings, each as `--json` says it in English and as stderr says it.
-pub(crate) type Warnings = Vec<(String, String)>;
+pub(crate) type Warnings = Vec<(String, Worded)>;
 
 /// The warning over a saved list shown because no Legendary can be run, as
 /// `--json` says it in English and as stderr says it.
-pub(crate) fn saved_list_warning(missing: Option<&Missing>) -> (String, String) {
+pub(crate) fn saved_list_warning(missing: Option<&Missing>) -> (String, Worded) {
     match missing {
         Some(_) => (
             "Legendary isn't installed, so this is the saved list.".to_owned(),
-            tr!("epic-saved-list-no-legendary"),
+            tr!("epic-saved-list-no-legendary").into(),
         ),
         None => (
             format!("{} This is the saved list.", Error::Python),
             language::top(&Error::Python)
-                .within(|error| tr!("epic-saved-list-python", error = error)),
+                .inside(|error| tr!("epic-saved-list-python", error = error)),
         ),
     }
 }

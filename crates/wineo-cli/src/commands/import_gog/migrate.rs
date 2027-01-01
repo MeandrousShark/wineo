@@ -107,16 +107,15 @@ impl Heroic {
             .problems
             .into_iter()
             .map(|problem| Unreadable {
-                subject: problem.id.map_or_else(
-                    || "Heroic".to_owned(),
-                    |id| tr!("gog-game", id = id.as_str()),
-                ),
-                message: language::message(&problem.message).whole(),
+                subject: problem
+                    .id
+                    .map_or_else(|| Subject::Titled("Heroic".to_owned()), Subject::Id),
+                message: language::message(&problem.message),
             })
             .collect();
         unreadable.extend(listing.conflicts.iter().map(|conflict| Unreadable {
-            subject: tr!("gog-game", id = conflict.id.as_str()),
-            message: conflict_text(paths, conflict),
+            subject: Subject::Id(conflict.id.clone()),
+            message: conflict_text(paths, conflict).into(),
         }));
         (listing.games, unreadable)
     }
@@ -132,8 +131,24 @@ fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
 
 /// Something in Heroic's records that can't be used, and what it is.
 struct Unreadable {
-    subject: String,
-    message: String,
+    subject: Subject,
+    message: Worded,
+}
+
+/// What a failure is about, worded with it.
+enum Subject {
+    Titled(String),
+    /// A game GOG's id is all that's known of.
+    Id(String),
+}
+
+impl Subject {
+    fn shown(&self) -> String {
+        match self {
+            Self::Titled(title) => title.clone(),
+            Self::Id(id) => tr!("gog-game", id = id.as_str()),
+        }
+    }
 }
 
 enum Planned {
@@ -348,7 +363,7 @@ fn report(
                     {
                         warn(
                             language::error(&error)
-                                .within(|error| tr!("update-desktop-failed", error = error)),
+                                .inside(|error| tr!("update-desktop-failed", error = error)),
                         );
                     }
                 }
@@ -454,9 +469,9 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     // A record that can't be read is a game that can't be migrated.
-    let mut failures: Vec<(String, Worded)> = unreadable
+    let mut failures: Vec<(Subject, Worded)> = unreadable
         .into_iter()
-        .map(|entry| (entry.subject, entry.message.into()))
+        .map(|entry| (entry.subject, entry.message))
         .collect();
     if games.is_empty() && failures.is_empty() {
         println!("{}", tr!("gog-migrate-no-games"));
@@ -493,17 +508,19 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                 ready.push((entry, *migration));
             }
             Err(error) if super::canceled(&error) => return Err(error),
-            Err(error) => failures.push((entry.game.title, language::error(&error))),
+            Err(error) => {
+                failures.push((Subject::Titled(entry.game.title), language::error(&error)))
+            }
         }
     }
 
     let total = ready.len();
     let mut done = 0;
     if args.dry_run {
-        for (title, reason) in &failures {
+        for (subject, reason) in &failures {
             let line = reason
                 .clone()
-                .within(|reason| tr!("update-would-fail", name = title.as_str(), reason = reason));
+                .within(|reason| tr!("update-would-fail", name = subject.shown(), reason = reason));
             eprintln!("{line}");
         }
         println!("{}", tr!("gog-migrate-dry-run"));
@@ -532,16 +549,17 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                     already.push(migration.environment().unwrap_or_default().to_owned());
                 }
                 Err(error) if super::canceled(&error) => return Err(error),
-                Err(error) => {
-                    failures.push((migration.game().title.clone(), language::error(&error)))
-                }
+                Err(error) => failures.push((
+                    Subject::Titled(migration.game().title.clone()),
+                    language::error(&error),
+                )),
             }
         }
     }
-    for (title, reason) in &failures {
+    for (subject, reason) in &failures {
         let line = reason
             .clone()
-            .within(|reason| tr!("update-failed", name = title.as_str(), reason = reason));
+            .within(|reason| tr!("update-failed", name = subject.shown(), reason = reason));
         eprintln!("{line}");
     }
     if total > 0 {
@@ -560,7 +578,10 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
         );
     }
     if !failures.is_empty() {
-        let titles: Vec<_> = failures.iter().map(|(title, _)| title.as_str()).collect();
+        let titles: Vec<_> = failures
+            .iter()
+            .map(|(subject, _)| subject.shown())
+            .collect();
         println!(
             "{}",
             tr!(
@@ -595,18 +616,21 @@ pub(super) fn guided(
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     for entry in unreadable {
-        warn(tr!(
-            "update-game-warning",
-            name = entry.subject.as_str(),
-            warning = entry.message.as_str()
-        ));
+        let subject = entry.subject;
+        warn(entry.message.inside(|warning| {
+            tr!(
+                "update-game-warning",
+                name = subject.shown(),
+                warning = warning
+            )
+        }));
     }
     let mut candidates: Vec<(HeroicGogEntry, Migration)> = Vec::new();
     for entry in games {
         match plan_one(paths, entry.source, &entry.game.id) {
             Ok(Planned::Ready(migration)) => candidates.push((entry, *migration)),
             Ok(Planned::Already { .. }) => {}
-            Err(error) => warn(language::error(&error).within(|warning| {
+            Err(error) => warn(language::error(&error).inside(|warning| {
                 tr!(
                     "update-game-warning",
                     name = entry.game.title.as_str(),

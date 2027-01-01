@@ -182,11 +182,11 @@ pub fn usage_error(message: impl std::fmt::Display + AsRef<str>) -> ExitCode {
 
 /// Takes text and not anything that prints, since core's messages print as
 /// English. Those go through `warn_core`.
-pub fn warn(message: impl AsRef<str>) {
-    eprintln!(
-        "{}",
-        style::warning_stderr(tr!("warning-line", message = message.as_ref()))
-    );
+pub fn warn(message: impl Into<Worded>) {
+    let line = message
+        .into()
+        .within(|message| tr!("warning-line", message = message));
+    eprintln!("{}", style::warning_stderr(line));
 }
 
 pub fn warn_core(message: &Message) {
