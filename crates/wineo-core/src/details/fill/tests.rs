@@ -663,6 +663,13 @@ fn two_copies_of_a_game_share_a_lookup_and_count_as_two() {
     assert_eq!(fill.progress(), count(3, 3));
     f.run(&mut fill);
     assert_eq!(requests(&server), ["gog:2", "gog:1"]);
+
+    let f = Fixture::new();
+    f.add("a", "steam:1");
+    f.add("b", "steam:1");
+    let server = finding();
+    f.run(&mut f.fill(&server));
+    assert_eq!(requests(&server), ["steam:1"]);
 }
 
 #[test]

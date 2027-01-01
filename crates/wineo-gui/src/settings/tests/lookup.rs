@@ -70,6 +70,15 @@ fn an_answer_from_the_library_keeps_the_pages_other_edits() {
 }
 
 #[test]
+fn an_answer_from_elsewhere_is_a_change_to_the_library() {
+    let (_root, paths) = setup();
+    let before = Texts::read_global(&paths);
+    library::set_details_lookup(&paths, true).unwrap();
+    let after = Texts::read_global(&paths);
+    assert_eq!(ChangedFile::between(&before, &after), ChangedFile::Library);
+}
+
+#[test]
 fn a_refused_save_says_so() {
     let (_root, paths) = setup();
     let mut page = global_page(&paths);
@@ -99,6 +108,18 @@ fn a_portable_folder_locks_it() {
         .iter()
         .find(|text| !text.is_empty());
     assert_eq!(note.unwrap(), "Not used in a portable folder.");
+
+    let (_root, other) = setup();
+    for (paths, takes_focus) in [(&paths, false), (&other, true)] {
+        let page = global_page(paths);
+        let view = page.view(paths, crate::theme::Palette::DARK);
+        let mut laid = crate::layout_probe::lay_out(view, iced::Size::new(900.0, 4000.0));
+        let switch = iced::widget::Id::new("settings-lookup");
+        laid.run(Box::new(
+            iced::advanced::widget::operation::focusable::focus::<()>(switch),
+        ));
+        assert_eq!(!laid.focused().is_empty(), takes_focus);
+    }
 }
 
 #[test]
