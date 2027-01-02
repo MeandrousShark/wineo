@@ -74,8 +74,14 @@ fn look_up(paths: &Paths, work: &mut Work<'_>, asks_list: bool) -> anyhow::Resul
 }
 
 fn ask_all(asking: &Asking<'_>, work: &mut Work<'_>, asks_list: bool) -> anyhow::Result<()> {
-    if asks_list && let Some(problem) = asking.list(&mut |text| work.say(text))? {
-        work.problem(&problem);
+    // No game is less looked up without the list, so it's only a warning.
+    if asks_list {
+        match asking.list(&mut |text| work.say(text)) {
+            Ok(None) => {}
+            Ok(Some(problem)) => work.warning(&problem),
+            Err(error) if !work.has_left() => work.warning(&error),
+            Err(error) => return Err(error),
+        }
     }
     // Steam's come many at a time, so they go first.
     ask_details(asking, work, &work.steam_left())?;
@@ -389,6 +395,12 @@ impl<'a> Work<'a> {
         self.has_problem = true;
         let line = message.within(|message| tr!("error-line", message = message));
         self.say(&style::error_stderr(line));
+    }
+
+    /// Something that changes nothing about the exit code.
+    fn warning(&mut self, error: &anyhow::Error) {
+        let line = words::error(error).within(|message| tr!("warning-line", message = message));
+        self.say(&style::warning_stderr(line));
     }
 
     fn problem(&mut self, error: &anyhow::Error) {

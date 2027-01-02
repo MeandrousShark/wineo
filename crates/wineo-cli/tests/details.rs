@@ -668,6 +668,15 @@ fn spawn(f: &Fixture, server: &Server, args: &[&str]) -> KillOnDrop {
     )
 }
 
+/// Leaves no room in a pipe, so the next write to it waits.
+fn fill(mut write: &std::io::PipeWriter) {
+    let flags = fcntl_getfl(write).unwrap();
+    fcntl_setfl(write, flags | OFlags::NONBLOCK).unwrap();
+    while write.write(&[b'x'; 4096]).is_ok() {}
+    while write.write(b"x").is_ok() {}
+    fcntl_setfl(write, flags).unwrap();
+}
+
 /// What a lookup holds while its request is out.
 fn hold_lookups(f: &Fixture) -> fs::File {
     let locks = f.state_dir().join(".locks");
@@ -827,11 +836,7 @@ fn ctrl_c_after_the_last_answer_exits_130_too() {
     let server = Server::start(|_, _| status(500));
     let (read, write) = std::io::pipe().unwrap();
     // Full, so what's said of the failure waits until this is read.
-    let flags = fcntl_getfl(&write).unwrap();
-    fcntl_setfl(&write, flags | OFlags::NONBLOCK).unwrap();
-    while (&write).write(&[b'x'; 4096]).is_ok() {}
-    while (&write).write(b"x").is_ok() {}
-    fcntl_setfl(&write, flags).unwrap();
+    fill(&write);
     let child = KillOnDrop::new(
         command(&f, &server.base, &["details", "--missing"])
             .stdout(Stdio::piped())

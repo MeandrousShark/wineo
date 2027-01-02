@@ -149,6 +149,11 @@ fn games_with_their_own_number_or_none_and_wrong_numbers_are_refused() {
     let f = Fixture::new();
     steam(&f, "steam", 7);
     native(&f, "native");
+    write(
+        &f,
+        "emulated",
+        "kind = \"native\"\n[emulation]\nemulator = \"dolphin\"\nrom = \"/roms/a.rvz\"\n",
+    );
     windows(&f, "game", "");
     let server = Server::start(|target, _| answer(target));
     for (name, number, said) in [
@@ -161,6 +166,11 @@ fn games_with_their_own_number_or_none_and_wrong_numbers_are_refused() {
             "native",
             "1145360",
             "A native game can't be given a Steam number. Only Windows games can.",
+        ),
+        (
+            "emulated",
+            "1145360",
+            "An emulated game can't be given a Steam number. Only Windows games can.",
         ),
         (
             "game",
@@ -247,4 +257,37 @@ fn it_goes_with_a_name_and_nothing_else() {
         assert_eq!(output.status.code(), Some(2), "{args:?}");
     }
     assert_eq!(server.count(), 0);
+}
+
+/// Both while the question waits: a library that can't be read any more, and
+/// a game that has gone.
+#[test]
+fn a_save_that_fails_after_a_yes_changes_nothing_and_says_so() {
+    for (is_gone, said) in [
+        (false, "library.toml"),
+        (
+            true,
+            "environment `game` changed before its Steam number could be saved",
+        ),
+    ] {
+        let f = Fixture::new();
+        windows(&f, "game", "");
+        let server = Server::start(|target, _| answer(target));
+        let library = f.config_dir().join("library.toml");
+        let mut pty = Pty::spawn(command(&f, &server.base, GIVE));
+        pty.expect("Use Hades for this game? [y/N]: ");
+        if is_gone {
+            fs::remove_file(f.config_dir().join("environments/game.toml")).unwrap();
+        } else {
+            fs::write(&library, "nope = [\n").unwrap();
+        }
+        pty.send("y");
+        pty.expect("error: ");
+        pty.expect(said);
+        let (status, seen) = pty.finish();
+        assert_eq!(status.code(), Some(1));
+        assert!(!seen.contains("has Steam number"), "{}", seen.raw());
+        let left = fs::read_to_string(library).ok();
+        assert_eq!(left.as_deref(), (!is_gone).then_some("nope = [\n"));
+    }
 }
