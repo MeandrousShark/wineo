@@ -995,6 +995,25 @@ fn import_status_reads_as_a_sentence() {
     assert_eq!(grouped(1234567), "1,234,567");
 }
 
+/// A count and a size in a language with other separators, side by side.
+#[test]
+fn copy_progress_and_sizes_are_written_as_the_language_writes_them() {
+    let start = Instant::now();
+    let mut copy = CopyProgress::default();
+    let started = import::ImportProgress::Started { entries: 2839 };
+    let said = copy.record(&started, start).unwrap();
+    let side_by_side = || {
+        let size = crate::size::format_bytes(3 * 1024 * 1024 * 1024 / 2);
+        format!("{}, {size}", said.whole())
+    };
+    let english = "copying prefix (0 of 2,839 files), 1.5 GiB";
+    assert_eq!(side_by_side(), english);
+    wineo_l10n::with_language("qaa", || {
+        assert_eq!(side_by_side(), "Kopieren: 0 von 2.839 Dateien, 1,5 GiB");
+    });
+    assert_eq!(said.english(), "copying prefix (0 of 2,839 files)");
+}
+
 #[test]
 fn copy_progress_counts_files_and_throttles() {
     let start = Instant::now();

@@ -91,11 +91,14 @@ impl Heroic {
             HeroicGogLookup::NotInstalled => Ok(None),
             HeroicGogLookup::Found(entry) => Ok(Some(entry)),
             HeroicGogLookup::Conflict(conflict) => {
-                anyhow::bail!(tr!(
-                    "gog-migrate-conflict",
-                    id = id,
-                    conflict = conflict_text(paths, &conflict)
-                ))
+                let (id, places) = (id.to_owned(), conflict_text(paths, &conflict));
+                Err(language::told(move || {
+                    tr!(
+                        "gog-migrate-conflict",
+                        id = id.as_str(),
+                        conflict = places()
+                    )
+                }))
             }
         }
     }
@@ -107,33 +110,57 @@ impl Heroic {
             .problems
             .into_iter()
             .map(|problem| Unreadable {
-                subject: problem.id.map_or_else(
-                    || "Heroic".to_owned(),
-                    |id| tr!("gog-game", id = id.as_str()),
-                ),
-                message: language::message(&problem.message).whole(),
+                subject: problem
+                    .id
+                    .map_or_else(|| Subject::Titled("Heroic".to_owned()), Subject::Id),
+                message: language::message(&problem.message),
             })
             .collect();
         unreadable.extend(listing.conflicts.iter().map(|conflict| Unreadable {
-            subject: tr!("gog-game", id = conflict.id.as_str()),
-            message: conflict_text(paths, conflict),
+            subject: Subject::Id(conflict.id.clone()),
+            message: language::as_one(conflict_text(paths, conflict)),
         }));
         (listing.games, unreadable)
     }
 }
 
-fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
-    tr!(
-        "gog-migrate-places",
-        count = conflict.places.len(),
-        places = language::text(&conflict.places_text(|folder| style::path(paths, folder)))
-    )
+/// The folders of a conflict, worded each time it's asked for, so the sentence
+/// around them is in the same language.
+fn conflict_text(
+    paths: &Paths,
+    conflict: &HeroicGogConflict,
+) -> impl Fn() -> String + Send + Sync + 'static {
+    let count = conflict.places.len();
+    let places = conflict.places_text(|folder| style::path(paths, folder));
+    move || {
+        tr!(
+            "gog-migrate-places",
+            count = count,
+            places = language::text(&places)
+        )
+    }
 }
 
 /// Something in Heroic's records that can't be used, and what it is.
 struct Unreadable {
-    subject: String,
-    message: String,
+    subject: Subject,
+    message: Worded,
+}
+
+/// What a failure is about, worded with it.
+enum Subject {
+    Titled(String),
+    /// A game GOG's id is all that's known of.
+    Id(String),
+}
+
+impl Subject {
+    fn shown(&self) -> String {
+        match self {
+            Self::Titled(title) => title.clone(),
+            Self::Id(id) => tr!("gog-game", id = id.as_str()),
+        }
+    }
 }
 
 enum Planned {
@@ -348,7 +375,7 @@ fn report(
                     {
                         warn(
                             language::error(&error)
-                                .within(|error| tr!("update-desktop-failed", error = error)),
+                                .inside(|error| tr!("update-desktop-failed", error = error)),
                         );
                     }
                 }
@@ -454,9 +481,9 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     // A record that can't be read is a game that can't be migrated.
-    let mut failures: Vec<(String, Worded)> = unreadable
+    let mut failures: Vec<(Subject, Worded)> = unreadable
         .into_iter()
-        .map(|entry| (entry.subject, entry.message.into()))
+        .map(|entry| (entry.subject, entry.message))
         .collect();
     if games.is_empty() && failures.is_empty() {
         println!("{}", tr!("gog-migrate-no-games"));
@@ -493,17 +520,19 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                 ready.push((entry, *migration));
             }
             Err(error) if super::canceled(&error) => return Err(error),
-            Err(error) => failures.push((entry.game.title, language::error(&error))),
+            Err(error) => {
+                failures.push((Subject::Titled(entry.game.title), language::error(&error)))
+            }
         }
     }
 
     let total = ready.len();
     let mut done = 0;
     if args.dry_run {
-        for (title, reason) in &failures {
+        for (subject, reason) in &failures {
             let line = reason
                 .clone()
-                .within(|reason| tr!("update-would-fail", name = title.as_str(), reason = reason));
+                .within(|reason| tr!("update-would-fail", name = subject.shown(), reason = reason));
             eprintln!("{line}");
         }
         println!("{}", tr!("gog-migrate-dry-run"));
@@ -532,16 +561,17 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
                     already.push(migration.environment().unwrap_or_default().to_owned());
                 }
                 Err(error) if super::canceled(&error) => return Err(error),
-                Err(error) => {
-                    failures.push((migration.game().title.clone(), language::error(&error)))
-                }
+                Err(error) => failures.push((
+                    Subject::Titled(migration.game().title.clone()),
+                    language::error(&error),
+                )),
             }
         }
     }
-    for (title, reason) in &failures {
+    for (subject, reason) in &failures {
         let line = reason
             .clone()
-            .within(|reason| tr!("update-failed", name = title.as_str(), reason = reason));
+            .within(|reason| tr!("update-failed", name = subject.shown(), reason = reason));
         eprintln!("{line}");
     }
     if total > 0 {
@@ -560,7 +590,10 @@ pub(super) fn all(paths: &Paths, args: &Args, verbose: bool) -> anyhow::Result<E
         );
     }
     if !failures.is_empty() {
-        let titles: Vec<_> = failures.iter().map(|(title, _)| title.as_str()).collect();
+        let titles: Vec<_> = failures
+            .iter()
+            .map(|(subject, _)| subject.shown())
+            .collect();
         println!(
             "{}",
             tr!(
@@ -595,18 +628,21 @@ pub(super) fn guided(
     let heroic = Heroic::load(paths)?;
     let (games, unreadable) = heroic.games(paths);
     for entry in unreadable {
-        warn(tr!(
-            "update-game-warning",
-            name = entry.subject.as_str(),
-            warning = entry.message.as_str()
-        ));
+        let subject = entry.subject;
+        warn(entry.message.inside(|warning| {
+            tr!(
+                "update-game-warning",
+                name = subject.shown(),
+                warning = warning
+            )
+        }));
     }
     let mut candidates: Vec<(HeroicGogEntry, Migration)> = Vec::new();
     for entry in games {
         match plan_one(paths, entry.source, &entry.game.id) {
             Ok(Planned::Ready(migration)) => candidates.push((entry, *migration)),
             Ok(Planned::Already { .. }) => {}
-            Err(error) => warn(language::error(&error).within(|warning| {
+            Err(error) => warn(language::error(&error).inside(|warning| {
                 tr!(
                     "update-game-warning",
                     name = entry.game.title.as_str(),
@@ -729,7 +765,48 @@ pub(super) fn forget(paths: &Paths, path: &str) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::testing_tests::assert_all_english;
     use wineo_core::gog::folder::{JournalKind, Target, Track};
+
+    /// Two Heroic configs that put one game in two folders.
+    #[test]
+    fn a_game_in_two_folders_is_worded_in_one_language() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths =
+            Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+                .unwrap();
+        let sources = ["one", "two"].map(|name| {
+            let config = root.path().join(name);
+            std::fs::create_dir_all(config.join("gog_store")).unwrap();
+            std::fs::write(
+                config.join("gog_store/installed.json"),
+                format!(
+                    r#"{{"installed":[{{"appName":"7","platform":"windows","install_path":"/games/{name}"}}]}}"#
+                ),
+            )
+            .unwrap();
+            HeroicSource::from_config_dir_with_home(config, root.path().to_owned())
+        });
+        let heroic = Heroic {
+            sources: sources.into(),
+        };
+        // Listed with every game, and asked for by itself.
+        assert_all_english(|| {
+            let (_, unreadable) = heroic.games(&paths);
+            let [entry] = unreadable.as_slice() else {
+                panic!("expected the one conflict");
+            };
+            entry
+                .message
+                .clone()
+                .within(|warning| tr!("update-game-warning", name = "hades", warning = warning))
+        });
+        assert_all_english(|| {
+            let error = heroic.find(&paths, "7").map(|_| ()).unwrap_err();
+            crate::error_message(&error)
+        });
+    }
 
     fn journal(kind: JournalKind, track: Track) -> Journal {
         Journal {

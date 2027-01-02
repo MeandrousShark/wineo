@@ -182,11 +182,11 @@ pub fn usage_error(message: impl std::fmt::Display + AsRef<str>) -> ExitCode {
 
 /// Takes text and not anything that prints, since core's messages print as
 /// English. Those go through `warn_core`.
-pub fn warn(message: impl AsRef<str>) {
-    eprintln!(
-        "{}",
-        style::warning_stderr(tr!("warning-line", message = message.as_ref()))
-    );
+pub fn warn(message: impl Into<Worded>) {
+    let line = message
+        .into()
+        .within(|message| tr!("warning-line", message = message));
+    eprintln!("{}", style::warning_stderr(line));
 }
 
 pub fn warn_core(message: &Message) {
@@ -219,26 +219,33 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
         .iter()
         .filter(|dlc| dlc.state != DlcState::UpToDate)
         .map(|dlc| {
-            let label = language::text(&dlc.label(&status.title));
-            let what = match dlc.state {
-                DlcState::Available => tr!(
-                    "dlc-version-change",
-                    installed = dlc.installed.as_deref().unwrap_or("?"),
-                    available = dlc.available.as_deref().unwrap_or("?")
-                ),
-                DlcState::Unknown => tr!("dlc-version-unknown"),
-                DlcState::CantCompare => tr!("update-state-cant-compare"),
-                DlcState::Failed => tr!("dlc-failed"),
-                DlcState::Unavailable => tr!("dlc-unavailable"),
-                DlcState::NotInstalled => tr!("dlc-not-installed"),
-                DlcState::UpToDate => unreachable!("filtered out"),
-            };
-            // An unnamed DLC's label already starts with "DLC".
-            let line = if dlc.label_says_dlc(&status.title) {
-                tr!("dlc-note-unnamed", label = label, state = what)
-            } else {
-                tr!("dlc-note", label = label, state = what)
-            };
+            let label = dlc.label(&status.title);
+            let line = language::as_one(|| {
+                let what = match dlc.state {
+                    DlcState::Available => tr!(
+                        "dlc-version-change",
+                        installed = dlc.installed.as_deref().unwrap_or("?"),
+                        available = dlc.available.as_deref().unwrap_or("?")
+                    ),
+                    DlcState::Unknown => tr!("dlc-version-unknown"),
+                    DlcState::CantCompare => tr!("update-state-cant-compare"),
+                    DlcState::Failed => tr!("dlc-failed"),
+                    DlcState::Unavailable => tr!("dlc-unavailable"),
+                    DlcState::NotInstalled => tr!("dlc-not-installed"),
+                    DlcState::UpToDate => unreachable!("filtered out"),
+                };
+                // An unnamed DLC's label already starts with "DLC".
+                if dlc.label_says_dlc(&status.title) {
+                    tr!(
+                        "dlc-note-unnamed",
+                        label = language::text(&label),
+                        state = what
+                    )
+                } else {
+                    tr!("dlc-note", label = language::text(&label), state = what)
+                }
+            })
+            .whole();
             format!("  {line}")
         })
         .collect()
@@ -291,13 +298,13 @@ impl Reporter {
 
 /// The game's label when its Windows installer never started and running
 /// it as its own wizard may get further.
-pub fn offers_wizard(error: &anyhow::Error) -> Option<String> {
+pub fn offers_wizard(error: &anyhow::Error) -> Option<Text> {
     match error.downcast_ref::<SetupError>() {
         Some(SetupError::NotStarted {
             label,
             wizard: true,
             ..
-        }) => Some(language::text(label)),
+        }) => Some(label.clone()),
         _ => None,
     }
 }
@@ -306,11 +313,12 @@ pub fn offers_wizard(error: &anyhow::Error) -> Option<String> {
 /// setup window. No is false; Esc and Ctrl+C cancel.
 pub fn ask_wizard<I: crate::prompt::Input, W: std::io::Write>(
     prompt: &mut Prompt<I, W>,
-    label: &str,
+    label: &Text,
 ) -> anyhow::Result<bool> {
     // Nothing comes before it to go back to, so Esc cancels.
     prompt.set_first_question(true);
-    match prompt.confirm(&tr!("gog-run-setup-window", label = label), true)? {
+    let question = tr!("gog-run-setup-window", label = language::text(label));
+    match prompt.confirm(&question, true)? {
         Reply::Value(answer) => Ok(answer),
         Reply::Back => Err(Canceled.into()),
     }
@@ -553,5 +561,52 @@ mod tests {
         // Brackets of its own, so the arrow is a message's too.
         let own = wineo_l10n::with_language("en-x-pseudo", || dlc_notes(&status));
         assert!(own[0].contains("[1.0 -> 1.1"), "{own:?}");
+    }
+
+    /// A label of core's that the test language has no words for.
+    #[test]
+    fn a_games_label_goes_into_a_sentence_in_one_language() {
+        use crate::language::testing_tests::assert_all_english;
+        use crate::prompt::Script;
+        let label = wineo_core::text::listed(&["Disco".to_owned(), "Elysium".to_owned()]);
+        assert_all_english(|| {
+            let mut prompt = Prompt::new(Script::new(&["n"]), Vec::new());
+            ask_wizard(&mut prompt, &label).unwrap();
+            let output = String::from_utf8_lossy(prompt.output()).into_owned();
+            // The keys after the question are the language's own.
+            let end = output.find('?').expect("a question");
+            output[..end].rsplit('\n').next().unwrap().to_owned()
+        });
+        let status = Status {
+            environment: "game".to_owned(),
+            gog_id: 1,
+            title: "Game".to_owned(),
+            folder: "/games/game".into(),
+            platform: gog::folder::Platform::Windows,
+            track: gog::folder::Track::Installer,
+            language: "en-US".to_owned(),
+            installed: None,
+            available: None,
+            installed_name: None,
+            available_name: None,
+            branch: None,
+            pinned: None,
+            pinned_name: None,
+            state: UpdateState::UpToDate,
+            applicable: false,
+            reason: None,
+            unfinished: false,
+            galaxy_install: false,
+            warnings: Vec::new(),
+            dlc: vec![DlcStatus {
+                id: 5,
+                title: None,
+                name: None,
+                installed: None,
+                available: None,
+                state: DlcState::Unknown,
+            }],
+        };
+        assert_all_english(|| dlc_notes(&status));
     }
 }

@@ -222,15 +222,27 @@ fn listed<'a>(game: &'a Game, genres: &SavedGenres) -> ListedOutput<'a> {
 
 fn parse_sort(value: &str) -> anyhow::Result<SortKey> {
     SortKey::parse(value).ok_or_else(|| {
-        let keys = language::list(&SortKey::ALL.map(SortKey::as_str));
-        anyhow::anyhow!(tr!("list-sort-unknown", value = value, keys = keys))
+        let value = value.to_owned();
+        language::told(move || {
+            tr!(
+                "list-sort-unknown",
+                value = value.as_str(),
+                keys = language::list(&SortKey::ALL.map(SortKey::as_str))
+            )
+        })
     })
 }
 
 fn parse_source(value: &str) -> anyhow::Result<&'static str> {
     Source::ids().find(|id| *id == value).ok_or_else(|| {
-        let ids = language::list(&Source::ids().collect::<Vec<_>>());
-        anyhow::anyhow!(tr!("list-source-unknown", value = value, ids = ids))
+        let value = value.to_owned();
+        language::told(move || {
+            tr!(
+                "list-source-unknown",
+                value = value.as_str(),
+                ids = language::list(&Source::ids().collect::<Vec<_>>())
+            )
+        })
     })
 }
 
@@ -423,5 +435,18 @@ fn no_progress_match(
             keys = keys,
             typed = typed
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::language::testing_tests::assert_all_english;
+
+    /// The joining of a list is core's, and the test language has none.
+    #[test]
+    fn an_unknown_sort_or_source_is_refused_in_one_language() {
+        assert_all_english(|| crate::error_message(&parse_sort("nope").unwrap_err()));
+        assert_all_english(|| crate::error_message(&parse_source("nope").unwrap_err()));
     }
 }

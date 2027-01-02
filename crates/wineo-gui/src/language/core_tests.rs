@@ -25,7 +25,7 @@ fn entry(notes: &str) -> Entry {
 }
 
 /// `game` in the trash with `saved` as its notes, and nowhere to save notes.
-fn removed(saved: &str) -> (Home, trash::Entry) {
+pub(super) fn removed(saved: &str) -> (Home, trash::Entry) {
     let home = Home::new();
     home.config("game", "kind = 'native'\n");
     library::put(&home.paths, "game", Some(&entry(saved))).unwrap();

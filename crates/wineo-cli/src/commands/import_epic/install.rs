@@ -379,7 +379,7 @@ fn report(paths: &Paths, global: &GlobalConfig, plan: &Plan, installed: &Install
     let name = installed.environment.as_str();
     art(paths, global, plan, name);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
+        warn(language::error(&error).inside(|error| tr!("update-desktop-failed", error = error)));
     }
     if installed.resumed {
         println!("{}", tr!("gog-install-finished", name = name));
@@ -424,7 +424,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
     let transport = match https.https() {
         Ok(transport) => transport,
         Err(error) => {
-            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)));
+            warn(language::error(&error).inside(|error| tr!("epic-art-skipped", error = error)));
             return;
         }
     };
@@ -452,7 +452,7 @@ fn art(paths: &Paths, global: &GlobalConfig, plan: &Plan, name: &str) {
             }
         }
         Err(error) => {
-            warn(language::error(&error).within(|error| tr!("epic-art-skipped", error = error)))
+            warn(language::error(&error).inside(|error| tr!("epic-art-skipped", error = error)))
         }
     }
 }

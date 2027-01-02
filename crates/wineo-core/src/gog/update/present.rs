@@ -10,8 +10,7 @@ use super::galaxy::present::Wording;
 use super::{GameError, Pending, Progress, Reason, Status, Updated, galaxy, install};
 use crate::gog::folder::{JournalKind, Track};
 use crate::gog::names;
-use crate::text::{Message, Text, count, text};
-use crate::units;
+use crate::text::{Message, Text, count, size, text};
 
 impl Reason {
     /// Why an update can't be applied, or can't be told, as a sentence.
@@ -234,14 +233,14 @@ impl Pending {
             if self.is_offline() {
                 text!("core-gog-review-no-download")
             } else {
-                Text::plain(units::size(self.download_size()))
+                text!("core-gog-size", size = size(self.download_size()))
             },
         ));
         rows.push((
             ReviewLabel::Unpacked,
             text!(
                 "core-gog-review-unpacked",
-                size = units::size(self.unpacked_estimate())
+                size = size(self.unpacked_estimate())
             ),
         ));
         rows
@@ -351,8 +350,8 @@ impl Reporter {
                 let line = text!(
                     "core-gog-progress-download",
                     label = self.label(*product),
-                    done = units::size(*done),
-                    size = units::size(*total)
+                    done = size(*done),
+                    size = size(*total)
                 );
                 self.said(line)
             }
@@ -373,8 +372,8 @@ impl Reporter {
                     text!(
                         "core-gog-progress-unpack-size",
                         label = self.label(*product),
-                        done = units::size(*done),
-                        size = units::size(*total)
+                        done = size(*done),
+                        size = size(*total)
                     )
                 };
                 self.said(line)

@@ -147,6 +147,9 @@ pub(crate) struct Form {
     /// `WINEO_LANGUAGE` picks the language, which the app decides, so the
     /// Language row can't change what shows.
     pub(crate) language_overridden: bool,
+    /// Nobody fluent has checked the language showing, which the app decides
+    /// too: it can come from the system or from `WINEO_LANGUAGE`.
+    pub(crate) language_unchecked: bool,
 }
 
 /// The open Font dropdown.
@@ -168,6 +171,7 @@ pub(crate) fn built_in_label() -> String {
 pub(super) const SIZE_ID: &str = "appearance-size";
 pub(crate) const FONT_ID: &str = "appearance-font";
 pub(super) const LANGUAGE_ID: &str = "appearance-language";
+pub(super) const LANGUAGE_REPORT_ID: &str = "appearance-language-report";
 pub(crate) const MOTION_ID: &str = "appearance-motion";
 pub(crate) const FONT_SEARCH_ID: &str = "appearance-font-search";
 pub(crate) const FONT_LIST_ID: &str = "appearance-font-list";
@@ -250,6 +254,7 @@ impl Form {
             font_in_use: crate::fonts::BUILT_IN,
             font_in_use_draws_name: true,
             language_overridden: false,
+            language_unchecked: false,
         }
     }
     /// The draft appearance and themes, which a load compares to tell edits
@@ -1220,7 +1225,38 @@ pub(crate) fn language_choices(current: &LanguageChoice) -> Vec<LanguageChoice> 
     choices
 }
 
+/// Where a mistake in a translation is reported, as the README has it.
+pub(super) const ISSUES: &str = "https://github.com/MeandrousShark/wineo/issues/new/choose";
+
+/// The Language row, with a note under it while nobody fluent has checked the
+/// language showing.
 pub(crate) fn language_row(
+    form: &Form,
+    menu: Option<&Menu>,
+    locked: bool,
+    palette: Palette,
+) -> Element<'static, Message> {
+    let note = form.language_unchecked.then(|| {
+        column![
+            text(tr!("appearance-language-unchecked"))
+                .size(13)
+                .color(palette.muted)
+                .wrapping(text::Wrapping::WordOrGlyph),
+            super::press::secondary(
+                LANGUAGE_REPORT_ID,
+                tr!("appearance-language-report"),
+                true,
+                Message::Settings(Event::OpenLink(ISSUES)),
+                palette,
+            ),
+        ]
+        .spacing(8)
+        .into()
+    });
+    super::view::with_slot(language_choice(form, menu, locked, palette), note, 8.0)
+}
+
+fn language_choice(
     form: &Form,
     menu: Option<&Menu>,
     locked: bool,

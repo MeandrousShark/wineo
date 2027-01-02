@@ -666,15 +666,18 @@ fn stopped(
     {
         eprintln!(
             "{}",
-            style::error_stderr(tr!(
-                "error-line",
-                message = tr!(
-                    "gog-install-setup-stopped",
-                    title = title.as_str(),
-                    label = language::text(label),
-                    detail = language::message(detail).whole()
-                )
-            ))
+            style::error_stderr(
+                language::as_one(|| tr!(
+                    "error-line",
+                    message = tr!(
+                        "gog-install-setup-stopped",
+                        title = title.as_str(),
+                        label = language::text(label),
+                        detail = language::message(detail).whole()
+                    )
+                ))
+                .whole()
+            )
         );
         finish();
         return Ok(ExitCode::FAILURE);
@@ -690,14 +693,13 @@ fn stopped(
         // A plan resumed from cached packages may only know the game by its
         // id, so it is named as `names` names it.
         Some(SetupError::NotStarted { product, code, .. }) => {
-            let label = product_label(names, *product);
             eprintln!(
                 "{}",
                 style::error_stderr(tr!(
                     "error-line",
                     message = tr!(
                         "gog-install-not-started",
-                        label = label.as_str(),
+                        label = product_label(names, *product),
                         code = code.to_string()
                     )
                 ))
@@ -782,7 +784,7 @@ fn report(paths: &Paths, plan: &Plan, installed: &Installed) -> anyhow::Result<(
     let title = plan.title();
     super::extras::import(paths, &global, name, installed.gog_id, title);
     if let Err(error) = crate::commands::art::apply_desktop(paths, name) {
-        warn(language::error(&error).within(|error| tr!("update-desktop-failed", error = error)));
+        warn(language::error(&error).inside(|error| tr!("update-desktop-failed", error = error)));
     }
     // A plan carried on after the wizard question is still the same install.
     if plan.resumes() {

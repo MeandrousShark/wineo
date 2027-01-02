@@ -41,16 +41,18 @@ pub(crate) struct Outcome {
 
 impl Outcome {
     pub(crate) fn label(&self) -> String {
-        let name = language::text(&self.name);
+        let name = || language::text(&self.name);
         match &self.result {
-            Ok(()) => tr!("trash-deleted", name = name, id = self.id.as_str()),
-            Err(error) => language::message(error).within(|error| {
-                tr!(
-                    "trash-delete-failed",
-                    name = name,
-                    id = self.id.as_str(),
-                    error = error
-                )
+            Ok(()) => tr!("trash-deleted", name = name(), id = self.id.as_str()),
+            Err(error) => language::as_one(|| {
+                language::message(error).within(|error| {
+                    tr!(
+                        "trash-delete-failed",
+                        name = name(),
+                        id = self.id.as_str(),
+                        error = error
+                    )
+                })
             }),
         }
     }
@@ -537,15 +539,17 @@ pub(crate) fn unreadable_label(entry: &Unreadable) -> String {
 
 /// Why the entry can't be read, and how to fix it when wineo can't.
 pub(crate) fn unreadable_note(paths: &Paths, entry: &Unreadable) -> String {
-    let reason = language::message(&entry.reason).whole();
+    let reason = || language::message(&entry.reason).whole();
     match &entry.deletable {
-        Ok(()) => tr!("trash-unreadable-note", reason = reason),
-        Err(why) => paths.contract_text(&tr!(
-            "trash-unreadable-by-hand",
-            reason = reason,
-            dir = entry.dir.display().to_string(),
-            why = language::message(why).whole()
-        )),
+        Ok(()) => tr!("trash-unreadable-note", reason = reason()),
+        Err(why) => paths.contract_text(&language::as_one(|| {
+            tr!(
+                "trash-unreadable-by-hand",
+                reason = reason(),
+                dir = entry.dir.display().to_string(),
+                why = language::message(why).whole()
+            )
+        })),
     }
 }
 

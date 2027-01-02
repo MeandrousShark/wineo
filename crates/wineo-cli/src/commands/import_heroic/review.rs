@@ -372,7 +372,7 @@ pub(super) fn reject_unresolved(plan: &GamePlan) -> anyhow::Result<()> {
     let blocking: Vec<_> = plan.blocking().collect();
     if !blocking.is_empty() {
         for finding in blocking {
-            print_issue(&tr!("import-heroic-label-unresolved"), &finding.issue);
+            print_issue(|| tr!("import-heroic-label-unresolved"), &finding.issue);
         }
         bail!(tr!("import-heroic-needs-review"));
     }

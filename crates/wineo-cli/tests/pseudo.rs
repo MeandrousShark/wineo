@@ -203,13 +203,13 @@ fn set_global_language_is_bracketed_and_the_setting_picks_the_pseudo_locale() {
     let f = library();
     let data = data(&f);
     let mut data = borrowed(&data);
-    data.extend(["de", "log_limit_mb"]);
+    data.extend(["fo", "log_limit_mb"]);
     let mut sweep = Sweep::default();
     // A tag with no catalog warns; unsetting what isn't set says so.
     assert_success(&look(
         &mut sweep,
         &f,
-        &["set", "--global", "language=de"],
+        &["set", "--global", "language=fo"],
         &data,
     ));
     assert_success(&look(

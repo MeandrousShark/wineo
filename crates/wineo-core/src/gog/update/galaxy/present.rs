@@ -13,8 +13,7 @@ use super::update::{Note, Plan};
 use crate::gog::folder::{JournalKind, ProductStatus};
 use crate::gog::update::{SavedAside, Updated};
 use crate::paths::Paths;
-use crate::text::{Text, count, list, text};
-use crate::units;
+use crate::text::{Text, count, grouped, list, size, text};
 
 /// What a row of a Galaxy review is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,19 +47,6 @@ pub enum Wording {
     App,
 }
 
-/// A count with thousands separators, like `1,421`.
-pub fn thousands(count: usize) -> String {
-    let digits = count.to_string();
-    let mut grouped = String::new();
-    for (index, digit) in digits.chars().enumerate() {
-        if index > 0 && (digits.len() - index).is_multiple_of(3) {
-            grouped.push(',');
-        }
-        grouped.push(digit);
-    }
-    grouped
-}
-
 /// A build as a person reads it: GOG's name for it, else its id.
 pub fn version(name: Option<&str>, build: &str) -> String {
     name.filter(|name| !name.is_empty())
@@ -87,7 +73,7 @@ pub fn support_value(files: usize) -> Option<Text> {
         text!(
             "core-gog-galaxy-support-files",
             count = count(files),
-            files = thousands(files)
+            files = grouped(files)
         )
     })
 }
@@ -251,8 +237,8 @@ impl Plan {
                 text!(
                     "core-gog-galaxy-check-all",
                     count = count(files),
-                    files = thousands(files),
-                    size = units::size(bytes)
+                    files = grouped(files),
+                    size = size(bytes)
                 ),
             ));
         }
@@ -264,9 +250,9 @@ impl Plan {
             JournalKind::Repair => text!("core-gog-galaxy-download-damaged"),
             JournalKind::Reinstall => text!(
                 "core-gog-galaxy-download-most",
-                size = units::size(self.download_size())
+                size = size(self.download_size())
             ),
-            _ => Text::plain(units::size(self.download_size())),
+            _ => text!("core-gog-size", size = size(self.download_size())),
         };
         rows.push((Label::Download, download));
         rows
@@ -405,7 +391,7 @@ impl install::Plan {
         }
         rows.push((
             Label::Download,
-            Text::plain(units::size(self.installed_size())),
+            text!("core-gog-size", size = size(self.installed_size())),
         ));
         rows
     }
@@ -453,10 +439,10 @@ impl Reporter {
                 (first || files == files_total || self.due()).then_some(())?;
                 let line = text!(
                     "core-gog-galaxy-progress-check",
-                    files = thousands(*files),
-                    total = thousands(*files_total),
-                    done = units::size(*bytes),
-                    size = units::size(*bytes_total)
+                    files = grouped(*files),
+                    total = grouped(*files_total),
+                    done = size(*bytes),
+                    size = size(*bytes_total)
                 );
                 self.said(line)
             }
@@ -466,8 +452,8 @@ impl Reporter {
                 (self.downloaded.replace((*done, *total)) != Some((*done, *total))).then_some(())?;
                 let line = text!(
                     "core-gog-galaxy-progress-download",
-                    done = units::size(*done),
-                    size = units::size(*total)
+                    done = size(*done),
+                    size = size(*total)
                 );
                 self.said(line)
             }
@@ -491,6 +477,8 @@ impl Reporter {
 
 #[cfg(test)]
 mod tests {
+    use wineo_l10n::shared::count as thousands;
+
     use super::*;
 
     fn said(text: Text) -> String {

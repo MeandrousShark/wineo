@@ -1840,7 +1840,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
     assert_eq!(shown(&LanguageChoice::System), listed);
     assert_eq!(shown(&LanguageChoice::of(Some("EN-x-PIRATE"))), listed);
     assert_eq!(
-        shown(&LanguageChoice::of(Some("de"))),
+        shown(&LanguageChoice::of(Some("fo"))),
         [
             "Follow the system",
             "English",
@@ -1848,7 +1848,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
             "English (Pirate)",
             "English (Shakespearean)",
             "English (Engwish)",
-            "de (not in this version)"
+            "fo (not in this version)"
         ]
     );
     assert_eq!(
@@ -1858,7 +1858,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
     wineo_l10n::with_language("en-x-pirate", || {
         // Each language keeps its own name; only the row's words change.
         assert_eq!(
-            shown(&LanguageChoice::of(Some("de"))),
+            shown(&LanguageChoice::of(Some("fo"))),
             [
                 "Follow yer system",
                 "English",
@@ -1866,7 +1866,7 @@ fn the_language_row_offers_the_system_then_each_language_named_in_itself() {
                 "English (Pirate)",
                 "English (Shakespearean)",
                 "English (Engwish)",
-                "de (not aboard this version)"
+                "fo (not aboard this version)"
             ]
         );
     });
@@ -1909,7 +1909,7 @@ fn a_language_this_version_lacks_falls_through_to_the_system() {
     app.language_env =
         crate::language::Env::of(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "en-x-pirate")]);
     crate::language::live::take();
-    edit(&mut app, Edit::Language(Some("de".to_owned())));
+    edit(&mut app, Edit::Language(Some("fo".to_owned())));
     assert_eq!(crate::language::live::take(), ["en-x-pirate"]);
     edit(&mut app, Edit::Language(Some("en-US".to_owned())));
     assert_eq!(crate::language::live::take(), ["en-US"]);
@@ -1962,13 +1962,119 @@ fn language_row_shown(app: &App) -> (Vec<String>, bool) {
     (shown, editable)
 }
 
+const UNCHECKED: &str = "Nobody fluent has checked this translation yet.";
+
+/// Whether the note is under the row, which it is with its link or not at all.
+fn note_shown(app: &App) -> bool {
+    let (shown, _) = language_row_shown(app);
+    let note = shown.iter().any(|text| text == UNCHECKED);
+    let link = shown.iter().any(|text| text == "Report a mistake");
+    assert_eq!(note, link, "{shown:?}");
+    note
+}
+
+#[test]
+fn a_language_nobody_fluent_checked_has_a_note_however_it_was_picked() {
+    type Vars = &'static [(&'static str, &'static str)];
+    let picks: [(Option<&str>, Vars, &str); 9] = [
+        // The setting, the computer's language, and the variable.
+        (Some("qaa"), &[], "qaa"),
+        (Some("qaa-AT"), &[], "qaa"),
+        (None, &[("LANG", "qaa_DE.UTF-8")], "qaa"),
+        (
+            None,
+            &[("LANG", "en_US.UTF-8"), ("LANGUAGE", "fo:qaa")],
+            "qaa",
+        ),
+        (Some("en-US"), &[("WINEO_LANGUAGE", "qaa")], "qaa"),
+        (None, &[("WINEO_LANGUAGE", "QAA-at")], "qaa"),
+        // None of the ones it isn't for.
+        (None, &[("LANG", "de_DE.UTF-8")], "en-US"),
+        (Some("qaa"), &[("WINEO_LANGUAGE", "en-GB")], "en-GB"),
+        (Some("en-x-pirate"), &[("LANG", "qaa")], "en-x-pirate"),
+    ];
+    for (saved, vars, showing) in picks {
+        let (_root, paths) = setup();
+        if let Some(saved) = saved {
+            write_library(&paths, &format!("[appearance]\nlanguage = \"{saved}\"\n"));
+        }
+        let mut app = open_global_app(&paths);
+        app.language_env = crate::language::Env::of(vars);
+        show_appearance(&mut app);
+        assert_eq!(app.language.tag, showing, "{saved:?} {vars:?}");
+        assert_eq!(note_shown(&app), showing == "qaa", "{saved:?} {vars:?}");
+    }
+}
+
+#[test]
+fn the_unchecked_note_follows_a_preview_and_discard() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    assert!(!note_shown(&app));
+    edit(&mut app, Edit::Language(Some("qaa".to_owned())));
+    assert!(note_shown(&app));
+    edit(&mut app, Edit::Language(Some("en-GB".to_owned())));
+    assert!(!note_shown(&app));
+    edit(&mut app, Edit::Language(Some("qaa".to_owned())));
+    save(&mut app, &paths);
+    assert!(note_shown(&app));
+
+    // The other way, from one that has it.
+    edit(&mut app, Edit::Language(Some("en-US".to_owned())));
+    assert!(!note_shown(&app));
+    let _ = app.update(Message::Settings(Event::Revert));
+    assert_eq!(app.language.tag, "qaa");
+    assert!(note_shown(&app));
+}
+
+/// The note is in the language it's about.
+#[test]
+fn the_unchecked_note_is_worded_and_its_link_opens_the_issues_page() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    let stop = id(appearance::LANGUAGE_REPORT_ID);
+    assert!(!focusable_ids(&app, &paths).contains(&stop));
+    edit(&mut app, Edit::Language(Some("qaa".to_owned())));
+    wineo_l10n::with_language("qaa", || {
+        let (shown, _) = language_row_shown(&app);
+        for text in ["Sprache", "Fehler melden"] {
+            assert!(shown.iter().any(|shown| shown == text), "{shown:?}");
+        }
+        assert!(shown.iter().any(|text| text.starts_with("Das hat noch")));
+    });
+    // Right after the row, for a keyboard.
+    let stops = focusable_ids(&app, &paths);
+    let at = stops.iter().position(|stop| *stop == id(LANGUAGE_ID));
+    assert_eq!(stops[at.unwrap() + 1], stop);
+
+    LINKS.take();
+    let pressed = crate::library_states::tests::press_control(&app, appearance::LANGUAGE_REPORT_ID);
+    assert_eq!(pressed.len(), 1, "{pressed:?}");
+    for message in pressed {
+        let _ = app.update(message);
+    }
+    let readme = include_str!("../../../../../README.md");
+    let links = LINKS.take();
+    assert_eq!(
+        links,
+        ["https://github.com/MeandrousShark/wineo/issues/new/choose"]
+    );
+    assert!(readme.contains(&format!("({})", links[0])), "{links:?}");
+    // A browser that won't open is said on the page.
+    let failed = Err(crate::language::Saying::plain("no browser"));
+    let _ = app.update(Message::Settings(Event::Opened(failed)));
+    assert_eq!(page_of(&app).error.as_ref().unwrap().whole(), "no browser");
+}
+
 #[test]
 fn a_saved_language_shows_what_it_gets_why_it_gets_nothing_or_that_it_isnt_a_tag() {
     for (saved, expected) in [
         ("en-GB", "English (UK)"),
         ("en-SG", "en-SG (English)"),
         ("en-AU", "en-AU (English (UK))"),
-        ("de", "de (not in this version)"),
+        ("fo", "fo (not in this version)"),
         ("pirate", "pirate (not a language tag)"),
     ] {
         let (_root, paths) = setup();
@@ -1986,7 +2092,7 @@ fn a_saved_language_shows_what_it_gets_why_it_gets_nothing_or_that_it_isnt_a_tag
 
 #[test]
 fn wineo_language_naming_nothing_shipped_leaves_the_row_editable_without_a_note() {
-    for value in ["de", "not a tag"] {
+    for value in ["fo", "not a tag"] {
         let (_root, paths) = setup();
         let mut app = open_global_app(&paths);
         show_appearance(&mut app);
@@ -2013,4 +2119,18 @@ fn wineo_language_naming_a_shipped_language_leaves_nothing_to_click() {
     edit(&mut app, Edit::Language(Some("en-x-pirate".to_owned())));
     let (_, editable) = language_row_shown(&app);
     assert!(!editable);
+}
+
+#[test]
+fn a_link_that_opens_leaves_the_error_showing() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    let failed = |words: &str| Err(crate::language::Saying::plain(words));
+    let _ = app.update(Message::Settings(Event::Opened(failed("not saved"))));
+    let _ = app.update(crate::settings::load::link_opened(Ok(())));
+    assert_eq!(page_of(&app).error.as_ref().unwrap().whole(), "not saved");
+    // A browser that won't open is still said.
+    let _ = app.update(crate::settings::load::link_opened(failed("no browser")));
+    assert_eq!(page_of(&app).error.as_ref().unwrap().whole(), "no browser");
 }

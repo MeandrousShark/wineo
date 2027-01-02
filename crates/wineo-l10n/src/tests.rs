@@ -42,16 +42,16 @@ fn a_posix_locale_becomes_a_tag() {
     };
     // The system step itself matches, rather than leaving it to the last.
     assert_eq!(system(&[("LANG", "en_GB.UTF-8@euro")]), Some("en-GB"));
-    assert_eq!(system(&[("LANG", "de_DE.UTF-8")]), None);
-    assert_eq!(resolved(&[("LANG", "de_DE.UTF-8")], None), "en-US");
+    assert_eq!(system(&[("LANG", "fo_FO.UTF-8")]), None);
+    assert_eq!(resolved(&[("LANG", "fo_FO.UTF-8")], None), "en-US");
     assert_eq!(
-        resolved(&[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "en_GB")], None),
+        resolved(&[("LANG", "fo_FO.UTF-8"), ("LANGUAGE", "en_GB")], None),
         "en-GB"
     );
     assert_eq!(resolved(&[("LANG", "en_GB.UTF-8@euro")], None), "en-GB");
     assert_eq!(
         resolved(
-            &[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "en-x-pirate")],
+            &[("LANG", "fo_FO.UTF-8"), ("LANGUAGE", "en-x-pirate")],
             None
         ),
         "en-x-pirate"
@@ -63,7 +63,7 @@ fn the_locale_variables_go_in_gettexts_order() {
     let pirate_language = ("LANGUAGE", "en-x-pirate");
     assert_eq!(
         resolved(
-            &[("LC_ALL", "C"), ("LANG", "de_DE.UTF-8"), pirate_language],
+            &[("LC_ALL", "C"), ("LANG", "fo_FO.UTF-8"), pirate_language],
             None
         ),
         "en-US"
@@ -73,7 +73,7 @@ fn the_locale_variables_go_in_gettexts_order() {
             &[
                 ("LC_ALL", ""),
                 ("LC_MESSAGES", "C"),
-                ("LANG", "de_DE"),
+                ("LANG", "fo_FO"),
                 pirate_language
             ],
             None
@@ -82,7 +82,7 @@ fn the_locale_variables_go_in_gettexts_order() {
     );
     assert_eq!(
         resolved(
-            &[("LC_MESSAGES", "de_DE"), ("LANG", "C"), pirate_language],
+            &[("LC_MESSAGES", "fo_FO"), ("LANG", "C"), pirate_language],
             None
         ),
         "en-x-pirate"
@@ -106,14 +106,14 @@ fn c_and_posix_ignore_the_language_list() {
 fn the_language_list_comes_before_the_locale() {
     assert_eq!(
         resolved(
-            &[("LANG", "en_US.UTF-8"), ("LANGUAGE", "de:en-x-pirate:fr")],
+            &[("LANG", "en_US.UTF-8"), ("LANGUAGE", "fo:en-x-pirate:fr")],
             None
         ),
         "en-x-pirate"
     );
     // Entries nothing matches fall through to the locale itself.
     assert_eq!(
-        resolved(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "de::fr")], None),
+        resolved(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "fo::fr")], None),
         "en-US"
     );
 }
@@ -184,15 +184,15 @@ fn each_step_wins_over_the_ones_below_it() {
 
 #[test]
 fn a_well_formed_tag_nothing_matches_moves_on() {
-    assert_eq!(resolved(&[], Some("de")), "en-US");
+    assert_eq!(resolved(&[], Some("fo")), "en-US");
     assert_eq!(
-        resolved(&[("WINEO_LANGUAGE", "de-AT")], Some("en-x-pirate")),
+        resolved(&[("WINEO_LANGUAGE", "fo-DK")], Some("en-x-pirate")),
         "en-x-pirate"
     );
     assert_eq!(
         resolved(
             &[("LANGUAGE", "en-x-pirate"), ("LANG", "fr_FR")],
-            Some("de")
+            Some("fo")
         ),
         "en-x-pirate"
     );
@@ -208,7 +208,7 @@ fn a_malformed_tag_is_ignored() {
             "{bad}"
         );
         assert_eq!(
-            resolved(&[("LANGUAGE", "en-x-pirate"), ("LANG", "de_DE")], Some(bad)),
+            resolved(&[("LANGUAGE", "en-x-pirate"), ("LANG", "fo_FO")], Some(bad)),
             "en-x-pirate",
             "{bad}"
         );
@@ -232,14 +232,14 @@ fn underscores_and_spaces_make_a_tag_malformed() {
             "{bad:?}"
         );
         assert_eq!(
-            resolved(&[("LANGUAGE", "en-x-pirate"), ("LANG", "de_DE")], Some(bad)),
+            resolved(&[("LANGUAGE", "en-x-pirate"), ("LANG", "fo_FO")], Some(bad)),
             "en-x-pirate",
             "{bad:?}"
         );
     }
     // The system's POSIX names still convert.
     assert_eq!(
-        resolved(&[("LANG", "de_DE"), ("LANGUAGE", "en_GB")], None),
+        resolved(&[("LANG", "fo_FO"), ("LANGUAGE", "en_GB")], None),
         "en-GB"
     );
     assert_eq!(
@@ -252,7 +252,7 @@ fn underscores_and_spaces_make_a_tag_malformed() {
 fn a_c_entry_in_the_language_list_ends_it_in_english() {
     for c in ["C", "POSIX", "C.UTF-8"] {
         let list = format!("fr:{c}:en-x-pirate");
-        let vars = [("LANG", "de_DE.UTF-8"), ("LANGUAGE", list.as_str())];
+        let vars = [("LANG", "fo_FO.UTF-8"), ("LANGUAGE", list.as_str())];
         let env = env(&vars);
         let var = |name: &str| env(name).and_then(|value| value.into_string().ok());
         assert_eq!(negotiate::system(&var), Some(EN_US), "{list}");
@@ -260,7 +260,7 @@ fn a_c_entry_in_the_language_list_ends_it_in_english() {
     }
     assert_eq!(
         resolved(
-            &[("LANG", "de_DE.UTF-8"), ("LANGUAGE", "fr:en-x-pirate:C")],
+            &[("LANG", "fo_FO.UTF-8"), ("LANGUAGE", "fr:en-x-pirate:C")],
             None
         ),
         "en-x-pirate"
@@ -486,6 +486,110 @@ fn the_override_is_restored_after_a_panic() {
 #[should_panic(expected = "no shipped language en-x-pirat")]
 fn the_override_refuses_an_unknown_tag() {
     with_language("en-x-pirat", || {});
+}
+
+/// A sentence in one language inside another's page mustn't have every text
+/// cache made again.
+#[test]
+fn speaking_another_language_leaves_the_generation_as_it_was() {
+    let before = generation();
+    let inside = speaking(pirate(), || {
+        assert_eq!(shared::yes(), "aye");
+        let nested = speaking(EN_US, || (shared::yes(), generation()));
+        assert_eq!(nested.0, "yes");
+        assert_ne!(nested.1, generation());
+        generation()
+    });
+    assert_ne!(inside, before);
+    assert_eq!(generation(), before);
+    assert_eq!(speaking(EN_US, generation), before);
+    assert_eq!(active(), EN_US);
+}
+
+const TESTING: &str = languages::TESTING;
+
+#[test]
+fn a_language_writes_numbers_with_its_own_separators() {
+    let big = 3 * 1024 * 1024 * 1024 / 2;
+    with_language(TESTING, || {
+        assert_eq!(shared::size(big), "1,5 GiB");
+        assert_eq!(shared::size(2 << 20), "2 MiB");
+        assert_eq!(shared::size(1023), "1023 B");
+        assert_eq!(shared::count(999), "999");
+        assert_eq!(shared::count(1_234_567), "1.234.567");
+    });
+    // For one language while another is in effect.
+    let testing = find(TESTING).unwrap();
+    assert_eq!(shared::size_in(testing, big), "1,5 GiB");
+    assert_eq!(shared::count_in(testing, 2839), "2.839");
+    assert_eq!(shared::size(big), "1.5 GiB");
+}
+
+/// German changes none of these.
+#[test]
+fn every_shipped_language_before_german_writes_numbers_as_english_does() {
+    for tag in ["en-US", "en-GB", "en-x-pirate", "en-x-bard", "en-x-engwish"] {
+        with_language(tag, || {
+            assert_eq!(shared::size(1_288_490_189), "1.2 GiB", "{tag}");
+            assert_eq!(shared::size(1023 * 1024), "1023 KiB", "{tag}");
+            assert_eq!(shared::count(999), "999", "{tag}");
+            assert_eq!(shared::count(1_234_567), "1,234,567", "{tag}");
+        });
+    }
+}
+
+/// Only a translation needs checking, and none is shipped yet.
+#[test]
+fn only_a_language_nobody_fluent_has_read_is_unchecked() {
+    let unchecked: Vec<_> = languages::LANGUAGES
+        .iter()
+        .filter(|language| language.is_unchecked())
+        .map(|language| language.tag)
+        .collect();
+    assert_eq!(unchecked, [TESTING]);
+}
+
+#[test]
+fn the_testing_language_is_in_no_list_and_ships_no_catalog() {
+    assert!(listed().all(|language| language.tag != TESTING));
+    let catalog = Catalog {
+        tag: TESTING,
+        file: "qaa/test.ftl",
+        source: "bare = Text\n",
+    };
+    let english = Catalog {
+        tag: "en-US",
+        file: "en-US/test.ftl",
+        source: "bare = Text\n",
+    };
+    let problems = check::catalogs(&[english, catalog]);
+    assert!(
+        problems.iter().any(|problem| problem.contains(TESTING)),
+        "{problems:?}"
+    );
+}
+
+#[test]
+fn a_message_around_one_that_fell_back_is_english_too() {
+    with_language("en-x-pirate", || {
+        let before = fallen();
+        let pirate = tr!("ago-days", count = 3);
+        assert_eq!(fallen(), before);
+        let english = tr!(
+            "ago-days",
+            count = {
+                fell();
+                3
+            }
+        );
+        assert_ne!(pirate, english);
+        assert_eq!(
+            english,
+            with_language("en-US", || tr!("ago-days", count = 3))
+        );
+        // Only that one.
+        assert_eq!(tr!("ago-days", count = 3), pirate);
+    });
 }
 
 fn ts(s: &str) -> Timestamp {
@@ -2398,4 +2502,80 @@ fn a_face_a_full_stop_would_follow_is_named() {
     ] {
         assert_eq!(ends(engwish), Vec::<String>::new(), "{engwish}");
     }
+}
+
+/// The problems `check::finished_sizes` has with a file of `source` and
+/// en-US's `messages`, without the parts every one shares.
+fn finished_sizes(source: &str, messages: &'static str, allowed: &str) -> Vec<String> {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("a.rs"), source).unwrap();
+    std::fs::write(root.path().join("but.rs"), "fn a() { shared::size(1); }").unwrap();
+    let place = format!("{}/", root.path().display());
+    let catalog = Catalog {
+        tag: "en-US",
+        file: "en-US/a.ftl",
+        source: messages,
+    };
+    check::finished_sizes(&[root.path()], "but.rs", &[catalog], allowed)
+        .into_iter()
+        .map(|problem| {
+            problem.replace(&place, "").replace(
+                " is a finished size or count; use text::size or text::grouped, or list the site with why",
+                "",
+            )
+        })
+        .collect()
+}
+
+#[test]
+fn a_finished_size_or_count_is_named() {
+    for (code, site) in [
+        ("let a = crate::units::size(1);", r#"call "units::size""#),
+        (
+            "let a = shared::count_in(b, 1);",
+            r#"call "shared::count_in""#,
+        ),
+        ("let a = b.map(units::size);", r#"call "units::size""#),
+        (
+            r#"let a = text!("id", size = units::size(1));"#,
+            r#"call "units::size""#,
+        ),
+        ("use crate::units::size as a;", r#"import "units::size""#),
+        ("use crate::{a, shared::*};", r#"import "shared::*""#),
+        (r#"let a = "over 32 MiB";"#, r#"string "over 32 MiB""#),
+        (r#"let a = format!("{b} MB.");"#, r#"string "{b} MB.""#),
+        (r#"let a = "{b:.1}GiB";"#, r#"string "{b:.1}GiB""#),
+    ] {
+        let source = format!("fn a() {{\n{code}\n}}");
+        assert_eq!(
+            finished_sizes(&source, "", ""),
+            [format!("a.rs:2: {site}")],
+            "{code}"
+        );
+    }
+    let messages = "# 1 GiB\na = Fine\nb =\n    { $n ->\n        [one] { $n } MiB\n       *[other] No\n    }\n";
+    assert_eq!(
+        finished_sizes("", messages, ""),
+        [r#"en-US/a.ftl:5: message "b""#]
+    );
+}
+
+#[test]
+fn what_only_looks_like_a_finished_size_is_not_named() {
+    for code in [
+        "let a = text::size(1) + units::hex(b) + a.size() + size(1);",
+        "/// Like 3 MiB.\nfn b() {}",
+        "#[cfg(test)]\nmod tests { use shared::size; fn a() { units::size(1); \"1 B\"; } }",
+        r#"let a = ["MiB", "a MiB", "32 MiBs", "3 Bytes", "{b}"];"#,
+    ] {
+        let source = format!("fn a() {{\n{code}\n}}");
+        assert_eq!(
+            finished_sizes(&source, "a = { $size } Big\n", ""),
+            Vec::<String>::new(),
+            "{code}"
+        );
+    }
+    let allowed = "a.rs: string \"{b} MB\": a log line\n";
+    let source = r#"fn a() { format!("{b} MB"); }"#;
+    assert_eq!(finished_sizes(source, "", allowed), Vec::<String>::new());
 }

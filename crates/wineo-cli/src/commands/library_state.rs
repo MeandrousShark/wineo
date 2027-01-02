@@ -43,7 +43,8 @@ pub fn parse(value: &str) -> anyhow::Result<Progress> {
         if value == NONE {
             anyhow::anyhow!(tr!("progress-none-is-not-a-value"))
         } else {
-            anyhow::anyhow!(tr!("progress-unknown", value = value, keys = keys()))
+            let value = value.to_owned();
+            language::told(move || tr!("progress-unknown", value = value.as_str(), keys = keys()))
         }
     })
 }
@@ -54,12 +55,15 @@ pub fn parse_filter(value: &str) -> anyhow::Result<Option<Progress>> {
         return Ok(None);
     }
     Progress::parse(value).map(Some).ok_or_else(|| {
-        anyhow::anyhow!(tr!(
-            "progress-unknown-filter",
-            value = value,
-            keys = keys(),
-            none = NONE
-        ))
+        let value = value.to_owned();
+        language::told(move || {
+            tr!(
+                "progress-unknown-filter",
+                value = value.as_str(),
+                keys = keys(),
+                none = NONE
+            )
+        })
     })
 }
 
@@ -127,5 +131,13 @@ mod tests {
                 assert_eq!(shown(&anyhow::Error::from(gone)), json);
             }
         });
+    }
+
+    /// The joining of a list is core's, and the test language has none.
+    #[test]
+    fn an_unknown_progress_is_refused_in_one_language() {
+        use crate::language::testing_tests::assert_all_english;
+        assert_all_english(|| crate::error_message(&parse("nope").unwrap_err()));
+        assert_all_english(|| crate::error_message(&parse_filter("nope").unwrap_err()));
     }
 }

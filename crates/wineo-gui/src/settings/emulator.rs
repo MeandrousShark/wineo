@@ -147,8 +147,10 @@ pub(super) fn view<'a>(
     let mut content = column![];
     if !takes {
         // Every setting here is ignored for the same reason.
-        let reason = language::text(&Reason::Lacks(emulator).text());
-        let ignored = tr!("settings-emulator-ignored", reason = reason);
+        let ignored = tr!(
+            "settings-emulator-ignored",
+            reason = language::text(&Reason::Lacks(emulator).text())
+        );
         content = content.push(spaced(
             text(ignored).size(13).color(palette.warning).into(),
             12.0,

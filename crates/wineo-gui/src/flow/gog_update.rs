@@ -635,7 +635,7 @@ impl Page {
             body = body.push(text(note));
         }
         if let Some(Failure::NotStarted { label, .. }) = &self.question {
-            body = body.push(text(setup_window_question(&label.whole())));
+            body = body.push(text(setup_question(label)));
         }
         if let (Step::Password, Some((branch, title))) = (self.step, &self.asked) {
             body = body.push(text(tr!(
@@ -774,6 +774,11 @@ fn keyring() -> SystemKeyring {
 /// The question offered when a Windows installer never started.
 pub(crate) fn setup_window_question(label: &str) -> String {
     tr!("gog-setup-question", label = label)
+}
+
+/// `setup_window_question` for a game's label, in one language.
+pub(crate) fn setup_question(label: &Saying) -> String {
+    language::as_one(|| setup_window_question(&label.whole()))
 }
 
 /// The answers to `setup_window_question`, the forward one accented.

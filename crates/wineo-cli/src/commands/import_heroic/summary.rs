@@ -447,7 +447,10 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
         .into_iter()
         .filter(|warning| !matches!(warning, Warning::SharedPrefix(_)))
         .collect();
-    if let Some(warn) = warnings_line(&review_warnings, request.adopt) {
+    let warn =
+        language::as_one(|| warnings_line(&review_warnings, request.adopt).unwrap_or_default())
+            .whole();
+    if !warn.is_empty() {
         blocks.push(Block {
             label: tr!("heroic-label-warning"),
             lines: vec![style::warning(warn)],
@@ -466,11 +469,14 @@ pub(super) fn final_facts_text(ctx: &ReviewContext, plan: &GamePlan, verbose: bo
                 )
             })
             .map(|issue| {
-                format!(
-                    "{}: {}",
-                    issue.field.clone().unwrap_or_else(|| tr!("heroic-setting")),
-                    language::message(&issue.message).whole()
-                )
+                language::as_one(|| {
+                    format!(
+                        "{}: {}",
+                        issue.field.clone().unwrap_or_else(|| tr!("heroic-setting")),
+                        language::message(&issue.message).whole()
+                    )
+                })
+                .whole()
             })
             .collect();
         if !detail.is_empty() {

@@ -607,6 +607,16 @@ fn the_count_counts_what_would_be_stored() {
     assert_eq!(thousands(1_234_567), "1,234,567");
 }
 
+#[test]
+fn the_count_is_written_as_the_language_writes_it() {
+    let (_root, mut app) = editing("bravo", None);
+    type_text(&mut app, &"z".repeat(3999));
+    let shown = || crate::layout_probe::texts(app.view(), iced::Size::new(900.0, 720.0));
+    assert!(shown().contains(&"3,999 / 4,000".to_owned()));
+    let shown = wineo_l10n::with_language("qaa", shown);
+    assert!(shown.contains(&"3.999 / 4.000".to_owned()), "{shown:?}");
+}
+
 // Rescans, failures, and changes made elsewhere.
 
 #[test]

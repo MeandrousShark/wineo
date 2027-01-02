@@ -47,6 +47,9 @@ pub(super) enum RowStatus {
         warn: Option<String>,
     },
     Skipped(String),
+    /// A row whose reason or warning came out in English for want of a
+    /// translation, so the `skip:` or `warn:` before it is English too.
+    English(Box<Self>),
 }
 
 pub(super) fn run_all(
@@ -325,6 +328,20 @@ pub(super) fn resolve_pending_with<I: Input, W: Write>(
     Ok(())
 }
 
+impl RowStatus {
+    /// The status itself, whichever language it's in.
+    fn said(&self) -> &Self {
+        match self {
+            Self::English(status) => status,
+            status => status,
+        }
+    }
+
+    fn is_english(&self) -> bool {
+        matches!(self, Self::English(_))
+    }
+}
+
 /// The bulk table's rows, in the order the plan lists its games.
 pub(super) fn bulk_rows(library: &LibraryPlan) -> Vec<BulkRow> {
     library
@@ -334,33 +351,55 @@ pub(super) fn bulk_rows(library: &LibraryPlan) -> Vec<BulkRow> {
             Entry::Ready(Game::Windows(plan)) => BulkRow {
                 name: plan.name().to_owned(),
                 title: plan.heroic().title.clone(),
-                status: RowStatus::Ready {
+                status: one_language(|| RowStatus::Ready {
                     warn: warnings_line(&plan.warnings(), plan.is_adopt()),
-                },
+                }),
                 launch_scripts: !plan.heroic().settings_review.hooks().is_empty(),
             },
             Entry::Ready(Game::Native(plan)) => BulkRow {
                 name: plan.name().to_owned(),
                 title: plan.heroic().title.clone(),
-                status: RowStatus::ReadyNative {
+                status: one_language(|| RowStatus::ReadyNative {
                     warn: warnings_line(&plan.warnings(), false),
-                },
+                }),
                 launch_scripts: !plan.heroic().settings_review.hooks().is_empty(),
             },
             Entry::Pending(game) => BulkRow {
                 name: game.plan().name().to_owned(),
                 title: game.plan().heroic().title.clone(),
-                status: RowStatus::Skipped(language::message(game.reason()).whole()),
+                status: one_language(|| {
+                    RowStatus::Skipped(language::message(game.reason()).whole())
+                }),
                 launch_scripts: false,
             },
             Entry::Skipped(skipped) => BulkRow {
                 name: skipped.name.clone(),
                 title: skipped.title.clone(),
-                status: RowStatus::Skipped(skip_text(&skipped.reason)),
+                status: one_language(|| RowStatus::Skipped(skip_text(&skipped.reason))),
                 launch_scripts: false,
             },
         })
         .collect()
+}
+
+/// A row's status, worded again in English as a whole when any part of it has
+/// no translation.
+fn one_language(status: impl Fn() -> RowStatus) -> RowStatus {
+    let before = wineo_l10n::fallen();
+    let said = status();
+    if wineo_l10n::fallen() == before {
+        return said;
+    }
+    RowStatus::English(Box::new(wineo_l10n::speaking(wineo_l10n::EN_US, status)))
+}
+
+/// `sentence` around a row's reason or warning, in the language those are in.
+fn framed(english: bool, sentence: impl FnOnce() -> String) -> String {
+    if english {
+        wineo_l10n::speaking(wineo_l10n::EN_US, sentence)
+    } else {
+        sentence()
+    }
 }
 
 fn skip_text(reason: &SkipReason) -> String {
@@ -391,9 +430,9 @@ pub(super) fn bulk_desktop_choice(desktop_flag: bool, yes_flag: bool) -> Option<
 /// one ready row and they all carry the exact same one. `None` also covers
 /// there being no shared warning to pull out.
 pub(super) fn shared_ready_warning(rows: &[BulkRow]) -> Option<&str> {
-    let mut ready_warnings = rows.iter().filter_map(|row| match &row.status {
+    let mut ready_warnings = rows.iter().filter_map(|row| match row.status.said() {
         RowStatus::Ready { warn } => Some(warn.as_deref()),
-        RowStatus::ReadyNative { .. } | RowStatus::Skipped(_) => None,
+        _ => None,
     });
     let first = ready_warnings.next()??;
     ready_warnings
@@ -408,15 +447,18 @@ pub(super) fn render_bulk_table(
     already: &[String],
 ) -> String {
     let shared_warning = shared_ready_warning(rows);
+    let shared_english = rows
+        .iter()
+        .any(|row| row.status.is_english() && matches!(row.status.said(), RowStatus::Ready { .. }));
     let name_width = text::widest(rows.iter().map(|row| row.name.as_str()));
     let title_width = text::widest(rows.iter().map(|row| row.title.as_str()));
     let native = tr!("heroic-native");
     let mode_width = rows
         .iter()
-        .filter_map(|row| match row.status {
+        .filter_map(|row| match row.status.said() {
             RowStatus::ReadyNative { .. } => Some(text::width(&native)),
             RowStatus::Ready { .. } => Some(text::width(mode_label)),
-            RowStatus::Skipped(_) => None,
+            _ => None,
         })
         .max()
         .unwrap_or(0);
@@ -431,9 +473,13 @@ pub(super) fn render_bulk_table(
     };
     let mut out = format!("{}\n", style::title(heading));
     for row in rows {
-        let (mode, warn) = match &row.status {
+        let english = row.status.is_english();
+        let status = row.status.said();
+        let (mode, warn) = match status {
             RowStatus::Skipped(reason) => (
-                tr!("import-heroic-row-skip", reason = reason.as_str()),
+                framed(english, || {
+                    tr!("import-heroic-row-skip", reason = reason.as_str())
+                }),
                 None,
             ),
             RowStatus::ReadyNative { warn } => (native.clone(), warn.as_deref()),
@@ -441,14 +487,16 @@ pub(super) fn render_bulk_table(
                 mode_label.to_owned(),
                 warn.as_deref().filter(|_| shared_warning.is_none()),
             ),
+            RowStatus::English(_) => unreachable!("`said` takes it off"),
         };
         let mut parts = Vec::new();
-        if row.launch_scripts && !matches!(row.status, RowStatus::Skipped(_)) {
+        if row.launch_scripts && !matches!(status, RowStatus::Skipped(_)) {
             parts.push(tr!("import-heroic-row-scripts"));
         }
         if let Some(warning) = warn {
-            parts
-                .push(style::warning(tr!("import-heroic-row-warn", warning = warning)).to_string());
+            parts.push(framed(english, || {
+                style::warning(tr!("import-heroic-row-warn", warning = warning)).to_string()
+            }));
         }
         // Copy and native rows share the table, so the mode is padded for the
         // notes after it to line up.
@@ -470,10 +518,12 @@ pub(super) fn render_bulk_table(
         ));
     }
     if let Some(warning) = shared_warning {
-        out.push_str(&format!(
-            "{}\n",
-            style::warning(tr!("import-heroic-row-warn", warning = warning))
-        ));
+        out.push_str(&framed(shared_english, || {
+            format!(
+                "{}\n",
+                style::warning(tr!("import-heroic-row-warn", warning = warning))
+            )
+        }));
     }
     out.pop();
     out

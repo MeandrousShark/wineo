@@ -26,7 +26,6 @@ commands/run.rs: `{message}`: `note` takes only text
 commands/transfer.rs: `{message}`: `say` takes only text
 commands/notes.rs: `{message}`: the command's own words
 commands/notes.rs: `{error}`: inside `within`, which gives it worded
-commands/notes.rs: `{reason}`: `kept` takes only text
 commands/import_heroic/bulk.rs: `{note}`: the command's own note on hidden games
 commands/import_heroic/review.rs: `{note}`: the command's own note on art
 commands/update.rs: `{note}` x2: from `notes` and `dlc_notes`, which word them
