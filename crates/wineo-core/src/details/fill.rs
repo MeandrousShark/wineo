@@ -257,27 +257,27 @@ fn is_unrated(paths: &Paths, lookup: &Lookup, now: Timestamp) -> bool {
     }
 }
 
-/// What's next for the rating of a game that gets one. The open panel wants
-/// a newer one once it's time, and the fill only one where there's none.
-fn rating_step(paths: &Paths, lookup: &Lookup, is_panel: bool, now: Timestamp) -> Option<Step> {
-    match lookup.number_state(paths, now) {
-        State::Settled(number) => {
-            let number = number?;
-            let is_wanted = rating::load(paths, number)
-                .is_none_or(|saved| saved.is_due(now) && (is_panel || saved.copy.is_none()));
-            if is_wanted {
-                return Some(Step::Rating(number));
-            }
-            // What Steam calls it is shown too, and it may have been given
-            // while Steam couldn't be asked.
-            let number = lookup.to_name()?;
-            is_missing(&saved_for(paths, &StoreId::steam(number)), now)
-                .then(|| Step::Numbers(vec![number]))
-        }
-        State::Ask(numbers) => Some(Step::Numbers(numbers)),
-        State::Decide(_) => Some(Step::Decide),
-        State::Later => None,
-    }
+/// What a game that gets a rating still needs for it, the first to ask for
+/// first. None waits for another, so a source that's left alone holds up only
+/// its own. The open panel wants a newer rating once it's time, and the fill
+/// only one where there's none.
+fn rating_steps(paths: &Paths, lookup: &Lookup, is_panel: bool, now: Timestamp) -> Vec<Step> {
+    let number = match lookup.number_state(paths, now) {
+        State::Settled(Some(number)) => number,
+        State::Ask(numbers) => return vec![Step::Numbers(numbers)],
+        State::Decide(_) => return vec![Step::Decide],
+        State::Settled(None) | State::Later => return Vec::new(),
+    };
+    let is_wanted = rating::load(paths, number)
+        .is_none_or(|saved| saved.is_due(now) && (is_panel || saved.copy.is_none()));
+    let rating = is_wanted.then_some(Step::Rating(number));
+    // What Steam calls it is shown too, and it may have been given while Steam
+    // couldn't be asked.
+    let title = lookup
+        .to_name()
+        .filter(|number| is_missing(&saved_for(paths, &StoreId::steam(*number)), now))
+        .map(|number| Step::Numbers(vec![number]));
+    rating.into_iter().chain(title).collect()
 }
 
 /// A broken config was read all the same, and one that's gone is no game.
@@ -415,25 +415,24 @@ impl Fill {
                     && !self.steam.contains(id)
             };
             has_details_due()
-                || !queued.contains(&game.lookup) && self.fill_step(&game.lookup, now).is_some()
+                || !queued.contains(&game.lookup) && !self.fill_steps(&game.lookup, now).is_empty()
         })
     }
 
-    /// What the fill does next about a game, but for details from Steam.
-    fn fill_step(&self, lookup: &Lookup, now: Timestamp) -> Option<Step> {
+    /// What the fill can do next about a game, the first to do first, but for
+    /// details from Steam.
+    fn fill_steps(&self, lookup: &Lookup, now: Timestamp) -> Vec<Step> {
         if lookup.id.store() != Store::Steam
             && let Some(saved) = self.list.saved.get(&lookup.id)
             && is_missing(saved, now)
         {
-            return Some(Step::Details);
+            return vec![Step::Details];
         }
         let is_it = |game: &Game| game.is_rated && game.lookup == *lookup;
-        self.list
-            .games
-            .iter()
-            .any(is_it)
-            .then(|| rating_step(&self.paths, lookup, false, now))
-            .flatten()
+        if !self.list.games.iter().any(is_it) {
+            return Vec::new();
+        }
+        rating_steps(&self.paths, lookup, false, now)
     }
 
     /// Whether what `step` asks for about a game has failed before.
@@ -475,8 +474,8 @@ impl Fill {
         let mut others: Vec<(bool, Lookup)> = lookups
             .iter()
             .filter_map(|lookup| {
-                let step = self.fill_step(lookup, now)?;
-                Some((self.is_retry(lookup, &step), (*lookup).clone()))
+                let steps = self.fill_steps(lookup, now);
+                Some((self.is_retry(lookup, steps.first()?), (*lookup).clone()))
             })
             .collect();
         others.sort_by_key(|(is_retry, _)| *is_retry);
@@ -568,9 +567,11 @@ impl Fill {
         if self.can_go(id, &Step::Details) && panel_needs(&self.paths, id, wants.language) {
             return Some((lookup, Step::Details));
         }
-        let step = rating_step(&self.paths, &lookup, true, Timestamp::now())?;
+        let step = rating_steps(&self.paths, &lookup, true, Timestamp::now())
+            .into_iter()
+            .find(|step| self.can_go(id, step))?;
         // Steam's files are only read for a game that needs something.
-        (self.can_go(id, &step) && self.is_rated_now(name)).then_some((lookup, step))
+        self.is_rated_now(name).then_some((lookup, step))
     }
 
     fn is_rated_now(&self, name: &str) -> bool {
@@ -585,15 +586,16 @@ impl Fill {
         let now = Timestamp::now();
         let mut at = 0;
         while let Some(lookup) = self.others.get(at) {
-            match self.fill_step(lookup, now) {
-                None => {
-                    self.others.remove(at);
-                }
-                Some(step) if self.can_go(&lookup.id, &step) => {
-                    return Some((lookup.clone(), step));
-                }
-                Some(_) => at += 1,
+            let steps = self.fill_steps(lookup, now);
+            if steps.is_empty() {
+                self.others.remove(at);
+                continue;
             }
+            let mut steps = steps.into_iter();
+            if let Some(step) = steps.find(|step| self.can_go(&lookup.id, step)) {
+                return Some((lookup.clone(), step));
+            }
+            at += 1;
         }
         None
     }
@@ -649,7 +651,12 @@ impl Fill {
             .iter()
             .map(|report| report.id.clone())
             .collect();
-        changed.extend(asked.changed);
+        let named = self.games_named_by(&changed);
+        for id in asked.changed.into_iter().chain(named) {
+            if !changed.contains(&id) {
+                changed.push(id);
+            }
+        }
         self.reread(&changed);
         // Games may have come while the last one was asked about, and being
         // done is for good.
@@ -765,7 +772,7 @@ impl Fill {
             let now = Timestamp::now();
             let is_wanted = match step {
                 Step::Details => is_missing(&saved_for(&this.paths, &lookup.id), now),
-                _ => rating_step(&this.paths, lookup, false, now).as_ref() == Some(step),
+                _ => rating_steps(&this.paths, lookup, false, now).contains(step),
             };
             is_found.set(!is_wanted);
             is_wanted
@@ -902,6 +909,16 @@ impl Fill {
         };
         let ids: HashSet<&StoreId> = games.filter(has_it).map(|lookup| &lookup.id).collect();
         ids.into_iter().cloned().collect()
+    }
+
+    /// The games that show what Steam calls one of `ids`.
+    fn games_named_by(&self, ids: &[StoreId]) -> Vec<StoreId> {
+        let numbers: HashSet<u32> = ids.iter().filter_map(StoreId::steam_number).collect();
+        let games = self.list.games.iter().map(|game| &game.lookup);
+        games
+            .filter(|lookup| lookup.to_name().is_some_and(|it| numbers.contains(&it)))
+            .map(|lookup| lookup.id.clone())
+            .collect()
     }
 
     fn note_end(&mut self, source: Source, end: End) {

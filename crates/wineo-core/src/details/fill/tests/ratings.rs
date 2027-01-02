@@ -124,7 +124,12 @@ impl Fixture {
     /// The number and the tier that are shown for a game.
     fn shown(&self, name: &str) -> Option<(u32, Option<Tier>)> {
         let config = Environment::load(&self.paths, name).unwrap().config;
-        let shown = rating::rated_on(Capabilities::LINUX, &self.paths, &config, None)?;
+        let shown = rating::rated_on(
+            Capabilities::LINUX,
+            &self.paths,
+            GameOf::new(&config, None),
+            None,
+        )?;
         let tier = shown.rating.and_then(|copy| match copy.rating {
             Rating::Rated { tier, .. } => Some(tier),
             _ => None,
@@ -171,7 +176,8 @@ fn a_gog_game_gets_its_details_its_number_and_its_rating() {
     assert!(server.seen()[1].target.contains("english"));
     assert_eq!(f.shown("a"), Some((10, Some(Tier::Gold))));
     let config = Environment::load(&f.paths, "a").unwrap().config;
-    let shown = rating::rated_on(Capabilities::LINUX, &f.paths, &config, None);
+    let game = GameOf::new(&config, None);
+    let shown = rating::rated_on(Capabilities::LINUX, &f.paths, game, None);
     assert_eq!(shown.unwrap().from, NumberFrom::Match);
     assert!(matches!(f.run(&mut fill), Next::Wait(_)));
     assert!(matches!(f.run(&mut f.fill(&server)), Next::Wait(_)));
@@ -917,7 +923,7 @@ fn two_copies_with_different_numbers_each_have_their_own_rating() {
         .rating(21, "silver");
     let server = world.server();
     let mut fill = f.fill(&server);
-    assert_eq!(f.turn(&mut fill), Next::Again(vec![steam(5)]));
+    assert_eq!(f.turn(&mut fill), Next::Again(vec![steam(5), gog("1")]));
     f.run(&mut fill);
     for (name, number, tier, from) in [
         ("match", 11, Tier::Gold, NumberFrom::Match),
@@ -1127,4 +1133,175 @@ fn a_steam_game_and_one_given_its_number_are_asked_about_once() {
     f.run(&mut fill);
     assert_eq!(all_requests(&server), ["steam:5", "rating:5"]);
     assert_eq!(fill.progress(), Some(count(2, 2)));
+}
+
+#[test]
+fn a_title_does_not_wait_for_a_source_that_is_left_alone() {
+    for is_panel in [false, true] {
+        let f = Fixture::new();
+        f.add_new("a", "gog:1");
+        f.give("a", Some(21));
+        f.open(is_panel.then_some("a"));
+        let world = World::default();
+        world.game("gog:1", "One", &[]).item(21, "Two");
+        let server = Server::start(move |target, _| {
+            if asked_any(target).starts_with("rating:") {
+                return Reply::new(403, &[], b"");
+            }
+            world.reply(target)
+        });
+        let mut fill = f.fill(&server);
+        f.run(&mut fill);
+        assert_eq!(
+            all_requests(&server),
+            ["gog:1", "rating:21", "steam:21"],
+            "{is_panel}"
+        );
+        assert_eq!(fill.waiting()[0].source, Source::ProtonDb);
+        // And it's asked for only once while the rating still waits.
+        fill.look_again();
+        f.run(&mut fill);
+        assert_eq!(server.count(), 3);
+    }
+}
+
+#[test]
+fn a_title_is_news_for_every_game_given_its_number() {
+    let min = || StoreId::new(Store::Epic, "Min").unwrap();
+    for has_own in [false, true] {
+        let f = Fixture::new();
+        f.add_new("a", "gog:1");
+        f.add_new("b", "epic:Min");
+        f.give("a", Some(21));
+        f.give("b", Some(21));
+        let mut expected = vec![min(), gog("1")];
+        if has_own {
+            f.add_new("own", "steam:21");
+            expected.push(steam(21));
+        }
+        // So that the title is all that's left for any of them.
+        for id in [gog("1"), min()] {
+            f.keep(&id, EN, known(), 1);
+        }
+        rating::keep(&f.paths, 21, Ok(Rating::NoReports), Timestamp::now());
+        let world = World::default();
+        world.item(21, "Three");
+        let server = world.server();
+        let mut fill = f.fill(&server);
+        let Next::Again(found) = f.turn(&mut fill) else {
+            panic!("nothing was asked");
+        };
+        assert_eq!(all_requests(&server), ["steam:21"]);
+        for id in &expected {
+            let times = found.iter().filter(|it| *it == id).count();
+            assert_eq!(times, 1, "{has_own} {id:?} {found:?}");
+        }
+    }
+}
+
+#[test]
+fn a_number_that_changes_while_its_answer_is_on_the_way_gets_its_own() {
+    for at in ["rating:21", "steam:21"] {
+        for is_panel in [false, true] {
+            let f = Fixture::new();
+            f.add_new("a", "gog:1");
+            f.give("a", Some(21));
+            f.open(is_panel.then_some("a"));
+            let world = World::default();
+            world
+                .game("gog:1", "One", &[])
+                .item(21, "Old")
+                .item(22, "New")
+                .rating(21, "bronze")
+                .rating(22, "gold");
+            let paths = f.paths.clone();
+            let added = library::load(&paths).environments["a"].added;
+            let server = Server::start(move |target, _| {
+                if asked_any(target) == at {
+                    let app_id = library::AppId::parse("22");
+                    library::set_app_id_for(&paths, "a", added, app_id).unwrap();
+                }
+                world.reply(target)
+            });
+            let mut fill = f.fill(&server);
+            while all_requests(&server).last().is_none_or(|last| last != at) {
+                f.turn(&mut fill);
+            }
+            // What came was about the old number, and isn't shown for the new.
+            let given = |tier| Some((22, tier, NumberFrom::You));
+            assert_eq!(f.shown_given("a"), given(None), "{at}");
+            let title = |number| {
+                let number = library::AppId::parse(number).unwrap();
+                crate::details::steam_title(&f.paths, number, EN)
+            };
+            assert_eq!(title("22"), None);
+            // As the app does once the library has changed.
+            fill.look_again();
+            f.run(&mut fill);
+            assert_eq!(f.shown_given("a"), given(Some(Tier::Gold)), "{at}");
+            assert_eq!(title("22").as_deref(), Some("New"));
+            let asked = all_requests(&server);
+            assert_eq!(asked[asked.len() - 2..], ["rating:22", "steam:22"]);
+        }
+    }
+}
+
+#[test]
+fn on_a_mac_a_stores_game_with_a_number_gets_only_its_own_details() {
+    let f = Fixture::new();
+    f.add_new("a", "gog:1");
+    f.add_new("b", "epic:Min");
+    f.give("a", Some(21));
+    f.give("b", Some(21));
+    let world = World::default();
+    world
+        .game("gog:1", "One", &[11])
+        .game("epic:Min", "Two", &[12])
+        .item(21, "Three")
+        .rating(21, "gold");
+    let server = world.server();
+    for front in [None, Some("a"), Some("b")] {
+        f.open(front);
+        let mut fill = f.fill(&server);
+        fill.capabilities = Capabilities::MACOS;
+        f.run(&mut fill);
+        assert_eq!(all_requests(&server), ["epic:Min", "gog:1"]);
+        assert_eq!(fill.progress(), Some(count(2, 2)));
+    }
+    rating::keep(&f.paths, 21, Ok(Rating::NoReports), Timestamp::now());
+    for name in ["a", "b"] {
+        let config = Environment::load(&f.paths, name).unwrap().config;
+        let game = GameOf::new(&config, library::AppId::parse("21"));
+        let on_linux = rating::rated_on(Capabilities::LINUX, &f.paths, game, None);
+        assert_eq!(on_linux.unwrap().from, NumberFrom::You);
+        let on_a_mac = rating::rated_on(Capabilities::MACOS, &f.paths, game, None);
+        assert_eq!(on_a_mac, None);
+    }
+}
+
+#[test]
+fn the_open_panels_title_goes_first_while_its_rating_waits() {
+    let f = Fixture::new();
+    let world = World::default();
+    for (name, number) in [("a", 21), ("b", 22), ("c", 23)] {
+        let id = format!("gog:{number}");
+        f.add_new(name, &id);
+        f.give(name, Some(number));
+        world.item(number, name);
+        // So that only the title and the rating are left.
+        f.keep(&gog(&number.to_string()), EN, known(), 1);
+    }
+    f.open(Some("a"));
+    let server = Server::start(move |target, _| {
+        if asked_any(target).starts_with("rating:") {
+            return Reply::new(403, &[], b"");
+        }
+        world.reply(target)
+    });
+    f.run(&mut f.fill(&server));
+    // Every other turn is the fill's.
+    assert_eq!(
+        all_requests(&server),
+        ["rating:21", "steam:23", "steam:21", "steam:22"]
+    );
 }
