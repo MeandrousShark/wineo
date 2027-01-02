@@ -7,16 +7,16 @@
 
 use jiff::Timestamp;
 
-use super::clean;
 use super::number::{self, State};
 use super::rating::NumberFrom;
-use super::saved::{self, Language, Saved, Store, StoreId};
+use super::saved::{self, Language, Store, StoreId};
 use crate::config::EnvironmentConfig;
 use crate::library::{AppId, NoAppId};
 use crate::paths::Paths;
 
 /// A game's config and the number it was given, which is `app_id` in its
-/// library entry. A config alone is a game that wasn't given one.
+/// library entry. Nothing makes one from a config alone, so that no caller
+/// forgets the number.
 #[derive(Debug, Clone, Copy)]
 pub struct Game<'a> {
     pub(super) config: &'a EnvironmentConfig,
@@ -39,12 +39,6 @@ impl<'a> Game<'a> {
         let given = self.given.map(AppId::get);
         let id = StoreId::of(self.config).or_else(|| given.map(StoreId::steam))?;
         Some(Lookup { id, given })
-    }
-}
-
-impl<'a> From<&'a EnvironmentConfig> for Game<'a> {
-    fn from(config: &'a EnvironmentConfig) -> Self {
-        Self::new(config, None)
     }
 }
 
@@ -85,19 +79,15 @@ impl Lookup {
     }
 }
 
-/// What Steam calls the game with this number, in `language`, or else in
-/// English, from what's saved. Never goes online.
+/// What Steam calls the game with this number, from what's saved: in
+/// `language`, or else in English, or else in any other, since the fill asks
+/// for none once there's one. Never goes online.
 pub fn steam_title(paths: &Paths, number: AppId, language: Language) -> Option<String> {
     let id = StoreId::steam(number.get());
     [language, Language::English]
         .into_iter()
-        .filter_map(|language| saved::load(paths, &id, language))
-        .find_map(|saved| title(&saved))
-}
-
-pub(super) fn title(saved: &Saved) -> Option<String> {
-    let titles = &saved.copy.as_ref()?.record.titles;
-    titles.iter().find_map(|title| clean::name(title))
+        .chain(Language::ALL)
+        .find_map(|language| saved::title(paths, &id, language))
 }
 
 #[cfg(test)]

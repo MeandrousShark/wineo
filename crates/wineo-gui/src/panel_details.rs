@@ -14,9 +14,9 @@ use iced::widget::text::Wrapping;
 use iced::widget::{Space, column, container, row, text};
 use iced::{Element, Fill, Rectangle, Task, Vector};
 use jiff::Timestamp;
-use wineo_core::details::{self, Day, Details, Genre, Language, Shown, StoreId};
+use wineo_core::details::{self, Day, Details, Game, Genre, Language, Shown};
 use wineo_core::environment::Environment;
-use wineo_core::library::PadAction;
+use wineo_core::library::{self, PadAction};
 use wineo_core::paths::Paths;
 use wineo_core::source::Store;
 
@@ -72,15 +72,20 @@ pub(crate) struct Read {
 /// Reads files, so never while drawing.
 pub(crate) fn read(paths: &Paths, request: &Request) -> Read {
     let config = Environment::load(paths, &request.name).map(|environment| environment.config);
-    let shown = match &config {
-        Ok(config) => details::show(
+    let game = config.as_ref().ok().map(|config| {
+        let library = library::load(paths);
+        let entry = library.environments.get(&request.name);
+        Game::new(config, entry.and_then(|entry| entry.app_id))
+    });
+    let shown = match game {
+        Some(game) => details::show(
             paths,
-            config,
+            game,
             &request.title,
             request.language,
             Timestamp::now(),
         ),
-        Err(_) => Shown {
+        None => Shown {
             details: None,
             only_genres: None,
             links: details::Links {
@@ -89,9 +94,8 @@ pub(crate) fn read(paths: &Paths, request: &Request) -> Read {
             },
         },
     };
-    let store = config
-        .ok()
-        .and_then(|config| StoreId::of(&config))
+    let store = game
+        .and_then(|game| game.store_id())
         .map(|id| match id.store() {
             details::Store::Steam => Store::Steam,
             details::Store::Gog => Store::Gog,

@@ -2,7 +2,7 @@ use std::process::ExitCode;
 
 use jiff::Timestamp;
 use wineo_core::config::GlobalConfig;
-use wineo_core::details::{self, Details, clean_name};
+use wineo_core::details::{self, Details, Game, clean_name};
 use wineo_core::emulator::{Key, one_line};
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -50,14 +50,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             }
             let report = report?;
             let now = Timestamp::now();
+            let entry = library.environments.get(&name);
+            let game = Game::new(&environment.config, entry.and_then(|entry| entry.app_id));
             // The title is only for a link, which isn't shown here.
-            let shown = details::show(
-                paths,
-                &environment.config,
-                &name,
-                looked_up::language(),
-                now,
-            );
+            let shown = details::show(paths, game, &name, looked_up::language(), now);
             if args.json {
                 let configured = environment.config.wine().map(|wine| wine.runner.as_str());
                 json::print(&NamedOutput::new(&report, configured, &shown))?;

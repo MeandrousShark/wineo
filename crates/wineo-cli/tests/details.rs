@@ -1022,3 +1022,56 @@ fn list_filters_by_genre() {
     assert_eq!(listed["environments"][2]["name"], "broken");
     assert_eq!(listed["environments"][2]["genres"], json!([]));
 }
+
+/// A Windows game with `more` in its config, given the number of Hades.
+fn given(f: &Fixture, name: &str, more: &str) {
+    let wine = "runner = \"system\"\narch = \"win64\"\nprefix = \"~/p\"\n";
+    write(f, name, &format!("{wine}{more}"));
+    let library = f.config_dir().join("library.toml");
+    let mut text = fs::read_to_string(&library).unwrap_or("schema_version = 1\n".to_owned());
+    text += &format!("[environments.{name}]\napp_id = \"1145360\"\n");
+    fs::write(library, text).unwrap();
+}
+
+#[test]
+fn a_game_added_by_hand_is_looked_up_by_the_number_it_was_given() {
+    let f = Fixture::new();
+    given(&f, "plain", "");
+    let server = Server::start(|_, _| ok(HADES));
+    // It has no title but its name.
+    let page = hades_page()
+        .replace("hades title", "plain")
+        .replace("hades+title", "plain");
+    for _ in 0..2 {
+        check(&run(&f, &server, &["details", "plain"]), 0, &page, "");
+    }
+    assert_eq!(server.count(), 1);
+    assert!(server.seen()[0].target.contains("1145360"));
+}
+
+#[test]
+fn status_shows_the_details_of_the_number_a_game_was_given() {
+    let f = Fixture::new();
+    given(&f, "plain", "");
+    steam(&f, "hades", 1145360);
+    let server = Server::start(|_, _| ok(HADES));
+    // Saved for the other game, and the same number.
+    assert_success(&run(&f, &server, &["details", "hades"]));
+    let shown = json(&run(&f, &server, &["status", "plain", "--json"]));
+    assert_eq!(shown["details"]["developers"], json!(["Supergiant Games"]));
+    let shown = stdout(&run(&f, &server, &["status", "plain"]));
+    assert!(shown.contains("Supergiant Games"), "{shown}");
+    assert_eq!(server.count(), 1);
+}
+
+#[test]
+fn a_stores_game_given_a_number_keeps_its_own_details() {
+    let f = Fixture::new();
+    given(&f, "game", "gog_id = \"1\"\n");
+    let server = Server::start(|_, _| release("1", "Words."));
+    let shown = json(&run(&f, &server, &["details", "game", "--json"]));
+    assert_eq!(shown["details"]["source"], "gamesdb");
+    assert_eq!(shown["details"]["summary"], "Words.");
+    assert!(server.seen()[0].target.starts_with(GAMESDB));
+    assert_eq!(server.count(), 1);
+}

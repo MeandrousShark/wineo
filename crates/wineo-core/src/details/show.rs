@@ -83,9 +83,9 @@ impl Shown {
 
 /// What to show for a game called `title`: the copy in `language`, or else
 /// the English one. Never goes online.
-pub fn show<'a>(
+pub fn show(
     paths: &Paths,
-    game: impl Into<Game<'a>>,
+    game: Game<'_>,
     title: &str,
     language: Language,
     now: Timestamp,
@@ -94,16 +94,17 @@ pub fn show<'a>(
 }
 
 /// `show` for a game that was just asked about in `language`. `fresh` is what
-/// came of it, which goes before the file, since saving it may have failed.
-pub fn show_with<'a>(
+/// came of it, which goes before the file, since saving it may have failed. It
+/// has to be about `game`'s own id.
+pub fn show_with(
     paths: &Paths,
-    game: impl Into<Game<'a>>,
+    game: Game<'_>,
     title: &str,
     language: Language,
     fresh: Option<&Saved>,
     now: Timestamp,
 ) -> Shown {
-    let id = game.into().store_id();
+    let id = game.store_id();
     let (details, only_genres) = id
         .as_ref()
         .map(|id| details(paths, id, language, fresh, now))

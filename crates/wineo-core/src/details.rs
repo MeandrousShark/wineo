@@ -40,7 +40,7 @@ mod turn;
 
 pub use again::{ask_again, is_due};
 pub use ask::{Answered, End, Report};
-pub use check::{Check, Found, NotAsked, check_number};
+pub use check::{Asker, Check, Found, NotAsked, check_number};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use game::{Game, steam_title};

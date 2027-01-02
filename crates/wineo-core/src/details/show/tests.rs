@@ -48,7 +48,8 @@ impl Fixture {
     }
 
     fn show(&self, config: &EnvironmentConfig, language: Language) -> Shown {
-        show(&self.paths, config, "Hades", language, now())
+        let game = Game::new(config, None);
+        show(&self.paths, game, "Hades", language, now())
     }
 
     fn save_product(&self, id: u64, holds: u64, slug: &str) {
@@ -329,7 +330,8 @@ fn what_just_came_goes_before_the_file_and_needs_none() {
         is_unknown: false,
     };
     let shown = |config: &EnvironmentConfig, language, saved: Option<&Saved>| {
-        let shown = show_with(&f.paths, config, "Hades", language, saved, now());
+        let game = Game::new(config, None);
+        let shown = show_with(&f.paths, game, "Hades", language, saved, now());
         let details = shown.details.unwrap();
         (
             details.language,

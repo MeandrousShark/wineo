@@ -62,3 +62,19 @@ fn the_title_is_the_one_steam_gave_in_the_language_or_in_english() {
     assert_eq!(title(Language::German).as_deref(), Some("Der Hexer"));
     assert_eq!(title(Language::English).as_deref(), Some("The Witcher"));
 }
+
+/// The fill asks for no other once there's one.
+#[test]
+fn a_title_in_only_another_language_is_better_than_none() {
+    let (_root, paths) = setup();
+    let record = Record {
+        titles: vec!["Der Hexer".into()],
+        tags: vec![19],
+        ..Record::default()
+    };
+    let said = Said::about(record);
+    let id = StoreId::steam(8);
+    keep(&paths, &id, Language::German, said, Timestamp::now());
+    let title = steam_title(&paths, AppId::parse("8").unwrap(), Language::English);
+    assert_eq!(title.as_deref(), Some("Der Hexer"));
+}

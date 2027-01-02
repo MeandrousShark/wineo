@@ -141,21 +141,16 @@ pub(super) fn can_be_rated_on(
 
 /// The rating to show for a game, None for one that gets none or whose
 /// number isn't known. Never goes online.
-pub fn rated<'a>(
-    paths: &Paths,
-    game: impl Into<Game<'a>>,
-    steam_platform: Option<Platform>,
-) -> Option<Rated> {
+pub fn rated(paths: &Paths, game: Game<'_>, steam_platform: Option<Platform>) -> Option<Rated> {
     rated_on(Capabilities::current(), paths, game, steam_platform)
 }
 
-pub(super) fn rated_on<'a>(
+pub(super) fn rated_on(
     capabilities: Capabilities,
     paths: &Paths,
-    game: impl Into<Game<'a>>,
+    game: Game<'_>,
     steam_platform: Option<Platform>,
 ) -> Option<Rated> {
-    let game = game.into();
     if !can_be_rated_on(capabilities, game.config, steam_platform) {
         return None;
     }

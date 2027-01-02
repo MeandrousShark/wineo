@@ -264,6 +264,26 @@ impl Said {
     }
 }
 
+/// What Steam calls a number and says it is. Kept apart from a `Record`, since
+/// an answer with no more than this counts as `Said::Unknown`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Label {
+    pub(super) title: Option<String>,
+    pub(super) kind: Option<u32>,
+}
+
+/// What came back about one game, and its label when there was nothing else.
+pub(super) struct Heard {
+    pub(super) said: Said,
+    pub(super) label: Option<Label>,
+}
+
+impl From<Said> for Heard {
+    fn from(said: Said) -> Self {
+        Self { said, label: None }
+    }
+}
+
 /// The last good answer about a game.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GoodCopy {
@@ -297,6 +317,9 @@ struct Contents {
     store: Store,
     id: String,
     language: Language,
+    /// The title from an answer with nothing else in it, which makes no copy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    only_title: Option<String>,
     #[serde(flatten)]
     saved: Saved,
 }
@@ -340,13 +363,30 @@ pub(super) fn write(path: &Path, contents: &impl Serialize) -> Option<Message> {
 /// What's saved for `id`. A file that can't be read, is too large, or is
 /// about something else is the same as none. Never goes online.
 pub fn load(paths: &Paths, id: &StoreId, language: Language) -> Option<Saved> {
+    load_contents(paths, id, language).map(|contents| contents.saved)
+}
+
+/// What the source calls the game, in `language`. Never goes online.
+pub(super) fn title(paths: &Paths, id: &StoreId, language: Language) -> Option<String> {
+    let contents = load_contents(paths, id, language)?;
+    let copied = contents
+        .saved
+        .copy
+        .iter()
+        .flat_map(|copy| &copy.record.titles);
+    copied
+        .chain(&contents.only_title)
+        .find_map(|title| clean::name(title))
+}
+
+fn load_contents(paths: &Paths, id: &StoreId, language: Language) -> Option<Contents> {
     let mut contents: Contents = read(&path(paths, id, language))?;
     // Something else may have written it.
     if let Some(copy) = &mut contents.saved.copy {
         copy.record.summary = copy.record.summary.as_deref().and_then(clean::plain);
     }
     (contents.store == id.store && contents.id == id.id && contents.language == language)
-        .then_some(contents.saved)
+        .then_some(contents)
 }
 
 /// Saves what came back. A good copy stays through a failure and an answer
@@ -355,13 +395,21 @@ pub(super) fn keep(
     paths: &Paths,
     id: &StoreId,
     language: Language,
-    said: Said,
+    heard: impl Into<Heard>,
     now: Timestamp,
 ) -> (Saved, Option<Message>) {
-    let (old, failed_before, was_unknown) = load(paths, id, language)
-        .map_or((None, 0, false), |saved| {
-            (saved.copy, saved.failures, saved.is_unknown)
-        });
+    let Heard { said, label } = heard.into();
+    let (old, failed_before, was_unknown, old_title) = load_contents(paths, id, language).map_or(
+        (None, 0, false, None),
+        |Contents {
+             saved, only_title, ..
+         }| (saved.copy, saved.failures, saved.is_unknown, only_title),
+    );
+    let only_title = match said {
+        // The copy has its own.
+        Said::Known(_) => None,
+        Said::Unknown | Said::Failed(_) => label.and_then(|label| label.title).or(old_title),
+    };
     let is_unknown = match said {
         Said::Known(_) => false,
         Said::Unknown => true,
@@ -387,6 +435,7 @@ pub(super) fn keep(
         store: id.store,
         id: id.id.clone(),
         language,
+        only_title,
         saved: Saved {
             copy,
             failures,

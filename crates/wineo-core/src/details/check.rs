@@ -1,9 +1,9 @@
 //! What Steam says about a number before a game is given it.
 
 use super::ask::{Answered, End, Report};
-use super::game::title;
+use super::clean;
 use super::matching::GAME;
-use super::saved::{Language, Saved};
+use super::saved::Language;
 use super::{Online, Wait, fill};
 use crate::cancel::Token;
 use crate::config::EnvironmentConfig;
@@ -11,6 +11,25 @@ use crate::error::{Error, Result};
 use crate::library::{AppId, NoAppId};
 use crate::paths::Paths;
 use crate::text::{Message, Text, text};
+
+/// Who wants to know what a number is, which decides whether it may be asked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Asker {
+    /// Someone typed a command that asks, so it goes online whatever the app's
+    /// question was answered, and from a portable folder too.
+    Terminal,
+    /// Only after a yes to looking games up, and never from a portable folder.
+    App,
+}
+
+impl Asker {
+    fn is_allowed(self, paths: &Paths) -> bool {
+        match self {
+            Self::Terminal => true,
+            Self::App => fill::is_allowed(paths),
+        }
+    }
+}
 
 /// A number that can be given, and what Steam says about it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,7 +58,8 @@ pub enum Found {
 /// Why Steam didn't say what a number is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotAsked {
-    /// Lookups are off or not answered yet, or this is a portable folder.
+    /// Lookups are off or not answered yet, or this is a portable folder. Only
+    /// for the app.
     Off,
     /// Steam has to be left alone until then. Never `Done` or `Canceled`.
     Waiting(End),
@@ -52,11 +72,11 @@ pub enum NotAsked {
 /// Asks Steam what `number` is, for a game with this config. Saves nothing in
 /// the library: `library::set_app_id_for` does, once the user has agreed.
 ///
-/// It's a request like the fill's, so it's only sent after a yes to looking
-/// games up, and never from a portable folder. `waiting` is told once if it
-/// has to wait for its turn. An error is a refusal, made before anything is
-/// asked: it isn't a Steam number, or this game can't be given one.
+/// `waiting` is told once if it has to wait for its turn. An error is a
+/// refusal, made before anything is asked: it isn't a Steam number, or this
+/// game can't be given one.
 pub fn check_number(
+    asker: Asker,
     paths: &Paths,
     config: &EnvironmentConfig,
     number: &str,
@@ -66,6 +86,7 @@ pub fn check_number(
 ) -> Result<Check> {
     check_with(
         || Online::new(paths),
+        asker,
         paths,
         config,
         number,
@@ -75,8 +96,10 @@ pub fn check_number(
     )
 }
 
+#[expect(clippy::too_many_arguments, reason = "check_number's, and the client")]
 pub(super) fn check_with(
     online: impl FnOnce() -> anyhow::Result<Online>,
+    asker: Asker,
     paths: &Paths,
     config: &EnvironmentConfig,
     number: &str,
@@ -88,8 +111,8 @@ pub(super) fn check_with(
         return Err(Error::AppIdRefused(why));
     }
     let app_id = AppId::parse(number).ok_or_else(|| Error::AppIdInvalid(number.to_owned()))?;
-    let found = if fill::is_allowed(paths) {
-        ask(online, paths, app_id, language, waiting, cancel)
+    let found = if asker.is_allowed(paths) {
+        ask(online, asker, paths, app_id, language, waiting, cancel)
             .unwrap_or_else(|error| Found::NotAsked(NotAsked::Stuck(Message::of(&error))))
     } else {
         Found::NotAsked(NotAsked::Off)
@@ -99,6 +122,7 @@ pub(super) fn check_with(
 
 fn ask(
     online: impl FnOnce() -> anyhow::Result<Online>,
+    asker: Asker,
     paths: &Paths,
     app_id: AppId,
     language: Language,
@@ -106,7 +130,7 @@ fn ask(
     cancel: &Token,
 ) -> anyhow::Result<Found> {
     let checked = paths.clone();
-    let online = online()?.only_while(move || fill::is_allowed(&checked));
+    let online = online()?.only_while(move || asker.is_allowed(&checked));
     let mut said = None;
     let end = online.ask_steam(
         &[app_id.get()],
@@ -131,15 +155,26 @@ fn ask(
 
 fn found(report: &Report) -> Found {
     match &report.answered {
-        Answered::Found => known(&report.saved),
-        Answered::Unknown => Found::NotShown,
+        Answered::Found => {
+            let record = report.saved.copy.as_ref().map(|copy| &copy.record);
+            let titles = record.map_or(&[][..], |record| &record.titles);
+            shown(record.and_then(|record| record.kind), titles)
+        }
+        // Without a label Steam doesn't show it. With one it's only that
+        // there's nothing to say about it.
+        Answered::Unknown => report.label.as_ref().map_or(Found::NotShown, |label| {
+            shown(label.kind, label.title.as_slice())
+        }),
         Answered::Failed(reason) => Found::NotAsked(NotAsked::Failed(reason.clone())),
     }
 }
 
-fn known(saved: &Saved) -> Found {
-    match saved.copy.as_ref().and_then(|copy| copy.record.kind) {
-        Some(GAME) => title(saved).map_or_else(unusable, |title| Found::Game { title }),
+fn shown(kind: Option<u32>, titles: &[String]) -> Found {
+    match kind {
+        Some(GAME) => titles
+            .iter()
+            .find_map(|title| clean::name(title))
+            .map_or_else(unusable, |title| Found::Game { title }),
         Some(_) => Found::NotAGame,
         None => unusable(),
     }

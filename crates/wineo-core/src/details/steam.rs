@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::clean;
-use super::saved::{Language, Record, Said, are_names};
+use super::saved::{Label, Language, Record, Said, are_names};
 use crate::text::{Text, text};
 
 const ADDRESS: &str = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
@@ -113,6 +113,27 @@ pub(super) fn parse(body: &[u8], ids: &[u32]) -> Result<Vec<(u32, Said)>, Text> 
             (*id, said)
         })
         .collect())
+}
+
+/// What those of `ids` are called and are, which `parse` has as unknown and
+/// Steam shows all the same.
+pub(super) fn labels(body: &[u8], ids: &[u32]) -> HashMap<u32, Label> {
+    let answer: Value = serde_json::from_slice(body).unwrap_or_default();
+    let items = answer.pointer("/response/store_items");
+    let items = items.and_then(Value::as_array).into_iter().flatten();
+    items
+        .filter_map(|item| {
+            let id = u32::try_from(item.get("id")?.as_u64()?).ok()?;
+            let item = Item::deserialize(item).ok()?;
+            (ids.contains(&id) && item.success == FOUND).then(|| {
+                let label = Label {
+                    title: are_names(item.name).pop(),
+                    kind: item.kind,
+                };
+                (id, label)
+            })
+        })
+        .collect()
 }
 
 fn said(item: &Value, id: u32) -> Said {

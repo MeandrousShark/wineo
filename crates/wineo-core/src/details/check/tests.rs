@@ -11,6 +11,7 @@ use tempfile::TempDir;
 use super::super::TIME_LIMIT;
 use super::super::request::Address;
 use super::super::saved::{self, StoreId};
+use super::super::steam_title;
 use super::super::tests::server::{Reply, Server};
 use super::*;
 use crate::library;
@@ -67,6 +68,7 @@ fn check_in(
     };
     check_with(
         online,
+        Asker::App,
         paths,
         &config,
         number,
@@ -199,7 +201,16 @@ fn nothing_is_asked_after_a_no_without_an_answer_or_in_a_portable_folder() {
         let online = || panic!("{portable} {lookup:?}");
         let english = Language::English;
         let token = Token::new();
-        let check = check_with(online, &paths, &config, "7", english, &mut |_| {}, &token);
+        let check = check_with(
+            online,
+            Asker::App,
+            &paths,
+            &config,
+            "7",
+            english,
+            &mut |_| {},
+            &token,
+        );
         assert_eq!(why(check.unwrap().found), NotAsked::Off);
     }
 }
@@ -265,4 +276,85 @@ fn what_is_no_number_or_no_game_for_one_is_refused_before_asking() {
         assert!(matches!(error, Error::AppIdRefused(why) if why == expected));
     }
     assert_eq!(server.count(), 0);
+}
+
+#[test]
+fn what_is_not_a_game_is_refused_with_only_a_title_and_a_type() {
+    let f = Fixture::new();
+    let english = include_bytes!("../../../tests/steam-fixtures/english.json");
+    let server = Server::start(move |_, _| Reply::new(200, &[], english));
+    // Steam Community Items.
+    assert_eq!(f.check(&server, "753"), Found::NotAGame);
+
+    let server = answering(json!({"id": 7, "success": 1, "type": 4, "name": "Hades Extra"}));
+    assert_eq!(f.check(&server, "7"), Found::NotAGame);
+}
+
+#[test]
+fn a_game_with_only_a_title_keeps_it_until_there_is_more() {
+    let f = Fixture::new();
+    let server = Server::start(|_, before| match before {
+        0 => items(&json!({"id": 7, "success": 1, "type": 0, "name": "Hades"})),
+        1 => Reply::new(500, &[], b""),
+        2 => items(&json!({"id": 7, "success": 15})),
+        _ => items(&item(0, "Hades II")),
+    });
+    let title = || steam_title(&f.paths, AppId::parse("7").unwrap(), Language::English);
+    let hades = || Some("Hades".to_owned());
+    let found = Found::Game {
+        title: "Hades".into(),
+    };
+    assert_eq!(f.check(&server, "7"), found);
+    assert_eq!(title(), hades());
+    assert!(matches!(why(f.check(&server, "7")), NotAsked::Failed(_)));
+    assert_eq!(title(), hades());
+    assert_eq!(f.check(&server, "7"), Found::NotShown);
+    assert_eq!(title(), hades());
+    f.check(&server, "7");
+    assert_eq!(title().as_deref(), Some("Hades II"));
+}
+
+#[test]
+fn one_steam_shows_without_saying_what_it_is_is_unchecked() {
+    let f = Fixture::new();
+    for item in [
+        json!({"id": 7, "success": 1, "name": "Hades"}),
+        json!({"id": 7, "success": 1}),
+    ] {
+        let server = answering(item);
+        assert!(matches!(why(f.check(&server, "7")), NotAsked::Failed(_)));
+    }
+}
+
+#[test]
+fn the_terminal_asks_whatever_the_question_was_answered_and_in_a_portable_folder() {
+    let config = format!("schema_version = 1\n{WINE}");
+    let config = EnvironmentConfig::parse(Path::new("/x/game.toml"), &config).unwrap();
+    for (portable, lookup) in [(false, None), (false, Some(false)), (true, None)] {
+        let root = tempfile::tempdir().unwrap();
+        let paths = paths_at(root.path(), portable);
+        if let Some(lookup) = lookup {
+            library::set_details_lookup(&paths, lookup).unwrap();
+        }
+        let server = answering(item(0, "Hades"));
+        let check = |asker| {
+            let address = Address::select(true, Some(&server.base)).unwrap();
+            let found = check_with(
+                || Online::at(&paths, address, Duration::ZERO, TIME_LIMIT),
+                asker,
+                &paths,
+                &config,
+                "7",
+                Language::English,
+                &mut |_| {},
+                &Token::new(),
+            );
+            found.unwrap().found
+        };
+        assert_eq!(check(Asker::App), Found::NotAsked(NotAsked::Off));
+        assert_eq!(server.count(), 0);
+        let title = "Hades".to_owned();
+        assert_eq!(check(Asker::Terminal), Found::Game { title });
+        assert_eq!(server.count(), 1);
+    }
 }
