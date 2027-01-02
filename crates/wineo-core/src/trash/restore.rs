@@ -14,7 +14,7 @@ use crate::paths::Paths;
 use crate::text::{Message, Say, fail, text};
 
 use super::digest::{copy_verified, digest, digest_matches};
-use super::identity::{identity, parent, require, sync};
+use super::identity::{identity, parent, require_recorded, sync};
 use super::manifest::write_manifest;
 use super::markers::{finish_marker, marker_for, retire_marker, start_marker};
 use super::payload::{retained_identity, return_payload, verified_retained, verify_parents};
@@ -182,7 +182,7 @@ fn restore_locked_noting(
             let expected = manifest
                 .prefix_identity
                 .say(|| text!("core-trash-prefix-identity-missing"))?;
-            require(&original, expected)?;
+            require_recorded(&original, expected)?;
         }
         for payload in &manifest.payloads {
             let (original, retained) = verify_parents(paths, payload)?;
@@ -205,7 +205,7 @@ fn restore_locked_noting(
     if !rollback && manifest.prefix_present == Some(true) && !manifest.include_prefix {
         let prefix = resolved(paths, manifest.prefix_reference.as_deref().unwrap())?;
         let expected = manifest.prefix_identity.unwrap();
-        require(&prefix, expected)?;
+        require_recorded(&prefix, expected)?;
     }
     // Recovery must finish even when build discovery is unavailable. The
     // global config only picks which build locks to take, so one that can't
@@ -488,7 +488,7 @@ fn return_config(paths: &Paths, manifest: &Manifest) -> Result<Option<Environmen
         let Some(found) = identity(path)? else {
             continue;
         };
-        if !identities.iter().any(|saved| saved.matches(found))
+        if !identities.iter().any(|saved| saved.records(found))
             || !digest_matches(path, &payload.digest)?
         {
             continue;

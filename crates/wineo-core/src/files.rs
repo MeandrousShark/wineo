@@ -21,6 +21,10 @@ pub(crate) struct Observed {
     /// `device` it survives reboots and differs between a subvolume and its
     /// snapshots.
     pub(crate) fsid: Option<u64>,
+    /// Whether it's on an APFS disk, where `fsid` is only the mount's device
+    /// number, and changes when the disk is plugged back in. False too when
+    /// the disk doesn't say, which keeps the stricter checks.
+    pub(crate) apfs: bool,
 }
 
 /// Reads every field through one descriptor, so a path swapped between
@@ -37,19 +41,99 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
     let stat = rustix::fs::fstat(&fd)?;
     let kind = crate::os::file_type(&stat);
     let (mount, birth) = crate::os::mount_and_birth(&fd, &stat)?;
-    let fsid = if kind == FileType::Symlink {
-        None
+    let (fsid, apfs) = if kind == FileType::Symlink {
+        (None, false)
     } else {
-        Some(rustix::fs::fstatvfs(&fd)?.f_fsid).filter(|&id| id != 0)
+        let fsid = Some(rustix::fs::fstatvfs(&fd)?.f_fsid).filter(|&id| id != 0);
+        (fsid, reads_as_apfs(&fd).unwrap_or(false))
     };
-    Ok(Some(Observed {
+    let seen = Observed {
         kind,
         device: crate::os::device(&stat),
         inode: stat.st_ino as u64,
         mount,
         birth,
         fsid,
-    }))
+        apfs,
+    };
+    #[cfg(test)]
+    let seen = fake_disk::renumbered(seen);
+    Ok(Some(seen))
+}
+
+fn reads_as_apfs(fd: impl std::os::fd::AsFd) -> io::Result<bool> {
+    #[cfg(test)]
+    if let Some(answer) = fake_disk::format() {
+        return answer;
+    }
+    crate::os::is_apfs(fd)
+}
+
+/// Stands in for the disk everything this thread observes is on.
+#[cfg(test)]
+pub(crate) mod fake_disk {
+    use std::cell::Cell;
+    use std::io;
+
+    use super::Observed;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Format {
+        Apfs,
+        Other,
+        /// Asking for it fails.
+        Unreadable,
+        /// What the real disk says.
+        Real,
+    }
+
+    thread_local! {
+        static FORMAT: Cell<Format> = const { Cell::new(Format::Real) };
+        static NUMBER: Cell<u64> = const { Cell::new(0) };
+    }
+
+    /// Puts the real disk back when dropped.
+    pub(crate) struct FakeDisk(());
+
+    impl FakeDisk {
+        pub(crate) fn new(format: Format) -> Self {
+            FORMAT.set(format);
+            NUMBER.set(0);
+            Self(())
+        }
+    }
+
+    impl Drop for FakeDisk {
+        fn drop(&mut self) {
+            FORMAT.set(Format::Real);
+            NUMBER.set(0);
+        }
+    }
+
+    /// Unplugs the disk and plugs it back in, which on a Mac changes every
+    /// number that comes from the mount.
+    pub(crate) fn replug() {
+        NUMBER.set(NUMBER.get() + 0x5000);
+    }
+
+    pub(super) fn format() -> Option<io::Result<bool>> {
+        match FORMAT.get() {
+            Format::Apfs => Some(Ok(true)),
+            Format::Other => Some(Ok(false)),
+            Format::Unreadable => Some(Err(io::ErrorKind::Unsupported.into())),
+            Format::Real => None,
+        }
+    }
+
+    pub(super) fn renumbered(seen: Observed) -> Observed {
+        let number = NUMBER.get();
+        Observed {
+            device: seen.device ^ number,
+            mount: seen.mount.map(|id| id ^ number),
+            fsid: seen.fsid.map(|id| id ^ number),
+            ..seen
+        }
+    }
 }
 
 /// Device, inode, and birth time of the object behind an open descriptor.

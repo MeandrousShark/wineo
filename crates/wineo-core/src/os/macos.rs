@@ -323,6 +323,16 @@ fn birth_of(stat: &rustix::fs::Stat) -> Option<Birth> {
     (birth != (0, 0)).then_some(birth)
 }
 
+/// Whether an open file or folder is on an APFS disk.
+pub(crate) fn is_apfs(fd: impl AsFd) -> io::Result<bool> {
+    let name = rustix::fs::fstatfs(fd)?.f_fstypename;
+    Ok(name
+        .iter()
+        .map(|&byte| byte as u8)
+        .take_while(|&byte| byte != 0)
+        .eq(*b"apfs"))
+}
+
 /// Reflinks (`clonefile`) aren't used yet. `OPNOTSUPP` is what callers take
 /// as "copy instead".
 pub(crate) fn reflink(_output: impl AsFd, _input: impl AsFd) -> rustix::io::Result<()> {
@@ -395,6 +405,14 @@ mod tests {
 
     use super::*;
     use crate::test_script::{KillOnDrop, ps};
+
+    #[test]
+    fn only_an_apfs_disk_reads_as_one() {
+        for (path, apfs) in [("/", true), ("/dev", false)] {
+            let fd = open_identity(Path::new(path), false).unwrap();
+            assert_eq!(is_apfs(&fd).unwrap(), apfs, "{path}");
+        }
+    }
 
     /// A locale whose dates don't parse as the C locale's, and a zone that
     /// is never a whole number of hours from UTC, for `ps` to override.

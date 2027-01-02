@@ -135,6 +135,7 @@ fn mount_id_drift_without_birth_time_fails_closed() {
         mount: Some(1),
         birth: None,
         fsid: Some(3),
+        apfs: false,
     };
     assert!(saved.matches(saved));
     assert!(!saved.matches(Identity { inode: 10, ..saved }));
@@ -181,6 +182,7 @@ fn statfs_id_survives_a_reboot_but_tells_a_snapshot_apart() {
         mount: Some(1),
         birth: Some((1, 0)),
         fsid: Some(3),
+        apfs: false,
     };
     // A reboot renumbers a btrfs subvolume's device and mount ID.
     assert!(saved.matches(Identity {
@@ -218,6 +220,7 @@ fn a_statfs_id_with_the_top_bit_set_round_trips_through_toml() {
         mount: None,
         birth: Some((1, 0)),
         fsid: Some(0xee8e_889d_5c0c_1cac),
+        apfs: false,
     };
     let text = toml::to_string(&identity).unwrap();
     assert_eq!(toml::from_str::<Identity>(&text).unwrap(), identity);
@@ -3275,3 +3278,5 @@ fn remove_and_restore_carry_a_steam_number() {
         "{warnings:?}"
     );
 }
+
+mod disk_numbers;

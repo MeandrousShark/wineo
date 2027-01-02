@@ -12,7 +12,7 @@ use crate::cancel::Token;
 use crate::leftover::shown;
 use crate::text::{Say, Text, fail, text};
 
-use super::{Identity, matches_identity, not_canceled};
+use super::{Identity, matches_recorded, not_canceled};
 
 pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
     use rustix::fs::FileType;
@@ -30,11 +30,22 @@ pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
         mount: seen.mount,
         birth: seen.birth,
         fsid: seen.fsid,
+        apfs: seen.apfs,
     }))
 }
 
-pub(super) fn require(path: &Path, expected: Identity) -> Result<()> {
-    if !matches_identity(identity(path)?, expected) {
+/// That `path` is still what `recorded` in the trash says.
+pub(super) fn require_recorded(path: &Path, recorded: Identity) -> Result<()> {
+    if !matches_recorded(identity(path)?, recorded) {
+        fail!("core-trash-identity-changed", path);
+    }
+    Ok(())
+}
+
+/// That `path` is still what was `seen` there a moment ago. What a record in
+/// the trash says goes to `require_recorded`.
+pub(super) fn require_seen(path: &Path, seen: Identity) -> Result<()> {
+    if !identity(path)?.is_some_and(|now| seen.matches(now)) {
         fail!("core-trash-identity-changed", path);
     }
     Ok(())
