@@ -74,12 +74,12 @@ pub(crate) enum Answer {
     Offer(AppId, Option<String>),
     NotAGame(AppId),
     Refused(Saying),
-    /// To be saved as it is.
+    /// Steam wasn't asked about it.
     Unchecked(AppId, Unchecked),
     Canceled,
 }
 
-/// Why a number that was saved wasn't checked.
+/// Why a number wasn't checked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Unchecked {
     /// Looking games up is off.
@@ -101,7 +101,10 @@ enum State {
     Checking(#[expect(dead_code, reason = "cancels when dropped")] CancelOnDrop),
     /// The number, and its title when Steam shows it.
     Offered(AppId, Option<String>),
+    /// The number, when Steam couldn't be asked about it.
+    Unasked(AppId),
     Saving(Option<Unchecked>),
+    /// Saved without being checked.
     Unchecked(Unchecked),
     Failed(Saying),
 }
@@ -242,7 +245,7 @@ impl Field {
         let typed = self.input.trim();
         self.saved.is_some()
             && !self.is_busy()
-            && !matches!(self.state, State::Offered(..))
+            && !matches!(self.state, State::Offered(..) | State::Unasked(_))
             && !typed.is_empty()
             && typed != self.saved_number()
     }
@@ -293,6 +296,8 @@ impl Field {
                     })),
                     Answer::Refused(error) => State::Failed(error),
                     Answer::Canceled => State::Idle,
+                    Answer::Unchecked(app_id, Unchecked::Unreachable) => State::Unasked(app_id),
+                    // The button said Use this, since there was nobody to ask.
                     Answer::Unchecked(app_id, why) => {
                         return self.write(paths, name, generation, Some(app_id), Some(why));
                     }
@@ -302,6 +307,10 @@ impl Field {
             Event::Use => match self.state {
                 State::Offered(app_id, _) => {
                     self.write(paths, name, generation, Some(app_id), None)
+                }
+                State::Unasked(app_id) => {
+                    let why = Some(Unchecked::Unreachable);
+                    self.write(paths, name, generation, Some(app_id), why)
                 }
                 _ => Next::none(),
             },
@@ -415,6 +424,15 @@ impl Field {
     /// What's going on with the number that was typed.
     fn news(&self, locked: bool, palette: Palette) -> Option<Element<'_, Message>> {
         let line = |words: String, color| wrapped(words).size(13).color(color).into();
+        let take = |label: String| {
+            press::accent(
+                USE_ID,
+                label,
+                palette.primary,
+                !locked,
+                Press::then(send(Event::Use), Some(FIELD_ID.into())),
+            )
+        };
         Some(match &self.state {
             State::Idle => return None,
             State::Checking(_) => super::view::busy_note(tr!("settings-number-checking"), palette),
@@ -429,15 +447,12 @@ impl Field {
                     .size(13)
                     .color(palette.warning),
                 };
-                let button = press::accent(
-                    USE_ID,
-                    tr!("settings-number-use"),
-                    palette.primary,
-                    !locked,
-                    Press::then(send(Event::Use), Some(FIELD_ID.into())),
-                );
-                beside(words.into(), button)
+                beside(words.into(), take(tr!("settings-number-use")))
             }
+            State::Unasked(_) => beside(
+                line(tr!("settings-number-unchecked"), palette.warning),
+                take(tr!("settings-number-use-anyway")),
+            ),
             State::Unchecked(Unchecked::Off) => {
                 line(tr!("settings-number-unchecked-off"), palette.warning)
             }

@@ -11,7 +11,9 @@ use super::choice::{Window, environment_window};
 use super::custom_themes::texts;
 use super::*;
 use crate::game_lookup::tests::server::{Reply, Server};
-use crate::settings::steam_number::{Answer, CLEAR_ID, Event as Number, FIELD_ID, USE_ID};
+use crate::settings::steam_number::{
+    Answer, CLEAR_ID, Event as Number, FIELD_ID, USE_ID, Unchecked,
+};
 
 const UNCHECKED: &str = "Looking up game details is off, so this number wasn't checked.";
 const NOTE: &str = "The number in the address of the game's page on Steam.";
@@ -78,6 +80,15 @@ fn answered(app: &mut App, answer: Answer) {
     let _ = app.update(send(event));
 }
 
+/// Checks what was typed, and lands `answer` and all it leads to.
+fn follow_answer(app: &mut App, answer: Answer) {
+    drop(app.update(send(Number::Check)));
+    let page = app.settings.as_ref().unwrap();
+    let (generation, sequence) = (page.generation, page.number.sequence());
+    let checked = Number::Checked(generation, sequence, Box::new(answer));
+    follow(app, send(checked));
+}
+
 /// Checks `number` and lands `answer` for what Steam said.
 fn check_for(app: &mut App, number: &str, answer: Answer) {
     type_in(app, number);
@@ -121,6 +132,32 @@ fn a_number_steam_doesnt_show_is_a_second_question() {
     assert_eq!(saved(&paths), None);
     follow(&mut app, send(Number::Use));
     assert_eq!(saved(&paths).as_deref(), Some("621"));
+}
+
+#[test]
+fn a_number_steam_couldnt_be_asked_about_is_saved_only_when_used_anyway() {
+    let line = "Steam couldn't be asked, so this number wasn't checked.";
+    let unasked = || Answer::Unchecked(AppId::parse("620").unwrap(), Unchecked::Unreachable);
+    let (_root, paths, mut app) = opened(Some(true));
+    type_in(&mut app, "620");
+    follow_answer(&mut app, unasked());
+    assert_eq!(saved(&paths), None);
+    assert!(says(&app, &paths, line) && says(&app, &paths, "Use it anyway"));
+    assert!(!says(&app, &paths, "Use this"));
+
+    // Typing drops the offer.
+    type_in(&mut app, "6");
+    assert!(!says(&app, &paths, line) && !says(&app, &paths, "Use it anyway"));
+    follow(&mut app, send(Number::Use));
+    assert_eq!(saved(&paths), None);
+
+    type_in(&mut app, "620");
+    follow_answer(&mut app, unasked());
+    follow(&mut app, send(Number::Use));
+    assert_eq!(saved(&paths).as_deref(), Some("620"));
+    assert!(says(&app, &paths, line), "it still wasn't checked");
+    assert!(says(&app, &paths, "For 620 on Steam, set by you"));
+    assert!(!says(&app, &paths, "Use it anyway"));
 }
 
 #[test]
@@ -386,10 +423,7 @@ fn each_state(mut look: impl FnMut(&App, &str)) {
         ),
         (
             "unreachable",
-            Answer::Unchecked(
-                AppId::parse("4294967295").unwrap(),
-                crate::settings::steam_number::Unchecked::Unreachable,
-            ),
+            Answer::Unchecked(AppId::parse("4294967295").unwrap(), Unchecked::Unreachable),
         ),
     ];
     for (state, answer) in states {
@@ -407,6 +441,10 @@ fn each_state(mut look: impl FnMut(&App, &str)) {
             send(Number::Checked(generation, sequence, Box::new(answer))),
         );
         look(&app, state);
+        if state == "unreachable" {
+            follow(&mut app, send(Number::Use));
+            look(&app, "unreachable and saved");
+        }
     }
     let (_root, _paths, mut app) = opened(Some(false));
     look(&app, "off");
@@ -497,5 +535,7 @@ fn steam_says_what_a_number_is() {
     follow(&mut app, send(Number::Check));
     let line = "Steam couldn't be asked, so this number wasn't checked.";
     assert!(says(&app, &paths, line), "{:?}", texts(&app, &paths));
+    assert_eq!(saved(&paths).as_deref(), Some("620"));
+    follow(&mut app, send(Number::Use));
     assert_eq!(saved(&paths).as_deref(), Some("622"));
 }

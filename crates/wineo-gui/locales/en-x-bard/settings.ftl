@@ -277,6 +277,7 @@ settings-number = Steam number
 settings-number-note = The number writ in the address of the game's page on Steam.
 settings-number-check = Examine
 settings-number-use = Use this
+settings-number-use-anyway = Use it nonetheless
 settings-number-clear = Strike it
 settings-number-checking = Inquiring of Steam...
 settings-number-not-shown = Steam shows no game of number { $number }. Use it nonetheless?

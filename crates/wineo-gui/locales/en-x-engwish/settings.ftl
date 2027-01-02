@@ -277,6 +277,7 @@ settings-number = Steam numbew
 settings-number-note = The numbew in the addwess of the game's page on Steam.
 settings-number-check = Check
 settings-number-use = Use this
+settings-number-use-anyway = Use it anyway owo
 settings-number-clear = Cweaw
 settings-number-checking = Asking Steam...
 settings-number-not-shown = Steam doesn't show a game with numbew { $number }. Use it anyway?
