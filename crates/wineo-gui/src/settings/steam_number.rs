@@ -188,6 +188,19 @@ fn write(
     }
 }
 
+/// Why nothing was saved, if nothing was.
+pub(super) fn unsaved(result: &Result<Written, Saying>) -> Option<Saying> {
+    match result {
+        Ok(Written::Saved(_)) => None,
+        Ok(Written::Gone) => Some(Saying::said(|| tr!("settings-number-gone"))),
+        Err(error) => Some(
+            error
+                .clone()
+                .framed(|error| tr!("settings-number-save-failed", error = error)),
+        ),
+    }
+}
+
 impl Field {
     /// A read of the page. What's being typed stays.
     pub(super) fn land(&mut self, loaded: Option<Loaded>) {
@@ -302,19 +315,12 @@ impl Field {
                     State::Saving(why) => why,
                     _ => None,
                 };
-                self.state = match result {
-                    Ok(Written::Saved(loaded)) => {
-                        self.saved = loaded;
-                        self.input = self.saved_number();
-                        why.map_or(State::Idle, State::Unchecked)
-                    }
-                    Ok(Written::Gone) => {
-                        State::Failed(Saying::said(|| tr!("settings-number-gone")))
-                    }
-                    Err(error) => State::Failed(
-                        error.framed(|error| tr!("settings-number-save-failed", error = error)),
-                    ),
-                };
+                let failed = unsaved(&result).map(State::Failed);
+                if let Ok(Written::Saved(loaded)) = result {
+                    self.saved = loaded;
+                    self.input = self.saved_number();
+                }
+                self.state = failed.unwrap_or_else(|| why.map_or(State::Idle, State::Unchecked));
                 Next::none()
             }
             Event::Check | Event::Checked(..) | Event::Clear | Event::Written(..) => Next::none(),

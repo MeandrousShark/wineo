@@ -1311,8 +1311,14 @@ impl App {
         }
         // The page that wrote it may be closed by now.
         let written = match &event {
-            Event::Number(steam_number::Event::Written(.., result)) => {
+            Event::Number(steam_number::Event::Written(generation, _, result)) => {
                 self.number_writes = self.number_writes.saturating_sub(1);
+                let is_open = |page: &Page| page.generation == *generation;
+                if !self.settings.as_ref().is_some_and(is_open)
+                    && let Some(why) = steam_number::unsaved(result)
+                {
+                    self.flag_notice(why);
+                }
                 if result.is_ok() {
                     self.number_written()
                 } else {

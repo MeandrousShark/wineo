@@ -194,10 +194,76 @@ fn a_saved_number_has_the_library_and_the_lookup_look_again() {
     // One that's still being written holds up the exit, page or no page.
     let writing = app.update(send(Number::Clear));
     assert!(app.library_writes_pending());
+    assert_eq!(app.abandoned_work(), ["a library write"]);
     app.settings = None;
     follow_task(&mut app, writing);
     assert!(!app.library_writes_pending());
     assert_eq!(app.cards[0].app_id, None);
+}
+
+#[test]
+fn a_saved_number_wakes_the_lookup_at_once() {
+    let (_root, _paths, mut app) = opened(Some(true));
+    check_for(&mut app, "620", title("620", Some("Portal 2")));
+    let writing = app.update(send(Number::Use));
+    assert!(!app.lookup.desk.take_look_again(), "nothing is saved yet");
+    let mut written = Vec::new();
+    crate::test_tasks::each_action(writing, |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            written.push(message);
+        }
+    });
+    // Before the library is read again, which would wake it too.
+    for message in written {
+        drop(app.update(message));
+    }
+    assert!(app.lookup.desk.take_look_again());
+}
+
+#[test]
+fn a_number_that_isnt_saved_says_so_once_its_page_is_closed() {
+    type Spoil = fn(&Paths);
+    let gone: Spoil = |paths| {
+        let other = library::Entry {
+            added: Some("2026-12-01T00:00:00Z".parse().unwrap()),
+            ..library::Entry::default()
+        };
+        library::put(paths, "game", Some(&other)).unwrap();
+    };
+    let locked: Spoil = |paths| {
+        let folder = paths.library_file().parent().unwrap().to_owned();
+        fs::set_permissions(folder, fs::Permissions::from_mode(0o500)).unwrap();
+    };
+    for (spoil, words) in [
+        (gone, "This game changed, so nothing was saved."),
+        (locked, "Couldn't save the number: "),
+    ] {
+        for closed in [true, false] {
+            let (_root, paths, mut app) = opened(Some(true));
+            check_for(&mut app, "620", title("620", None));
+            spoil(&paths);
+            let writing = app.update(send(Number::Use));
+            if closed {
+                app.settings = None;
+            }
+            follow_task(&mut app, writing);
+            let folder = paths.library_file().parent().unwrap().to_owned();
+            fs::set_permissions(folder, fs::Permissions::from_mode(0o700)).unwrap();
+            let notice = app.feature_notice.as_ref().map(|(text, _)| text.as_str());
+            // An open page says it itself.
+            let says = notice.is_some_and(|text| text.starts_with(words));
+            assert_eq!(says, closed, "{words} {notice:?}");
+            assert_eq!(saved(&paths), None);
+        }
+    }
+
+    let (_root, paths, mut app) = opened(Some(true));
+    check_for(&mut app, "620", title("620", None));
+    let writing = app.update(send(Number::Use));
+    app.settings = None;
+    follow_task(&mut app, writing);
+    assert_eq!(saved(&paths).as_deref(), Some("620"));
+    assert!(app.feature_notice.is_none());
 }
 
 #[test]
