@@ -35,3 +35,4 @@ set-list-sort-unknown = { $key }: Sortierung { $value } gibt es nicht: { $keys }
 build-update-check-summary = { $failed } von { $total } nicht geprueft: { $names }
 build-update-update-summary = { $failed } von { $total } nicht erneuert: { $names }
 import-heroic-would-backfill = Wuerde { $count } ergaenzen: { $names }
+dlc-version-unknown = Stand unbekannt

@@ -220,29 +220,32 @@ pub fn dlc_notes(status: &Status) -> Vec<String> {
         .filter(|dlc| dlc.state != DlcState::UpToDate)
         .map(|dlc| {
             let label = dlc.label(&status.title);
-            let what = match dlc.state {
-                DlcState::Available => tr!(
-                    "dlc-version-change",
-                    installed = dlc.installed.as_deref().unwrap_or("?"),
-                    available = dlc.available.as_deref().unwrap_or("?")
-                ),
-                DlcState::Unknown => tr!("dlc-version-unknown"),
-                DlcState::CantCompare => tr!("update-state-cant-compare"),
-                DlcState::Failed => tr!("dlc-failed"),
-                DlcState::Unavailable => tr!("dlc-unavailable"),
-                DlcState::NotInstalled => tr!("dlc-not-installed"),
-                DlcState::UpToDate => unreachable!("filtered out"),
-            };
-            // An unnamed DLC's label already starts with "DLC".
-            let line = if dlc.label_says_dlc(&status.title) {
-                tr!(
-                    "dlc-note-unnamed",
-                    label = language::text(&label),
-                    state = what
-                )
-            } else {
-                tr!("dlc-note", label = language::text(&label), state = what)
-            };
+            let line = language::as_one(|| {
+                let what = match dlc.state {
+                    DlcState::Available => tr!(
+                        "dlc-version-change",
+                        installed = dlc.installed.as_deref().unwrap_or("?"),
+                        available = dlc.available.as_deref().unwrap_or("?")
+                    ),
+                    DlcState::Unknown => tr!("dlc-version-unknown"),
+                    DlcState::CantCompare => tr!("update-state-cant-compare"),
+                    DlcState::Failed => tr!("dlc-failed"),
+                    DlcState::Unavailable => tr!("dlc-unavailable"),
+                    DlcState::NotInstalled => tr!("dlc-not-installed"),
+                    DlcState::UpToDate => unreachable!("filtered out"),
+                };
+                // An unnamed DLC's label already starts with "DLC".
+                if dlc.label_says_dlc(&status.title) {
+                    tr!(
+                        "dlc-note-unnamed",
+                        label = language::text(&label),
+                        state = what
+                    )
+                } else {
+                    tr!("dlc-note", label = language::text(&label), state = what)
+                }
+            })
+            .whole();
             format!("  {line}")
         })
         .collect()
