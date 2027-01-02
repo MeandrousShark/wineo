@@ -167,6 +167,7 @@ struct Saved {
 pub struct AntiCheatReport {
     /// `Found` too when the saved list is still the newest. Never `Unknown`.
     pub answered: Answered,
+    pub ask_again: Timestamp,
     /// Why it couldn't be written to the cache folder.
     pub unsaved: Option<Message>,
 }
@@ -179,7 +180,8 @@ fn load(paths: &Paths) -> Option<Saved> {
     saved::read_up_to(&path(paths), FILE_LIMIT)
 }
 
-pub(super) fn is_due(paths: &Paths) -> bool {
+/// Whether it's time to get the list.
+pub fn is_due(paths: &Paths) -> bool {
     load(paths)
         .is_none_or(|saved| again::is_rating_due(saved.ask_again, saved.failures, Timestamp::now()))
 }
@@ -193,7 +195,17 @@ fn parse(body: &[u8]) -> Option<Vec<Listed>> {
 }
 
 /// Saves what came of asking. A failure leaves the last list as it was.
+#[cfg(any(test, feature = "test-support"))]
 fn keep(paths: &Paths, said: Result<ListCopy, Text>, now: Timestamp) -> Option<Message> {
+    keep_until(paths, said, now).1
+}
+
+/// `keep`, with when to ask again.
+fn keep_until(
+    paths: &Paths,
+    said: Result<ListCopy, Text>,
+    now: Timestamp,
+) -> (Timestamp, Option<Message>) {
     let (copy, failures) = match said {
         Ok(copy) => (Some(copy), 0),
         Err(_) => {
@@ -207,7 +219,7 @@ fn keep(paths: &Paths, said: Result<ListCopy, Text>, now: Timestamp) -> Option<M
         failures,
         ask_again: again::rating_again(failures, now),
     };
-    saved::write(&path(paths), &saved)
+    (saved.ask_again, saved::write(&path(paths), &saved))
 }
 
 /// The entries a game is on: those with its Steam number, or else those
@@ -478,8 +490,12 @@ impl Online {
                     Ok(_) => Answered::Found,
                     Err(reason) => Answered::Failed(reason.clone()),
                 };
-                let unsaved = keep(&self.paths, said, now);
-                kept = Some(AntiCheatReport { answered, unsaved });
+                let (ask_again, unsaved) = keep_until(&self.paths, said, now);
+                kept = Some(AntiCheatReport {
+                    answered,
+                    ask_again,
+                    unsaved,
+                });
                 None
             },
             cancel,

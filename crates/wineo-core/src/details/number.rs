@@ -126,6 +126,18 @@ fn undecided(paths: &Paths, record: &Record, now: Timestamp) -> State {
     })
 }
 
+/// When the first of the numbers that failed can be asked about again. None
+/// when none has.
+pub(super) fn again_at(paths: &Paths, id: &StoreId) -> Option<Timestamp> {
+    let record = record(paths, id)?;
+    let saved = matching::numbers(&record).into_iter();
+    saved
+        .filter_map(|number| about(paths, number))
+        .filter(|saved| saved.failures > 0)
+        .map(|saved| saved.ask_again)
+        .min()
+}
+
 /// Whether every number still to be decided by has been tried, whatever came
 /// of it.
 pub(super) fn were_tried(paths: &Paths, numbers: &[u32]) -> bool {

@@ -69,6 +69,30 @@ fn live_manifest_title_wins_over_imported_title() {
 }
 
 #[test]
+fn a_steam_games_title_is_read_from_its_own_manifest_only() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    steam_library(&paths, &[("here", "1"), ("gone", "3")]);
+    installed_manifest(&paths, "1");
+    installed_manifest(&paths, "2");
+    let config = paths.environment_config("gone");
+    let text = fs::read_to_string(&config).unwrap();
+    fs::write(config, text + "title = \"Imported\"\n").unwrap();
+    let title = |name| {
+        let environment = Environment::load(&paths, name).unwrap();
+        title_of(&paths, &GlobalConfig::default(), &environment)
+    };
+    crate::read_log::clear();
+    assert_eq!(title("here"), "Live");
+    let count = crate::read_log::count;
+    assert_eq!(
+        (count("appmanifest_1.acf"), count("appmanifest_2.acf")),
+        (1, 0)
+    );
+    assert_eq!(title("gone"), "Imported");
+}
+
+#[test]
 fn a_steam_games_platform_is_what_steam_shows() {
     let root = tempfile::tempdir().unwrap();
     let paths = test_paths(root.path());
