@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs scripts/acceptance-library.sh into temporary folders and checks the
 # refusals, the game count, that every game is described in the summary, and
-# that two runs write identical libraries. Nothing here touches the real HOME
+# that two runs write the same library. Nothing here touches the real HOME
 # or XDG directories, and no wineo binary is needed. Runs on Linux and macOS,
 # with the bash and tools each comes with.
 #
@@ -454,7 +454,8 @@ no_leftovers "success" "$tmp"
 
 # Fixed dates: two runs write the same bytes. The one file that names its
 # folder is the imported emulated game, whose ROM argument must be absolute,
-# so it's compared with the folder as DIR.
+# so it's compared with the folder as DIR. The ratings and the anti-cheat list
+# are dated from the run, so they're compared without their dates.
 tekken=host/config/wineo/environments/tekken-3.toml
 placeheld() {
     local dir text
@@ -462,8 +463,13 @@ placeheld() {
     text=$(<"$1/$tekken")
     printf '%s\n' "${text//"$dir"/DIR}"
 }
-all_but_tekken() { fingerprint "$1" | grep -vF "  ./$tekken"; }
-if diff <(all_but_tekken "$tmp/one") <(all_but_tekken "$tmp/empty") >/dev/null &&
+saved=host/cache/wineo/details
+undated() {
+    sed -E 's/"(fetched|ask_again)":"[^"]*"/"\1":"DATE"/g' "$1/$saved"/protondb-*.json "$1/$saved/anticheat.json"
+}
+fixed() { fingerprint "$1" | grep -vE "  \./($tekken|$saved/(protondb-[0-9]+|anticheat)\.json)\$"; }
+if diff <(fixed "$tmp/one") <(fixed "$tmp/empty") >/dev/null &&
+    diff <(undated "$tmp/one") <(undated "$tmp/empty") >/dev/null &&
     diff <(placeheld "$tmp/one") <(placeheld "$tmp/empty") >/dev/null; then
     pass
 else
@@ -542,6 +548,25 @@ for file in "$details"/*.json; do
         fail "$file isn't JSON"
     fi
 done
+# Ratings and the anti-cheat list aren't asked about again at once. wineo takes
+# a time more than 7 days ahead for a wrong clock and asks right away, so each
+# is ahead of now by less than that. These timestamps sort as text.
+utc() {
+    if [[ $system == Darwin ]]; then date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ; else date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; fi
+}
+now=$(date +%s)
+today=$(utc "$now")
+week=$(utc $((now + 7 * 86400)))
+for file in "$details"/protondb-*.json "$details/anticheat.json"; do
+    fetched=$(sed -nE 's/.*"fetched":"([^"]*)".*/\1/p' "$file")
+    again=$(sed -nE 's/.*"ask_again":"([^"]*)".*/\1/p' "$file")
+    if [[ -n $fetched && ! $fetched > $today && $again > $today && $again < $week ]] &&
+        grep -qF '"failures":0,' "$file"; then
+        pass
+    else
+        fail "wineo would ask about ${file##*/} at once: fetched $fetched, again $again"
+    fi
+done
 # Those Play asks about can start, one is on the list by each way, and one was
 # accepted.
 for name in anticheat-by-number anticheat-by-title anticheat-accepted; do
@@ -567,7 +592,7 @@ fi
 # rm is left out, since only the cleanup uses it, and so is macOS's rename,
 # which the races above cover.
 mkdir "$tmp/stubs" "$tmp/calls" "$tmp/broken"
-tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat touch base64 awk wc)
+tools=(uname basename dirname realpath ls mktemp mkdir chmod ln cp cat touch base64 awk wc date)
 if [[ $system != Darwin ]]; then tools+=(mv); fi
 for tool in "${tools[@]}"; do
     {

@@ -67,8 +67,8 @@
 # the distro cores in /usr/lib*/libretro still show up beside them. The
 # SteamGridDB key still comes from the real keyring.
 #
-# On macOS the library is the same, byte for byte, and host/ is no use there:
-# wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
+# On macOS the library is the same, but for the dates of the run (below), and
+# host/ is no use there: wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
 # prints no command for it. The native stubs run there (Running Test, the
 # Sleeper games, Hooks On A Native Game, the Panel games). A Wine, Steam, GOG, Epic, Amazon, or
 # emulated game can't, and shows "Linux only".
@@ -77,6 +77,8 @@
 # summary table printed at the end is built from those comments, so the two
 # can't disagree. Dates are fixed, so every run writes the same library; the
 # "ago" labels drift as days pass (the library was designed on 2026-11-06).
+# Only the ratings and the anti-cheat list under host/ are dated from the run,
+# since those go stale in a week (below).
 #
 # What this can't fake, because it lives outside DIR:
 #   - Steam install state, name, size, Proton build, and platform. They are
@@ -1438,13 +1440,21 @@ done
 
 # Ratings on ProtonDB and anti-cheat (plan 0100). They share DIR/host for the
 # same reason, and show once Look them up is pressed there. Every answer these
-# need is saved with the same dates as the details above, so until then
-# nothing asks about them. The ratings are made up, whatever the real ones are.
+# need is saved. wineo asks about ratings and the anti-cheat list every week,
+# and takes a date further ahead than that for a wrong clock, so theirs are
+# worked out here: a library is good for about 6 days, and after that the real
+# answers replace these. The details keep the fixed dates above. The ratings
+# are made up, whatever the real ones are.
+now=$(date +%s)
+iso "$now"
+rating_fetched=$REPLY
+iso $((now + 6 * 86400))
+rating_again=$REPLY
 
 # saved_rating NUMBER RATING: what ProtonDB said about a Steam number.
 saved_rating() {
-    printf '{"app_id":%s,"copy":{"fetched":"2026-12-28T10:00:00Z","rating":%s},"failures":0,"ask_again":"2027-01-27T10:00:00Z"}\n' \
-        "$1" "$2" >"$details_dir/protondb-$1.json"
+    printf '{"app_id":%s,"copy":{"fetched":"%s","rating":%s},"failures":0,"ask_again":"%s"}\n' \
+        "$1" "$rating_fetched" "$2" "$rating_again" >"$details_dir/protondb-$1.json"
 }
 # rated_game NAME TITLE NUMBER HASH RATING: a Steam game with its answers saved.
 rated_game() {
@@ -1514,8 +1524,8 @@ hand_game anticheat-by-title "Ranked Arena 9000"
 # On the list and accepted before, so the row shows and Play just starts it.
 hand_game anticheat-accepted "Old Grudge"
 
-cat >"$details_dir/anticheat.json" <<'LIST'
-{"copy":{"fetched":"2026-12-28T10:00:00Z","etag":null,"entries":[{"name":"Apex Legends","slug":"apex-legends","status":"Denied","anticheats":["Easy Anti-Cheat","Hyperion"],"steam":1172470},{"name":"Ranked Arena 9000","slug":"ranked-arena-9000","status":"Broken"},{"name":"Old Grudge","slug":"old-grudge","status":"Broken","anticheats":["BattlEye"]}]},"failures":0,"ask_again":"2027-01-27T10:00:00Z"}
+cat >"$details_dir/anticheat.json" <<LIST
+{"copy":{"fetched":"$rating_fetched","etag":null,"entries":[{"name":"Apex Legends","slug":"apex-legends","status":"Denied","anticheats":["Easy Anti-Cheat","Hyperion"],"steam":1172470},{"name":"Ranked Arena 9000","slug":"ranked-arena-9000","status":"Broken"},{"name":"Old Grudge","slug":"old-grudge","status":"Broken","anticheats":["BattlEye"]}]},"failures":0,"ask_again":"$rating_again"}
 LIST
 # No [details] table, so the question about looking games up still shows.
 cat >"$host/config/wineo/library.toml" <<'LIBRARY'
