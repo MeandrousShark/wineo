@@ -47,7 +47,13 @@ fn warning(f: &Fixture, name: &str) -> Option<AntiCheatWarning> {
     let environment = Environment::load(&f.paths, name).unwrap();
     let library = library::load(&f.paths);
     let entry = library.environments.get(name).cloned().unwrap_or_default();
-    warned(&f.paths, &environment, "Valorant", None, &entry)
+    warned(
+        &f.paths,
+        &environment,
+        &entry,
+        || "Valorant".into(),
+        || None,
+    )
 }
 
 #[test]

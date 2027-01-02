@@ -73,6 +73,21 @@ impl Fixture {
         fs::write(file, format!("schema_version = 1\n{config}")).unwrap();
     }
 
+    /// Has Steam show this game.
+    fn manifest(&self, id: u32, name: &str) {
+        let file = self.manifest_file(id);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let text = format!(
+            "\"AppState\" {{ \"appid\" \"{id}\" \"name\" \"{name}\" \"StateFlags\" \"4\" }}"
+        );
+        fs::write(file, text).unwrap();
+    }
+
+    fn manifest_file(&self, id: u32) -> PathBuf {
+        let steam = self.paths.home().join(".local/share/Steam/steamapps");
+        steam.join(format!("appmanifest_{id}.acf"))
+    }
+
     fn warned_on(
         &self,
         capabilities: Capabilities,
@@ -87,9 +102,9 @@ impl Fixture {
             capabilities,
             &self.paths,
             &environment,
-            &title,
-            platform,
             &entry,
+            || title,
+            || platform,
         )
     }
 
@@ -228,7 +243,7 @@ fn real_games_by_title() {
         assert_eq!(f.of(&titled(title)), None, "{title}");
     }
     // Two titles of only symbols aren't the same one.
-    f.entries(&[json!({"name": "?!", "status": "Broken"})]);
+    f.entries(&[json!({"name": "?!", "status": "Broken", "storeIds": {}})]);
     assert_eq!(f.of(&titled("∞ ~ !")), None);
     // With no title it goes by the name that's shown instead.
     f.entries(&[entry("game", "Broken", None)]);
@@ -255,9 +270,9 @@ fn a_number_that_is_not_listed_leaves_it_to_the_title() {
             Capabilities::LINUX,
             &f.paths,
             &environment,
-            title,
-            None,
             &entry,
+            || title.to_owned(),
+            || None,
         );
         found.map(|warning| warning.anticheat.status)
     };
@@ -279,7 +294,10 @@ fn several_entries_have_to_agree_and_their_names_come_once_in_one_order() {
                 ("a", vec!["VAC", "Punkbuster", "EAC"]),
             ])
             .map(|(status, (slug, names))| {
-                json!({"name": "Game!", "slug": slug, "status": status, "anticheats": names})
+                json!({
+                    "name": "Game!", "slug": slug, "status": status,
+                    "anticheats": names, "storeIds": {},
+                })
             })
             .collect();
         if turned {
@@ -311,10 +329,12 @@ fn an_entry_that_cannot_be_read_costs_only_itself() {
         json!("good"),
         json!([]),
         json!({}),
-        json!({"name": "a"}),
-        json!({"status": "Broken"}),
-        json!({"name": " ", "status": "Broken"}),
-        json!({"name": "a", "status": 1}),
+        json!({"name": "a", "storeIds": {}}),
+        json!({"status": "Broken", "storeIds": {}}),
+        json!({"name": " ", "status": "Broken", "storeIds": {}}),
+        json!({"name": "a", "status": 1, "storeIds": {}}),
+        // It doesn't say whether it has a number.
+        json!({"name": "a", "status": "Broken"}),
         // It has a number, so it isn't one to find by its title.
         json!({"name": "a", "status": "Broken", "storeIds": {"steam": "07"}}),
         json!({"name": "a", "status": "Broken", "storeIds": {"steam": []}}),
@@ -330,8 +350,11 @@ fn an_entry_that_cannot_be_read_costs_only_itself() {
         steam: None,
     };
     for odd in [
-        json!({"name": "a", "status": "Melted"}),
-        json!({"name": "a\u{202e}", "status": "Melted", "slug": "", "anticheats": [1, null, " "]}),
+        json!({"name": "a", "status": "Melted", "storeIds": {}}),
+        json!({
+            "name": "a\u{202e}", "status": "Melted", "slug": "",
+            "anticheats": [1, null, " "], "storeIds": {},
+        }),
         json!({"name": "a", "status": "Melted", "slug": 7, "anticheats": "x", "storeIds": null}),
         json!({"name": "a", "status": "Melted", "storeIds": {"steam": null}}),
         json!({"name": "a", "status": "Melted", "storeIds": {"steam": "", "epic": {}}}),
@@ -497,10 +520,10 @@ fn a_list_of_the_largest_size_is_taken_and_can_be_read_back() {
     // The shortest entries there can be, and one long name.
     let mut body = String::from("[");
     while body.len() < SIZE_LIMIT / 2 {
-        body += "{\"name\":\"a\",\"status\":\"b\"},";
+        body += "{\"name\":\"a\",\"status\":\"b\",\"storeIds\":{}},";
     }
-    let end = "\",\"status\":\"b\"}]";
-    body += "{\"name\":\"";
+    let end = "\",\"status\":\"b\",\"storeIds\":{}}]";
+    body += "{\"slug\":\"a\",\"name\":\"";
     body += &"n".repeat(SIZE_LIMIT - body.len() - end.len());
     body += end;
     assert_eq!(body.len(), 4 * 1024 * 1024);
@@ -585,8 +608,10 @@ fn a_damaged_list_is_none_and_gets_a_whole_new_one() {
 fn start_anyway_is_remembered_and_cancel_is_not() {
     let f = Fixture::with_real_list();
     f.game(&steam(578_080));
-    // Canceling saves nothing, so the next look is the same.
-    assert_eq!(f.warned(), f.warned());
+    assert!(f.asks());
+    // Nothing is saved by looking, which is all there is to one that's
+    // canceled.
+    assert!(!f.paths.library_file().exists());
     assert!(f.asks());
     f.accept();
     assert!(!f.asks());
@@ -648,6 +673,7 @@ fn a_game_seen_to_leave_the_list_and_come_back_asks_again() {
         let f = Fixture::new();
         f.list(on.to_string().as_bytes(), 24 * 8);
         f.game(&steam(7));
+        f.manifest(7, "Seven");
         f.accept();
         let bodies = Arc::new(Mutex::new(vec![on.clone(), off.clone(), on.clone()]));
         let server = Server::start(move |_, _| {
@@ -745,4 +771,229 @@ fn an_open_question_can_tell_when_it_is_about_something_else() {
     assert_ne!(about(), asked, "a new game under its name");
     f.entries(&[listed("c"), entry("d", "Running", Some(7))]);
     assert_eq!(about(), None);
+}
+
+#[test]
+fn the_title_and_the_platform_are_found_out_only_when_needed() {
+    let f = Fixture::new();
+    let asked = |capabilities, config: &str| {
+        f.game(config);
+        let environment = Environment::load(&f.paths, "game").unwrap();
+        let asked = std::cell::RefCell::new(Vec::new());
+        let warning = warned_on(
+            capabilities,
+            &f.paths,
+            &environment,
+            &library::Entry::default(),
+            || {
+                asked.borrow_mut().push("title");
+                "Same".to_owned()
+            },
+            || {
+                asked.borrow_mut().push("platform");
+                None
+            },
+        );
+        (warning.is_some(), asked.into_inner())
+    };
+    let linux = |config: &str| asked(Capabilities::LINUX, config);
+    assert_eq!(linux(&steam(7)), (false, vec![]), "no list");
+    assert_eq!(linux(WINE), (false, vec![]), "no list");
+
+    f.entries(&[
+        entry("seven", "Broken", Some(7)),
+        entry("eight", "Running", Some(8)),
+    ]);
+    assert_eq!(linux(&steam(7)), (true, vec!["platform"]));
+    assert_eq!(linux(&steam(8)), (false, vec![]));
+    assert_eq!(linux(&steam(9)), (false, vec!["title"]));
+    assert_eq!(asked(Capabilities::MACOS, &steam(7)), (false, vec![]));
+    assert_eq!(linux("kind = \"native\"\n"), (false, vec![]));
+    f.entries(&[entry("same", "Broken", None)]);
+    assert_eq!(linux(&steam(9)), (true, vec!["title", "platform"]));
+}
+
+#[test]
+fn nothing_of_steams_is_read_without_a_list() {
+    let f = Fixture::new();
+    f.game(&steam(7));
+    f.manifest(7, "Seven");
+    let global = GlobalConfig::default();
+    let environment = Environment::load(&f.paths, "game").unwrap();
+    let reads = || {
+        crate::read_log::clear();
+        let found = warned_on(
+            Capabilities::LINUX,
+            &f.paths,
+            &environment,
+            &library::Entry::default(),
+            || report::title_of(&f.paths, &global, &environment),
+            || report::steam_platform_of(&f.paths, &global, &environment),
+        );
+        let count = crate::read_log::count;
+        (
+            found.is_some(),
+            count("appmanifest_7.acf"),
+            count("appinfo.vdf"),
+        )
+    };
+    assert_eq!(reads(), (false, 0, 0));
+    f.entries(&[entry("other", "Broken", None)]);
+    assert_eq!(reads(), (false, 1, 0));
+    f.entries(&[entry("seven", "Broken", Some(7))]);
+    assert_eq!(reads(), (true, 1, 1));
+}
+
+#[test]
+fn a_steam_game_that_steam_does_not_show_has_not_left() {
+    let f = Fixture::new();
+    f.entries(&[entry("same", "Broken", None)]);
+    // What it was imported as, which Steam calls something else now.
+    f.game(&format!("{}title = \"Old\"\n", steam(7)));
+    f.manifest(7, "Same");
+    f.accept();
+    let accepted = || {
+        forget_left(&f.paths);
+        let library = library::load(&f.paths);
+        !library.environments["game"].anticheat_accepted.is_empty()
+    };
+    assert!(accepted());
+    fs::remove_file(f.manifest_file(7)).unwrap();
+    assert!(accepted(), "its library isn't mounted");
+    f.manifest(7, "");
+    assert!(accepted(), "its manifest has no name");
+    fs::write(f.manifest_file(7), "not vdf {").unwrap();
+    assert!(accepted(), "its manifest can't be read");
+    f.manifest(7, "Same");
+    assert!(!f.asks());
+    f.manifest(7, "Another");
+    assert!(!accepted());
+
+    // Its number says enough without a title.
+    f.manifest(7, "Same");
+    f.accept();
+    fs::remove_file(f.manifest_file(7)).unwrap();
+    f.entries(&[
+        entry("same", "Broken", None),
+        entry("seven", "Running", Some(7)),
+    ]);
+    assert!(!accepted());
+}
+
+#[test]
+fn what_the_list_says_is_kept_short() {
+    let listed = |slug: &str, names: &[String]| {
+        let entry = json!({
+            "name": "Game", "slug": slug, "status": "Broken",
+            "anticheats": names, "storeIds": {},
+        });
+        parse(json!([entry]).to_string().as_bytes())
+    };
+    let names = |names: &[String]| {
+        let entries = listed("a", names).unwrap();
+        problem(entries.iter().collect()).unwrap().0.names
+    };
+    // By characters, so none is cut in two.
+    let longest = "é".repeat(80);
+    assert_eq!(names(&[format!("{longest}é")]), [longest.as_str()]);
+    assert_eq!(names(std::slice::from_ref(&longest)), [longest]);
+    let spaced = format!("{} b", "a".repeat(79));
+    assert_eq!(names(&[spaced]), ["a".repeat(79)]);
+
+    // Each counts once.
+    let many: Vec<String> = (0..24).map(|n| format!("Guard {}", n / 2)).collect();
+    let shown: Vec<String> = (0..10).map(|n| format!("Guard {n}")).collect();
+    assert_eq!(names(&many), shown);
+
+    let id = "é".repeat(200);
+    assert_eq!(listed(&id, &[]).unwrap()[0].id(), id);
+    assert_eq!(listed(&format!("{id}é"), &[]), None);
+    // Without a slug the name is its id.
+    let unslugged = |name: &str| {
+        let entry = json!({"name": name, "status": "Broken", "storeIds": {}});
+        parse(json!([entry]).to_string().as_bytes()).is_some()
+    };
+    assert!(unslugged(&id));
+    assert!(!unslugged(&format!("{id}é")));
+}
+
+#[test]
+fn a_list_that_is_mostly_unreadable_keeps_the_old_one() {
+    let good = entry("good", "Broken", None);
+    // As if `storeIds` had another name now.
+    let bad = json!({"name": "a", "slug": "a", "status": "Broken", "stores": {}});
+    let body = |entries: &[&Value]| json!(entries).to_string();
+    let half = parse(body(&[&bad, &good, &bad, &good]).as_bytes());
+    assert_eq!(half.unwrap().len(), 2);
+    let less = body(&[&bad, &good, &bad, &good, &bad]);
+    assert_eq!(parse(less.as_bytes()), None);
+
+    let f = Fixture::new();
+    f.list(REAL, 24 * 8);
+    let old = f.saved().copy;
+    let server = Server::start(move |_, _| Reply::new(200, &[], less.as_bytes()));
+    let (_, report) = f.ask(&server);
+    assert!(matches!(report.unwrap().answered, Answered::Failed(_)));
+    assert_eq!((f.saved().copy, f.saved().failures), (old, 1));
+}
+
+/// Looks and asks as the front ends do, on the platform its parent set.
+#[cfg(debug_assertions)]
+#[test]
+fn platform_child() {
+    let Some(platform) = std::env::var_os("WINEO_ANTICHEAT_TEST_CHILD") else {
+        return;
+    };
+    let is_linux = platform == "linux";
+    let f = Fixture::with_real_list();
+    f.game(&steam(578_080));
+    let environment = Environment::load(&f.paths, "game").unwrap();
+    let entry = library::Entry::default();
+    let found = warned(&f.paths, &environment, &entry, || "PUBG".into(), || None);
+    assert_eq!(found.is_some(), is_linux);
+
+    f.list(REAL, 24 * 8);
+    let server = Server::start(|_, _| Reply::new(200, &[], REAL));
+    let online = f.online(&server);
+    let ask = |wanted: bool| {
+        let mut reports = Vec::new();
+        let end = online
+            .ask_anticheat(
+                &mut || wanted,
+                &mut |_| {},
+                &mut |report| reports.push(report.answered),
+                &Token::new(),
+            )
+            .unwrap();
+        assert_eq!(end, End::Done);
+        reports
+    };
+    assert_eq!((ask(false), server.count()), (vec![], 0));
+    let (reports, sent) = if is_linux {
+        (vec![Answered::Found], 1)
+    } else {
+        (vec![], 0)
+    };
+    assert_eq!((ask(true), server.count()), (reports, sent));
+    assert_eq!(is_due(&f.paths), !is_linux);
+}
+
+/// In processes of their own, since the switch is the environment's. A build
+/// without debug assertions doesn't read it.
+#[cfg(debug_assertions)]
+#[test]
+fn warning_and_asking_follow_this_platforms_list() {
+    for platform in ["linux", "macos"] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "details::anticheat::tests::platform_child"])
+            .env("WINEO_ANTICHEAT_TEST_CHILD", platform)
+            .env(crate::capabilities::TEST_SWITCH, platform)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && said.contains("1 passed"),
+            "{platform}: {said}"
+        );
+    }
 }

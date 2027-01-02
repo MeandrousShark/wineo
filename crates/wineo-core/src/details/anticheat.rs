@@ -17,10 +17,11 @@ use super::saved::{self, StoreId, steam_number};
 use super::{Online, Outcome, Request, Source, Wait, again, clean, matching, number, rating};
 use crate::cancel::Token;
 use crate::capabilities::Capabilities;
-use crate::config::{EnvironmentConfig, GlobalConfig};
+use crate::config::{EnvironmentConfig, GlobalConfig, Kind};
 use crate::environment::Environment;
 use crate::library::{self, Guarded};
 use crate::paths::Paths;
+use crate::refresh::SteamFiles;
 use crate::report;
 use crate::source::Platform;
 use crate::text::{Message, Text, text};
@@ -31,6 +32,11 @@ const PAGE: &str = "https://areweanticheatyet.com/";
 const SIZE_LIMIT: usize = 4 * 1024 * 1024;
 /// What's kept is shorter than the list it was read from.
 const FILE_LIMIT: usize = 2 * SIZE_LIMIT;
+// A broken list could hold anything, and these are shown, or saved in
+// `library.toml`. The real list is well within them.
+const ANTICHEAT_MAX_CHARS: usize = 80;
+const ID_MAX_CHARS: usize = 200;
+const MAX_NAMES: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -57,7 +63,7 @@ impl AntiCheatStatus {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AntiCheat {
     pub status: AntiCheatStatus,
-    /// Each once. Empty when the list names none.
+    /// Each once, and at most ten. Empty when the list names none.
     pub names: Vec<String>,
     pub url: String,
 }
@@ -98,13 +104,13 @@ struct Listed {
 
 impl Listed {
     /// None for an entry wineo can't read. One with a Steam number that isn't
-    /// one is among them: taken for an entry without, it would be found by
-    /// its title.
+    /// one is among them, and one that doesn't say where it's sold: taken for
+    /// an entry without a number, it would be found by its title.
     fn read(entry: &Value) -> Option<Self> {
         let text = |key| entry.get(key)?.as_str();
-        let steam = match entry.get("storeIds") {
-            None | Some(Value::Null) => None,
-            Some(stores) => match stores.as_object()?.get("steam") {
+        let steam = match entry.get("storeIds")? {
+            Value::Null => None,
+            stores => match stores.as_object()?.get("steam") {
                 None | Some(Value::Null) => None,
                 Some(Value::String(number)) if number.is_empty() => None,
                 Some(Value::String(number)) => Some(steam_number(number)?),
@@ -112,7 +118,7 @@ impl Listed {
             },
         };
         let anticheats = entry.get("anticheats").and_then(Value::as_array);
-        Some(Self {
+        let listed = Self {
             name: clean::name(text("name")?)?,
             slug: text("slug").and_then(clean::name),
             status: text("status")?.to_owned(),
@@ -120,14 +126,23 @@ impl Listed {
                 .into_iter()
                 .flatten()
                 .filter_map(|name| clean::name(name.as_str()?))
+                .map(|name| cut(&name))
                 .collect(),
             steam,
-        })
+        };
+        // Not cut, since two entries could then have the same one.
+        let is_short = listed.id().chars().nth(ID_MAX_CHARS).is_none();
+        is_short.then_some(listed)
     }
 
     fn id(&self) -> &str {
         self.slug.as_deref().unwrap_or(&self.name)
     }
+}
+
+fn cut(name: &str) -> String {
+    let cut: String = name.chars().take(ANTICHEAT_MAX_CHARS).collect();
+    cut.trim_end().to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -168,12 +183,12 @@ pub(super) fn is_due(paths: &Paths) -> bool {
         .is_none_or(|saved| again::is_rating_due(saved.ask_again, saved.failures, Timestamp::now()))
 }
 
-/// The entries wineo can read. None when it isn't a list, or when none of it
-/// can be read, which is another shape too.
+/// The entries wineo can read. None when it isn't a list, or when fewer than
+/// half of them can be read, which is another shape too.
 fn parse(body: &[u8]) -> Option<Vec<Listed>> {
-    let entries: Vec<Value> = serde_json::from_slice(body).ok()?;
-    let entries: Vec<Listed> = entries.iter().filter_map(Listed::read).collect();
-    (!entries.is_empty()).then_some(entries)
+    let all: Vec<Value> = serde_json::from_slice(body).ok()?;
+    let entries: Vec<Listed> = all.iter().filter_map(Listed::read).collect();
+    (!entries.is_empty() && entries.len() * 2 >= all.len()).then_some(entries)
 }
 
 /// Saves what came of asking. A failure leaves the last list as it was.
@@ -195,15 +210,25 @@ fn keep(paths: &Paths, said: Result<ListCopy, Text>, now: Timestamp) -> Option<M
 }
 
 /// The entries a game is on: those with its Steam number, or else those
-/// without one that have its title.
-fn find<'a>(entries: &'a [Listed], number: Option<u32>, title: &str) -> Vec<&'a Listed> {
+/// without one that have its title. `title` runs only for the second, and
+/// None is for a game whose title can't be told.
+fn find(
+    entries: &[Listed],
+    number: Option<u32>,
+    title: impl FnOnce() -> Option<String>,
+) -> Option<Vec<&Listed>> {
     let numbered: Vec<&Listed> = entries
         .iter()
         .filter(|entry| number.is_some() && entry.steam == number)
         .collect();
-    if !numbered.is_empty() {
-        return numbered;
+    if numbered.is_empty() {
+        Some(with_title(entries, &title()?))
+    } else {
+        Some(numbered)
     }
+}
+
+fn with_title<'a>(entries: &'a [Listed], title: &str) -> Vec<&'a Listed> {
     let title = matching::title(title);
     if title.is_empty() {
         return Vec::new();
@@ -230,6 +255,7 @@ fn problem(mut found: Vec<&Listed>) -> Option<(AntiCheat, Vec<String>)> {
         .flat_map(|entry| &entry.anticheats)
         // The list spells some in two ways, like PunkBuster.
         .filter(|name| seen.insert(name.to_lowercase()))
+        .take(MAX_NAMES)
         .cloned()
         .collect();
     let ids: BTreeSet<&str> = found.iter().map(|entry| entry.id()).collect();
@@ -242,23 +268,28 @@ fn problem(mut found: Vec<&Listed>) -> Option<(AntiCheat, Vec<String>)> {
 }
 
 /// Whether the game called `title` has an anti-cheat that doesn't work on
-/// Linux, going by the saved list. `title` is the one the panel shows, as
-/// `report::title_of` gives it, `steam_platform` is as for `rated`, and
-/// `entry` is the game's own in `library.toml`. Never goes online.
+/// Linux, going by the saved list. `entry` is the game's own in
+/// `library.toml`. Never goes online.
+///
+/// Finding out the other two may read all of Steam's libraries, and every
+/// start asks this, so each runs at most once and only when needed: `title`,
+/// the one the panel shows, as `report::title_of` gives it, for a game whose
+/// number isn't listed, and `steam_platform`, as `report::steam_platform_of`
+/// gives it, for one there'd be a warning for.
 pub fn warned(
     paths: &Paths,
     environment: &Environment,
-    title: &str,
-    steam_platform: Option<Platform>,
     entry: &library::Entry,
+    title: impl FnOnce() -> String,
+    steam_platform: impl FnOnce() -> Option<Platform>,
 ) -> Option<AntiCheatWarning> {
     warned_on(
         Capabilities::current(),
         paths,
         environment,
+        entry,
         title,
         steam_platform,
-        entry,
     )
 }
 
@@ -266,16 +297,23 @@ fn warned_on(
     capabilities: Capabilities,
     paths: &Paths,
     environment: &Environment,
-    title: &str,
-    steam_platform: Option<Platform>,
     entry: &library::Entry,
+    title: impl FnOnce() -> String,
+    steam_platform: impl FnOnce() -> Option<Platform>,
 ) -> Option<AntiCheatWarning> {
-    if !rating::can_be_rated_on(capabilities, &environment.config, steam_platform) {
+    let can_be_rated =
+        |platform| rating::can_be_rated_on(capabilities, &environment.config, platform);
+    // What no platform would change.
+    if !can_be_rated(None) {
         return None;
     }
     let list = load(paths)?.copy?;
     let (id, number) = number_of(paths, &environment.config);
-    let (anticheat, entries) = problem(find(&list.entries, number, title))?;
+    let found = find(&list.entries, number, || Some(title()))?;
+    let (anticheat, entries) = problem(found)?;
+    if !can_be_rated(steam_platform()) {
+        return None;
+    }
     let is_accepted = entries
         .iter()
         .all(|id| entry.anticheat_accepted.contains(id));
@@ -307,8 +345,9 @@ pub fn accept_warning(paths: &Paths, about: &Warned) -> crate::error::Result<Gua
 
 /// Forgets what was accepted for games that have left the list, so one that
 /// comes back asks again. Changes nothing for a game whose Steam number isn't
-/// known, as after the cache was cleared. What can't be saved is noticed
-/// again the next time.
+/// known, as after the cache was cleared, or whose title isn't while it's
+/// needed, as with a Steam library that isn't mounted. What can't be saved is
+/// noticed again the next time.
 pub(super) fn forget_left(paths: &Paths) {
     let accepted = library::load(paths)
         .environments
@@ -323,6 +362,7 @@ pub(super) fn forget_left(paths: &Paths) {
     };
     // Only for where Steam is, which names a Steam game.
     let global = GlobalConfig::load(paths).unwrap_or_default();
+    let steam = SteamFiles::with_global(paths, &global);
     for (name, entry) in accepted {
         let Ok(environment) = Environment::load(paths, &name) else {
             continue;
@@ -331,8 +371,15 @@ pub(super) fn forget_left(paths: &Paths) {
         if id.is_some_and(|id| !number::is_decided(paths, &id)) {
             continue;
         }
-        let title = report::title_of(paths, &global, &environment);
-        let on = problem(find(&list.entries, number, &title)).map_or_else(Vec::new, |(_, on)| on);
+        let title = || match &environment.config.kind {
+            // Not the title it was imported with, which may be another.
+            Kind::Proxied(proxied) => steam.name(&proxied.app_id).map(str::to_owned),
+            Kind::Wine(_) | Kind::Native => Some(report::title_of(paths, &global, &environment)),
+        };
+        let Some(found) = find(&list.entries, number, title) else {
+            continue;
+        };
+        let on = problem(found).map_or_else(Vec::new, |(_, on)| on);
         let before = entry.anticheat_accepted;
         let still: Vec<String> = before
             .iter()
