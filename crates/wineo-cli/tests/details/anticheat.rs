@@ -137,6 +137,38 @@ fn missing_gets_the_list_for_games_without_an_id() {
     assert_eq!(asked(&server), ["list"]);
 }
 
+/// Nothing can be asked for without a turn, so a game left to look up makes it
+/// an error, said once.
+#[test]
+fn missing_only_warns_without_a_turn_when_just_the_list_was_wanted() {
+    let f = Fixture::new();
+    windows(&f, "by-hand", "");
+    let turns = f.state_dir().join(".locks/details-turns.json");
+    fs::create_dir_all(&turns).unwrap();
+    let server = Server::start(|target, _| answer(target));
+    let missing = &["details", "--missing"];
+
+    let output = run(&f, &server, missing);
+    let said = stderr(&output);
+    assert_eq!(output.status.code(), Some(0), "{said}");
+    assert_eq!(stdout(&output), "Looked up 0 games.\n");
+    assert!(said.starts_with("warning: "), "{said}");
+    assert!(said.contains("details-turns.json"), "{said}");
+    assert_eq!(said.lines().count(), 1, "{said}");
+
+    steam_config(&f, "hades", 1145360);
+    let output = run(&f, &server, missing);
+    let said = stderr(&output);
+    assert_eq!(output.status.code(), Some(1), "{said}");
+    assert_eq!(stdout(&output), "Looked up 0 games.\n");
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines.len(), 2, "{said}");
+    assert!(lines[0].starts_with("error: "), "{said}");
+    assert!(lines[0].contains("details-turns.json"), "{said}");
+    assert_eq!(lines[1], "error: 1 game wasn't looked up.");
+    assert_eq!(server.count(), 0);
+}
+
 const LINE: &str = "warning: My Game may not work online. Its anti-cheat (Guard, Shield) doesn't work on Linux, according to AreWeAntiCheatYet.\n";
 
 fn playable(f: &Fixture) {
