@@ -14,7 +14,7 @@ impl App {
             || self.removal.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
             || self.close_prompt
             || self.panel_view_open()
             || self.closing

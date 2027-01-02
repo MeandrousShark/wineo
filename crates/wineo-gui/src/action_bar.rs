@@ -146,10 +146,7 @@ impl App {
 
     /// The popup shows only with its bar, and like the toolbar's menus.
     pub(crate) fn tag_menu_shown(&self) -> bool {
-        self.tag_menu
-            && self.action_bar_shown()
-            && !self.panel_hidden()
-            && self.hook_stop_confirm.is_none()
+        self.tag_menu && self.action_bar_shown() && !self.panel_hidden() && !self.question_open()
     }
 
     /// How many of the marked games have `tag`.

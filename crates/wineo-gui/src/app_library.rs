@@ -363,7 +363,14 @@ impl App {
         let art = self.refresh_art(&cards);
         let checks = self.merge_checked(cards);
         self.forget_stopped();
-        Task::batch([art, checks, self.load_visible_art(), self.load_panel_art()])
+        let warning = self.recheck_start_warning();
+        Task::batch([
+            warning,
+            art,
+            checks,
+            self.load_visible_art(),
+            self.load_panel_art(),
+        ])
     }
 }
 

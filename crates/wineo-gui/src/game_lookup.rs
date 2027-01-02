@@ -65,6 +65,9 @@ pub(crate) enum Event {
     Counted(Progress, Vec<Waiting>),
     /// These games have something new saved.
     Found(Vec<StoreId>),
+    /// A turn ended with news of no one game, as when the anti-cheat list
+    /// came.
+    Turned,
     /// It was turned off somewhere else.
     Off,
     Stuck(CoreMessage),
@@ -238,7 +241,10 @@ async fn fill(
                 }
             }
             match next {
-                Next::Again(found) if found.is_empty() => {}
+                Next::Again(_) if !is_turn => {}
+                Next::Again(found) if found.is_empty() => {
+                    output.send(Message::Lookup(Event::Turned)).await?;
+                }
                 Next::Again(found) => output.send(Message::Lookup(Event::Found(found))).await?,
                 Next::Wait(wait) => rest(wait, &desk).await,
                 Next::Off => {
@@ -374,7 +380,11 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             if is_open {
                 app.reread_details();
             }
-            Task::none()
+            app.recheck_start_warning()
+        }
+        Event::Turned => {
+            app.reread_details();
+            app.recheck_start_warning()
         }
         Event::Off => {
             app.lookup.rest();
@@ -446,6 +456,11 @@ impl App {
         self.lookup_asks() || self.lookup_strip().is_some()
     }
 
+    /// The answer is yes, whether or not anything is looked up now.
+    pub(crate) fn lookup_allowed(&self) -> bool {
+        self.lookup.saved.lookup == Some(true)
+    }
+
     fn lookup_runs(&self) -> bool {
         self.lookup.saved.lookup == Some(true)
             && self.lookup.stuck.is_none()
@@ -514,12 +529,14 @@ impl App {
         )
     }
 
-    /// The library was read again and has other games or ids than before.
+    /// The library was read again and has other games, ids, or numbers than
+    /// before.
     pub(crate) fn lookup_cards_changed(&self, cards: &[Card]) {
-        let ids = |cards: &[Card]| -> Vec<(String, Option<StoreId>)> {
+        // A number only changes the rating of a game that has an id.
+        let ids = |cards: &[Card]| -> Vec<(String, Option<StoreId>, Option<saved::AppId>)> {
             cards
                 .iter()
-                .map(|card| (card.name.clone(), card.store_id.clone()))
+                .map(|card| (card.name.clone(), card.store_id.clone(), card.app_id))
                 .collect()
         };
         if self.lookup_runs() && ids(&self.cards) != ids(cards) {

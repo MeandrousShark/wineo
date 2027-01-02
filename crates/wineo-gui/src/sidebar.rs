@@ -130,7 +130,7 @@ impl App {
             || self.panel_view_open()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
             || self.removal.is_some()
             || self.flow.is_some()
             || self

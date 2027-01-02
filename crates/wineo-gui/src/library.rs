@@ -88,6 +88,8 @@ pub(super) struct Card {
     pub(super) steam: Option<SteamDetails>,
     /// What its details are looked up by.
     pub(super) store_id: Option<StoreId>,
+    /// The Steam number it was given in `library.toml`.
+    pub(super) app_id: Option<wineo_core::library::AppId>,
     /// Those wineo knows, from what's saved about that id.
     pub(super) genres: Vec<Genre>,
     pub(super) state: State,
@@ -715,6 +717,7 @@ pub(super) fn load_library_caching(
                 .cloned()
                 .unwrap_or_default(),
             store_id: item.store_id,
+            app_id: entry.and_then(|entry| entry.app_id),
             state: item.status.state,
             lost: item.status.lost,
             prefix,
@@ -762,6 +765,7 @@ pub(super) fn load_library_caching(
             display_title: title,
             steam: None,
             store_id: None,
+            app_id: entry.and_then(|entry| entry.app_id),
             genres: Vec::new(),
             state: State::Inactive,
             lost: false,

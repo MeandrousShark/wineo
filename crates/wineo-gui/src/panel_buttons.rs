@@ -48,7 +48,10 @@ pub(crate) enum Spot {
     Progress,
     /// The rest of a summary.
     About,
+    /// What's known about its anti-cheat.
+    AntiCheat,
     StorePage,
+    ProtonDb,
     Wiki,
     Notes,
     Play,
@@ -82,20 +85,22 @@ impl Spot {
             Self::GogUpdate => (4, 0),
             Self::Progress => (5, 0),
             Self::About => (6, 0),
-            Self::StorePage => (7, 0),
-            Self::Wiki => (7, 1),
-            Self::Notes => (8, 0),
-            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (9, 0),
-            Self::Stop => (9, 1),
-            Self::Log => (10, 0),
-            Self::Settings => (10, 1),
-            Self::Art => (10, 2),
-            Self::Actions => (10, 3),
-            Self::CheckCancel => (11, 0),
-            Self::CheckLog => (11, 1),
-            Self::Cancel | Self::ForceCancel => (12, 0),
-            Self::CleanUp => (13, 0),
-            Self::SwitchRunner => (14, 0),
+            Self::AntiCheat => (7, 0),
+            Self::StorePage => (8, 0),
+            Self::ProtonDb => (8, 1),
+            Self::Wiki => (8, 2),
+            Self::Notes => (9, 0),
+            Self::Play | Self::Install | Self::EpicFinish | Self::GogFinish => (10, 0),
+            Self::Stop => (10, 1),
+            Self::Log => (11, 0),
+            Self::Settings => (11, 1),
+            Self::Art => (11, 2),
+            Self::Actions => (11, 3),
+            Self::CheckCancel => (12, 0),
+            Self::CheckLog => (12, 1),
+            Self::Cancel | Self::ForceCancel => (13, 0),
+            Self::CleanUp => (14, 0),
+            Self::SwitchRunner => (15, 0),
         }
     }
 
@@ -116,7 +121,9 @@ impl Spot {
             Self::Version => panel::PANEL_VERSION_ID,
             Self::Progress => crate::panel_progress::BUTTON_ID,
             Self::About => panel_details::MORE_ID,
+            Self::AntiCheat => panel_details::ANTICHEAT_ID,
             Self::StorePage => panel_details::STORE_PAGE_ID,
+            Self::ProtonDb => panel_details::PROTONDB_ID,
             Self::Wiki => panel_details::WIKI_ID,
             Self::Notes => crate::notes_dialog::PANEL_BUTTON_ID,
             Self::Play | Self::EpicFinish | Self::GogFinish => panel::PANEL_PLAY_ID,
@@ -325,9 +332,17 @@ impl App {
                 let more = panel_details::Event::More(name());
                 add(Spot::About, true, Message::GameDetails(more));
             }
+            if let Some(anticheat) = self.anticheat_shown(card) {
+                let open = panel_details::Event::Open(anticheat.url.clone());
+                add(Spot::AntiCheat, true, Message::GameDetails(open));
+            }
             if let Some((_, url)) = self.store_page(card) {
                 let open = panel_details::Event::Open(url.to_owned());
                 add(Spot::StorePage, true, Message::GameDetails(open));
+            }
+            if let Some(url) = self.protondb_page(card) {
+                let open = panel_details::Event::Open(url.to_owned());
+                add(Spot::ProtonDb, true, Message::GameDetails(open));
             }
             let search = wineo_core::details::pcgamingwiki(&card.display_title);
             let open = panel_details::Event::Open(search);
@@ -672,6 +687,7 @@ impl App {
         if self.section != sidebar::Section::Library {
             return None;
         }
+        // `pad_on_start_warning` has every press while that one's open.
         if self.hook_stop_confirm.is_some() {
             let on_top = !self.close_prompt && !self.panel_view_open();
             return on_top.then_some(Cover::Question);

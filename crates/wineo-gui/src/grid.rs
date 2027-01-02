@@ -727,7 +727,7 @@ impl App {
                 && !self.panel_view_open()
                 && !self.trash_confirm_open()
                 && !self.downloads_confirm_open()
-                && self.hook_stop_confirm.is_none()
+                && !self.question_open()
                 && self.flow.is_none()
                 && self.settings.is_none()
                 && self.art_page.is_none()
@@ -832,6 +832,14 @@ impl App {
         if self.hook_stop_confirm.is_some() {
             page = page.push(iced::widget::opaque(
                 mouse_area(container(self.hook_stop_view()).center(Fill).style(|_| {
+                    container::Style::default().background(Color::BLACK.scale_alpha(0.55))
+                }))
+                .on_scroll(|_| Message::OverlayInput),
+            ));
+        }
+        if let Some(warning) = self.start_warning_view() {
+            page = page.push(iced::widget::opaque(
+                mouse_area(container(warning).center(Fill).style(|_| {
                     container::Style::default().background(Color::BLACK.scale_alpha(0.55))
                 }))
                 .on_scroll(|_| Message::OverlayInput),

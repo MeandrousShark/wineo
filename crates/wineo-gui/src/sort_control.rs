@@ -321,7 +321,7 @@ impl App {
         self.sort_menu
             && self.section == crate::sidebar::Section::Library
             && !self.panel_hidden()
-            && self.hook_stop_confirm.is_none()
+            && !self.question_open()
     }
 
     /// The window's current value of `field`'s field.

@@ -97,6 +97,7 @@ impl Window {
                     | Message::SpaceFocus(_)
                     | Message::ActionsUnder(..)
                     | Message::PadChose(..)
+                    | Message::StartWarning(crate::start_warning::Event::Chose(_))
                     | Message::GameDetails(crate::panel_details::Event::Placed(..))
             ) {
                 match &mut self.waiting {

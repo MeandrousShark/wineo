@@ -287,7 +287,7 @@ impl App {
         self.progress_menu.as_ref().is_some_and(|name| {
             self.section == crate::sidebar::Section::Library
                 && !self.panel_hidden()
-                && self.hook_stop_confirm.is_none()
+                && !self.question_open()
                 && !self.panel_view_open()
                 && self
                     .panel_card()

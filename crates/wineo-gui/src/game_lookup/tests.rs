@@ -416,6 +416,20 @@ fn another_id_or_a_new_game_has_the_library_looked_through_again() {
 }
 
 #[test]
+fn another_number_for_a_game_has_the_library_looked_through_again() {
+    let (_root, mut app) = library(&["1"]);
+    send(&mut app, Event::Answer(true));
+    for number in [Some("620"), Some("621"), None] {
+        let number = number.and_then(saved::AppId::parse);
+        saved::set_app_id_for(&app.paths, "g1", None, number).unwrap();
+        read_again(&mut app);
+        assert!(app.lookup.desk.take_look_again(), "{number:?}");
+        read_again(&mut app);
+        assert!(!app.lookup.desk.take_look_again(), "nothing changed");
+    }
+}
+
+#[test]
 fn news_about_the_open_game_is_read_at_once_and_other_news_isnt() {
     let (_root, mut app) = library(&["1", "2"]);
     send(&mut app, Event::Answer(true));

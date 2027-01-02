@@ -519,7 +519,7 @@ impl App {
             return Task::none();
         };
         match self.startable(&name) {
-            Some(target) => self.begin_start(name, target),
+            Some(target) => self.start_or_ask(name, target, false),
             None => Task::none(),
         }
     }
@@ -539,13 +539,13 @@ impl App {
             return self.tray_blocked(name, Saying::said(crate::tray::play_blocked));
         }
         match self.startable(&name) {
-            Some(target) => self.begin_start(name, target),
+            Some(target) => self.start_or_ask(name, target, true),
             None => self.tray_blocked(name, Saying::said(crate::tray::play_blocked)),
         }
     }
     /// The target a start of `name` would use, when Play would start it
     /// now: the panel's pick for the selected card, else the default.
-    fn startable(&self, name: &str) -> Option<String> {
+    pub(crate) fn startable(&self, name: &str) -> Option<String> {
         let card = self.cards.iter().find(|card| card.name == name)?;
         let target = if self.selected.as_deref() == Some(name) {
             self.chosen_target(card)
@@ -560,7 +560,7 @@ impl App {
         )
         .then_some(target)
     }
-    fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
+    pub(crate) fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
         // The game takes the pad from here; the gate opens on the next real
         // focus.
         self.close_pad_gate();
@@ -1759,6 +1759,7 @@ mod tests {
             display_title: "game".into(),
             steam: None,
             store_id: None,
+            app_id: None,
             genres: Vec::new(),
             state,
             lost: false,

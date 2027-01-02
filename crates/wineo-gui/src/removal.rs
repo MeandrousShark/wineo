@@ -312,7 +312,7 @@ pub(crate) fn update(app: &mut App, message: Message) -> Task<Message> {
                 && app.art_page.is_none()
                 && app.flow.is_none()
                 && app.removal.is_none()
-                && app.hook_stop_confirm.is_none()
+                && !app.question_open()
                 && !app.panel_view_open()
                 && !app.close_prompt
             {
@@ -564,7 +564,7 @@ impl App {
             || self.panel_view_open()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
     }
 
     /// Data is being moved, which can't be canceled.
@@ -759,7 +759,7 @@ impl App {
             || self.panel_view_open()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
         {
             return Task::none();
         }
@@ -946,7 +946,7 @@ impl App {
             && !self.panel_view_open()
             && !self.trash_confirm_open()
             && !self.downloads_confirm_open()
-            && self.hook_stop_confirm.is_none()
+            && !self.question_open()
             && self.flow.is_none()
             && self.removal.is_none()
             && self.settings.is_none()

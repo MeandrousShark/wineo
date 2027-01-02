@@ -84,6 +84,7 @@ fn launch_button_label_uses_the_exact_game_tag() {
         display_title: "My App".into(),
         steam: None,
         store_id: None,
+        app_id: None,
         genres: Vec::new(),
         state: State::Inactive,
         lost: false,

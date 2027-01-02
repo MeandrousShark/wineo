@@ -221,7 +221,7 @@ impl App {
         self.random_menu
             && self.section == crate::sidebar::Section::Library
             && !self.panel_hidden()
-            && self.hook_stop_confirm.is_none()
+            && !self.question_open()
     }
 
     /// The open dice menu over the page, placed like the Sort menu.
