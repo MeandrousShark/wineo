@@ -250,6 +250,8 @@ impl App {
             || self.tag_writes.flags_pending()
             || self.progress_writes.pending()
             || self.lookup.writing()
+            || self.start_warning.saving()
+            || self.number_writes > 0
         {
             work.push("a library write".to_owned());
         }
@@ -310,7 +312,7 @@ impl App {
         iced::widget::operation::focus(iced::widget::Id::new(crate::notes_dialog::QUIT_KEEP_ID))
     }
 
-    /// Back to the notes or an open summary after the running-work prompt is
+    /// Back to the notes, an open summary, or a start's question after the running-work prompt is
     /// answered with Keep working.
     pub(crate) fn notes_refocus(&self) -> Task<Message> {
         match &self.notes {
@@ -322,6 +324,7 @@ impl App {
                 crate::notes_dialog::EDITOR_ID,
             )),
             None if self.summary_open() => self.focus_summary(),
+            None if self.start_warning.is_open() => self.focus_start_warning(),
             None => Task::none(),
         }
     }

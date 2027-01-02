@@ -88,6 +88,8 @@ pub(super) struct Card {
     pub(super) steam: Option<SteamDetails>,
     /// What its details are looked up by.
     pub(super) store_id: Option<StoreId>,
+    /// The Steam number it was given in `library.toml`.
+    pub(super) app_id: Option<wineo_core::library::AppId>,
     /// Those wineo knows, from what's saved about that id.
     pub(super) genres: Vec<Genre>,
     pub(super) state: State,
@@ -113,6 +115,7 @@ pub(super) struct Card {
     #[cfg(test)]
     pub(super) playtime_text: Option<String>,
     /// From `library.toml`.
+    pub(super) id: Option<wineo_core::library::Id>,
     pub(super) added: Option<Timestamp>,
     pub(super) favorite: bool,
     pub(super) hidden: bool,
@@ -122,6 +125,8 @@ pub(super) struct Card {
     pub(super) source: Source,
     pub(super) tags: Vec<String>,
     pub(super) targets: Vec<String>,
+    /// What each of them runs.
+    pub(super) runs: std::sync::Arc<std::collections::BTreeMap<String, crate::pressed::Runs>>,
     pub(super) default_target: Option<String>,
     pub(super) art: Option<ArtFile>,
     pub(super) panel_art: HashMap<String, ArtPaths>,
@@ -133,6 +138,39 @@ pub(super) struct Card {
     /// What this platform can't do that the game needs, which makes it
     /// Linux only here: shown, but never started.
     pub(super) refused: Option<Feature>,
+}
+
+/// An environment's targets as its config has them.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Targets {
+    pub(crate) name: String,
+    targets: Vec<String>,
+    runs: std::sync::Arc<std::collections::BTreeMap<String, crate::pressed::Runs>>,
+    default_target: Option<String>,
+}
+
+impl Targets {
+    /// None when the config can't be read.
+    pub(crate) fn read(paths: &Paths, name: &str) -> Option<Self> {
+        let environment = wineo_core::environment::Environment::load(paths, name).ok()?;
+        Some(Self::of(paths, &environment))
+    }
+
+    fn of(paths: &Paths, environment: &wineo_core::environment::Environment) -> Self {
+        let runs = crate::pressed::Runs::all(paths, &environment.config);
+        Self {
+            name: environment.name.clone(),
+            targets: runs.keys().cloned().collect(),
+            runs: runs.into(),
+            default_target: launch::default_target(environment).ok().map(str::to_owned),
+        }
+    }
+
+    pub(crate) fn show_on(&self, card: &mut Card) {
+        card.targets.clone_from(&self.targets);
+        card.runs = self.runs.clone();
+        card.default_target.clone_from(&self.default_target);
+    }
 }
 
 impl Card {
@@ -620,8 +658,7 @@ pub(super) fn load_library_caching(
         };
         let mut prefix = None;
         let mut kind = None;
-        let mut targets = Vec::new();
-        let mut default_target = None;
+        let mut targets = Targets::default();
         // The overview works the title out from the same snapshot.
         let title = item.title.clone();
         let mut panel_art = HashMap::new();
@@ -650,15 +687,11 @@ pub(super) fn load_library_caching(
                 gog_card = gog.card(paths, env);
                 epic_card = crate::epic_library::card(paths, env);
                 prefix = env.prefix(paths).ok();
-                targets = env.config.targets.keys().cloned().collect();
-                default_target = launch::default_target(env).ok().map(str::to_owned);
-                if matches!(item.kind, Some(report::KindReport::Proxied { .. })) {
-                    targets = vec!["steam".to_owned()];
-                }
+                targets = Targets::of(paths, env);
                 let dir = paths.art_dir(&item.name);
                 let resolved = (|| {
                     let config = ArtConfig::load(&dir)?;
-                    for target in &targets {
+                    for target in &targets.targets {
                         let hero = art::resolve(&dir, &config, Some(target), art::Kind::Hero)
                             .ok()
                             .flatten()
@@ -670,8 +703,13 @@ pub(super) fn load_library_caching(
                         panel_art.insert(target.clone(), ArtPaths { hero, logo });
                     }
                     Ok::<_, wineo_core::Error>(
-                        art::resolve(&dir, &config, default_target.as_deref(), art::Kind::Grid)?
-                            .and_then(|found| ArtFile::resolve(found.found.path)),
+                        art::resolve(
+                            &dir,
+                            &config,
+                            targets.default_target.as_deref(),
+                            art::Kind::Grid,
+                        )?
+                        .and_then(|found| ArtFile::resolve(found.found.path)),
                     )
                 })();
                 match resolved {
@@ -697,6 +735,7 @@ pub(super) fn load_library_caching(
             last_played_unknown: played.last_played_unknown,
             #[cfg(test)]
             playtime_text: None,
+            id: entry.and_then(|entry| entry.id),
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
@@ -715,6 +754,7 @@ pub(super) fn load_library_caching(
                 .cloned()
                 .unwrap_or_default(),
             store_id: item.store_id,
+            app_id: entry.and_then(|entry| entry.app_id),
             state: item.status.state,
             lost: item.status.lost,
             prefix,
@@ -723,8 +763,9 @@ pub(super) fn load_library_caching(
             unresolved: item.unresolved,
             error,
             art,
-            targets,
-            default_target,
+            targets: targets.targets,
+            runs: targets.runs,
+            default_target: targets.default_target,
             panel_art,
             gog: gog_card,
             epic: epic_card,
@@ -750,6 +791,7 @@ pub(super) fn load_library_caching(
             last_played_unknown: played.last_played_unknown,
             #[cfg(test)]
             playtime_text: None,
+            id: entry.and_then(|entry| entry.id),
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
@@ -762,6 +804,7 @@ pub(super) fn load_library_caching(
             display_title: title,
             steam: None,
             store_id: None,
+            app_id: entry.and_then(|entry| entry.app_id),
             genres: Vec::new(),
             state: State::Inactive,
             lost: false,
@@ -772,6 +815,7 @@ pub(super) fn load_library_caching(
             error: Some(message),
             art: None,
             targets: Vec::new(),
+            runs: std::sync::Arc::default(),
             default_target: None,
             panel_art: HashMap::new(),
             gog: None,

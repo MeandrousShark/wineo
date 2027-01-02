@@ -11,6 +11,7 @@ use wineo_core::paths::Paths;
 
 use super::form::Form;
 use super::load::{Content, Current, RunnerChoice, Snapshot};
+use super::steam_number;
 use super::{ChangedFile, Editor, Event, Mode, Page, Pending, Step, View, global, load, view};
 
 impl Page {
@@ -421,6 +422,23 @@ impl Page {
                 let context = self.epic_context();
                 Step::task(self.epic.update(paths, context, event))
             }
+            Event::Number(event) => {
+                // Typing and the buttons wait with the rest of the page.
+                let is_answer = matches!(
+                    event,
+                    steam_number::Event::Checked(..) | steam_number::Event::Written(..)
+                );
+                if self.global || !is_answer && (self.locked() || self.leave_prompt) {
+                    return Step::none();
+                }
+                let next = self
+                    .number
+                    .update(paths, &self.name, self.generation, event);
+                Step {
+                    writes_number: next.writes,
+                    ..Step::task(next.task)
+                }
+            }
             Event::SteamKeySetOpen => self.steam_key_set_open(),
             Event::SteamKeySetCancel => self.steam_key_set_cancel(),
             Event::SteamKeyText(value) => self.steam_key_text(value),
@@ -672,6 +690,7 @@ impl Page {
     }
     fn land(&mut self, pending: Pending, snapshot: Snapshot) {
         self.close_menu();
+        self.number.land(snapshot.texts.number.clone());
         let draft = self.editor().map(|editor| &editor.form.draft);
         let global_draft = match &self.view {
             View::Global(editor) => Some(&editor.form.draft),
@@ -721,6 +740,7 @@ impl Page {
                     // Reload stays the way forward.
                     if let Some(disk) = &mut self.disk {
                         disk.global = snapshot.texts.global;
+                        disk.number = snapshot.texts.number;
                     }
                 } else {
                     editor.form.rebase(values);

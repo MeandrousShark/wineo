@@ -47,15 +47,19 @@
 #   host/bin/                       fake dolphin-emu, duckstation-qt, retroarch
 #   host/config/retroarch/cores/    two fake RetroArch cores that both play .sfc
 #   host/config/wineo/environments/ one game already imported from host/roms,
-#                                   seven for the details and genres, and 15 for
-#                                   the progress of looking details up (below)
+#                                   seven for the details and genres, 15 for
+#                                   the progress of looking details up, and 13
+#                                   for ratings and anti-cheat (below)
+#   host/config/wineo/library.toml  Steam numbers two of those were given, and
+#                                   a yes to one's anti-cheat warning
 #   host/roms/                      the ROM folders, one per emulator
 #   host/epic/                      a fake Legendary, the owned list it prints,
 #                                   and the versions Epic lists (below)
 #   host/data/wineo/epic/legendary/ its saved login
 #   host/data/wineo/runners/fake/   the fake Wine runner, for new Epic games
 #   host/config/wineo/config.toml   [epic] legendary and the "fake" runner
-#   host/cache/wineo/details/       saved details for six of those seven
+#   host/cache/wineo/details/       saved details for six of those seven, and
+#                                   every answer the 13 need
 # The imported game's ROM argument is absolute, so DIR/host can't be moved
 # after it's written. The fakes come first on PATH, and wineo takes the first
 # match, so a real emulator with the same command name is hidden behind its
@@ -63,8 +67,8 @@
 # the distro cores in /usr/lib*/libretro still show up beside them. The
 # SteamGridDB key still comes from the real keyring.
 #
-# On macOS the library is the same, byte for byte, and host/ is no use there:
-# wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
+# On macOS the library is the same, but for the dates of the run (below), and
+# host/ is no use there: wineo ignores XDG_* and doesn't offer emulated or Epic games, so the script
 # prints no command for it. The native stubs run there (Running Test, the
 # Sleeper games, Hooks On A Native Game, the Panel games). A Wine, Steam, GOG, Epic, Amazon, or
 # emulated game can't, and shows "Linux only".
@@ -73,6 +77,8 @@
 # summary table printed at the end is built from those comments, so the two
 # can't disagree. Dates are fixed, so every run writes the same library; the
 # "ago" labels drift as days pass (the library was designed on 2026-11-06).
+# Only the ratings and the anti-cheat list under host/ are dated from the run,
+# since those go stale in a week (below).
 #
 # What this can't fake, because it lives outside DIR:
 #   - Steam install state, name, size, Proton build, and platform. They are
@@ -1432,6 +1438,112 @@ for number in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15; do
         "$(wine_lines "details-fill-$number")"
 done
 
+# Ratings on ProtonDB and anti-cheat (plan 0100). They share DIR/host for the
+# same reason, and show once Look them up is pressed there. Every answer these
+# need is saved. wineo asks about ratings and the anti-cheat list every week,
+# and takes a date further ahead than that for a wrong clock, so theirs are
+# worked out here: a library is good for about 6 days, and after that the real
+# answers replace these. The details keep the fixed dates above. The ratings
+# are made up, whatever the real ones are.
+now=$(date +%s)
+iso "$now"
+rating_fetched=$REPLY
+iso $((now + 6 * 86400))
+rating_again=$REPLY
+
+# saved_rating NUMBER RATING: what ProtonDB said about a Steam number.
+saved_rating() {
+    printf '{"app_id":%s,"copy":{"fetched":"%s","rating":%s},"failures":0,"ask_again":"%s"}\n' \
+        "$1" "$rating_fetched" "$2" "$rating_again" >"$details_dir/protondb-$1.json"
+}
+# rated_game NAME TITLE NUMBER HASH RATING: a Steam game with its answers saved.
+rated_game() {
+    details_game "$1" "$2" "app_id=$3" "${steam_lines[@]}"
+    saved_details steam "$3" "$4" 2026-12-28T10:00:00Z 2027-01-27T10:00:00Z \
+        "{\"titles\":[\"$2\"],\"summary\":\"A game for the rating row.\",\"tags\":[19]}"
+    saved_rating "$3" "$5"
+}
+# hand_game NAME TITLE: a game no store knows, which the fake runner starts.
+hand_game() {
+    local prefix=$host/prefixes/$1
+    {
+        printf 'schema_version = 1\n%s\n' "$(wine_lines "$1")"
+        printf 'title = "%s"\ntags = ["details"]\n\n[targets.game]\n' "$2"
+        printf "exe = 'C:%sGames%s%s%sgame.exe'\ndefault = true\n" "$bs" "$bs" "$1" "$bs"
+    } >"$host/config/wineo/environments/$1.toml"
+    mkdir -p "$prefix/dosdevices" "$prefix/drive_c/Games/$1"
+    printf 'WINE REGISTRY Version 2\n;; All keys relative to \\\\Machine\n\n#arch=win64\n' >"$prefix/system.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/user.reg"
+    printf 'WINE REGISTRY Version 2\n' >"$prefix/userdef.reg"
+    ln -s ../drive_c "$prefix/dosdevices/c:"
+    : >"$prefix/drive_c/Games/$1/game.exe"
+}
+
+# Platinum, and the same lately, so only one tier shows.
+rated_game rated-platinum "Portal 2" 620 524148f24802f8c68974c2e1ecc8b8f47d0d60b7a0d1948951c050a25b5a8e59 \
+    '{"rated":{"tier":"platinum","recent":"platinum","reports":1204}}'
+# Gold, and another tier lately.
+rated_game rated-gold "ELDEN RING" 1245620 fe16bb1876de8709bc47cad716c50c8b4b4e62a1a4c159c72fee466986678047 \
+    '{"rated":{"tier":"gold","recent":"platinum","reports":2310}}'
+# Silver, with no recent tier saved.
+rated_game rated-silver "Grand Theft Auto V Legacy" 271590 2b988e63fddf7f345fec2dae3ec87852741e5f2e1136a6df5418edb544125b45 \
+    '{"rated":{"tier":"silver","recent":null,"reports":87}}'
+# Bronze, and worse lately.
+rated_game rated-bronze "Fallout 4" 377160 1cf9a9b686228885284ed88eb50e72381618c5df61edc35b764ed08a41b3f96b \
+    '{"rated":{"tier":"bronze","recent":"borked","reports":412}}'
+# Borked, from one report. It's on the anti-cheat list too, so both rows show.
+rated_game rated-borked "Apex Legends" 1172470 9763cde97e500b9cc3f28535c6f89cfcb214c1911afd98dd3e52fdd3baa10bfe \
+    '{"rated":{"tier":"borked","recent":"borked","reports":1}}'
+# Too few reports for a rating yet.
+rated_game rated-pending "Barely Out Yet" 3999990201 e949926e325cc65591ac5abc1fa2e41648587376507efdf80120e74839cb2a81 \
+    '{"pending":{"reports":2}}'
+# ProtonDB doesn't have it.
+rated_game rated-no-reports "Never Reported" 3999990202 8aab6bac8fb2ed53c1bad3832bcfd0fcfc84b8c7cc97a4b163c9614a30a34239 \
+    '"no-reports"'
+
+# A GOG game that was looked for on Steam and not found, so it has no rating
+# row, and its ProtonDB link is a search.
+details_game rated-unmatched "No Match Here" gog_id=99999999801 "$(wine_lines rated-unmatched)"
+unmatched='{"titles":["No Match Here"],"summary":"A GOG game that is not on Steam.","developers":["Nobody"]}'
+saved_details gog 99999999801 b0ffad741d56356fbcffc9d9ec00fbaac1536533e13194c028357390e0844ebb \
+    2026-12-28T10:00:00Z 2027-01-27T10:00:00Z "$unmatched"
+printf '{"store":"gog","id":"99999999801","from":%s,"app_id":null}\n' "$unmatched" \
+    >"$details_dir/number-gog-b0ffad741d56356fbcffc9d9ec00fbaac1536533e13194c028357390e0844ebb.json"
+
+# Added by hand with no number, so there's nothing to look up. Its Settings
+# page has an empty Steam number field.
+hand_game rated-by-hand "Found On A Shelf"
+# Added by hand and given Portal 2's number, which brings its details and
+# rating, and the line saying whose they are. Settings has Clear.
+hand_game rated-given "My Old Disc"
+# On the anti-cheat list by the number it was given, with two anti-cheats
+# named. Play asks first. Start anyway remembers it.
+hand_game anticheat-by-number "Legends With Friends"
+# On the list by its title, with no anti-cheat named.
+hand_game anticheat-by-title "Ranked Arena 9000"
+# On the list and accepted before, so the row shows and Play just starts it.
+hand_game anticheat-accepted "Old Grudge"
+
+cat >"$details_dir/anticheat.json" <<LIST
+{"copy":{"fetched":"$rating_fetched","etag":null,"entries":[{"name":"Apex Legends","slug":"apex-legends","status":"Denied","anticheats":["Easy Anti-Cheat","Hyperion"],"steam":1172470},{"name":"Ranked Arena 9000","slug":"ranked-arena-9000","status":"Broken"},{"name":"Old Grudge","slug":"old-grudge","status":"Broken","anticheats":["BattlEye"]}]},"failures":0,"ask_again":"$rating_again"}
+LIST
+# No [details] table, so the question about looking games up still shows.
+cat >"$host/config/wineo/library.toml" <<'LIBRARY'
+schema_version = 1
+
+[environments.rated-given]
+added = 2026-12-28T10:00:00Z
+app_id = "620"
+
+[environments.anticheat-by-number]
+added = 2026-12-28T10:01:00Z
+app_id = "1172470"
+
+[environments.anticheat-accepted]
+added = 2026-12-28T10:02:00Z
+anticheat_accepted = ["old-grudge"]
+LIBRARY
+
 # Epic games (plan 0073 step 7). Epic games live in the host library, so they
 # share DIR/host with the emulated games. A fake Legendary, set as [epic]
 # legendary, answers from the files under host/epic and never reaches Epic:
@@ -1755,3 +1867,5 @@ echo "the Nobody Knows ones. Look them up, over the library there, goes online a
 echo "those, which takes about half a minute and shows the progress bar."
 echo "Filters has a Genre section there: details-many-genres has twelve, and No genre finds"
 echo "details-no-genre and every game with nothing saved."
+echo "After Look them up, the rated- games show their ProtonDB rating and the anticheat- ones"
+echo "their anti-cheat. Play asks first for anticheat-by-number and anticheat-by-title."

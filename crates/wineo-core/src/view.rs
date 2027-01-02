@@ -235,7 +235,8 @@ impl ProtonDbOutput {
             reports,
             app_id: rated.app_id.to_string(),
             app_id_from: rated.from,
-            url: protondb_page(rated.app_id),
+            // The title is only for a game without a number.
+            url: protondb_page(Some(rated.app_id), ""),
         })
     }
 }

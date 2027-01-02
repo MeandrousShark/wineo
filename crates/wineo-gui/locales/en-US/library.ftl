@@ -115,6 +115,40 @@ panel-store-page = { $store } page
 panel-pcgamingwiki = PCGamingWiki
 panel-link-failed = Couldn't open the page: { $error }
 
+## A game's rating on ProtonDB and its anti-cheat, in the panel. $title is what
+## Steam calls it, or its number there, $names are anti-cheats, like BattlEye,
+## and $tier and $recent are ratings. $reports is $count with its digits
+## grouped.
+
+panel-number-given = For { $title } on Steam, set by you
+panel-anticheat = Anti-cheat
+panel-anticheat-broken = Doesn't work on Linux
+panel-anticheat-broken-named = Doesn't work on Linux ({ $names })
+panel-anticheat-details = Details
+panel-protondb = ProtonDB
+panel-rating-lately = { $tier }, lately { $recent }
+panel-rating-reports =
+    { $count ->
+        [one] { $reports } report
+       *[other] { $reports } reports
+    }
+panel-rating-pending = Not enough reports yet
+panel-rating-none = No reports
+rating-platinum = Platinum
+rating-gold = Gold
+rating-silver = Silver
+rating-bronze = Bronze
+rating-borked = Borked
+
+## The question before a game with such an anti-cheat starts.
+
+start-warning-title = { $title } may not work online
+start-warning-note = Its anti-cheat doesn't work on Linux, according to AreWeAntiCheatYet. Parts without it, like a story mode, may still run.
+start-warning-note-named = Its anti-cheat ({ $names }) doesn't work on Linux, according to AreWeAntiCheatYet. Parts without it, like a story mode, may still run.
+start-warning-start = Start anyway
+start-warning-changed = { $title } changed, so it wasn't started.
+start-warning-busy = { $title } is busy, so it wasn't started.
+
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
 

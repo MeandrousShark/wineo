@@ -20,7 +20,7 @@ use crate::test_tasks::each_action;
 
 #[allow(dead_code)] // Core's tests use the rest.
 #[path = "../../../wineo-core/src/details/tests/server.rs"]
-mod server;
+pub(crate) mod server;
 
 use server::{Reply, Server};
 
@@ -413,6 +413,20 @@ fn another_id_or_a_new_game_has_the_library_looked_through_again() {
     fs::remove_file(app.paths.environment_config("new")).unwrap();
     read_again(&mut app);
     assert!(app.lookup.desk.take_look_again());
+}
+
+#[test]
+fn another_number_for_a_game_has_the_library_looked_through_again() {
+    let (_root, mut app) = library(&["1"]);
+    send(&mut app, Event::Answer(true));
+    for number in [Some("620"), Some("621"), None] {
+        let number = number.and_then(saved::AppId::parse);
+        saved::set_app_id_for(&app.paths, "g1", None, number).unwrap();
+        read_again(&mut app);
+        assert!(app.lookup.desk.take_look_again(), "{number:?}");
+        read_again(&mut app);
+        assert!(!app.lookup.desk.take_look_again(), "nothing changed");
+    }
 }
 
 #[test]
@@ -975,6 +989,10 @@ impl Live {
     /// The anti-cheat list is there already, so only games are asked about.
     fn new(app: App) -> Self {
         details::keep_fresh_anticheat_list(&app.paths);
+        Self::with_no_list(app)
+    }
+
+    fn with_no_list(app: App) -> Self {
         let mut live = Self {
             app,
             runtime: tokio::runtime::Runtime::new().unwrap(),
@@ -1118,6 +1136,34 @@ fn from_the_answer_to_the_last_game_with_the_open_one_ahead() {
     assert!(began.elapsed() < Duration::from_secs(25));
     assert!(!said.is_empty());
     assert!(!live.app.lookup_row_shown());
+}
+
+#[test]
+fn a_list_that_arrives_is_news_of_no_one_game() {
+    const LIST: &[u8] = include_bytes!("../../../wineo-core/tests/anticheat-fixtures/games.json");
+    let test = "game_lookup::tests::a_list_that_arrives_is_news_of_no_one_game";
+    if !crate::test_child::is(test) {
+        let server = Server::start(|target, _| {
+            if target.ends_with("/games.json") {
+                Reply::new(200, &[], LIST)
+            } else {
+                finds(target)
+            }
+        });
+        let gate = tempfile::tempdir().unwrap();
+        crate::test_child::run_online(test, &server.base, gate.path());
+        assert_eq!(server.count(), 2, "the list and the game");
+        return;
+    }
+    let (_root, app) = library(&["1"]);
+    let list = app.paths.details_dir().join("anticheat.json");
+    let mut live = Live::with_no_list(app);
+    live.send(Event::Answer(true));
+    assert!(!list.exists());
+    let said = live.run(|app| app.lookup.saved.strip_done);
+    assert!(list.exists());
+    let turned = said.iter().filter(|event| matches!(event, Event::Turned));
+    assert_eq!(turned.count(), 1, "{said:?}");
 }
 
 #[test]

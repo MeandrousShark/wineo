@@ -26,6 +26,7 @@ use crate::library::Card;
 use crate::logview::{self, LogView};
 use crate::panel_buttons::{Asks, PanelButton, Spot};
 use crate::prefix_facts::{Facts, Live};
+use crate::pressed::Handoff;
 use crate::theme::Palette;
 use crate::ui::{self, PickListStyle, ScrollStyle, secondary_button};
 use crate::worker::LogSource;
@@ -519,13 +520,16 @@ impl App {
             return Task::none();
         };
         match self.startable(&name) {
-            Some(target) => self.begin_start(name, target),
+            Some(target) => self.start_or_ask(name, target, false),
             None => Task::none(),
         }
     }
     /// A start from the tray, through the same checks and operation slot as
     /// Play. One that can't start now shows the window on that card.
     pub(crate) fn start_named(&mut self, name: String) -> Task<Message> {
+        if let Some(show) = self.show_start_warning() {
+            return show;
+        }
         if self.tray_card_gone(&name) {
             return self.show_window();
         }
@@ -539,13 +543,13 @@ impl App {
             return self.tray_blocked(name, Saying::said(crate::tray::play_blocked));
         }
         match self.startable(&name) {
-            Some(target) => self.begin_start(name, target),
+            Some(target) => self.start_or_ask(name, target, true),
             None => self.tray_blocked(name, Saying::said(crate::tray::play_blocked)),
         }
     }
     /// The target a start of `name` would use, when Play would start it
     /// now: the panel's pick for the selected card, else the default.
-    fn startable(&self, name: &str) -> Option<String> {
+    pub(crate) fn startable(&self, name: &str) -> Option<String> {
         let card = self.cards.iter().find(|card| card.name == name)?;
         let target = if self.selected.as_deref() == Some(name) {
             self.chosen_target(card)
@@ -560,7 +564,34 @@ impl App {
         )
         .then_some(target)
     }
-    fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
+    /// Whether `name` could start `target` now, whatever the panel has
+    /// picked by now.
+    pub(crate) fn can_start(&self, name: &str, target: &str) -> bool {
+        let busy = self.operation.is_some() || self.tool_blocks_launch(name);
+        self.has_target(name, target)
+            && self
+                .cards
+                .iter()
+                .any(|card| card.name == name && play_enabled(card, busy, Some(target)))
+    }
+    pub(crate) fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
+        self.launch(name, target, None)
+    }
+    /// Starts what was confirmed, if it's still that once the launch reads it.
+    pub(crate) fn begin_confirmed(&mut self, handoff: Handoff) -> Task<Message> {
+        let (name, target) = (handoff.start.name.clone(), handoff.start.target.clone());
+        self.launch(name, target, Some(handoff))
+    }
+    fn launch(
+        &mut self,
+        name: String,
+        target: String,
+        confirmed: Option<Handoff>,
+    ) -> Task<Message> {
+        #[cfg(test)]
+        {
+            self.start_warning.dispatched = Some((name.clone(), target.clone()));
+        }
         // The game takes the pad from here; the gate opens on the next real
         // focus.
         self.close_pad_gate();
@@ -583,6 +614,7 @@ impl App {
             self.paths.clone(),
             name,
             target,
+            confirmed,
             token,
             install_done,
             let_go,
@@ -1759,6 +1791,7 @@ mod tests {
             display_title: "game".into(),
             steam: None,
             store_id: None,
+            app_id: None,
             genres: Vec::new(),
             state,
             lost: false,
@@ -1773,6 +1806,7 @@ mod tests {
             sessions: Some(0),
             last_played_unknown: false,
             playtime_text: None,
+            id: None,
             added: None,
             favorite: false,
             hidden: false,
@@ -1781,6 +1815,7 @@ mod tests {
             source: wineo_core::source::Source::new(Default::default()),
             tags: Vec::new(),
             targets: vec!["game".into()],
+            runs: std::sync::Arc::default(),
             default_target: Some("game".into()),
             art: None,
             panel_art: HashMap::new(),

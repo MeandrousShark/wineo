@@ -264,6 +264,20 @@ pub(crate) enum Event {
     Finished(u64, Result<Outcome, Saying>),
 }
 
+impl Event {
+    pub(crate) fn is_input(&self) -> bool {
+        !matches!(
+            self,
+            Self::Checked(..)
+                | Self::Progress(..)
+                | Self::Winetricks(..)
+                | Self::InstallStarted(..)
+                | Self::InstallEnded(..)
+                | Self::Finished(..)
+        )
+    }
+}
+
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
         Event::Open(Scope::Global) => {
@@ -773,6 +787,12 @@ impl App {
     }
 
     #[cfg(test)]
+    pub(crate) fn ask_recovery(&mut self, scope: Scope, fix: Fix) {
+        let results = self.checkups.entry(scope).or_default();
+        results.showing = true;
+        results.recovery_confirm = Some(fix);
+    }
+
     pub(crate) fn checkup_recovery_open(&self) -> bool {
         self.checkup_screen().3.is_some()
     }

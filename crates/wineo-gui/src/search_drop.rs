@@ -44,7 +44,7 @@ impl App {
             && self.search_icon
             && self.section == crate::sidebar::Section::Library
             && !self.panel_hidden()
-            && self.hook_stop_confirm.is_none()
+            && !self.question_open()
     }
 
     /// Opens the drop-down with the field focused, as the icon, `/`, and

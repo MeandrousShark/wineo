@@ -96,7 +96,7 @@ impl App {
             || self.bulk_progress_menu
             || self.progress_menu.is_some()
             || self.action_menu.is_some()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
             || self.panel_view_open()
             || self.section != crate::sidebar::Section::Library
             || self.panel_hidden())

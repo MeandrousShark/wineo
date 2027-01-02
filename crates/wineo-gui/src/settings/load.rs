@@ -114,6 +114,10 @@ pub(crate) struct Texts {
     pub(crate) input: Option<library::Input>,
     /// The custom theme files as read, on the global page.
     pub(crate) themes: Option<Themes>,
+    /// The game's Steam number and whether Steam may be asked about one, on
+    /// its own page. It isn't part of the draft, so a change to it alone
+    /// keeps the page's edits.
+    pub(crate) number: Option<super::steam_number::Loaded>,
 }
 
 impl Texts {
@@ -128,6 +132,7 @@ impl Texts {
             details_lookup: None,
             input: None,
             themes: None,
+            number: super::steam_number::load(paths, name),
         }
     }
     pub(crate) fn read_global(paths: &Paths) -> Self {
@@ -142,6 +147,7 @@ impl Texts {
             details_lookup: Some(library.details.lookup),
             input: Some(library.input),
             themes: Some(themes::list(paths)),
+            number: None,
         }
     }
 }
@@ -505,6 +511,8 @@ pub(crate) struct Report {
     /// Each custom theme the save created, by its temporary id and its real
     /// one, so the edits that didn't land can use the real id.
     pub(crate) created: Vec<(String, String)>,
+    /// What the environment's targets are now, for its card.
+    pub(crate) targets: Option<Box<crate::library::Targets>>,
 }
 
 pub(crate) fn desktop_line(change: &wineo_core::desktop::Change) -> Saying {
@@ -600,6 +608,7 @@ pub(crate) fn report(name: impl Into<Saying>, applied: Applied) -> Report {
             .map(|error| PanelError::from_error(&error).text),
         checkup: false,
         created: Vec::new(),
+        targets: None,
     }
 }
 
@@ -611,7 +620,10 @@ pub(crate) fn save(paths: &Paths, name: &str, edits: &Edits) -> Result<Report, S
         .collect();
     let unset: Vec<&str> = edits.unset.iter().map(String::as_str).collect();
     match settings::apply(paths, ConfigFile::Environment(name), &pairs, &unset) {
-        Ok(applied) => Ok(report(Saying::plain(name), applied)),
+        Ok(applied) => Ok(Report {
+            targets: crate::library::Targets::read(paths, name).map(Box::new),
+            ..report(Saying::plain(name), applied)
+        }),
         Err(error) => Err(match error.downcast_ref::<CheckError>() {
             Some(CheckError::RunnerKindMismatch { .. }) => Saying::said(kind_mismatch),
             None => PanelError::from_error(&error).text,
@@ -655,6 +667,7 @@ pub(crate) fn save_global_page(
         failed: None,
         checkup: false,
         created: Vec::new(),
+        targets: None,
     };
     if !edits.is_empty() {
         report = save_global(paths, edits)?;

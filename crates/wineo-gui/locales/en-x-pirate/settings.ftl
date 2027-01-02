@@ -270,6 +270,23 @@ settings-lookup-stopped = The scoutin' be stopped 'til wineo sets sail anew: { $
 settings-retroarch-quit = Quit RetroArch when its game be done
 settings-retroarch-quit-note = While it's on, settin's changed from RetroArch's menu in the midst o' these games aren't saved when it quits. Save Current Configuration in its menu also saves wineo's quit settin's into RetroArch's own config.
 
+## The Steam number field on a game's page. $number is what was typed, and
+## $error is why it couldn't be saved.
+
+settings-number = Steam number
+settings-number-note = The number in the address o' the game's page on Steam.
+settings-number-check = Check it
+settings-number-use = Use this
+settings-number-use-anyway = Take it anyway
+settings-number-clear = Toss it
+settings-number-checking = Hailin' Steam...
+settings-number-not-shown = Steam shows no game with number { $number }. Use it anyway?
+settings-number-not-a-game = { $number } on Steam be no game.
+settings-number-unchecked = Steam couldn't be hailed, so this number weren't checked.
+settings-number-unchecked-off = Lookin' up game details be off, so this number weren't checked.
+settings-number-gone = This game changed, so nothin' was stowed.
+settings-number-save-failed = Couldn't stow the number: { $error }
+
 ## The Controller tab. Each action's name is the row where a button is bound to it.
 
 settings-controller-switch = Steer the Library with a controller

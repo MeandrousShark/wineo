@@ -306,7 +306,8 @@ pub fn warned(
     )
 }
 
-fn warned_on(
+/// `warned` by another capability list than this computer's.
+pub fn warned_on(
     capabilities: Capabilities,
     paths: &Paths,
     environment: &Environment,

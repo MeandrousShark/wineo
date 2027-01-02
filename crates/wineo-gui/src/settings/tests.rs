@@ -1087,6 +1087,7 @@ fn saved(page: &mut Page, paths: &Paths, lines: &[&str], failed: Option<&str>) {
         failed: failed.map(str::to_owned).map(Into::into),
         checkup: false,
         created: Vec::new(),
+        targets: None,
     };
     let _ = page.update(paths, Event::Saved(1, Ok(report)));
 }
@@ -4100,3 +4101,5 @@ mod buttons;
 mod emulator;
 
 mod lookup;
+
+mod steam_number;

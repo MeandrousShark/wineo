@@ -93,6 +93,7 @@ mod picker;
 mod portable_page;
 mod prefix_facts;
 mod presets;
+mod pressed;
 mod progress;
 mod random_pick;
 mod removal;
@@ -111,6 +112,7 @@ mod snapshots_page;
 mod sort_control;
 mod spinner;
 mod star_pop;
+mod start_warning;
 mod steam_auto;
 mod steam_nudge;
 mod task;
@@ -440,6 +442,9 @@ pub(crate) struct App {
     /// The game an install or uninstall request is being handed to Steam for.
     pub(crate) steam_request: Option<String>,
     pub(crate) panel_error: Option<PanelError>,
+    pub(crate) start_warning: start_warning::StartWarning,
+    /// Steam numbers being written to `library.toml`.
+    pub(crate) number_writes: usize,
     pub(crate) hook_stop_confirm: Option<String>,
     pub(crate) hook_stop_identity: Option<wineo_core::process::Identity>,
     /// When the panel's polite Stop may turn into Force stop, by name.
@@ -615,6 +620,9 @@ pub(crate) enum Message {
     Install,
     Uninstall(String),
     SteamRequested(String, Result<Saying, PanelError>),
+    /// A confirmed start that didn't happen.
+    StartRefused(Box<pressed::Start>, pressed::Refused),
+    StartWarning(start_warning::Event),
     ConfirmHookStop,
     CancelHookStop,
     AfterHookPhase(String, Token),
@@ -1060,6 +1068,8 @@ impl App {
             runner_switch: runner_switch::Switch::default(),
             steam_request: None,
             panel_error: None,
+            start_warning: start_warning::StartWarning::default(),
+            number_writes: 0,
             hook_stop_confirm: None,
             hook_stop_identity: None,
             force_stop_at: None,
@@ -1552,6 +1562,7 @@ impl App {
             rescan,
             self.lookup_subscription(),
             settings_tick,
+            self.start_warning_watch(),
             tray,
             tray_poll,
             dock,
@@ -1757,14 +1768,22 @@ impl App {
             return Task::none();
         }
         let task = match self.route(message, mouse_back) {
-            ControlFlow::Break(task) => return task,
-            ControlFlow::Continue(task) => task,
+            ControlFlow::Break(task) => task,
+            ControlFlow::Continue(task) => self.settle_panel(panel_was_open, task),
         };
-        self.settle_panel(panel_was_open, task)
+        // Only a task can move the focus to something behind the question.
+        if self.start_warning.is_open() && task.units() > 0 {
+            task.chain(self.hold_start_warning_focus())
+        } else {
+            task
+        }
     }
 
     /// Messages ignored while an overlay or the card collapse owns the input.
     fn message_blocked(&self, message: &Message) -> bool {
+        if self.start_warning.is_open() && start_warning::is_behind(message) {
+            return true;
+        }
         if self.input_covered()
             && (matches!(
                 message,
@@ -1866,7 +1885,7 @@ impl App {
             || self.removal.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
             || self.art_page.is_some()
             || self.tool_page.is_some()
             || self.portable_page.is_some()
@@ -1894,6 +1913,7 @@ impl App {
             Message::Notes(event) => notes_dialog::update(self, event),
             Message::GameDetails(event) => panel_details::update(self, event),
             Message::Lookup(event) => game_lookup::update(self, event),
+            Message::StartWarning(event) => start_warning::update(self, event),
             Message::Zoom(event) => zoom::update(self, event),
             Message::Columns(event) => column_resize::update(self, event),
             Message::Random(event) => random_pick::update(self, event),
@@ -1970,6 +1990,7 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
+            Message::StartRefused(start, why) => self.start_refused(&start, why),
             Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
             Message::SwitchOffered(generation, found) => {
                 self.switch_offered(generation, found);
@@ -2284,6 +2305,9 @@ impl App {
             Message::Key(key, modifiers, _) if self.hook_stop_confirm.is_some() => {
                 self.hook_stop_key(&key, modifiers)
             }
+            Message::Key(key, modifiers, _) if self.start_warning.is_open() => {
+                self.start_warning_key(&key, modifiers)
+            }
             Message::Key(key, modifiers, _) if self.removal.is_some() => {
                 removal::dialog_key(self, &key, modifiers)
             }
@@ -2523,9 +2547,9 @@ impl App {
         } else {
             task
         };
-        // The stop dialog's scrim covers the header without hiding the
+        // A question's scrim covers the header without hiding the
         // panel, and takes the release, so a column drag ends here too.
-        let task = if self.hook_stop_confirm.is_some() && self.column_drag.is_some() {
+        let task = if self.question_open() && self.column_drag.is_some() {
             let resized = self.end_column_drag();
             task.chain(resized)
         } else {
@@ -2539,9 +2563,7 @@ impl App {
             task
         };
         // The zoom slider's release goes to the scrim too.
-        let task = if (self.hook_stop_confirm.is_some() || self.panel_view_open())
-            && self.zooming.dragging()
-        {
+        let task = if (self.question_open() || self.panel_view_open()) && self.zooming.dragging() {
             let zoomed = self.end_zoom_drag();
             task.chain(zoomed)
         } else {
@@ -2608,6 +2630,8 @@ impl App {
             || self.notes_saving()
             || self.presets.writing.is_some()
             || self.lookup.writing()
+            || self.start_warning.saving()
+            || self.number_writes > 0
             || self.steam_auto.running()
     }
 

@@ -29,7 +29,7 @@ pub use exec::{BottleCancel, ExecEvent, Settled, Settling, cancel_in_bottle, exe
 pub use orchestration::{
     AfterHook, LaunchEvent, PreparedLaunch, StartOutcome, StartedHook, ensure_prefix,
     install_winetricks, precheck, prepare, prepare_target, protect, reconcile, runner,
-    runner_locked, start,
+    runner_locked, start, start_if,
 };
 pub(crate) use stop::{
     LostRunOutcome, busy_with, clean_up_installer, clean_up_lost_run, stop_timeout,

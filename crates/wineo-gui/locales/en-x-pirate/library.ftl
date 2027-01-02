@@ -115,6 +115,40 @@ panel-store-page = { $store } page
 panel-pcgamingwiki = PCGamingWiki
 panel-link-failed = Couldn't get the page open: { $error }
 
+## A game's rating on ProtonDB and its anti-cheat, in the panel. $title is what
+## Steam calls it, or its number there, $names are anti-cheats, like BattlEye,
+## and $tier and $recent are ratings. $reports is $count with its digits
+## grouped.
+
+panel-number-given = Fer { $title } on Steam, by yer own hand
+panel-anticheat = Anti-cheat
+panel-anticheat-broken = Sinks on Linux
+panel-anticheat-broken-named = Sinks on Linux ({ $names })
+panel-anticheat-details = Details
+panel-protondb = ProtonDB
+panel-rating-lately = { $tier }, o' late { $recent }
+panel-rating-reports =
+    { $count ->
+        [one] { $reports } report
+       *[other] { $reports } reports
+    }
+panel-rating-pending = Too few reports yet
+panel-rating-none = Nary a report
+rating-platinum = Platinum
+rating-gold = Gold
+rating-silver = Silver
+rating-bronze = Bronze
+rating-borked = Borked
+
+## The question before a game with such an anti-cheat starts.
+
+start-warning-title = { $title } may not sail online
+start-warning-note = Its anti-cheat sinks on Linux, so says AreWeAntiCheatYet. Parts without it, like a story mode, may yet float.
+start-warning-note-named = Its anti-cheat ({ $names }) sinks on Linux, so says AreWeAntiCheatYet. Parts without it, like a story mode, may yet float.
+start-warning-start = Set sail anyway
+start-warning-changed = { $title } changed, so it never set sail.
+start-warning-busy = { $title } be busy, so it never set sail.
+
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
 

@@ -560,6 +560,7 @@ fn a_start_waits_for_the_let_go_before_it_launches() {
         paths,
         "qa-no-such-environment".to_owned(),
         "none".to_owned(),
+        None,
         Token::new(),
         Token::new(),
         async move { flag.store(true, Ordering::SeqCst) },

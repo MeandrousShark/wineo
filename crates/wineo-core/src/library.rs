@@ -35,7 +35,7 @@ mod repair;
 mod sort;
 
 pub(crate) use anticheat::set_anticheat_accepted_for;
-pub use app_id::{AppId, NoAppId, set_app_id_for};
+pub use app_id::{AppId, NoAppId, set_app_id_for, set_app_id_of};
 pub use cache::Cache;
 pub(crate) use check::{FindingKind, inspect, remove_strays};
 pub use columns::{LIST_COLUMN_MAX, LIST_COLUMN_MIN, ListColumn, set_list_column};
@@ -734,12 +734,21 @@ fn guard_matches(
     name: &str,
     added: Option<Timestamp>,
 ) -> bool {
-    let current = document
+    entry_in(document, name).added == added && paths.environment_config(name).exists()
+}
+
+/// `guard_matches` by the entry's id.
+fn entry_matches_id(paths: &Paths, document: &DocumentMut, name: &str, id: Option<Id>) -> bool {
+    entry_in(document, name).id == id && paths.environment_config(name).exists()
+}
+
+fn entry_in(document: &DocumentMut, name: &str) -> Entry {
+    document
         .get("environments")
         .and_then(Item::as_table_like)
         .and_then(|table| table.get(name))
-        .and_then(|item| read_entry(item).added);
-    current == added && paths.environment_config(name).exists()
+        .map(read_entry)
+        .unwrap_or_default()
 }
 
 pub fn set_sort(paths: &Paths, sort: SortKey) -> Result<bool> {

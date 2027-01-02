@@ -32,6 +32,15 @@ hint-layout
 hint-full-screen
 
 # library.ftl
+panel-anticheat
+panel-anticheat-details
+panel-protondb
+panel-rating-reports
+rating-platinum
+rating-gold
+rating-silver
+rating-bronze
+rating-borked
 panel-state
 panel-launcher
 panel-proton
@@ -152,6 +161,8 @@ art-nsfw
 art-humor
 
 # settings.ftl
+settings-number
+settings-number-use
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland

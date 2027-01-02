@@ -137,7 +137,8 @@ pub fn can_be_rated(config: &EnvironmentConfig, steam_platform: Option<Platform>
     can_be_rated_on(Capabilities::current(), config, steam_platform)
 }
 
-pub(super) fn can_be_rated_on(
+/// `can_be_rated` by another capability list than this computer's.
+pub fn can_be_rated_on(
     capabilities: Capabilities,
     config: &EnvironmentConfig,
     steam_platform: Option<Platform>,
@@ -157,7 +158,8 @@ pub fn rated(paths: &Paths, game: Game<'_>, steam_platform: Option<Platform>) ->
     rated_on(Capabilities::current(), paths, game, steam_platform)
 }
 
-pub(super) fn rated_on(
+/// `rated` by another capability list than this computer's.
+pub fn rated_on(
     capabilities: Capabilities,
     paths: &Paths,
     game: Game<'_>,
@@ -213,11 +215,6 @@ pub(super) fn keep(
     let contents = Contents { app_id, saved };
     let unsaved = saved::write(&path(paths, app_id), &contents);
     (contents.saved, unsaved)
-}
-
-/// ProtonDB's page about a Steam number.
-pub fn page(app_id: u32) -> String {
-    format!("https://www.protondb.com/app/{app_id}")
 }
 
 fn url(app_id: u32) -> String {

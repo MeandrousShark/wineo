@@ -331,6 +331,23 @@ pub(crate) enum Event {
     Updated(u64, Applied),
 }
 
+impl Event {
+    pub(crate) fn is_input(&self) -> bool {
+        !matches!(
+            self,
+            Self::Loaded(..)
+                | Self::Measured(..)
+                | Self::Deleted(..)
+                | Self::Listed(..)
+                | Self::Progress(..)
+                | Self::Downloaded(..)
+                | Self::Checked(..)
+                | Self::Stepped(..)
+                | Self::Updated(..)
+        )
+    }
+}
+
 fn message(event: Event) -> Message {
     Message::Downloads(event)
 }

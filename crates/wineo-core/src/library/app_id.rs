@@ -8,7 +8,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use toml_edit::{DocumentMut, Item, Value};
 
-use super::{Guarded, edit, environment_table_mut, guard_matches, store_value};
+use super::{
+    Guarded, Id, edit, entry_matches_id, environment_table_mut, guard_matches, store_value,
+};
 use crate::config::{EnvironmentConfig, Kind, Launcher};
 use crate::details::steam_number;
 use crate::environment::Environment;
@@ -130,9 +132,25 @@ pub fn set_app_id_for(
     added: Option<Timestamp>,
     app_id: Option<AppId>,
 ) -> Result<Guarded> {
+    set_app_id_of(paths, name, None, added, app_id)
+}
+
+/// `set_app_id_for` the environment whose entry had `id`. `added` only
+/// counts for one that had none.
+pub fn set_app_id_of(
+    paths: &Paths,
+    name: &str,
+    id: Option<Id>,
+    added: Option<Timestamp>,
+    app_id: Option<AppId>,
+) -> Result<Guarded> {
     let mut stopped = None;
     let changed = edit(paths, |document| {
-        if !guard_matches(paths, document, name, added) {
+        let is_same = match id {
+            Some(_) => entry_matches_id(paths, document, name, id),
+            None => guard_matches(paths, document, name, added),
+        };
+        if !is_same {
             stopped = Some(Ok(Guarded::Gone));
             return false;
         }

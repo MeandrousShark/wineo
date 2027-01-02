@@ -85,6 +85,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         display_title: name.into(),
         steam: None,
         store_id: None,
+        app_id: None,
         genres: Vec::new(),
         state,
         lost: false,
@@ -99,6 +100,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         sessions: Some(0),
         last_played_unknown: false,
         playtime_text: None,
+        id: None,
         added: None,
         favorite: false,
         hidden: false,
@@ -107,6 +109,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         source: wineo_core::source::Source::new(Default::default()),
         tags: Vec::new(),
         targets: vec!["game".into()],
+        runs: std::sync::Arc::default(),
         default_target: Some("game".into()),
         art: None,
         panel_art: HashMap::new(),
@@ -2731,6 +2734,66 @@ fn gui_cancel_interrupts_a_real_before_hook() {
         Some(wineo_core::Error::Canceled(wineo_core::error::Work::Launch))
     ));
     assert!(locks.busy_with("game").unwrap().is_none());
+}
+
+#[test]
+fn a_start_canceled_just_before_the_game_runs_is_no_error() {
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
+            .unwrap();
+    let (hooks, ran) = (root.path().join("hooks"), root.path().join("ran"));
+    let config = paths.environment_config("game");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let text = format!(
+        "schema_version = 1\nkind = 'native'\n[hooks]\nbefore = 'echo before >> \"{0}\"'\n\
+         after = 'echo after >> \"{0}\"'\n\
+         [targets.game]\nexe = '/bin/sh'\nargs = ['-c', 'touch \"{1}\"']\n",
+        hooks.display(),
+        ran.display()
+    );
+    std::fs::write(config, text).unwrap();
+    let mut app = selected_app(State::Inactive);
+    app.paths = paths.clone();
+    drop(app.begin_start("game".into(), "game".into()));
+    let token = app.operation.as_ref().unwrap().token.clone().unwrap();
+    // Cancel comes while the worker has everything ready and nothing runs.
+    let starting = crate::panel::event_status(&wineo_core::launch::LaunchEvent::Starting).unwrap();
+    let is_starting =
+        |message: &Message| matches!(message, Message::LaunchProgress(_, now) if *now == starting);
+    let said = std::cell::RefCell::new(Vec::new());
+    let result = crate::worker::start_now(
+        &paths,
+        "game",
+        "game",
+        None,
+        &token,
+        &Token::new(),
+        |message| {
+            if is_starting(&message) {
+                assert!(!token.is_canceled());
+                assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\n");
+                token.cancel();
+            }
+            said.borrow_mut().push(message);
+        },
+    );
+    assert!(token.is_canceled(), "{said:?}");
+    for message in said.into_inner() {
+        let cancels = is_starting(&message);
+        drop(app.update(message));
+        if cancels {
+            drop(app.update(Message::CancelStart));
+        }
+    }
+    drop(app.update(crate::worker::start_message("game".into(), None, result)));
+    assert!(app.operation.is_none());
+    assert!(app.panel_error.is_none(), "{:?}", app.panel_error);
+    assert!(app.main_window.is_some());
+    assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\nafter\n");
+    assert!(!ran.exists());
+    let locks = wineo_core::operation::Locks::new(&paths);
+    assert_eq!(locks.busy_with("game").unwrap(), None);
 }
 
 #[test]

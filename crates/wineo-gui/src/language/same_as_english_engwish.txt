@@ -186,6 +186,8 @@ status-asking-steam
 status-waiting-steam
 
 # library.ftl
+panel-anticheat
+panel-protondb
 card-last-played-never
 card-state-busy
 library-add-something
@@ -364,6 +366,11 @@ checkup-unowned-unusable
 checkup-use-again
 
 # settings.ftl
+settings-number-check
+settings-number-checking
+settings-number-gone
+settings-number-not-a-game
+settings-number-use
 settings-switch-gamemode
 settings-switch-mangohud
 settings-switch-wayland

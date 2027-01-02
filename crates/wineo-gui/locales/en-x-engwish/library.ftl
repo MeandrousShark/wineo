@@ -115,6 +115,40 @@ panel-store-page = { $store } page
 panel-pcgamingwiki = PCGamingWiki
 panel-link-failed = Couldn't open the page: { $error } ;w;
 
+## A game's rating on ProtonDB and its anti-cheat, in the panel. $title is what
+## Steam calls it, or its number there, $names are anti-cheats, like BattlEye,
+## and $tier and $recent are ratings. $reports is $count with its digits
+## grouped.
+
+panel-number-given = Fow { $title } on Steam, set by you
+panel-anticheat = Anti-cheat
+panel-anticheat-broken = Doesn't wowk on Linux
+panel-anticheat-broken-named = Doesn't wowk on Linux ({ $names })
+panel-anticheat-details = Detaiws
+panel-protondb = ProtonDB
+panel-rating-lately = { $tier }, watewy { $recent }
+panel-rating-reports =
+    { $count ->
+        [one] { $reports } wepowt
+       *[other] { $reports } wepowts
+    }
+panel-rating-pending = Not enough wepowts yet
+panel-rating-none = No wepowts
+rating-platinum = Pwatinum
+rating-gold = Gowd
+rating-silver = Siwvew
+rating-bronze = Bwonze
+rating-borked = Bowked
+
+## The question before a game with such an anti-cheat starts.
+
+start-warning-title = { $title } may not wowk onwine
+start-warning-note = Its anti-cheat doesn't wowk on Linux, accowding to AreWeAntiCheatYet. Pawts without it, wike a stowy mode, may stiww wun.
+start-warning-note-named = Its anti-cheat ({ $names }) doesn't wowk on Linux, accowding to AreWeAntiCheatYet. Pawts without it, wike a stowy mode, may stiww wun.
+start-warning-start = Stawt anyway
+start-warning-changed = { $title } changed, so it wasn't stawted.
+start-warning-busy = { $title } is busy, so it wasn't stawted.
+
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
 

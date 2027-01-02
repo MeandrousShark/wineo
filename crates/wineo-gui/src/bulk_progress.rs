@@ -201,7 +201,7 @@ impl App {
         self.bulk_progress_menu
             && self.action_bar_shown()
             && !self.panel_hidden()
-            && self.hook_stop_confirm.is_none()
+            && !self.question_open()
             && !self.panel_view_open()
     }
 

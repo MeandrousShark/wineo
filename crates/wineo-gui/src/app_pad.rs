@@ -144,7 +144,7 @@ impl App {
             || self.removal.is_some()
             || self.trash_confirm_open()
             || self.downloads_confirm_open()
-            || self.hook_stop_confirm.is_some()
+            || self.question_open()
     }
 
     /// The panel or its menu takes the library's letter keys and Enter: the
@@ -321,6 +321,9 @@ impl App {
     }
 
     fn pad_act(&mut self, input: Input) -> Task<Message> {
+        if let Some(task) = self.pad_on_start_warning(input) {
+            return task;
+        }
         if let Some(task) = self.pad_on_summary(input) {
             return task;
         }

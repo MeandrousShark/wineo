@@ -281,10 +281,24 @@ pub fn prepare(
     overrides: &Overrides,
     token: &Token,
     hook_output: hooks::Output,
+    events: impl FnMut(LaunchEvent),
+) -> anyhow::Result<PreparedLaunch> {
+    let check = |_: &Environment| Ok(());
+    prepare_if(paths, name, overrides, token, hook_output, check, events)
+}
+
+fn prepare_if(
+    paths: &Paths,
+    name: &str,
+    overrides: &Overrides,
+    token: &Token,
+    hook_output: hooks::Output,
+    check: impl FnOnce(&Environment) -> anyhow::Result<()>,
     mut events: impl FnMut(LaunchEvent),
 ) -> anyhow::Result<PreparedLaunch> {
     let global = GlobalConfig::load(paths)?;
     let environment = Environment::load(paths, name)?;
+    check(&environment)?;
     // What this platform or CrossOver can't do is refused first, before a
     // lost Steam run is looked at or any hook runs. A target that doesn't
     // resolve has no hooks to run.
@@ -932,6 +946,33 @@ pub fn start(
     token: &Token,
     hook_output: hooks::Output,
     winetricks_output: Output<'_>,
+    events: impl FnMut(LaunchEvent),
+) -> anyhow::Result<StartOutcome> {
+    start_if(
+        paths,
+        name,
+        overrides,
+        exe,
+        token,
+        hook_output,
+        winetricks_output,
+        |_| Ok(()),
+        events,
+    )
+}
+
+/// `start`, unless `check` refuses the config it goes by. That's asked before
+/// anything else happens, and what it gives is the error.
+#[allow(clippy::too_many_arguments)]
+pub fn start_if(
+    paths: &Paths,
+    name: &str,
+    overrides: Overrides,
+    exe: &Path,
+    token: &Token,
+    hook_output: hooks::Output,
+    winetricks_output: Output<'_>,
+    check: impl FnOnce(&Environment) -> anyhow::Result<()>,
     mut events: impl FnMut(LaunchEvent),
 ) -> anyhow::Result<StartOutcome> {
     let PreparedLaunch {
@@ -944,7 +985,15 @@ pub fn start(
         hook_output,
         _reservation,
         folders,
-    } = match prepare(paths, name, &overrides, token, hook_output, &mut events) {
+    } = match prepare_if(
+        paths,
+        name,
+        &overrides,
+        token,
+        hook_output,
+        check,
+        &mut events,
+    ) {
         Err(err)
             if matches!(
                 err.downcast_ref::<Error>(),

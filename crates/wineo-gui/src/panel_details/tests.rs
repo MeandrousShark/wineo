@@ -51,6 +51,8 @@ fn read_of(details: Option<Details>, store: Option<Store>) -> Read {
             name: "alpha".into(),
             title: "alpha".into(),
             language: Language::English,
+            capabilities: Capabilities::current(),
+            platform: Some(Platform::Windows),
         },
         store,
         shown: Shown {
@@ -61,6 +63,10 @@ fn read_of(details: Option<Details>, store: Option<Store>) -> Read {
                 pcgamingwiki: WIKI.into(),
             },
         },
+        rating: None,
+        protondb: None,
+        anticheat: None,
+        given: None,
     }
 }
 
@@ -183,6 +189,38 @@ fn give_id(paths: &Paths, key: &str, id: &str) {
     };
     let config = format!("schema_version = 1\n{kind}\n{key} = '{id}'\n");
     write(&paths.environment_config("alpha"), &config);
+}
+
+/// A Wine game on disk that no runner here starts.
+pub(crate) fn lay_down(paths: &Paths, name: &str, more: &str) {
+    let config = format!(
+        "schema_version = 1\nprefix = '/games/{name}'\nrunner = 'no-such-runner'\n\
+         arch = 'win64'\n{more}\n[targets.game]\nexe = 'C:\\game.exe'\ndefault = true\n"
+    );
+    write(&paths.environment_config(name), &config);
+}
+
+/// The anti-cheat list as core keeps it.
+pub(crate) fn anticheat_list(paths: &Paths, entries: Value) {
+    let contents = json!({
+        "copy": {"fetched": "2026-12-01T00:00:00Z", "etag": null, "entries": entries},
+        "failures": 0, "ask_again": "2027-01-01T00:00:00Z",
+    });
+    write(
+        &paths.details_dir().join("anticheat.json"),
+        &contents.to_string(),
+    );
+}
+
+/// What ProtonDB said about a number, as core keeps it.
+fn save_rating(paths: &Paths, app_id: u32, rating: Value) {
+    let contents = json!({
+        "app_id": app_id,
+        "copy": {"fetched": "2026-12-01T00:00:00Z", "rating": rating},
+        "failures": 0, "ask_again": "2027-01-01T00:00:00Z",
+    });
+    let name = format!("protondb-{app_id}.json");
+    write(&paths.details_dir().join(name), &contents.to_string());
 }
 
 /// A file of details as core keeps them.
@@ -1411,4 +1449,337 @@ fn a_game_added_by_hand_shows_what_steam_says_about_the_number_it_was_given() {
     assert_eq!(after.shown.links.store.as_deref(), Some(STORE));
     let details = after.shown.details.unwrap();
     assert_eq!(details.summary.as_deref(), Some(SHORT));
+}
+
+/// Alpha's read with the rest of it from step 5 of plan 0100.
+fn rated(rating: Option<Rating>) -> Read {
+    Read {
+        rating,
+        protondb: Some("https://www.protondb.com/app/570".into()),
+        ..steam(SHORT)
+    }
+}
+
+fn warned(names: &[&str]) -> Option<AntiCheat> {
+    Some(AntiCheat {
+        status: details::AntiCheatStatus::Broken,
+        names: names.iter().map(|name| (*name).to_owned()).collect(),
+        url: "https://areweanticheatyet.com/".into(),
+    })
+}
+
+/// Lookups were said yes to.
+fn allow(window: &mut Window) {
+    window.app.set_lookup(library::Details {
+        lookup: Some(true),
+        strip_done: true,
+    });
+}
+
+#[test]
+fn the_rating_row_says_what_protondb_did() {
+    let tiers = [
+        Tier::Platinum,
+        Tier::Gold,
+        Tier::Silver,
+        Tier::Bronze,
+        Tier::Borked,
+    ];
+    let words = ["Platinum", "Gold", "Silver", "Bronze", "Borked"];
+    for (tier, word) in tiers.into_iter().zip(words) {
+        let window = showing(rated(Some(Rating::Rated {
+            tier,
+            recent: Some(tier),
+            reports: 1,
+        })));
+        let texts = shown_in(&window);
+        assert_eq!(beside(&texts, "ProtonDB").as_deref(), Some(word));
+        assert_eq!(beside(&texts, word).as_deref(), Some("1 report"));
+    }
+    let rating = |recent, reports| Rating::Rated {
+        tier: Tier::Gold,
+        recent,
+        reports,
+    };
+    for (rating, wanted) in [
+        (
+            rating(Some(Tier::Platinum), 1234),
+            Some("Gold, lately Platinum"),
+        ),
+        (rating(None, 2), Some("Gold")),
+        (
+            Rating::Pending { reports: 3 },
+            Some("Not enough reports yet"),
+        ),
+        (Rating::NoReports, Some("No reports")),
+        (Rating::OtherTier, None),
+    ] {
+        let window = showing(rated(Some(rating)));
+        let texts = shown_in(&window);
+        // The link has the same word, after the row's.
+        let count = texts.iter().filter(|text| *text == "ProtonDB").count();
+        assert_eq!(count, 1 + usize::from(wanted.is_some()), "{rating:?}");
+        if wanted.is_some() {
+            assert_eq!(beside(&texts, "ProtonDB").as_deref(), wanted, "{rating:?}");
+        }
+    }
+    let texts = shown_in(&showing(rated(Some(rating(Some(Tier::Platinum), 1234)))));
+    assert!(
+        texts.iter().any(|text| text == "1,234 reports"),
+        "{texts:?}"
+    );
+    // Nothing asked yet.
+    let texts = shown_in(&showing(rated(None)));
+    assert_eq!(texts.iter().filter(|text| *text == "ProtonDB").count(), 1);
+}
+
+#[test]
+fn each_tiers_mark_is_told_from_the_others_in_every_theme() {
+    for preset in crate::theme::PRESETS {
+        let palette = preset.palette;
+        let good = tier_color(Tier::Platinum, palette);
+        let fair = tier_color(Tier::Silver, palette);
+        let bad = tier_color(Tier::Borked, palette);
+        assert_eq!(good, tier_color(Tier::Gold, palette));
+        assert_eq!(fair, tier_color(Tier::Bronze, palette));
+        assert!(good != fair && fair != bad && good != bad, "{}", preset.id);
+    }
+}
+
+#[test]
+fn the_anti_cheat_row_needs_a_yes_and_names_what_it_has() {
+    let read = Read {
+        anticheat: warned(&["Easy Anti-Cheat", "BattlEye"]),
+        ..rated(None)
+    };
+    let mut window = showing(read.clone());
+    assert!(!shown_in(&window).contains(&"Anti-cheat".to_owned()));
+    allow(&mut window);
+    assert_eq!(
+        beside(&shown_in(&window), "Anti-cheat").as_deref(),
+        Some("Doesn't work on Linux (Easy Anti-Cheat, BattlEye)")
+    );
+    let unnamed = Read {
+        anticheat: warned(&[]),
+        ..read
+    };
+    let mut window = showing(unnamed);
+    allow(&mut window);
+    let texts = shown_in(&window);
+    assert_eq!(
+        beside(&texts, "Anti-cheat").as_deref(),
+        Some("Doesn't work on Linux")
+    );
+}
+
+#[test]
+fn the_number_someone_gave_is_named_by_its_title() {
+    let app_id = AppId::parse("620").unwrap();
+    for (title, line) in [
+        (Some("Portal 2"), "For Portal 2 on Steam, set by you"),
+        (None, "For 620 on Steam, set by you"),
+    ] {
+        let window = showing(Read {
+            given: Some(Given {
+                app_id,
+                title: title.map(str::to_owned),
+            }),
+            ..rated(None)
+        });
+        assert!(
+            shown_in(&window).iter().any(|text| text == line),
+            "{title:?}"
+        );
+    }
+}
+
+#[test]
+fn a_read_takes_the_rating_the_list_and_the_number() {
+    let window = window();
+    let paths = &window.app.paths;
+    lay_down(paths, "alpha", "");
+    let request = asked(&window.app);
+    let before = read(paths, &request);
+    assert_eq!((before.rating, &before.anticheat), (None, &None));
+    let search = before.protondb.unwrap();
+    assert!(search.contains("search?q=alpha"), "{search}");
+
+    let entry = library::Entry {
+        app_id: AppId::parse("570"),
+        ..library::Entry::default()
+    };
+    library::put(paths, "alpha", Some(&entry)).unwrap();
+    save(
+        paths,
+        "steam",
+        "570",
+        "en",
+        json!({"titles": ["Dota 2"], "summary": SHORT}),
+    );
+    save_rating(paths, 570, json!("no-reports"));
+    anticheat_list(
+        paths,
+        json!([{"name": "Dota", "status": "Denied", "steam": 570}]),
+    );
+    let after = read(paths, &request);
+    assert_eq!(after.rating, Some(Rating::NoReports));
+    assert_eq!(
+        after.protondb.as_deref(),
+        Some("https://www.protondb.com/app/570")
+    );
+    assert_eq!(
+        after.anticheat.unwrap().status,
+        details::AntiCheatStatus::Denied
+    );
+    assert_eq!(after.given.unwrap().title.as_deref(), Some("Dota 2"));
+
+    // A Mac has the number and its details, and nothing about Linux.
+    let mac = read(
+        paths,
+        &Request {
+            capabilities: Capabilities::MACOS,
+            ..request.clone()
+        },
+    );
+    assert_eq!(
+        (mac.rating, mac.protondb, mac.anticheat),
+        (None, None, None)
+    );
+    assert!(mac.given.is_some() && mac.shown.details.is_some());
+    // And a native game on Steam gets no rating.
+    give_id(paths, "app_id", "570");
+    let native = read(
+        paths,
+        &Request {
+            platform: Some(Platform::Native),
+            ..request
+        },
+    );
+    assert_eq!((native.rating, native.protondb), (None, None));
+}
+
+#[test]
+fn the_keyboard_and_the_controller_take_the_new_buttons_in_order() {
+    let read = Read {
+        anticheat: warned(&["BattlEye"]),
+        ..rated(None)
+    };
+    let mut window = showing(read.clone());
+    allow(&mut window);
+    OPENED.with_borrow_mut(Vec::clear);
+    for (spot, url) in [
+        (Spot::AntiCheat, "https://areweanticheatyet.com/"),
+        (Spot::ProtonDb, "https://www.protondb.com/app/570"),
+    ] {
+        window.go(spot);
+        window.confirm();
+        assert_eq!(OPENED.take(), [url]);
+    }
+    let mut window = showing(read);
+    allow(&mut window);
+    focus_on(&mut window, ANTICHEAT_ID);
+    for id in [STORE_PAGE_ID, PROTONDB_ID, WIKI_ID] {
+        window.key(Named::Tab);
+        assert_eq!(window.focused(), [Id::new(id)]);
+    }
+    for (id, url) in [
+        (ANTICHEAT_ID, "https://areweanticheatyet.com/"),
+        (PROTONDB_ID, "https://www.protondb.com/app/570"),
+    ] {
+        focus_on(&mut window, id);
+        window.key(Named::Enter);
+        assert_eq!(OPENED.take(), [url]);
+    }
+}
+
+#[test]
+fn the_rows_fit_the_smallest_windows_in_every_language() {
+    let long = "An Exceedingly Long Title: Unbreakablesubtitlethatgoesonandonandonforever";
+    let ratings = [
+        Rating::Rated {
+            tier: Tier::Platinum,
+            recent: Some(Tier::Bronze),
+            reports: 1_234_567,
+        },
+        Rating::Pending { reports: 2 },
+        Rating::NoReports,
+    ];
+    for language in wineo_l10n::listed() {
+        wineo_l10n::with_language(language.tag, || {
+            for rating in ratings {
+                let mut window = showing(Read {
+                    anticheat: warned(&[
+                        "Easy Anti-Cheat",
+                        "BattlEye",
+                        "Unbreakableanticheatnamethatgoesonandon",
+                    ]),
+                    given: Some(Given {
+                        app_id: AppId::parse("4294967295").unwrap(),
+                        title: Some(long.into()),
+                    }),
+                    ..rated(Some(rating))
+                });
+                window.app.window_size = Size::new(400.0, 600.0);
+                allow(&mut window);
+                let width = window.app.details_width();
+                let size = Size::new(width, 2000.0);
+                let frame = Rectangle::with_size(size);
+                let case = format!("{} {rating:?}", language.tag);
+                // The clamped summary isn't one `shown` can measure.
+                window.app.game_details.read.as_mut().unwrap().shown.details = None;
+                let app = &window.app;
+                let mut block = app.details_block(&app.cards[0]);
+                assert_eq!(probe(&mut block, size).outside(frame), [], "{case}");
+                for text in crate::layout_probe::shown(block, size) {
+                    // The space a line ends with counts too.
+                    assert!(text.line <= text.bounds.width + 4.0, "{case}: {text:?}");
+                }
+            }
+        });
+    }
+}
+
+#[test]
+fn the_rows_are_all_from_catalogs() {
+    wineo_l10n::with_language("en-x-pseudo", || {
+        let mut sweep = crate::language::sweep::Sweep::default();
+        let data = ["alpha", "vossk", "balatro"];
+        for rating in [
+            Rating::Rated {
+                tier: Tier::Gold,
+                recent: Some(Tier::Borked),
+                reports: 3,
+            },
+            Rating::Pending { reports: 2 },
+            Rating::NoReports,
+        ] {
+            for names in [&["vossk"][..], &[]] {
+                let mut window = showing(Read {
+                    anticheat: warned(names),
+                    given: Some(Given {
+                        app_id: AppId::parse("620").unwrap(),
+                        title: Some("balatro".into()),
+                    }),
+                    ..rated(Some(rating))
+                });
+                allow(&mut window);
+                window.app.game_details.read.as_mut().unwrap().shown.details = None;
+                let app = &window.app;
+                let block = app.details_block(&app.cards[0]);
+                sweep.look("the rows", block, Size::new(420.0, 900.0), &data);
+            }
+        }
+        sweep.done();
+    });
+}
+
+#[test]
+fn a_new_list_has_the_panel_read_again() {
+    let mut window = showing(rated(None));
+    allow(&mut window);
+    let before = window.app.game_details.generation;
+    let _ = window
+        .app
+        .update(Message::Lookup(crate::game_lookup::Event::Turned));
+    assert!(window.app.game_details.generation > before);
 }
