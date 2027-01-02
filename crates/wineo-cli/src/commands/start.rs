@@ -1,11 +1,14 @@
 use std::process::ExitCode;
 
+use wineo_core::config::GlobalConfig;
+use wineo_core::environment::Environment;
 use wineo_core::installer::Output;
 use wineo_core::launch::{self, LaunchEvent, Overrides, StartOutcome};
 use wineo_core::paths::Paths;
 
 use crate::cancel;
 use crate::commands::build;
+use crate::commands::details::rows;
 use crate::commands::run::LaunchArgs;
 use crate::commands::transfer::Cancellation;
 use crate::language::{Told, tr};
@@ -49,6 +52,7 @@ pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<
             if matches!(event, LaunchEvent::Starting) {
                 // The supervisor reply does not use the token. Restore normal Ctrl+C first.
                 cancellation.take();
+                warn(paths, name);
             } else if let LaunchEvent::AfterHook(hook) = event {
                 match Cancellation::after_hook_with(&hook, token.is_canceled()) {
                     Ok(listener) => cancellation = Some(listener),
@@ -80,6 +84,19 @@ pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<
         already_running(name, &overrides);
     }
     Ok(result == StartOutcome::Started)
+}
+
+/// Says what's wrong with the game's anti-cheat, if anything is.
+fn warn(paths: &Paths, name: &str) {
+    // The launch has read both by now. If one can't be read any more, that's
+    // nothing to hold it up for.
+    let Ok(environment) = Environment::load(paths, name) else {
+        return;
+    };
+    let global = GlobalConfig::load(paths).unwrap_or_default();
+    if let Some(line) = rows::starting(paths, &global, &environment) {
+        eprintln!("{line}");
+    }
 }
 
 fn already_running(name: &str, overrides: &Overrides) {

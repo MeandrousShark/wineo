@@ -365,7 +365,9 @@ help-status--json = Print machine-readable JSON
 help-details = Show what a game is about, looking it up online when nothing is saved
 help-details--name = Environment to show
 help-details--refresh = Ask again now instead of using the saved copy
-help-details--missing = Look up every game that has nothing saved
+help-details--missing = Look up every game with details or a rating missing
+help-details--app-id = Give the game its number on Steam, or `auto` to take it back
+help-details--yes = Use the number without a question, and without a terminal
 help-details--json = Print machine-readable JSON
 
 ## wineo stats

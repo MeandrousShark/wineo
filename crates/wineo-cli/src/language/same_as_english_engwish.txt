@@ -59,6 +59,7 @@ portable-review
 
 # details.ftl
 details-about
+details-anticheat
 details-on-steam
 details-progress
 details-since

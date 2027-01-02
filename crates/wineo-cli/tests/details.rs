@@ -11,11 +11,15 @@ use std::time::{Duration, Instant};
 use rustix::fs::{FlockOperation, OFlags, fcntl_getfl, fcntl_setfl, flock};
 use rustix::process::{Pid, Signal, kill_process};
 use serde_json::{Value, json};
-use wineo_core::details::{TEST_ADDRESS, is_test_address};
+use wineo_core::details::{TEST_ADDRESS, is_test_address, keep_fresh_anticheat_list};
 
 use common::details_server::{Reply, Server};
 use common::pty::Pty;
 use common::{Fixture, KillOnDrop, assert_success, stderr, stdout};
+
+mod anticheat;
+mod app_id;
+mod ratings;
 
 const HADES: &[u8] = include_bytes!("../../wineo-core/tests/steam-fixtures/english.json");
 const GOG: &[u8] = include_bytes!("../../wineo-gog/tests/gamesdb-fixtures/gog-1441704920.json");
@@ -30,7 +34,32 @@ fn write(f: &Fixture, name: &str, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// Saves ProtonDB's answer about a number as if it had just come.
+fn rate(f: &Fixture, id: u32, rating: Value) {
+    let now = jiff::Timestamp::now();
+    let day = jiff::SignedDuration::from_hours(24);
+    let saved = json!({
+        "app_id": id, "copy": {"fetched": now, "rating": rating},
+        "failures": 0, "ask_again": now + day,
+    });
+    let file = f.cache_dir().join(format!("details/protondb-{id}.json"));
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, saved.to_string()).unwrap();
+}
+
+/// Leaves only a game's details to ask for. A tier wineo doesn't know is an
+/// answer that shows nothing.
+fn settle_the_rest(f: &Fixture, id: u32) {
+    keep_fresh_anticheat_list(&f.paths());
+    rate(f, id, json!("other-tier"));
+}
+
 fn steam(f: &Fixture, name: &str, id: u32) {
+    settle_the_rest(f, id);
+    steam_config(f, name, id);
+}
+
+fn steam_config(f: &Fixture, name: &str, id: u32) {
     write(
         f,
         name,
@@ -180,7 +209,7 @@ fn a_game_is_looked_up_once_and_then_shown_from_whats_saved() {
     });
     assert_eq!(
         json(&run(&f, &server, &["details", "hades", "--json"])),
-        json!({"name": "hades", "details": details})
+        json!({"name": "hades", "details": details, "protondb": null, "anticheat": null})
     );
     let status = json(&run(&f, &server, &["status", "hades", "--json"]));
     assert_eq!(status["details"], details);
@@ -221,7 +250,9 @@ fn gog_and_epic_games_are_looked_up_on_gamesdb() {
         assert_eq!(details["on_steam_since"], Value::Null);
         assert_eq!(details["store_url"], Value::Null);
         assert!(details["summary"].is_string(), "{details}");
-        let seen = server.seen();
+        // The Epic one has a rating to look for too.
+        let mut seen = server.seen();
+        seen.retain(|seen| seen.target.starts_with(GAMESDB));
         let asked = &seen.last().unwrap().target;
         assert_eq!(*asked, format!("{GAMESDB}platforms/{target}"));
     }
@@ -321,20 +352,26 @@ fn an_answer_with_nothing_to_show_is_none() {
 }
 
 #[test]
-fn details_that_cant_be_saved_are_shown_all_the_same() {
+fn what_cant_be_saved_is_shown_all_the_same() {
     let f = Fixture::new();
-    steam(&f, "hades", 1145360);
+    steam_config(&f, "hades", 1145360);
     fs::create_dir_all(f.cache_dir()).unwrap();
     fs::write(f.cache_dir().join("details"), "not a folder").unwrap();
-    let server = Server::start(|_, _| ok(HADES));
+    let server = Server::start(|target, _| ratings::answer(target));
     let output = run(&f, &server, &["details", "hades"]);
-    assert_eq!(stdout(&output), hades_page());
+    let row = "  ProtonDB      Platinum, 768 reports\n  store page";
+    assert_eq!(stdout(&output), hades_page().replace("  store page", row));
     let said = stderr(&output);
-    assert!(
-        said.starts_with("warning: the details of hades couldn't be saved: "),
-        "{said}"
-    );
-    assert_eq!(said.lines().count(), 1, "{said}");
+    let parts = [
+        "the details of hades",
+        "the rating of hades",
+        "The list of anti-cheat problems",
+    ];
+    assert_eq!(said.lines().count(), parts.len(), "{said}");
+    for (line, part) in said.lines().zip(parts) {
+        let start = format!("warning: {part} couldn't be saved: ");
+        assert!(line.starts_with(&start), "{said}");
+    }
     assert_eq!(output.status.code(), Some(0));
 }
 
@@ -394,7 +431,13 @@ fn a_refresh_shows_the_new_answer_or_the_saved_copy() {
 fn a_failure_with_nothing_saved_says_when_to_try_again() {
     let f = Fixture::new();
     steam(&f, "hades", 1145360);
-    let server = Server::start(|_, before| status(if before == 0 { 500 } else { 429 }));
+    let server = Server::start(|target, before| {
+        if target.starts_with(ratings::PROTONDB) {
+            ok(br#"{"tier": "new", "total": 1}"#)
+        } else {
+            status(if before == 0 { 500 } else { 429 })
+        }
+    });
     let failed = "error: hades couldn't be looked up: the server answered 500 Internal Server Error. It can be tried again at WHEN.\n";
     check_when(&run(&f, &server, &["details", "hades"]), 1, "", failed);
     check_when(
@@ -417,7 +460,11 @@ fn a_failure_with_nothing_saved_says_when_to_try_again() {
         "",
         "error: wineo isn't asking Steam anything for now. It can be asked again at WHEN.\n",
     );
-    assert_eq!(server.count(), 2);
+    // A refresh asks for the rating too, each time.
+    assert_eq!(
+        ratings::asked(&server),
+        ["steam", "steam", "rating", "rating"]
+    );
 }
 
 #[test]
@@ -1025,6 +1072,7 @@ fn list_filters_by_genre() {
 
 /// A Windows game with `more` in its config, given the number of Hades.
 fn given(f: &Fixture, name: &str, more: &str) {
+    settle_the_rest(f, 1145360);
     let wine = "runner = \"system\"\narch = \"win64\"\nprefix = \"~/p\"\n";
     write(f, name, &format!("{wine}{more}"));
     let library = f.config_dir().join("library.toml");

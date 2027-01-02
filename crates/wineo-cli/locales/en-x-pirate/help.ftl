@@ -365,7 +365,9 @@ help-status--json = Print JSON for the machines
 help-details = Show what a game be about, askin' the stores when naught be stowed
 help-details--name = Environment to show off
 help-details--refresh = Ask again now 'stead o' usin' the stowed copy
-help-details--missing = Get word o' every game with naught stowed
+help-details--missing = Get word o' every game missin' its details or its ratin'
+help-details--app-id = Give the game its number on Steam, or `auto` to take it back aboard
+help-details--yes = Use the number with no questions asked, an' without a terminal at the helm
 help-details--json = Print JSON for the machines
 
 ## wineo stats

@@ -13,6 +13,7 @@ use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 
 use crate::cancel;
 use crate::commands::build;
+use crate::commands::details::rows;
 use crate::commands::transfer::Cancellation;
 use crate::language::{self, Told, tr};
 
@@ -124,6 +125,10 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
 
         if launch.wayland == Wayland::NoSession {
             note(&tr!("run-no-wayland", name = environment.name.as_str()));
+        }
+
+        if let Some(line) = rows::starting(paths, global, environment) {
+            note(&line);
         }
 
         let supervisor = Supervisor::with_token(&cancellation.token);
