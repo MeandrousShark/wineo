@@ -169,3 +169,14 @@ fn the_broken_library_banner_is_in_one_language() {
     let english = crate::library_states::banner_text(&problem);
     testing(|| assert_eq!(crate::library_states::banner_text(&problem), english));
 }
+
+#[test]
+fn the_setup_window_question_is_worded_in_one_language() {
+    // A label of core's that the test language has no words for.
+    let listed = wineo_core::text::listed(&["Disco".to_owned(), "Elysium".to_owned()]);
+    let label = Saying::from(listed);
+    register();
+    let asked = || crate::flow::gog_update::setup_question(&label);
+    let english = with_language("en-US", asked);
+    assert_eq!(testing(asked), english);
+}

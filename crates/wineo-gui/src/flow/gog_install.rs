@@ -43,8 +43,10 @@ use wineo_core::targets::{self, Batch, Spec, Written};
 
 use super::frame;
 use super::gog::{Extras, adding_extras, entries_failed, import_extras};
+#[cfg(test)]
+use super::gog_update::setup_window_question;
 use super::gog_update::{
-    PROGRESS_INTERVAL, logged_out, partway, setup_window_buttons, setup_window_question,
+    PROGRESS_INTERVAL, logged_out, partway, setup_question, setup_window_buttons,
 };
 use super::heroic::{self, Prerequisite};
 use super::review_card::{LABEL_WIDTH, ReviewCard};
@@ -837,7 +839,7 @@ impl Install {
             Stage::Review | Stage::Working => body = self.review_view(body, palette),
             Stage::Question => {
                 if let Some(label) = &self.question {
-                    body = body.push(text(setup_window_question(&label.whole())));
+                    body = body.push(text(setup_question(label)));
                 }
             }
             Stage::Target => body = self.target_view(body, palette),
