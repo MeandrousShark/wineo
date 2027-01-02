@@ -117,7 +117,8 @@ panel-link-failed = Couldn't get the page open: { $error }
 
 ## A game's rating on ProtonDB and its anti-cheat, in the panel. $title is what
 ## Steam calls it, or its number there, $names are anti-cheats, like BattlEye,
-## and $tier and $recent are ratings.
+## and $tier and $recent are ratings. $reports is $count with its digits
+## grouped.
 
 panel-number-given = Fer { $title } on Steam, by yer own hand
 panel-anticheat = Anti-cheat
@@ -128,8 +129,8 @@ panel-protondb = ProtonDB
 panel-rating-lately = { $tier }, o' late { $recent }
 panel-rating-reports =
     { $count ->
-        [one] { $count } report
-       *[other] { $count } reports
+        [one] { $reports } report
+       *[other] { $reports } reports
     }
 panel-rating-pending = Too few reports yet
 panel-rating-none = Nary a report

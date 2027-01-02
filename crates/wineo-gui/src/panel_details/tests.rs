@@ -1524,7 +1524,10 @@ fn the_rating_row_says_what_protondb_did() {
         }
     }
     let texts = shown_in(&showing(rated(Some(rating(Some(Tier::Platinum), 1234)))));
-    assert!(texts.iter().any(|text| text == "1234 reports"), "{texts:?}");
+    assert!(
+        texts.iter().any(|text| text == "1,234 reports"),
+        "{texts:?}"
+    );
     // Nothing asked yet.
     let texts = shown_in(&showing(rated(None)));
     assert_eq!(texts.iter().filter(|text| *text == "ProtonDB").count(), 1);

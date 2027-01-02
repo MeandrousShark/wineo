@@ -839,7 +839,12 @@ fn rating_value(rating: Rating, palette: Palette) -> Option<Element<'static, Mes
                     .background(color)
                     .border(iced::border::rounded(MARK / 2.0))
             });
-            let count = text(tr!("panel-rating-reports", count = reports)).color(palette.muted);
+            let count = text(tr!(
+                "panel-rating-reports",
+                count = reports,
+                reports = wineo_l10n::shared::count(reports.into())
+            ))
+            .color(palette.muted);
             let rating = row![mark, line(words)]
                 .spacing(SPACING)
                 .align_y(iced::Center);
