@@ -26,29 +26,30 @@ details-waiting = Waiting fow a tuwn to go onwine...
 # $value is what was typed, and $keys and $none what can be.
 details-unknown-genre = unknown genwe `{ $value }`: use { $keys }, or { $none }
 
-## details --missing. The first is a count that's redrawn, out of $count.
+## details --missing. The first is a count that's redrawn, out of $games.
+## $games is $count with its digits grouped.
 
 details-progress =
     { $count ->
-        [one] { $tried } of { $count } game
-       *[other] { $tried } of { $count } games
+        [one] { $tried } of { $games } game
+       *[other] { $tried } of { $games } games
     }
 details-looked-up =
     { $count ->
-        [one] Wooked up { $count } game.
-       *[other] Wooked up { $count } games.
+        [one] Wooked up { $games } game.
+       *[other] Wooked up { $games } games.
     }
 # Counted in the line above too.
 details-not-known = No detaiws wewe found fow { $count } of them.
 details-wait-longer =
     { $count ->
-        [one] { $count } game faiwed befowe, and it's too soon to twy it again.
-       *[other] { $count } games faiwed befowe, and it's too soon to twy them again.
+        [one] { $games } game faiwed befowe, and it's too soon to twy it again.
+       *[other] { $games } games faiwed befowe, and it's too soon to twy them again.
     }
 details-not-asked =
     { $count ->
-        [one] { $count } game wasn't wooked up.
-       *[other] { $count } games wewen't wooked up.
+        [one] { $games } game wasn't wooked up.
+       *[other] { $games } games wewen't wooked up.
     }
 
 ## details --app-id, the number a game has on Steam. $title is Steam's, and

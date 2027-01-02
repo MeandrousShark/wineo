@@ -26,29 +26,30 @@ details-waiting = Waiting for a turn to go online...
 # $value is what was typed, and $keys and $none what can be.
 details-unknown-genre = unknown genre `{ $value }`: use { $keys }, or { $none }
 
-## details --missing. The first is a count that's redrawn, out of $count.
+## details --missing. The first is a count that's redrawn, out of $games.
+## $games is $count with its digits grouped.
 
 details-progress =
     { $count ->
-        [one] { $tried } of { $count } game
-       *[other] { $tried } of { $count } games
+        [one] { $tried } of { $games } game
+       *[other] { $tried } of { $games } games
     }
 details-looked-up =
     { $count ->
-        [one] Looked up { $count } game.
-       *[other] Looked up { $count } games.
+        [one] Looked up { $games } game.
+       *[other] Looked up { $games } games.
     }
 # Counted in the line above too.
 details-not-known = No details were found for { $count } of them.
 details-wait-longer =
     { $count ->
-        [one] { $count } game failed before, and it's too soon to try it again.
-       *[other] { $count } games failed before, and it's too soon to try them again.
+        [one] { $games } game failed before, and it's too soon to try it again.
+       *[other] { $games } games failed before, and it's too soon to try them again.
     }
 details-not-asked =
     { $count ->
-        [one] { $count } game wasn't looked up.
-       *[other] { $count } games weren't looked up.
+        [one] { $games } game wasn't looked up.
+       *[other] { $games } games weren't looked up.
     }
 
 ## details --app-id, the number a game has on Steam. $title is Steam's, and

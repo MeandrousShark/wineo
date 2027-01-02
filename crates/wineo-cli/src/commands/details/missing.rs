@@ -377,8 +377,9 @@ impl<'a> Work<'a> {
         let tried = self.count(|game| !game.is(Part::Left));
         self.line.show(&tr!(
             "details-progress",
-            tried = tried,
-            count = self.games.len()
+            tried = grouped(tried),
+            count = self.games.len(),
+            games = grouped(self.games.len())
         ));
     }
 
@@ -415,20 +416,24 @@ impl<'a> Work<'a> {
         let is_done = |game: &Looked| {
             game.was_asked && game.details == Part::Done && game.rating == Part::Done
         };
-        println!("{}", tr!("details-looked-up", count = self.count(is_done)));
+        let done = self.count(is_done);
+        println!(
+            "{}",
+            tr!("details-looked-up", count = done, games = grouped(done))
+        );
         let unknown = self.count(|game| is_done(game) && game.is_unknown);
         if unknown > 0 {
-            println!("{}", tr!("details-not-known", count = unknown));
+            println!("{}", tr!("details-not-known", count = grouped(unknown)));
         }
         let is_left = |game: &Looked| !game.is(Part::Failed) && game.is(Part::Left);
         let later = self
             .count(|game| !game.is(Part::Failed) && !game.is(Part::Left) && game.is(Part::Later));
         if later > 0 {
-            self.error(tr!("details-wait-longer", count = later).into());
+            self.error(tr!("details-wait-longer", count = later, games = grouped(later)).into());
         }
         let left = self.count(is_left);
         if left > 0 {
-            self.error(tr!("details-not-asked", count = left).into());
+            self.error(tr!("details-not-asked", count = left, games = grouped(left)).into());
         }
         if self.has_problem {
             ExitCode::FAILURE
@@ -436,6 +441,10 @@ impl<'a> Work<'a> {
             ExitCode::SUCCESS
         }
     }
+}
+
+fn grouped(count: usize) -> String {
+    wineo_l10n::shared::count(count as u64)
 }
 
 /// The count, redrawn in place on a terminal and not shown anywhere else.
