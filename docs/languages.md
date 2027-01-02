@@ -161,7 +161,7 @@ mistake** link to wineo's issues page.
 
 | Language | Checked by |
 |---|---|
-| English (US), English (UK) | Written by the maintainer |
+| English (US), English (UK) | The language wineo is written in |
 | English (Pirate), English (Shakespearean), English (Engwish) | Made up, so there is nobody to check them |
 
 None of today's languages shows the note. The first real translation will.
