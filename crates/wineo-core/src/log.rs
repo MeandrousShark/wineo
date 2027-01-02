@@ -415,6 +415,16 @@ mod tests {
         }
     }
 
+    /// Like `fill`, with no reset landing partway. A running cap's check can
+    /// come due mid-burst on a slow machine, and would leave the end behind.
+    fn burst(log: &Log, file: &File, mb: usize) {
+        log.read_guarded(|_| {
+            fill(file, mb);
+            Ok(())
+        })
+        .unwrap();
+    }
+
     fn contents(log: &Log) -> String {
         let mut text = String::new();
         File::open(log.path())
@@ -519,11 +529,11 @@ mod tests {
         let (log, file) = session(root.path());
         let cap = Cap::start(&log, file.try_clone().unwrap(), 1);
 
-        fill(&file, 2);
+        burst(&log, &file, 2);
         wait_for("the first reset", || count(&log) == 1);
 
-        // A burst right at the end, shorter than the checking interval.
-        fill(&file, 2);
+        // A burst right at the end of the run.
+        burst(&log, &file, 2);
         drop(cap);
         assert_eq!(count(&log), 2, "the final check was skipped");
         assert!(!contents(&log).contains('x'));
