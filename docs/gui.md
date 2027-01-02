@@ -278,12 +278,14 @@ before its first run. See [Platforms](steam.md#platforms). One Steam doesn't
 say enough about has no platform, so only the Store filter finds it, and so
 does a game that isn't fully installed.
 
-While a store, platform, progress, or tag filter is on, a tab hangs under
+While a store, platform, progress, genre, or tag filter is on, a tab hangs under
 **Filters** with a chip for each, in the popup's order. An excluded one
 reads **Not co-op**, with a danger-colored border and tint. An excluded
 progress value reads **Not playing**, **Not on hold**, **Not planned**,
 **Not beaten**, **Not completed**, or **Not abandoned**, and excluding No
-progress reads **Has progress**. A chip's x
+progress reads **Has progress**. An excluded genre has its own words too,
+like **Not role-playing** or **Not a shooter**, and excluding No genre reads
+**Has a genre**. A chip's x
 removes that filter, and the larger x at the end clears them all but
 leaves the search. When the chips don't fit, the last one becomes **+N**,
 which opens the popup. Tab reaches the x's right after Filters. The grid
@@ -1554,10 +1556,11 @@ wrap onto more lines.
   save. On, wineo looks up descriptions, genres, and ratings for your store
   games, and the note under the switch says what's sent where. Off, it asks
   nothing, stops a lookup that's running, and keeps what it already saved.
-  While a first lookup runs, its progress shows here too, and so does a
-  line when a site asked wineo to slow down or can't be reached, with the
-  time it's asked again. In a portable folder the switch is off and can't
-  be turned on.
+  While a lookup runs, its progress shows here too, and so does a line
+  when a site asked wineo to slow down or can't be reached, with the time
+  it's asked again, or one saying that looking up has stopped until wineo
+  restarts. In a portable folder the switch can't be changed, and nothing
+  is looked up.
 - **RetroArch:** **Quit RetroArch when its game closes** (on by default),
   so a RetroArch game's playtime ends when you close the game. See
   [Quitting with the game](native.md#quitting-with-the-game) for the trade-off.

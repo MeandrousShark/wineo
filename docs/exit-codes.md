@@ -116,7 +116,8 @@ A few things to know:
 - `details --missing` exits 0 when every game was looked up or isn't known to
   its store, and when there was nothing to do. It exits 1 when a game failed,
   is still waiting after an earlier failure, or wasn't reached because a
-  server said to slow down or couldn't be reached. Not getting the anti-cheat
+  server said to slow down or couldn't be reached, and when a game's config
+  can't be read or an answer can't be saved. Not getting the anti-cheat
   list is only a warning.
 - `details NAME --app-id N` exits 0 once the number is saved, also when Steam
   couldn't be asked and it's saved unchecked, and for `auto` even with nothing
@@ -124,8 +125,8 @@ A few things to know:
   emulated game, a number that isn't a game, or one that isn't digits), and
   without a terminal unless `--yes` is given. Answering no exits 130 and
   prints `Nothing was changed.`
-- `list --genre` with a genre wineo doesn't know exits 1 and names the ones it
-  does. A filter that matches nothing exits 0.
+- `list` with a `--genre`, `--source`, or `--sort` value wineo doesn't know
+  exits 1 and names the ones it does. A filter that matches nothing exits 0.
 - The [anti-cheat line](details.md#the-anti-cheat-warning) that `start`,
   `restart`, and `run` print changes no exit code, and a game starts whether
   or not the line could be written.

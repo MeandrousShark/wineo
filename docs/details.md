@@ -25,7 +25,8 @@ page also says exactly [what wineo sends where](#what-wineo-sends-where).
 | Steam, native Linux build | Steam | no | no |
 | GOG or Epic, through Wine or Proton | GOG's GamesDB | yes, when wineo finds its Steam number | yes |
 | Any other Wine or Proton game | Steam, once you [give it a number](#a-steam-number-you-give-a-game) | yes, with a number | yes, by number or by title |
-| Native and emulated games | none | no | no |
+| A native game from GOG | GOG's GamesDB | no | no |
+| Other native games, and emulated games | none | no | no |
 | Anything on macOS | as above | no | no |
 
 A rating and a warning are about running a Windows game on Linux, so a native
@@ -53,14 +54,15 @@ Defy the god of the dead as you hack and slash out of the Underworld.
   developer     Supergiant Games
   publisher     Supergiant Games
   genres        Action, Role-playing, Indie, Hack and slash
-  released      2020-09-17
+  on Steam      since 2019-12-10
   ProtonDB      Platinum, 2,839 reports
   store page    https://store.steampowered.com/app/1145360
   PCGamingWiki  https://www.pcgamingwiki.com/...
 ```
 
-A game that is still in early access shows `on Steam  since DATE` in place of
-`released`. A game with a known anti-cheat problem has an `anti-cheat` row:
+Most Steam games show `on Steam  since DATE`, the day they came to Steam,
+early access included. `released` is for a game whose store gives a release
+day of its own. A game with a known anti-cheat problem has an `anti-cheat` row:
 `Doesn't work on Linux (Easy Anti-Cheat), according to AreWeAntiCheatYet`.
 
 The ProtonDB row reads `Gold, lately Platinum` when recent reports differ from

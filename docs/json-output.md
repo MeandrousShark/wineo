@@ -1,6 +1,6 @@
 # JSON output
 
-`status`, `list`, `validate`, `stats`, `tag`, `progress`, `notes`,
+`status`, `list`, `details`, `validate`, `stats`, `tag`, `progress`, `notes`,
 `import gog --list`,
 `import epic --list`, `import roms --list`, `import roms --emulators`,
 `update --check`, `runners update --check`, `dxvk update --check`, and
@@ -10,6 +10,7 @@
 wineo status hades --json
 wineo status --json
 wineo list --json
+wineo details hades --json
 wineo validate --json
 wineo stats --json
 wineo tag add co-op hades celeste --json
@@ -178,8 +179,8 @@ what's saved, each `null` when there's nothing. They're described under
     "other_genres": [],
     "developers": ["Supergiant Games"],
     "publishers": ["Supergiant Games"],
-    "released": "2020-09-17",
-    "on_steam_since": null,
+    "released": null,
+    "on_steam_since": "2019-12-10",
     "store_url": "https://store.steampowered.com/app/1145360",
     "source": "steam",
     "language": "en"
@@ -204,8 +205,8 @@ what's saved, each `null` when there's nothing. They're described under
 | `genres` | Wineo's genre keys, maybe empty: `action`, `adventure`, `rpg`, `strategy`, `simulation`, `sports`, `racing`, `casual`, `indie`, `mmo`, `shooter`, `platformer`, `puzzle`, `fighting`, `hack-and-slash`, `arcade`, `music`, `visual-novel`, `horror`, `survival` |
 | `other_genres` | The store's genres that have no key, as the store words them |
 | `developers`, `publishers` | Lists of names, maybe empty |
-| `released` | The release day, or `null` |
-| `on_steam_since` | The day an early access game came to Steam, or `null`. At most one of this and `released` is set |
+| `released` | The release day, or `null`. Steam gives one for few games, so most Steam games have `on_steam_since` instead |
+| `on_steam_since` | The day a game came to Steam, early access or not, when Steam gives no release day of its own, or `null`. At most one of this and `released` is set |
 | `store_url` | The game's store page, or `null` |
 | `source` | `steam` or `gamesdb` |
 | `language` | The language of the text shown, `en` today |
