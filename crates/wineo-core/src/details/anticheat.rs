@@ -344,10 +344,11 @@ pub fn accept_warning(paths: &Paths, about: &Warned) -> crate::error::Result<Gua
 }
 
 /// Forgets what was accepted for games that have left the list, so one that
-/// comes back asks again. Changes nothing for a game whose Steam number isn't
-/// known, as after the cache was cleared, or whose title isn't while it's
-/// needed, as with a Steam library that isn't mounted. What can't be saved is
-/// noticed again the next time.
+/// comes back asks again. An entry that's gone, or no reason to warn any
+/// more, is forgotten whatever the game. Any other is kept for a game whose
+/// Steam number isn't known, as after the cache was cleared, or whose title
+/// isn't while it's needed, as with a Steam library that isn't mounted. What
+/// can't be saved is noticed again the next time.
 pub(super) fn forget_left(paths: &Paths) {
     let accepted = library::load(paths)
         .environments
@@ -360,6 +361,8 @@ pub(super) fn forget_left(paths: &Paths) {
     let Some(list) = load(paths).and_then(|saved| saved.copy) else {
         return;
     };
+    let warns = |entry: &&Listed| AntiCheatStatus::of(&entry.status).is_some();
+    let listed: HashSet<&str> = list.entries.iter().filter(warns).map(Listed::id).collect();
     // Only for where Steam is, which names a Steam game.
     let global = GlobalConfig::load(paths).unwrap_or_default();
     let steam = SteamFiles::with_global(paths, &global);
@@ -368,22 +371,22 @@ pub(super) fn forget_left(paths: &Paths) {
             continue;
         };
         let (id, number) = number_of(paths, &environment.config);
-        if id.is_some_and(|id| !number::is_decided(paths, &id)) {
-            continue;
-        }
+        let is_decided = id.is_none_or(|id| number::is_decided(paths, &id));
         let title = || match &environment.config.kind {
             // Not the title it was imported with, which may be another.
             Kind::Proxied(proxied) => steam.name(&proxied.app_id).map(str::to_owned),
             Kind::Wine(_) | Kind::Native => Some(report::title_of(paths, &global, &environment)),
         };
-        let Some(found) = find(&list.entries, number, title) else {
-            continue;
-        };
-        let on = problem(found).map_or_else(Vec::new, |(_, on)| on);
+        // None when it can't be told which entries the game is on.
+        let found = is_decided.then(|| find(&list.entries, number, title));
+        let on = found
+            .flatten()
+            .map(|found| problem(found).map_or_else(Vec::new, |(_, on)| on));
         let before = entry.anticheat_accepted;
         let still: Vec<String> = before
             .iter()
-            .filter(|id| on.contains(id))
+            .filter(|id| listed.contains(id.as_str()))
+            .filter(|id| on.as_ref().is_none_or(|on| on.contains(id)))
             .cloned()
             .collect();
         if still != before {

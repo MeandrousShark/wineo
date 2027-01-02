@@ -673,7 +673,6 @@ fn a_game_seen_to_leave_the_list_and_come_back_asks_again() {
         let f = Fixture::new();
         f.list(on.to_string().as_bytes(), 24 * 8);
         f.game(&steam(7));
-        f.manifest(7, "Seven");
         f.accept();
         let bodies = Arc::new(Mutex::new(vec![on.clone(), off.clone(), on.clone()]));
         let server = Server::start(move |_, _| {
@@ -878,6 +877,57 @@ fn a_steam_game_that_steam_does_not_show_has_not_left() {
         entry("seven", "Running", Some(7)),
     ]);
     assert!(!accepted());
+}
+
+#[test]
+fn an_entry_that_left_is_forgotten_for_a_game_that_cannot_be_told() {
+    let other = entry("other", "Broken", None);
+    let accepted = |f: &Fixture| {
+        forget_left(&f.paths);
+        let library = library::load(&f.paths);
+        !library.environments["game"].anticheat_accepted.is_empty()
+    };
+    for left in [None, Some(entry("it", "Running", None))] {
+        let left: Vec<Value> = left.into_iter().chain([other.clone()]).collect();
+
+        // An uninstalled Steam game, which was on it by its number.
+        let f = Fixture::new();
+        let on = [entry("it", "Broken", Some(7)), other.clone()];
+        f.entries(&on);
+        f.game(&steam(7));
+        f.accept();
+        assert!(accepted(&f));
+        f.entries(&left);
+        assert!(!accepted(&f));
+        f.entries(&on);
+        assert!(f.asks());
+
+        // One on it by its title, in a library that isn't mounted.
+        let f = Fixture::new();
+        let on = [entry("it", "Broken", None), other.clone()];
+        f.entries(&on);
+        f.game(&steam(7));
+        f.manifest(7, "It");
+        f.accept();
+        fs::remove_file(f.manifest_file(7)).unwrap();
+        f.entries(&on);
+        assert!(accepted(&f), "its entry never left");
+        f.entries(&left);
+        assert!(!accepted(&f));
+
+        // A GOG game whose number isn't known since the cache was cleared.
+        let f = Fixture::new();
+        let on = [entry("it", "Broken", Some(7)), other.clone()];
+        f.entries(&on);
+        f.game(&format!("{WINE}gog_id = \"1\"\n"));
+        decide(&f.paths, Some(7));
+        f.accept();
+        fs::remove_dir_all(f.paths.details_dir()).unwrap();
+        f.entries(&on);
+        assert!(accepted(&f));
+        f.entries(&left);
+        assert!(!accepted(&f));
+    }
 }
 
 #[test]
