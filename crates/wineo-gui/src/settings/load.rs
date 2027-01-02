@@ -918,9 +918,12 @@ pub(super) fn open_link(url: &'static str) -> Task<Message> {
         Task::none()
     }
     #[cfg(not(test))]
-    crate::panel_details::wait_on_opener(crate::open::command(url), |opened| {
-        Message::Settings(Event::Opened(opened))
-    })
+    crate::panel_details::wait_on_opener(crate::open::command(url), link_opened)
+}
+
+/// What the page hears back after asking for a link.
+pub(super) fn link_opened(result: Result<(), Saying>) -> Message {
+    Message::Settings(Event::LinkOpened(result))
 }
 
 /// Runs an opener and says which one failed, since each platform has its

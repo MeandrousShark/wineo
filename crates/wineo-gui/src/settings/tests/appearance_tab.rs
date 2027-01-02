@@ -2120,3 +2120,17 @@ fn wineo_language_naming_a_shipped_language_leaves_nothing_to_click() {
     let (_, editable) = language_row_shown(&app);
     assert!(!editable);
 }
+
+#[test]
+fn a_link_that_opens_leaves_the_error_showing() {
+    let (_root, paths) = setup();
+    let mut app = open_global_app(&paths);
+    show_appearance(&mut app);
+    let failed = |words: &str| Err(crate::language::Saying::plain(words));
+    let _ = app.update(Message::Settings(Event::Opened(failed("not saved"))));
+    let _ = app.update(crate::settings::load::link_opened(Ok(())));
+    assert_eq!(page_of(&app).error.as_ref().unwrap().whole(), "not saved");
+    // A browser that won't open is still said.
+    let _ = app.update(crate::settings::load::link_opened(failed("no browser")));
+    assert_eq!(page_of(&app).error.as_ref().unwrap().whole(), "no browser");
+}

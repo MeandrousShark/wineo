@@ -526,6 +526,14 @@ impl Page {
                 self.error_checkup = false;
                 Step::none()
             }
+            // A link that opened says nothing about an error that's showing.
+            Event::LinkOpened(result) => {
+                if let Err(error) = result {
+                    self.error = Some(error);
+                    self.error_checkup = false;
+                }
+                Step::none()
+            }
             Event::Loaded(generation, snapshot) => self.loaded(paths, generation, snapshot),
             Event::Checked(generation, sequence, texts) => {
                 self.checked(paths, generation, sequence, texts)

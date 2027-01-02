@@ -204,6 +204,7 @@ pub(crate) enum Event {
     /// Opens an address in the browser.
     OpenLink(&'static str),
     Opened(Result<(), Saying>),
+    LinkOpened(Result<(), Saying>),
     Loaded(u64, Snapshot),
     /// The page's generation and the check's sequence number.
     Checked(u64, u64, Texts),
@@ -276,6 +277,7 @@ impl Event {
                 | Event::PickedPath(..)
                 | Event::Resolved(..)
                 | Event::Opened(_)
+                | Event::LinkOpened(_)
                 | Event::Loaded(..)
                 | Event::Checked(..)
                 | Event::CheckFailed(..)
