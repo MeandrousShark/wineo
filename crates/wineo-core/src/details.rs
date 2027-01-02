@@ -45,6 +45,7 @@ pub use again::{ask_again, is_due};
 pub use anticheat::keep_fresh_anticheat_list;
 pub use anticheat::{
     AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning, warned,
+    warned_on,
 };
 pub use ask::{Answered, End, Report};
 pub use check::{Asker, Check, Found, NotAsked, check_number};
@@ -54,11 +55,14 @@ pub use game::{Game, steam_title};
 pub use genre::{Genre, Genres};
 pub use genre_cache::GenreCache;
 pub use rating::{
-    NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated, rated,
+    NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated,
+    can_be_rated_on, rated, rated_on,
 };
 pub(crate) use saved::steam_number;
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
-pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
+pub use show::{
+    Day, Details, Links, Shown, genres, protondb_page, search as pcgamingwiki, show, show_with,
+};
 
 use request::{Address, Fetched};
 use turn::{Pause, Start, Turns};

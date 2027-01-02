@@ -228,5 +228,18 @@ pub fn search(title: &str) -> String {
     url.into()
 }
 
+/// ProtonDB's page for a Steam number, or its search for `title` without one.
+pub fn protondb_page(app_id: Option<u32>, title: &str) -> String {
+    match app_id {
+        Some(app_id) => format!("https://www.protondb.com/app/{app_id}"),
+        None => {
+            let mut url =
+                Url::parse("https://www.protondb.com/search").expect("the address is a URL");
+            url.query_pairs_mut().append_pair("q", title);
+            url.into()
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

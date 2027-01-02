@@ -270,6 +270,20 @@ fn a_title_survives_the_search_whole() {
 }
 
 #[test]
+fn protondbs_page_is_the_numbers_or_a_search_for_the_title() {
+    let title = "Tom & Jerry #1: 100% a=b?+\u{e9}\n";
+    assert_eq!(
+        protondb_page(Some(620), title),
+        "https://www.protondb.com/app/620"
+    );
+    let url = Url::parse(&protondb_page(None, title)).unwrap();
+    assert_eq!(url.host_str(), Some("www.protondb.com"));
+    assert_eq!((url.path(), url.fragment()), ("/search", None));
+    let pairs: Vec<(String, String)> = url.query_pairs().into_owned().collect();
+    assert_eq!(pairs, [("q".to_owned(), title.to_owned())]);
+}
+
+#[test]
 fn each_store_has_its_own_page() {
     let f = Fixture::new();
     let page = |config: &EnvironmentConfig| f.show(config, Language::English).links.store;
