@@ -458,6 +458,7 @@ game Steam started while `before` was running.
 |---|---|
 | `start`, `run`, `restart`, `stop`, `status`, `list`, `stats` | Work |
 | `set` | `tags`, `title`, `hooks`, and `desktop` only |
+| `details` | Shows the game's [details and ProtonDB rating](details.md), by its own app id. `--app-id` is refused, since a Steam game has its number already |
 | `art` | Works, and `art fetch` looks the game up on SteamGridDB by app id unless `--game` or `--search` says otherwise |
 | `desktop` | `desktop = true` adds `wineo-NAME-steam.desktop`, which runs `wineo start NAME` so hooks run |
 | `rm` | Removes wineo's config and art. It never uninstalls the game |

@@ -41,6 +41,12 @@ state or a lock by accident. Prefix locks are the exception: they live in one
 host-wide directory keyed by the resolved prefix path, so a standard and a
 portable environment that touch the same prefix still coordinate.
 
+Saved [game details](details.md), ratings, and the anti-cheat list are the
+host's too, in its cache. The desktop app never looks anything up for a
+portable folder, though it shows what that computer already has saved;
+`wineo details` does go online there, since you asked. A Steam number you
+gave a game is in the folder's own `library.toml` and travels with it.
+
 Because runners and host state are not part of the folder, moving it to
 another machine can require updating runner paths and any external game
 paths the config points at.

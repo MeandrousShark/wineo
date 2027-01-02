@@ -41,7 +41,13 @@ match the docs.
   it covers `wineo progress` and `wineo notes` with their subcommands and
   flags, `list --progress`, the six progress values and `none`, and the
   `progress` and `notes` JSON fields. The `library.toml` keys that hold
-  them aren't promised, like the rest of that file.
+  them aren't promised, like the rest of that file. For
+  [game details](details.md) it covers `wineo details` with `--refresh`,
+  `--missing`, `--app-id`, `--yes`, and `--json`, `list --genre` and `none`,
+  the twenty genre keys, and the `details`, `protondb`, `anticheat`, and
+  `genres` JSON fields. More genre keys can come, and `tier`, `source`,
+  `app_id_from`, and `status` can gain values. The text inside comes from
+  the stores and isn't wineo's to promise.
 - **Where files live.** The config and data directories, and the
   [portable folder](portable.md) layout. macOS has
   [its own directories](macos.md#where-files-live).
@@ -77,7 +83,8 @@ match the docs.
   the redistributable store, `gog-branches.key`, Epic game records,
   Legendary's folder, and wineo's copy of Legendary and its version in the
   data directory, caches like `steam-owned-<steamid>.json`, the GOG lists,
-  details, and downloads, and the Epic lists and covers, temporary files,
+  details, and downloads, the saved [game details](details.md#where-its-saved),
+  ratings, and anti-cheat list, and the Epic lists and covers, temporary files,
   the desktop entries wineo writes, and the on-disk layout of
   snapshots and the trash. Use the commands to work with them. Their
   formats aren't promised, but upgrades read them, and a newer release only

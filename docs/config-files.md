@@ -468,6 +468,9 @@ advanced_settings = true  # show Settings' advanced sections, default false
 sort = "last-played"      # wineo list's own order, name by default
 favorites_first = true
 
+[details]
+lookup = true             # the answer to "look up game details?", no key until answered
+
 [view.list_columns]       # list view column widths, only the ones moved off their default
 state = 96
 tags = 104
@@ -505,6 +508,10 @@ favorite = true
 added = 2026-10-18T19:30:00Z
 id = "3f9c2a6d0b7e4c1895a2d4e6f8a1b3c5"
 
+[environments.my-old-disc]
+app_id = "1145360"        # a Steam number you gave the game
+anticheat_accepted = ["some-online-game"]  # started with Start anyway
+
 [environments.old-demo]
 hidden = true
 
@@ -517,6 +524,8 @@ tags = ["co-op"]
 not_tags = ["vr"]
 progress = ["playing", "on-hold"]
 not_progress = ["none"]
+genres = ["rpg"]
+not_genres = ["horror"]
 show_hidden = false
 group = "tag"
 layout = "list"
@@ -584,9 +593,11 @@ and `layout`. The filters are lists of ids: `stores` and `not_stores` take
 `native`, `windows`, an emulator id like `dolphin`, and `emulated` for a
 custom or unknown emulator; `tags` and `not_tags` take tag names; `progress`
 and `not_progress` take `playing`, `on-hold`, `plan-to-play`, `beaten`,
-`completed`, and `abandoned`, plus `none` for a game with no progress. A
-progress key wineo doesn't know is skipped with a `validate` warning and
-kept when the preset is updated. A `not_` list
+`completed`, and `abandoned`, plus `none` for a game with no progress;
+`genres` and `not_genres` take wineo's
+[genre keys](json-output.md#details), plus `none` for a game with no genre. A
+progress or genre key wineo doesn't know is skipped with a `validate` warning
+and kept when the preset is updated. A `not_` list
 excludes what it names, and an empty or missing list filters nothing. A
 preset doesn't hold the search, zoom, titles, or random setting, and
 applying one doesn't change `[view]`. Names are up to 60 characters, not
@@ -720,6 +731,20 @@ when wineo created or imported it, a TOML datetime in UTC; environments
 made before wineo recorded it have none and sort last by date added. A
 clone starts with a fresh entry, a removed environment's entry is dropped
 (and kept with it in the trash), and a portable copy takes its entry along.
+
+`app_id` is a [Steam number you gave the game](details.md#a-steam-number-you-give-a-game),
+written by `wineo details NAME --app-id` or the app's **Steam number** field.
+It's text: digits, with no `0` in front. Only a Wine or Proton game that
+isn't a Steam game can have one, and a damaged or misplaced one is ignored
+and never stops a game from starting. `anticheat_accepted` lists the
+[anti-cheat list](details.md#the-anti-cheat-warning) entries the game was
+started under with **Start anyway**; wineo removes one when its entry leaves
+the list. A clone starts without either.
+
+`[details]` holds `lookup`, the answer to the app's question about
+[looking up game details](details.md#what-wineo-sends-where): `true`, `false`,
+or no key until it's answered. The answers themselves are in wineo's cache,
+not here: see [where it's saved](details.md#where-its-saved).
 
 `id` is wineo's own: 32 lowercase hex characters, written when an
 environment is created, imported, or cloned. It tells an environment apart

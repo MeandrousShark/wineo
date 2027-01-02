@@ -45,7 +45,8 @@ wineo tag remove -- -beta <Tab>
 `plan-to-play`, `beaten`, `completed`, `abandoned`), then environment names.
 `progress clear` offers only environments that have a value, and
 `notes clear` only those that have notes. `list --progress` offers the six
-values and `none`, `list --source` the stores and platforms, and
+values and `none`, `list --source` the stores and platforms, `list --genre` the genre keys and
+`none`, and
 `list --sort` its keys, as does `set --global list.sort=`:
 
 ```sh

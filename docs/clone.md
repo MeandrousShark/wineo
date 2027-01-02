@@ -77,6 +77,10 @@ Clone also copies the source's art store to the new name, and the review shows
 starts at zero; see [Playtime](stats.md). `wineo rm` retains a clone's art in
 trash with the rest of its registration.
 
+A clone has no store id and no [Steam number you gave](details.md#a-steam-number-you-give-a-game),
+so it has no details or rating until you give it a number. A **Start anyway**
+answer isn't carried over either.
+
 Clone copies local prefix data only. It does not copy external game folders,
 downloads, runners, runtime state, or desktop entries, and it does not migrate
 registry paths.

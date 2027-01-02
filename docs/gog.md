@@ -565,5 +565,8 @@ that stopped before its environment was saved. The files stay.
   follows, or the build it's pinned to. Older Galaxy builds (GOG's first
   generation), patches between builds, and builds GOG no longer lists
   can't be installed.
+- [Game details](details.md) come from GOG's GamesDB, in English. A ProtonDB
+  rating needs the matching Steam game, which GamesDB names for many games
+  but not all; give the game a Steam number when it doesn't.
 - Bonus content, cloud saves, Mac games, and posting playtime back to GOG
   aren't supported.

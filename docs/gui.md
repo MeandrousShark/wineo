@@ -218,9 +218,9 @@ grouped the same way.
 **Filters** opens a popup with the stores your games came from (Steam,
 GOG, Epic, Amazon), the platforms they run on (Native, Windows, and the
 emulators your emulated games use, with Emulated for a custom one),
-progress, your tags, **Show hidden**, and **Clear filters**. Stores,
-platforms, and tags list only what's in your library; **Progress** always
-lists **No progress** and the six values. Within each group, a game has to match any of the checked
+progress, genres, your tags, **Show hidden**, and **Clear filters**. Stores,
+platforms, genres, and tags list only what's in your library; **Progress**
+always lists **No progress** and the six values. Within each group, a game has to match any of the checked
 entries, and with checks in more than one group, it has to match each of
 them.
 
@@ -233,9 +233,16 @@ excluding a checked entry takes two presses. A plain click also turns
 either off. A game with no store or platform doesn't match an exclude, so
 excluding Windows keeps a game that's not known to be Windows.
 
+**Genre** lists the genres of your games A to Z, then **No genre**, which
+also matches a game whose [details](#looking-up-game-details) haven't been
+looked up yet. The group is left out while no game has a genre. While a
+genre filter is on, the game whose panel is open stays where it is even if
+its genres change under it, until you select another game or change the
+genre filters.
+
 The button counts checked and excluded entries, as in **Filters (2)**.
-Clear filters clears the search, stores, platforms, progress, and tags,
-excludes included, and leaves the sort and Show hidden alone. Filters and Show
+Clear filters clears the search, stores, platforms, progress, genres, and
+tags, excludes included, and leaves the sort and Show hidden alone. Filters and Show
 hidden start fresh at every launch, unless you save them in a preset.
 
 ### Presets
@@ -536,6 +543,28 @@ details, or `Imported 3 Steam games`. If you're on another page, it waits until
 you're back. A game that fails stays in the banner for you, and wineo doesn't
 try it again until the next launch.
 
+### Looking up game details
+
+The first time the Library holds a game from a store, a strip at its top
+asks: `Look up descriptions, genres, and ratings for your games? This sends
+their store ids to Steam, GOG, and ProtonDB, and gets a list of anti-cheat
+problems from GitHub.` **Look them up** says yes and **No thanks** says no.
+Either is saved, so it's asked once, and until you answer nothing is looked
+up. Change your mind any time under [Settings](#global-settings), General,
+**Game details**.
+
+After a yes, wineo looks up every game with nothing saved, newest first,
+whether or not its window is showing, and the game whose panel is open goes
+ahead of the rest. A strip shows how far along it is, like `12 of 140
+games`, with **Hide**. That strip is for this first run only: hidden or
+finished, it doesn't come back, and a game you import later, from the app or
+the terminal, is looked up quietly. In a narrow window the strip folds onto
+two lines.
+
+When a site asks wineo to slow down or can't be reached, wineo waits and
+asks again by itself, and Settings says when. A portable folder never asks
+the question and never looks anything up. See [Game details](details.md).
+
 ### An unreadable trash entry
 
 If a trash entry can't be verified, a banner above the grid says what it
@@ -554,7 +583,8 @@ Click a card to open its panel, and click it again, click unused Library space,
 or press Esc to close it. Double-click a card to open it and launch it right
 away. The panel shows
 the hero art with the logo in its corner, the state, playtime, sessions,
-when it was last played, its progress, its tags, and its notes.
+when it was last played, its progress, its tags,
+[what's known about the game](#game-details), and its notes.
 
 Play/Launch and Stop occupy the first action row, with Log, Settings, Art,
 and Actions on a quieter row below. They share compact rounded controls.
@@ -702,6 +732,87 @@ share the game files. Both keep external game paths, disable desktop
 entries, clear the Heroic id, and reset playtime. Steam games don't offer
 Snapshots, Run program, Winetricks, Clone, or Copy to portable, since Steam
 owns their prefix.
+
+### Game details
+
+Once you've said yes to [looking up game details](#looking-up-game-details),
+a game's panel shows what its store knows about it, between the tags and the
+notes:
+
+- **About:** a short description, cut at four lines. **More** under it opens
+  the whole text over the panel, with **Back**. Esc closes it, and the arrow
+  keys, Page Up and Page Down, and Home and End scroll it.
+- **Developer**, **Publisher**, and **Genres**.
+- **Released:** the day it came out. A Steam game that only says when it
+  reached Steam shows **On Steam since** instead.
+- **Links:** the game's **Steam page** or **GOG page**, **ProtonDB**, and
+  **PCGamingWiki**, each opening in your browser. An Epic game has no store
+  page link, and a GOG game has one only once wineo has its page saved.
+
+A row with nothing to show is left out, and a game with no details still has
+its links. The text comes from Steam for a Steam game, and from GOG for GOG
+and Epic games, which have it in English only. Any other Windows game has
+details once you [give it a Steam number](#environment-settings). What's
+saved keeps showing after you turn lookups off. Details that arrive while
+the panel is open never move what you've focused or what's under the
+pointer.
+
+On Linux, a Steam game, unless it's known to run natively, and a Wine or
+Proton game of any other kind, can have two more rows:
+
+- **ProtonDB:** its rating, as a colored dot and a word: Platinum, Gold,
+  Silver, Bronze, or Borked, then how many reports it rests on. Green is for
+  Platinum and Gold, amber for Silver and Bronze, and red for Borked. When
+  recent reports differ it says so, like `Gold, lately Silver`. A game with
+  too few reports says `Not enough reports yet`, and one ProtonDB doesn't
+  know says `No reports`.
+- **Anti-cheat:** only for a game whose anti-cheat is known not to work,
+  like `Doesn't work on Linux (Easy Anti-Cheat)`, with **Details**, which
+  opens AreWeAntiCheatYet. See
+  [The anti-cheat warning](#the-anti-cheat-warning). This row needs lookups
+  turned on; the rest of what's saved shows either way.
+
+A GOG or Epic game is rated by the Steam number GOG lists for it, and only
+when Steam shows a game with the same title and developer under that number.
+When that's missing or wrong, give the game its number yourself, and the
+panel says so under the rating: `For Portal 2 on Steam, set by you`. Native
+and emulated games have neither row, and no game has them on a Mac. See
+[Game details](details.md) for what's looked up, what's sent, and the same
+in the terminal.
+
+### The anti-cheat warning
+
+When a game's anti-cheat is known not to work on Linux, wineo asks before it
+starts the game from the app:
+
+> **Apex Legends may not work online**
+>
+> Its anti-cheat (Easy Anti-Cheat) doesn't work on Linux, according to
+> AreWeAntiCheatYet. Parts without it, like a story mode, may still run.
+
+**Cancel** holds the focus, and Esc, or B on a controller, cancels too.
+**Start anyway** starts the game and is remembered, so that game isn't asked
+about again. Cancel isn't remembered. wineo asks again only if the game
+turns out to be a different one on the list, say after you change its
+[Steam number](#environment-settings), or if it left the list and came back.
+
+Every way of starting from the app asks: Play, Enter, a double-click, a
+controller, **Launch** after adding or installing a game, and Play in the
+tray or Dock menu, which opens the window to ask. If a Settings page, an
+import, or another question is open then, the window says `Close this page
+to play.` and nothing starts. Choosing Play again while the question is
+showing only brings the window forward.
+
+What you confirm is what starts. If the game, its number, or what its target
+runs changes while the question is open or just after you answer, nothing
+starts, and a notice says so: `Apex Legends changed, so it wasn't started.`
+If it's already running by then, the notice says it's busy.
+
+The warning needs [lookups](#looking-up-game-details) turned on, and goes by
+the list wineo last saved, so it never waits for the network and never
+keeps a game from starting. Nothing on a Mac is asked about. In the
+terminal, `wineo start`, `run`, and `restart` print a line and start the
+game; see [Game details](details.md#the-anti-cheat-warning).
 
 ### Progress and notes
 
@@ -1332,6 +1443,20 @@ button, and the page reloads once the file is fixed.
   environment name, which the field shows as its placeholder. It is trimmed,
   at most 120 characters, with no control characters; Save stays off until
   it fits.
+- **Game details:** a Wine or Proton game that didn't come from Steam has a
+  **Steam number** field, for the number in the address of the game's page
+  on Steam. With it, the game gets that Steam game's
+  [rating and anti-cheat warning](#game-details), and its details too if it
+  has no store of its own. Type the number and press **Check** or Enter:
+  wineo asks Steam and shows the game's title with **Use this**. If Steam
+  doesn't show a game with that number, it says so and still offers **Use
+  this**; a number that belongs to something other than a game isn't
+  accepted. If Steam can't be reached, the field says `Steam couldn't be
+  asked, so this number wasn't checked.` and offers **Use it anyway**. With
+  lookups off the button is **Use this** from the start, and the number is
+  saved unchecked. A saved number shows as `For Portal 2 on Steam, set by
+  you` with **Clear**. It saves at once, apart from the page's Save and
+  Revert. A Mac has the field for CrossOver games, for their details.
 - **Runner:** the runner, from the installed ones, the system wine, and
   aliases like `GE-Proton-Latest`. Switching between Wine and Proton is
   refused, since their prefixes aren't compatible. Arch is shown but can't
@@ -1424,6 +1549,15 @@ wrap onto more lines.
   checked with SteamGridDB and saved like `wineo art key`, outside the Save
   bar. With `WINEO_STEAMGRIDDB_KEY` set, the row says it overrides the
   saved key. See [The SteamGridDB key](art.md#the-steamgriddb-key).
+- **Game details:** **Look up game details**, which is your answer to the
+  [Library's question](#looking-up-game-details) and takes effect when you
+  save. On, wineo looks up descriptions, genres, and ratings for your store
+  games, and the note under the switch says what's sent where. Off, it asks
+  nothing, stops a lookup that's running, and keeps what it already saved.
+  While a first lookup runs, its progress shows here too, and so does a
+  line when a site asked wineo to slow down or can't be reached, with the
+  time it's asked again. In a portable folder the switch is off and can't
+  be turned on.
 - **RetroArch:** **Quit RetroArch when its game closes** (on by default),
   so a RetroArch game's playtime ends when you close the game. See
   [Quitting with the game](native.md#quitting-with-the-game) for the trade-off.
@@ -1835,6 +1969,9 @@ still open.
 - **Update**, **Finish**, **Checkup**, **Settings**, **Art**, notes, and
   **Version** open too, but on those pages only B does anything. So does an
   entry in Actions that asks a question, like Remove.
+- **More**, the anti-cheat row's **Details**, and the links come after
+  **Progress**. **More** opens the description, where the sticks and D-pad
+  scroll and A or B closes it. The others open your browser.
 - If the highlighted button goes away, such as Stop when the game quits,
   nothing is highlighted and A does nothing until you push again. A press meant
   for Stop never starts the game. It's the same when wineo selects another game,
