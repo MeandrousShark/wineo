@@ -127,9 +127,7 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             note(&tr!("run-no-wayland", name = environment.name.as_str()));
         }
 
-        if let Some(line) = rows::starting(paths, global, environment) {
-            note(&line);
-        }
+        rows::say_starting(paths, global, environment);
 
         let supervisor = Supervisor::with_token(&cancellation.token);
         if matches!(launch.host, launch::Host::Proxied { .. }) {

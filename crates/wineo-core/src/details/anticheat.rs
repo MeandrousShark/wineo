@@ -284,11 +284,11 @@ fn problem(mut found: Vec<&Listed>) -> Option<(AntiCheat, Vec<String>)> {
 /// Linux, going by the saved list. `entry` is the game's own in
 /// `library.toml`. Never goes online.
 ///
-/// Finding out the other two may read all of Steam's libraries, and every
-/// start asks this, so each runs at most once and only when needed: `title`,
-/// the one the panel shows, as `report::title_of` gives it, for a game whose
-/// number isn't listed, and `steam_platform`, as `report::steam_platform_of`
-/// gives it, for one there'd be a warning for.
+/// Every start asks this, and finding out the other two reads files, so each
+/// runs at most once and only when needed: `title`, the one the panel shows,
+/// as `report::title_of` gives it, for a game whose number isn't listed, and
+/// `steam_platform`, as `report::steam_platform_of` gives it, for one there'd
+/// be a warning for. The second may read all of Steam's libraries.
 pub fn warned(
     paths: &Paths,
     environment: &Environment,

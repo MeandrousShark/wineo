@@ -1,6 +1,8 @@
 //! ProtonDB's rating and the anti-cheat warning in words, for `details`,
 //! `status`, and the line before a game starts.
 
+use std::io::Write as _;
+
 use wineo_core::config::GlobalConfig;
 use wineo_core::details::{self, AntiCheat, Rated, Rating, Tier};
 use wineo_core::environment::Environment;
@@ -61,10 +63,19 @@ fn problem(anticheat: &AntiCheat) -> String {
     )
 }
 
+/// Writes that line to stderr, if there's one. A game starts whoever reads
+/// what wineo says, so this takes no notice of a closed pipe or a full disk,
+/// which would end wineo from `eprintln!` or `crate::output`.
+pub fn say_starting(paths: &Paths, global: &GlobalConfig, environment: &Environment) {
+    if let Some(line) = starting(paths, global, environment) {
+        let _ = writeln!(std::io::stderr(), "{line}");
+    }
+}
+
 /// The line for a game that's about to start and whose anti-cheat doesn't
 /// work on Linux. It goes by the saved list, so it never holds up a start.
 /// Whether someone chose to start it anyway in the app changes nothing here.
-pub fn starting(paths: &Paths, global: &GlobalConfig, environment: &Environment) -> Option<String> {
+fn starting(paths: &Paths, global: &GlobalConfig, environment: &Environment) -> Option<String> {
     let mut library = library::load(paths);
     let entry = library.environments.remove(&environment.name);
     let title = || report::title_of(paths, global, environment);

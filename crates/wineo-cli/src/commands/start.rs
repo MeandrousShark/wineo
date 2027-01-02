@@ -50,9 +50,10 @@ pub fn start(paths: &Paths, name: &str, overrides: Overrides) -> anyhow::Result<
         Output::Inherit,
         |event| {
             if matches!(event, LaunchEvent::Starting) {
+                // While Ctrl+C still cancels, which runs the after hook.
+                warn(paths, name);
                 // The supervisor reply does not use the token. Restore normal Ctrl+C first.
                 cancellation.take();
-                warn(paths, name);
             } else if let LaunchEvent::AfterHook(hook) = event {
                 match Cancellation::after_hook_with(&hook, token.is_canceled()) {
                     Ok(listener) => cancellation = Some(listener),
@@ -94,9 +95,7 @@ fn warn(paths: &Paths, name: &str) {
         return;
     };
     let global = GlobalConfig::load(paths).unwrap_or_default();
-    if let Some(line) = rows::starting(paths, &global, &environment) {
-        eprintln!("{line}");
-    }
+    rows::say_starting(paths, &global, &environment);
 }
 
 fn already_running(name: &str, overrides: &Overrides) {

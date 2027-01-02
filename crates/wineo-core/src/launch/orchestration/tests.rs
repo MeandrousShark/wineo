@@ -372,3 +372,44 @@ fn detached_start_reports_supervisor_outcomes_and_event_order() {
         );
     }
 }
+
+#[test]
+fn a_start_canceled_right_before_the_supervisor_runs_only_the_after_hook() {
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
+            .unwrap();
+    let config = paths.environment_config("app");
+    fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let after = root.path().join("after-ran");
+    let text = format!(
+        "kind = 'native'\n[hooks]\nafter = 'touch \"{}\"'\n[targets.app]\nexe = '/bin/sh'\n",
+        after.display()
+    );
+    fs::write(config, text).unwrap();
+    let started = root.path().join("started");
+    let exe = root.path().join("supervisor");
+    let script = format!("#!/bin/sh\ncat >/dev/null\ntouch '{}'\n", started.display());
+    write_script(&exe, script);
+    let token = Token::new();
+    let error = start(
+        &paths,
+        "app",
+        Overrides::default(),
+        &exe,
+        &token,
+        hooks::Output::Inherit,
+        Output::Inherit,
+        |event| {
+            if matches!(event, LaunchEvent::Starting) {
+                token.cancel();
+            }
+        },
+    )
+    .unwrap_err();
+    assert!(matches!(
+        error.downcast_ref(),
+        Some(Error::Canceled(Work::Launch))
+    ));
+    assert!(after.exists() && !started.exists());
+}
