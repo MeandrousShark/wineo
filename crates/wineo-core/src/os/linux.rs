@@ -498,6 +498,11 @@ pub(crate) fn birth(fd: impl AsFd, _stat: &rustix::fs::Stat) -> io::Result<Optio
     }
 }
 
+/// Only a Mac's disks are told apart by format.
+pub(crate) fn is_apfs(_fd: impl AsFd) -> io::Result<bool> {
+    Ok(false)
+}
+
 /// Makes `output` share `input`'s data. A filesystem without reflinks says
 /// so with `OPNOTSUPP`, `NOTTY`, `XDEV`, `INVAL`, or `NOSYS`, which callers
 /// take as "copy instead".

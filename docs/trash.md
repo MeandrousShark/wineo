@@ -158,12 +158,24 @@ filesystem with no creation times, such as some FUSE mounts, a reboot that
 changes the mount ID makes an entry fail its check, and a new prefix that
 reuses the old one's inode at the same path can pass as the original.
 
+On a Mac the statfs ID is only the number the disk got when it was mounted,
+so it changes when an external disk is unplugged and plugged back in. On an
+APFS disk, wineo therefore checks a saved record by inode and creation time
+alone, and a replugged disk keeps its trash. The disk's format is read each
+time and never saved. On HFS+, exFAT, and network shares a Mac keeps the
+full check, so there a trash entry can still fail its check after the disk
+is replugged. A folder with no creation time keeps the full check too, and
+so does the review of a [leftover prefix](#removing-a-leftover-prefix),
+which compares what it saw a moment ago and saves nothing: after a replug it
+asks you to review again.
+
 These checks catch a replaced or moved folder, a reboot, and a btrfs snapshot.
 They don't try to tell apart a byte-for-byte clone of a whole filesystem, such
 as an ext4 disk image mounted where the original was: it keeps the
 filesystem's UUID, so its statfs ID, inodes, and creation times all match.
 Such a clone carries its own copy of the trash folder, so its entries describe
-its own files. Nor do they guard against another program deliberately
+its own files. The same goes for a copy of a whole APFS disk on a Mac, which
+keeps its inodes and creation times. Nor do they guard against another program deliberately
 swapping paths while wineo works.
 Listing trash does not rewrite its manifests. Restore, prune, and recovery keep
 their identity, content, and current mount-boundary checks.

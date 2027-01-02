@@ -19,7 +19,7 @@ use crate::prefix;
 use crate::runtime::Runtime;
 use crate::text::{Message, Say, fail, list, text};
 
-use super::identity::{create_storage, delete_owned, identity, parent, require, sync};
+use super::identity::{create_storage, delete_owned, identity, parent, require_seen, sync};
 use super::manifest::write_manifest;
 use super::markers::{finish_marker, retire_marker, start_marker};
 use super::payload::{make_payload, move_out};
@@ -233,7 +233,7 @@ fn remove_from(
     let prefix_present = prefix_path.as_deref().map(identity).transpose()?.flatten();
     if let Some(expected) = expected {
         let prefix = prefix_path.as_deref();
-        require(
+        require_seen(
             prefix.say(|| text!("core-trash-remove-prefix-unknown", name))?,
             expected,
         )?;
