@@ -237,6 +237,14 @@ impl<'a> SteamFiles<'a> {
             .as_deref()
     }
 
+    /// What Steam calls the game `app_id`. None when its manifest doesn't show.
+    pub(crate) fn name(&self, app_id: &str) -> Option<&str> {
+        let mut manifests = self.scan()?.manifests.iter();
+        let entry = manifests.find(|entry| entry.app_id == app_id)?;
+        let name = entry.manifest.as_ref().ok()?.name.as_str();
+        (!name.is_empty()).then_some(name)
+    }
+
     /// What the game `app_id` runs on. None when Steam doesn't show it.
     pub(crate) fn platform(&self, app_id: &str) -> Option<Platform> {
         let scan = self.scan()?;

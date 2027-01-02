@@ -1,0 +1,584 @@
+[
+  {
+    "url": "",
+    "name": "Halo: The Master Chief Collection",
+    "logo": "",
+    "native": false,
+    "status": "Supported",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "All-modes enabled with minor caveats",
+        "https://www.gamingonlinux.com/2023/04/halo-the-master-chief-collection-gets-steam-deck-support/"
+      ],
+      [
+        "Singleplayer, co-op, and custom matches work",
+        "https://www.protondb.com/app/976730#s1M6yjsTt"
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Tried to enable EAC",
+        "date": "Apr 12, 2022, 8:10 AM GMT+2",
+        "reference": "https://www.xda-developers.com/halo-mcc-broken-steam-deck/"
+      },
+      {
+        "name": "Updated Linux EAC Files",
+        "date": "Aug 31, 2022, 17:00:12 UTC",
+        "reference": "https://steamdb.info/patchnotes/9367265/"
+      },
+      {
+        "name": "Still actively working on it",
+        "date": "Dec 15, 2022, 4:15 PM GMT+1",
+        "reference": "https://www.theverge.com/23499215/valve-steam-deck-interview-late-2022"
+      },
+      {
+        "name": "Steam Deck Support",
+        "date": "Apr 6, 2023, 8:00 PM UTC",
+        "reference": "https://support.halowaypoint.com/hc/en-us/articles/14589112499348"
+      }
+    ],
+    "storeIds": {
+      "steam": "976730"
+    },
+    "slug": "halo-the-master-chief-collection",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://www.fortnite.com/",
+    "name": "Fortnite",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "Requires Secure & Measured Boot, Linux 7.3+, TPM 2.0, IOMMU, Kernel Lockdown Integrity Mode, AVX512F capable CPU. Dedicated Steam Deck & Steam Frame (no-PC mode) unsupported.",
+        "https://onlineservices.epicgames.com/news/eac-linux-v2-brings-fortnite-to-linux-in-beta"
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Not confident in anti-cheat",
+        "date": "Feb 07, 2022, 6:59 AM GMT+2",
+        "reference": "https://twitter.com/TimSweeneyEpic/status/1490565925648715781"
+      },
+      {
+        "name": "Removed Hyperion",
+        "date": "Nov 1, 2022, 6:43 PM GMT+1",
+        "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/918"
+      },
+      {
+        "name": "Was running for a short period of time",
+        "date": "Nov 2, 2022, 8:04 AM GMT+1",
+        "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/918#issuecomment-1299673303"
+      },
+      {
+        "name": "Removed BattlEye",
+        "date": "Jun 11, 2024, 5:34 PM GMT+1",
+        "reference": "https://x.com/ShiinaBR/status/1800567329870537171"
+      }
+    ],
+    "storeIds": {
+      "epic": {
+        "namespace": "fn",
+        "slug": "fortnite"
+      }
+    },
+    "slug": "fortnite",
+    "dateChanged": "2026-12-03T02:13:03.0000000-05:00"
+  },
+  {
+    "url": "https://www.ea.com/games/apex-legends",
+    "name": "Apex Legends",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat",
+      "Hyperion"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Enabled Linux support shortly after SteamDeck launch",
+        "date": "2022-03-01T18:00:27+00:00",
+        "reference": "https://steamdb.info/patchnotes/8270674/"
+      },
+      {
+        "name": "Linux support disabled",
+        "date": "Oct 31, 2024, 4:07 PM UTC",
+        "reference": "https://x.com/PlayApex/status/1852019667315102151"
+      }
+    ],
+    "storeIds": {
+      "steam": "1172470"
+    },
+    "slug": "apex-legends",
+    "dateChanged": "2024-10-31T18:29:00.000Z"
+  },
+  {
+    "url": "https://playvalorant.com",
+    "name": "Valorant",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "https://playvalorant.com/en-gb/specs/",
+    "anticheats": [
+      "Vanguard"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Vanguard developer claims Linux has \"too much attack surface\".",
+        "date": "Fri, 26 Jan 2024 01:27:06 GMT",
+        "reference": "https://github.com/AreWeAntiCheatYet/AreWeAntiCheatYet/assets/33342705/266b364f-8964-4ae2-9cc4-58e2fd5f9947"
+      }
+    ],
+    "storeIds": {
+      "epic": {
+        "namespace": "cbd5b3d310a54b12bf3fe8c41994174f",
+        "slug": "valorant"
+      }
+    },
+    "slug": "valorant",
+    "dateChanged": "2024-09-02T22:22:14.140Z"
+  },
+  {
+    "url": "https://pubg.com/",
+    "name": "PUBG: Battlegrounds",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "Zakynthos",
+      "BattlEye",
+      "UNCHEATER"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "The team does not have a comment for this",
+        "date": "Nov 09, 2021, 5:55 PM EST",
+        "reference": "https://www.theverge.com/2021/10/5/22709918/valve-steam-deck-supported-games-anti-cheat-proton-eac-battleye-epic"
+      }
+    ],
+    "storeIds": {
+      "steam": "578080",
+      "epic": {
+        "namespace": "9361c8c6d2f34b42b5f2f61093eedf48",
+        "slug": "pubg-59c1d9"
+      }
+    },
+    "slug": "pubg-battlegrounds",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://ubisoft.com/en-us/game/rainbow-six/siege",
+    "name": "Tom Clancy's Rainbow Six® Siege",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "https://r6fix.ubi.com/projects/RAINBOW6-SIEGE-LIVE/issues/LIVE-59642",
+    "anticheats": [
+      "FairFight",
+      "BattlEye"
+    ],
+    "notes": [
+      [
+        "Show your support!",
+        "https://r6fix.ubi.com/projects/RAINBOW6-SIEGE-LIVE/issues/LIVE-57005"
+      ]
+    ],
+    "updates": [
+      {
+        "name": "We don’t have anything to share at this time",
+        "date": "Nov 09, 2021, 5:55 PM EST",
+        "reference": "https://www.theverge.com/2021/10/5/22709918/valve-steam-deck-supported-games-anti-cheat-proton-eac-battleye-epic"
+      },
+      {
+        "name": "Show your support!",
+        "date": "Nov 30, 2021, 5:55 PM EST",
+        "reference": "https://www.gamingonlinux.com/2021/11/ubisoft-proton-support-rainbow-six-siege-linux/"
+      },
+      {
+        "name": "Show your support! (Thread moved)",
+        "date": "Oct 05, 2021, 10:21 PM EST",
+        "reference": "https://discussions.ubisoft.com/topic/111054/linux-support-for-r6s"
+      },
+      {
+        "name": "Show your support! (Bug tracker)",
+        "date": "May 16, 2023, 0:00 UTC",
+        "reference": "https://r6fix.ubi.com/projects/RAINBOW6-SIEGE-LIVE/issues/LIVE-49179"
+      },
+      {
+        "name": "Show your support! (Bug tracker)",
+        "date": "March 23, 2024, 0:00 UTC",
+        "reference": "https://r6fix.ubi.com/projects/RAINBOW6-SIEGE-LIVE/issues/LIVE-58221"
+      }
+    ],
+    "storeIds": {
+      "steam": "359550",
+      "epic": {
+        "namespace": "carnation",
+        "slug": "rainbow-six-siege"
+      }
+    },
+    "slug": "rainbow-six-siege",
+    "dateChanged": "2024-09-22T22:18:43.803Z"
+  },
+  {
+    "url": "https://www.escapefromtarkov.com/",
+    "name": "Escape from Tarkov",
+    "logo": "",
+    "native": false,
+    "status": "Planned",
+    "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/430",
+    "anticheats": [
+      "BattlEye"
+    ],
+    "notes": [
+      [
+        "Logging in to the game works with BattlEye runtime, including trading, hideout management and offline raids",
+        ""
+      ]
+    ],
+    "updates": [
+      {
+        "name": "Emailed BattlEye",
+        "date": "Apr 27, 2022, 6:10 PM GMT+2",
+        "reference": "https://discord.com/channels/891628783176650773/891637148007141387/958009681119428648"
+      },
+      {
+        "name": "BattlEye have not yet activated support",
+        "date": "Oct 12, 2022, 11:46 AM GMT+2",
+        "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/859"
+      }
+    ],
+    "storeIds": {},
+    "slug": "escape-from-tarkov",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://www.realmroyale.com/",
+    "name": "Realm Royale",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [],
+    "updates": [],
+    "storeIds": {
+      "steam": "813820"
+    },
+    "slug": "realm-royale",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://pso2.jp/",
+    "name": "Phantasy Star Online 2 (NA)",
+    "logo": "",
+    "native": false,
+    "status": "Supported",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "Fixed AntiCheat for Linux",
+        "date": "Apr 23, 2022, 03:54 PM",
+        "reference": "https://www.reddit.com/r/PSO2NGS/comments/ua5gf5/comment/i5vm95k/"
+      }
+    ],
+    "storeIds": {
+      "steam": "1056640",
+      "epic": {
+        "namespace": "bf333e6236914222a95a536389c05813",
+        "slug": "phantasy-star-online-2"
+      }
+    },
+    "slug": "phantasy-star-online-2-na",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://dueprocess.info/",
+    "name": "Due Process",
+    "logo": "",
+    "native": false,
+    "status": "Planned",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [],
+    "updates": [
+      {
+        "name": "We're on it.",
+        "date": "Thu, Sep 23, 2021, 09:43:05 PM (Central European Summer Time)",
+        "reference": "https://www.reddit.com/r/dueprocess/comments/pu252w/bring_steam_decklinux_support_to_due_process/he04229/?context=1"
+      }
+    ],
+    "storeIds": {
+      "steam": "753650"
+    },
+    "slug": "due-process",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://postscriptumgame.com/",
+    "name": "Post Scriptum",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "https://github.com/Starz0r/AreWeAntiCheatYet/issues/743",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [
+      [
+        "Can play on EAC disabled servers",
+        "https://github.com/Starz0r/AreWeAntiCheatYet/issues/743#issuecomment-1237381161"
+      ]
+    ],
+    "updates": [],
+    "storeIds": {
+      "steam": "736220"
+    },
+    "slug": "post-scriptum",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://www.predecessorgame.com/",
+    "name": "Predecessor",
+    "logo": "",
+    "native": false,
+    "status": "Supported",
+    "reference": "https://www.protondb.com/app/961200#uTaObZo4eC",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "notes": [],
+    "updates": [],
+    "storeIds": {
+      "steam": "961200",
+      "epic": {
+        "namespace": "97b084f37e344733ac82f493ac90753c",
+        "slug": "predecessor"
+      }
+    },
+    "slug": "predecessor",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "https://freetrial.finalfantasyxiv.com/",
+    "name": "Final Fantasy XIV",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "https://www.reddit.com/r/ffxiv/comments/xbgbyg/i_managed_to_run_ffxiv_on_linux_fedora/",
+    "anticheats": [
+      "Unknown (Custom)"
+    ],
+    "notes": [
+      [
+        "May require custom launcher",
+        "https://github.com/goatcorp/FFXIVQuickLauncher"
+      ]
+    ],
+    "updates": [],
+    "storeIds": {
+      "steam": "961200"
+    },
+    "slug": "final-fantasy-xiv",
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "",
+    "slug": "realm-royale-reforged",
+    "name": "Realm Royale Reforged",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "813820"
+    },
+    "dateChanged": "2024-01-19T04:40:56.000Z"
+  },
+  {
+    "url": "",
+    "slug": "valorant-for-faceit",
+    "name": "Valorant (FACEIT)",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "FACEIT"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {},
+    "dateChanged": "2024-06-29T19:21:58.319Z"
+  },
+  {
+    "url": "",
+    "slug": "r2beat",
+    "name": "R2BEAT (アールツービート)",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "2340400"
+    },
+    "dateChanged": "2024-08-14T21:21:22.469Z"
+  },
+  {
+    "url": "",
+    "slug": "squad44",
+    "name": "Squad 44",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "https://www.gamingonlinux.com/2025/03/ww2-shooter-squad-44-from-offworld-updates-easy-anti-cheat-enabling-linux-support/",
+    "anticheats": [
+      "Easy Anti-Cheat"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "736220"
+    },
+    "dateChanged": "2025-04-05T19:12:01.0000000-04:00"
+  },
+  {
+    "url": "",
+    "slug": "pfamily-new-heavenly-monument-taiwan",
+    "name": "新天上碑",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {},
+    "dateChanged": "2024-10-28T10:56:10.342046-05:00"
+  },
+  {
+    "url": "",
+    "slug": "battleteams1-classic-china",
+    "name": "生死狙击：战火重燃（国际版）",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {},
+    "dateChanged": "2024-10-31T15:26:18.103630-05:00"
+  },
+  {
+    "url": "",
+    "slug": "r2beat-china",
+    "name": "R2Beat: 音速觉醒",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {},
+    "dateChanged": "2024-11-01T15:44:02.209468-05:00"
+  },
+  {
+    "url": "",
+    "slug": "phantasy-star-online2-new-genesis",
+    "name": "Phantasy Star Online 2 New Genesis",
+    "logo": "",
+    "native": false,
+    "status": "Running",
+    "reference": "",
+    "anticheats": [
+      "XIGNCODE3"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {
+      "steam": "1056640"
+    },
+    "dateChanged": "2025-12-11T00:39:07.0000000-05:00"
+  },
+  {
+    "url": "https://ubisoft.com/en-us/game/rainbow-six/siege",
+    "name": "Tom Clancy's Rainbow Six® Siege X",
+    "logo": "",
+    "native": false,
+    "status": "Denied",
+    "reference": "",
+    "anticheats": [
+      "FairFight",
+      "BattlEye",
+      "R6 ShieldGuard"
+    ],
+    "notes": [],
+    "updates": [],
+    "storeIds": {
+      "steam": "359550",
+      "epic": {
+        "namespace": "carnation",
+        "slug": "rainbow-six-siege"
+      }
+    },
+    "slug": "rainbow-six-siege-x",
+    "dateChanged": "2025-08-07T20:28:01.0000000-04:00"
+  },
+  {
+    "url": "https://isekaiisekai.jp",
+    "slug": "isekaiisekai-which-title-should-i-collect-next",
+    "name": "異世界∞異世界 ～次はどの作品を、集めよう～",
+    "logo": "",
+    "native": false,
+    "status": "Broken",
+    "reference": "",
+    "anticheats": [
+      "nProtect GameGuard"
+    ],
+    "updates": [],
+    "notes": [],
+    "storeIds": {},
+    "dateChanged": "2025-12-15T11:14:48.882623-05:00"
+  }
+]

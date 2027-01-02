@@ -69,6 +69,32 @@ fn live_manifest_title_wins_over_imported_title() {
 }
 
 #[test]
+fn a_steam_games_platform_is_what_steam_shows() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = test_paths(root.path());
+    steam_library(&paths, &[("linux", "1"), ("windows", "2"), ("absent", "3")]);
+    installed_manifest(&paths, "1");
+    installed_manifest(&paths, "2");
+    let appcache = paths.home().join(".local/share/Steam/appcache");
+    fs::create_dir_all(&appcache).unwrap();
+    let game = crate::steam::appinfo_fixture::game;
+    let info = crate::steam::appinfo_fixture::build(&[
+        game(1, Some("windows,linux")),
+        game(2, Some("windows")),
+        game(3, Some("windows")),
+    ]);
+    fs::write(appcache.join("appinfo.vdf"), info).unwrap();
+    let platform = |environment: &Environment| {
+        steam_platform_of(&paths, &GlobalConfig::default(), environment)
+    };
+    let of = |name| platform(&Environment::load(&paths, name).unwrap());
+    assert_eq!(of("linux"), Some(Platform::Native));
+    assert_eq!(of("windows"), Some(Platform::Windows));
+    assert_eq!(of("absent"), None);
+    assert_eq!(platform(&environment("")), None);
+}
+
+#[test]
 fn overview_does_not_scan_steam_without_proxied_environments() {
     let root = tempfile::tempdir().unwrap();
     let paths = test_paths(root.path());
