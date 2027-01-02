@@ -13,8 +13,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ask::{Answered, End};
+use super::game::{Game, Lookup};
 use super::saved::{self, StoreId, steam_number};
-use super::{Online, Outcome, Request, Source, Wait, again, clean, matching, number, rating};
+use super::{Online, Outcome, Request, Source, Wait, again, clean, matching, rating};
 use crate::cancel::Token;
 use crate::capabilities::Capabilities;
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind};
@@ -308,7 +309,7 @@ fn warned_on(
         return None;
     }
     let list = load(paths)?.copy?;
-    let (id, number) = number_of(paths, &environment.config);
+    let (lookup, number) = number_of(paths, &environment.config, entry);
     let found = find(&list.entries, number, || Some(title()))?;
     let (anticheat, entries) = problem(found)?;
     if !can_be_rated(steam_platform()) {
@@ -323,17 +324,23 @@ fn warned_on(
         about: Warned {
             name: environment.name.clone(),
             added: entry.added,
-            id,
+            id: lookup.map(|lookup| lookup.id),
             number,
             entries,
         },
     })
 }
 
-fn number_of(paths: &Paths, config: &EnvironmentConfig) -> (Option<StoreId>, Option<u32>) {
-    let id = StoreId::of(config);
-    let number = id.as_ref().and_then(|id| number::current(paths, id));
-    (id, number)
+/// What the game is looked up by, and its number on Steam: the one it was
+/// given goes first.
+fn number_of(
+    paths: &Paths,
+    config: &EnvironmentConfig,
+    entry: &library::Entry,
+) -> (Option<Lookup>, Option<u32>) {
+    let lookup = Game::new(config, entry.app_id).lookup();
+    let number = lookup.as_ref().and_then(|lookup| lookup.number(paths));
+    (lookup, number.map(|(number, _)| number))
 }
 
 /// Remembers that the game is to start anyway, for as long as it's on those
@@ -370,8 +377,8 @@ pub(super) fn forget_left(paths: &Paths) {
         let Ok(environment) = Environment::load(paths, &name) else {
             continue;
         };
-        let (id, number) = number_of(paths, &environment.config);
-        let is_decided = id.is_none_or(|id| number::is_decided(paths, &id));
+        let (lookup, number) = number_of(paths, &environment.config, &entry);
+        let is_decided = lookup.is_none_or(|lookup| lookup.is_number_decided(paths));
         let title = || match &environment.config.kind {
             // Not the title it was imported with, which may be another.
             Kind::Proxied(proxied) => steam.name(&proxied.app_id).map(str::to_owned),

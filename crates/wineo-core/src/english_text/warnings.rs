@@ -209,7 +209,7 @@ fn a_new_environment_in_a_broken_library_may_show_old_values() {
     assert_eq!(warnings.len(), 1);
     assert_eq!(
         warnings[0].replace(file.to_str().unwrap(), "/LIBRARY"),
-        "Can't update library.toml: it can't be read: invalid config /LIBRARY: TOML parse error at line 1, column 8\n  |\n1 | [broken\n  |        ^\nunclosed table, expected `]`. game may show an old star, hidden flag, progress, or notes once it can be read."
+        "Can't update library.toml: it can't be read: invalid config /LIBRARY: TOML parse error at line 1, column 8\n  |\n1 | [broken\n  |        ^\nunclosed table, expected `]`. game may show an old star, hidden flag, progress, notes, or Steam number once it can be read."
     );
 }
 

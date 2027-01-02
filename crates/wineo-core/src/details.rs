@@ -8,9 +8,9 @@
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
 //! comes back, and `show` says what there is to show of it, without going
 //! online. `Online::ask_rating` and `rated` do the same for ProtonDB's rating,
-//! which goes by a game's number on Steam. `Online::ask_anticheat` gets the
-//! list of games whose anti-cheat doesn't work on Linux, and `warned` finds a
-//! game in it.
+//! which goes by a game's number on Steam. `check_number` asks what a number is
+//! before a game is given it. `Online::ask_anticheat` gets the list of games
+//! whose anti-cheat doesn't work on Linux, and `warned` finds a game in it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
@@ -25,8 +25,10 @@ use crate::text::{Text, text};
 mod again;
 mod anticheat;
 mod ask;
+mod check;
 mod clean;
 mod fill;
+mod game;
 mod genre;
 mod genre_cache;
 mod matching;
@@ -45,13 +47,16 @@ pub use anticheat::{
     AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning, warned,
 };
 pub use ask::{Answered, End, Report};
+pub use check::{Asker, Check, Found, NotAsked, check_number};
 pub use clean::name as clean_name;
 pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
+pub use game::{Game, steam_title};
 pub use genre::{Genre, Genres};
 pub use genre_cache::GenreCache;
 pub use rating::{
     NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated, rated,
 };
+pub(crate) use saved::steam_number;
 pub use saved::{GoodCopy, Language, Record, Saved, Store, StoreId, load};
 pub use show::{Day, Details, Links, Shown, genres, search as pcgamingwiki, show, show_with};
 

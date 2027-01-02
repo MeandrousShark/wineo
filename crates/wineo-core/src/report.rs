@@ -8,7 +8,7 @@ use serde::Serialize;
 use crate::components::{Builds, Component, LATEST};
 use crate::config::{EnvironmentConfig, GlobalConfig, Kind, Launcher, Target};
 use crate::desktop;
-use crate::details::StoreId;
+use crate::details::{self, StoreId};
 use crate::environment::Environment;
 use crate::error::{IoContext, Result};
 use crate::install::{self, Wanted};
@@ -743,10 +743,8 @@ fn overview_from(
     app_ids.dedup();
     let probe = SteamProbe::new(steam, app_ids, scan);
     for (name, environment) in snapshot.environments() {
-        let progress = library
-            .environments
-            .get(name)
-            .and_then(|entry| entry.progress);
+        let entry = library.environments.get(name);
+        let progress = entry.and_then(|entry| entry.progress);
         let busy = locks.busy_with(name).unwrap_or(None);
         let current = status(paths, name, busy, environment.ok(), &probe);
         let unresolved = busy.is_none() && unresolved(paths, name);
@@ -810,7 +808,11 @@ fn overview_from(
                                 tags: tags.clone(),
                                 emulation: environment.config.emulation.clone(),
                                 progress,
-                                store_id: StoreId::of(&environment.config),
+                                store_id: details::Game::new(
+                                    &environment.config,
+                                    entry.and_then(|entry| entry.app_id),
+                                )
+                                .store_id(),
                                 source: Some(Source::of(&environment.config, None)),
                             });
                         }

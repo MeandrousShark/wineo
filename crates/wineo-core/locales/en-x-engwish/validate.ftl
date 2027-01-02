@@ -88,6 +88,7 @@ core-validate-not-on-macos =
 
 core-validate-library-stray = library.toml has an entwy for { $name }, which doesn't exist
 core-validate-library-stray-notes = library.toml has an entwy for { $name }, which doesn't exist, and it howds notes, so it's kept. Wead them with `wineo notes show { $name }` and wemove them with `wineo notes clear { $name }`.
+core-validate-library-stray-app-id = library.toml has an entwy for { $name }, which doesn't exist, and it howds a Steam numbew you gave it, so it's kept. Dewete the entwy fwom the fiwe if you don't need it.
 
 ## Runners and prefixes.
 

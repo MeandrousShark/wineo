@@ -23,9 +23,9 @@ core-portable-templates-changed = templates changed while they were being copied
 core-portable-left = { $error }; copied files remain at { $paths }; move them aside and retry
 
 ## Warnings from a copy that finished. library.toml keeps each environment's
-## star, hidden flag, progress, and notes.
+## star, hidden flag, progress, notes, and Steam number.
 
-core-portable-library-newer = Can't read the source library.toml: it was written by a newer wineo. The copy of { $name } didn't keep its favorite, hidden flag, added date, progress, or notes.
+core-portable-library-newer = Can't read the source library.toml: it was written by a newer wineo. The copy of { $name } didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number.
 # $error is the system's or a parser's own words.
-core-portable-library-unreadable = Can't read the source library.toml: { $error }. The copy of { $name } didn't keep its favorite, hidden flag, added date, progress, or notes.
-core-portable-library-unwritten = Can't update library.toml: { $error }. The copy of { $name } may not keep its favorite, hidden flag, progress, or notes.
+core-portable-library-unreadable = Can't read the source library.toml: { $error }. The copy of { $name } didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number.
+core-portable-library-unwritten = Can't update library.toml: { $error }. The copy of { $name } may not keep its favorite, hidden flag, progress, notes, or Steam number.

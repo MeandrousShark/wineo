@@ -1391,3 +1391,24 @@ fn the_block_and_the_summary_are_all_from_catalogs() {
         sweep.done();
     });
 }
+
+#[test]
+fn a_game_added_by_hand_shows_what_steam_says_about_the_number_it_was_given() {
+    let window = window();
+    let paths = &window.app.paths;
+    give_id(paths, "title", "Alpha");
+    let record = json!({"summary": SHORT});
+    save(paths, "steam", "570", "en", record);
+    let before = read(paths, &asked(&window.app));
+    assert_eq!((before.store, before.shown.details), (None, None));
+    let entry = library::Entry {
+        app_id: library::AppId::parse("570"),
+        ..library::Entry::default()
+    };
+    library::put(paths, "alpha", Some(&entry)).unwrap();
+    let after = read(paths, &asked(&window.app));
+    assert_eq!(after.store, Some(Store::Steam));
+    assert_eq!(after.shown.links.store.as_deref(), Some(STORE));
+    let details = after.shown.details.unwrap();
+    assert_eq!(details.summary.as_deref(), Some(SHORT));
+}

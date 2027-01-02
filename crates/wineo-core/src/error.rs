@@ -179,6 +179,12 @@ pub enum Error {
         length: usize,
     },
 
+    /// What was given as a Steam number.
+    AppIdInvalid(String),
+
+    /// Shown as is, like the preset names: it's under the app's field too.
+    AppIdRefused(crate::library::NoAppId),
+
     /// A newer file has no repair to offer, so it gets its own refusal.
     LibraryUnreadable {
         newer_version: bool,
@@ -520,6 +526,8 @@ impl Error {
                 most = grouped(crate::library::NOTES_MAX_CHARS),
                 length = grouped(*length)
             ),
+            Self::AppIdInvalid(number) => text!("core-error-app-id-invalid", number),
+            Self::AppIdRefused(why) => why.text(),
             Self::LibraryUnreadable {
                 newer_version: true,
                 ..

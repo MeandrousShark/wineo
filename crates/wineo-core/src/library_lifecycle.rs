@@ -80,6 +80,10 @@ pub(crate) fn restore_warning(
     if entry.notes.is_some() {
         values.push(text!("core-library-value-notes"));
     }
+    if let Some(app_id) = entry.app_id {
+        let number = app_id.to_string();
+        values.push(text!("core-library-value-app-id", number));
+    }
     let error = cause(error);
     let shown_values = || list(&values, text!("core-list-comma"));
     let Some(notes) = entry.notes.as_deref() else {

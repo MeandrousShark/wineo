@@ -9,7 +9,7 @@ use jiff::Timestamp;
 use wineo_core::cancel::Token;
 use wineo_core::config::GlobalConfig;
 use wineo_core::details::{
-    self, Answered, Day, Details, End, Genre, Language, Online, Report, Store, StoreId, Wait,
+    self, Answered, Day, Details, End, Game, Genre, Language, Online, Report, Store, StoreId, Wait,
 };
 use wineo_core::environment::Environment;
 use wineo_core::paths::Paths;
@@ -20,7 +20,7 @@ use wineo_core::view::{LookedUpOutput, NamedDetailsOutput};
 
 use super::gog_support::warn;
 use super::json;
-use super::library_state::NONE;
+use super::library_state::{self, NONE};
 use super::table::aligned_rows;
 use super::transfer::Cancellation;
 use crate::cancel;
@@ -83,7 +83,10 @@ impl Need {
 
 fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
     let environment = Environment::load(paths, name)?;
-    let Some(id) = StoreId::of(&environment.config) else {
+    let library = library_state::lenient(paths);
+    let entry = library.environments.get(name);
+    let game = Game::new(&environment.config, entry.and_then(|entry| entry.app_id));
+    let Some(id) = game.store_id() else {
         bail!(tr!("details-no-id", name = name));
     };
     let language = language();
@@ -117,7 +120,7 @@ fn one(paths: &Paths, name: &str, args: &Args) -> anyhow::Result<ExitCode> {
     let title = report::title_of(paths, &global, &environment);
     let shown = details::show_with(
         paths,
-        &environment.config,
+        game,
         &title,
         language,
         fresh.as_ref(),

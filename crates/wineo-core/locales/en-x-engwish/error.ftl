@@ -51,6 +51,15 @@ core-error-theme-unknown = There is no custom theme `{ $id }`.
 core-error-theme-id-invalid = invawid theme id `{ $id }`
 # $most and $length have their digits grouped already.
 core-error-notes-too-long = Notes can be at most { $most } chawacters long, and these are { $length }.
+# $number is what was typed.
+core-error-app-id-invalid = invawid Steam numbew `{ $number }`: use onwy digits, with no 0 in fwont, up to 4294967295
+# $kind is what the game is.
+core-error-app-id-refused =
+    { $kind ->
+        [steam] A Steam game has its own Steam numbew, so it can't be given one.
+        [native] A native game can't be given a Steam numbew. Onwy Windows games can.
+       *[emulated] An emuwated game can't be given a Steam numbew. Onwy Windows games can.
+    }
 core-error-library-newer = library.toml was witten by a newer wineo; update wineo to use it.
 # Checkup is a page of the desktop app.
 core-error-library-unreadable = Can't keep changes safe in library.toml: it can't be wead. Fix it, or wepair it in Checkup.

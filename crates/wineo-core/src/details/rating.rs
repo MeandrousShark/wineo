@@ -9,8 +9,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ask::{Answered, End};
-use super::saved::{self, StoreId};
-use super::{Online, Outcome, Request, Source, Wait, again, number};
+use super::game::Game;
+use super::saved;
+use super::{Online, Outcome, Request, Source, Wait, again};
 use crate::cancel::Token;
 use crate::capabilities::Capabilities;
 use crate::config::{EnvironmentConfig, Kind};
@@ -106,6 +107,8 @@ pub enum NumberFrom {
     Steam,
     /// The same game was found on Steam.
     Match,
+    /// Someone gave it to the game, which goes before the match.
+    You,
 }
 
 /// A game's Steam number and what's saved of its rating.
@@ -138,32 +141,23 @@ pub(super) fn can_be_rated_on(
 
 /// The rating to show for a game, None for one that gets none or whose
 /// number isn't known. Never goes online.
-pub fn rated(
-    paths: &Paths,
-    config: &EnvironmentConfig,
-    steam_platform: Option<Platform>,
-) -> Option<Rated> {
-    rated_on(Capabilities::current(), paths, config, steam_platform)
+pub fn rated(paths: &Paths, game: Game<'_>, steam_platform: Option<Platform>) -> Option<Rated> {
+    rated_on(Capabilities::current(), paths, game, steam_platform)
 }
 
 pub(super) fn rated_on(
     capabilities: Capabilities,
     paths: &Paths,
-    config: &EnvironmentConfig,
+    game: Game<'_>,
     steam_platform: Option<Platform>,
 ) -> Option<Rated> {
-    if !can_be_rated_on(capabilities, config, steam_platform) {
+    if !can_be_rated_on(capabilities, game.config, steam_platform) {
         return None;
     }
-    let id = StoreId::of(config)?;
-    let app_id = number::current(paths, &id)?;
+    let (app_id, from) = game.lookup()?.number(paths)?;
     Some(Rated {
         app_id,
-        from: if id.steam_number().is_some() {
-            NumberFrom::Steam
-        } else {
-            NumberFrom::Match
-        },
+        from,
         rating: load(paths, app_id).and_then(|saved| saved.copy),
     })
 }

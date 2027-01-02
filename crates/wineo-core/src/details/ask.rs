@@ -1,12 +1,12 @@
 //! Looking games up and saving what comes back.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use anyhow::Result;
 use jiff::Timestamp;
 use wineo_gog::gamesdb;
 
-use super::saved::{self, Language, Record, Said, Saved, Store, StoreId};
+use super::saved::{self, Heard, Label, Language, Record, Said, Saved, Store, StoreId};
 use super::steam;
 use super::{Online, Outcome, Request, Source, Wait};
 use crate::cancel::Token;
@@ -29,6 +29,8 @@ pub struct Report {
     pub saved: Saved,
     /// Why it couldn't be written to the cache folder.
     pub unsaved: Option<Message>,
+    /// What Steam said of one that's `Unknown` only for having no more to it.
+    pub(super) label: Option<Label>,
 }
 
 /// Why asking ended. After anything but `Done`, the games there was no report
@@ -262,8 +264,21 @@ impl Online {
                 is_split = true;
                 return None;
             }
+            let unknown: Vec<u32> = said
+                .iter()
+                .filter(|(_, said)| *said == Said::Unknown)
+                .map(|(id, _)| *id)
+                .collect();
+            let mut labels = match outcome {
+                Outcome::Answer(answer) if !unknown.is_empty() => {
+                    steam::labels(&answer.body, &unknown)
+                }
+                _ => HashMap::new(),
+            };
             for (id, said) in said {
-                let Some(report) = self.keep(&StoreId::steam(id), language, said) else {
+                let label = labels.remove(&id);
+                let heard = Heard { said, label };
+                let Some(report) = self.keep(&StoreId::steam(id), language, heard) else {
                     is_dropped = true;
                     return None;
                 };
@@ -330,7 +345,7 @@ impl Online {
                     Outcome::Failed(reason) => Said::Failed(reason.clone()),
                     _ => return None,
                 };
-                kept = self.keep(id, Language::English, said);
+                kept = self.keep(id, Language::English, said.into());
                 is_dropped = kept.is_none();
                 // Most of the time there's a number to ask Steam about first.
                 if let Err(reason) = self.decide_in_turn(id)
@@ -351,21 +366,23 @@ impl Online {
 
     /// None when nothing may be saved any more. Asked for each game, since
     /// saving a whole group takes a while.
-    fn keep(&self, id: &StoreId, language: Language, said: Said) -> Option<Report> {
+    fn keep(&self, id: &StoreId, language: Language, heard: Heard) -> Option<Report> {
         if !self.is_allowed() {
             return None;
         }
-        let answered = match &said {
+        let answered = match &heard.said {
             Said::Known(_) => Answered::Found,
             Said::Unknown => Answered::Unknown,
             Said::Failed(reason) => Answered::Failed(reason.clone()),
         };
-        let (saved, unsaved) = saved::keep(&self.paths, id, language, said, Timestamp::now());
+        let label = heard.label.clone();
+        let (saved, unsaved) = saved::keep(&self.paths, id, language, heard, Timestamp::now());
         Some(Report {
             id: id.clone(),
             answered,
             saved,
             unsaved,
+            label,
         })
     }
 }

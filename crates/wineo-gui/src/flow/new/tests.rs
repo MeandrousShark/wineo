@@ -615,7 +615,7 @@ fn native_creation_keeps_library_warning_in_report() {
         note.starts_with("Can't update library.toml:")
             && note.contains("broken-library")
             && note.contains(
-                "may show an old star, hidden flag, progress, or notes once it can be read",
+                "may show an old star, hidden flag, progress, notes, or Steam number once it can be read",
             )
     }));
     assert_eq!(fs::read(&library).unwrap(), b"[broken\n");

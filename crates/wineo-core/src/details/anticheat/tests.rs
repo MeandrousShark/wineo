@@ -6,6 +6,7 @@ use jiff::SignedDuration;
 use serde_json::json;
 use tempfile::TempDir;
 
+use super::super::number;
 use super::super::request::Address;
 use super::super::saved::{Language, Record, Said};
 use super::super::tests::server::{Reply, Server};
@@ -1046,4 +1047,61 @@ fn warning_and_asking_follow_this_platforms_list() {
             "{platform}: {said}"
         );
     }
+}
+
+impl Fixture {
+    /// Gives the game a number.
+    fn give(&self, number: u32) {
+        let app_id = library::AppId::parse(&number.to_string());
+        let set = library::set_app_id_for(&self.paths, "game", None, app_id);
+        assert_eq!(set.unwrap(), Guarded::Set(true));
+    }
+}
+
+#[test]
+fn a_number_you_gave_goes_before_the_match_and_the_title() {
+    let pubg = anticheat(Broken, &["Zakynthos", "BattlEye", "UNCHEATER"]);
+    for id in ["", "gog_id = \"1\"\n", "epic_id = \"Min\"\n"] {
+        let f = Fixture::with_real_list();
+        f.game(&format!("{WINE}{id}title = \"Another\"\n"));
+        assert_eq!(f.warned(), None, "{id}");
+        f.give(578_080);
+        let warning = f.warned().unwrap();
+        assert_eq!(warning.anticheat, pubg, "{id}");
+        // Its match is another game, which is on the list too.
+        if id.starts_with("gog") {
+            decide(&f.paths, Some(1_172_470));
+            assert_eq!(f.warned().unwrap(), warning);
+        }
+        // A question that's open is about the old number.
+        f.give(359_550);
+        assert_ne!(f.warned().unwrap().about, warning.about, "{id}");
+    }
+
+    // One with nothing wrong on the list says more than the title does.
+    let f = Fixture::with_real_list();
+    f.game(&titled("Valorant"));
+    assert!(f.warned().is_some());
+    f.give(976_730);
+    assert_eq!(f.warned(), None);
+}
+
+#[test]
+fn a_game_given_a_number_leaves_the_list_though_its_match_is_not_known() {
+    let f = Fixture::new();
+    let seven = entry("seven", "Broken", Some(7));
+    f.entries(std::slice::from_ref(&seven));
+    f.game(&format!("{WINE}gog_id = \"1\"\n"));
+    f.give(7);
+    f.accept();
+    let accepted = || {
+        forget_left(&f.paths);
+        let library = library::load(&f.paths);
+        !library.environments["game"].anticheat_accepted.is_empty()
+    };
+    assert!(accepted());
+    // The entry it was accepted for is still a reason to warn, but not for
+    // this game any more.
+    f.entries(&[seven, entry("more", "Supported", Some(7))]);
+    assert!(!accepted());
 }

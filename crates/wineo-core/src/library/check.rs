@@ -15,7 +15,7 @@ use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
     Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
-    anticheat, edit, notes, read_document, read_zoom,
+    anticheat, app_id, edit, notes, read_document, read_zoom,
 };
 use crate::details::Genre;
 use crate::paths::Paths;
@@ -54,11 +54,13 @@ pub(crate) struct Inspection {
     /// The names in `entries` whose notes aren't empty, which the stray
     /// entry fix leaves alone.
     pub(crate) with_notes: BTreeSet<String>,
+    /// The same for those with a Steam number someone gave.
+    pub(crate) with_app_id: BTreeSet<String>,
     pub(crate) findings: Vec<Finding>,
 }
 
-/// How much of a found `progress` or `notes` a finding prints, since notes
-/// can be long.
+/// How much of a found `progress`, `notes`, or `app_id` a finding prints, since
+/// notes can be long.
 const FOUND_MAX_CHARS: usize = 60;
 
 pub(crate) fn inspect(paths: &Paths) -> Inspection {
@@ -94,6 +96,17 @@ pub(crate) fn inspect(paths: &Paths) -> Inspection {
         }
     }
     inspection.findings.extend(conflict_findings(&document));
+    inspection
+        .findings
+        .extend(app_id::unused(paths, &document).map(|(name, why)| Finding {
+            kind: FindingKind::FieldInvalid,
+            environment: Some(name.to_owned()),
+            message: text!(
+                "core-library-app-id-unused",
+                path = display_path(&["environments", name, "app_id"]),
+                reason = why.text()
+            ),
+        }));
     inspection
 }
 
@@ -661,6 +674,9 @@ fn inspect_environments(item: &Item, inspection: &mut Inspection) {
         if has_notes(entry) {
             inspection.with_notes.insert(name.to_owned());
         }
+        if has_app_id(entry) {
+            inspection.with_app_id.insert(name.to_owned());
+        }
         inspect_entry(name, entry, inspection);
     }
 }
@@ -773,6 +789,16 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
                 ));
                 continue;
             }
+            "app_id" if app_id::read(Some(value)).is_some() => continue,
+            "app_id" => {
+                inspection.findings.push(invalid_cut(
+                    environment.clone(),
+                    &path,
+                    &text!("core-library-expected-app-number"),
+                    value,
+                ));
+                continue;
+            }
             anticheat::KEY if anticheat::is_valid(value) => continue,
             anticheat::KEY => text!("core-library-expected-texts"),
             _ => {
@@ -790,6 +816,10 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
 
 fn has_notes(entry: &Item) -> bool {
     notes::read(entry.as_table_like().and_then(|table| table.get("notes"))).is_some()
+}
+
+fn has_app_id(entry: &Item) -> bool {
+    app_id::read(entry.as_table_like().and_then(|table| table.get("app_id"))).is_some()
 }
 
 pub(super) fn is_id(item: &Item) -> bool {
@@ -894,9 +924,9 @@ fn display_path(keys: &[&str]) -> String {
 
 /// Removes every entry whose environment isn't in what `known` returns,
 /// which is read under the file's lock so a name created meanwhile stays.
-/// An entry with notes stays too, since they'd be lost with it, and
-/// `validate` points at it instead. Never writes a file that can't be read.
-/// Returns the names removed.
+/// An entry with notes or a Steam number stays too, since they'd be lost with
+/// it, and `validate` points at it instead. Never writes a file that can't be
+/// read. Returns the names removed.
 pub(crate) fn remove_strays(
     paths: &Paths,
     known: impl FnOnce() -> anyhow::Result<BTreeSet<String>>,
@@ -920,7 +950,9 @@ pub(crate) fn remove_strays(
         };
         let strays: Vec<String> = table
             .iter()
-            .filter(|(name, entry)| !known.contains(*name) && !has_notes(entry) && !keep(name))
+            .filter(|(name, entry)| {
+                !known.contains(*name) && !has_notes(entry) && !has_app_id(entry) && !keep(name)
+            })
             .map(|(name, _)| name.to_owned())
             .collect();
         for name in &strays {
