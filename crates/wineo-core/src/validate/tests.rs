@@ -4055,7 +4055,7 @@ fn fixing_stray_entries_keeps_the_one_with_a_steam_number_and_its_finding() {
             .collect()
     };
     let given = (
-        "library.toml has an entry for given, which doesn't exist, and it holds a Steam number someone gave it, so it's kept. Delete the entry from the file if you don't need it.".to_owned(),
+        "library.toml has an entry for given, which doesn't exist, and it holds a Steam number you gave it, so it's kept. Delete the entry from the file if you don't need it.".to_owned(),
         None,
     );
     let gone = (
