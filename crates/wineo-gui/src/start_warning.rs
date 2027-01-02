@@ -273,7 +273,15 @@ impl App {
         let Some(question) = self.start_warning.close() else {
             return Task::none();
         };
-        if !is_same || self.closing || self.exiting || !self.warned_can_start(&question) {
+        if self.closing || self.exiting {
+            return Task::none();
+        }
+        let Start { name, target, .. } = &question.start;
+        if !is_same || !self.has_target(name, target) {
+            self.say_it_changed(name.clone());
+            return Task::none();
+        }
+        if !self.warned_can_start(&question) {
             return Task::none();
         }
         self.begin_start(question.start.name, question.start.target)
@@ -303,12 +311,17 @@ impl App {
         let Some(question) = self.start_warning.open.as_ref().filter(|it| !it.saving) else {
             return Task::none();
         };
+        // Turned off, it asks about nothing, and the game is as it was.
+        if !self.lookup_allowed() {
+            self.start_warning.close();
+            return Task::none();
+        }
         let Start { name, target, .. } = &question.start;
         let look = self
             .look_for_warning(name)
-            .filter(|_| self.lookup_allowed() && self.has_target(name, target));
+            .filter(|_| self.has_target(name, target));
         let Some(look) = look else {
-            self.start_warning.close();
+            self.close_changed();
             return Task::none();
         };
         let questions = self.start_warning.questions;
@@ -336,10 +349,23 @@ impl App {
         };
         match warning {
             Some(now) if now.about == question.warning.about => question.warning = now,
-            _ => {
-                self.start_warning.close();
-            }
+            _ => self.close_changed(),
         }
+    }
+
+    fn close_changed(&mut self) {
+        if let Some(question) = self.start_warning.close() {
+            self.say_it_changed(question.start.name);
+        }
+    }
+
+    /// The game, its number, or the list isn't what the question was about.
+    fn say_it_changed(&mut self, name: String) {
+        let card = self.cards.iter().find(|card| card.name == name);
+        let title = card.map_or(name, |card| card.display_title.clone());
+        self.flag_notice(Saying::said(move || {
+            tr!("start-warning-changed", title = title.as_str())
+        }));
     }
 
     pub(crate) fn start_warning_key(&mut self, key: &Key, modifiers: Modifiers) -> Task<Message> {

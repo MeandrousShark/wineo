@@ -14,6 +14,8 @@ use crate::panel_details::tests::{anticheat_list, lay_down};
 const NOTE: &str = "Its anti-cheat (BattlEye) doesn't work on Linux, according to \
      AreWeAntiCheatYet. Parts without it, like a story mode, may still run.";
 
+const CHANGED: &str = "alpha changed, so it wasn't started.";
+
 fn answer(paths: &Paths, lookup: bool) {
     library::set_details_lookup(paths, lookup).unwrap();
 }
@@ -85,6 +87,11 @@ fn accepted(window: &Window) -> Vec<String> {
     let mut library = library::load(&window.app.paths);
     let entry = library.environments.remove("alpha").unwrap_or_default();
     entry.anticheat_accepted
+}
+
+fn notice(window: &Window) -> Option<&str> {
+    let (text, _) = window.app.feature_notice.as_ref()?;
+    Some(text.as_str())
 }
 
 fn focused(window: &mut Window, id: &'static str) -> bool {
@@ -303,7 +310,7 @@ fn without_a_yes_or_a_reason_a_game_starts_at_once() {
 }
 
 #[test]
-fn a_question_that_isnt_so_any_more_closes_and_starts_nothing() {
+fn a_question_that_isnt_so_any_more_closes_and_says_why_nothing_starts() {
     type Change = fn(&mut App);
     let changes: [(&str, Change); 4] = [
         ("another number", |app| {
@@ -328,6 +335,8 @@ fn a_question_that_isnt_so_any_more_closes_and_starts_nothing() {
         follow_task(&mut window, task);
         assert!(!is_open(&window), "{case}");
         assert_eq!(started(&window), None, "{case}");
+        let says = (case != "turned off").then_some(CHANGED);
+        assert_eq!(notice(&window), says, "{case}");
     }
     for (case, change) in &changes[..3] {
         // And Start anyway looks for itself.
@@ -338,6 +347,23 @@ fn a_question_that_isnt_so_any_more_closes_and_starts_nothing() {
         assert!(!is_open(&window), "{case}");
         assert_eq!(started(&window), None, "{case}");
         assert_eq!(accepted(&window), [""; 0], "{case}");
+        assert_eq!(notice(&window), Some(CHANGED), "{case}");
+    }
+
+    // The target goes, before or after Start anyway.
+    for saving in [false, true] {
+        let mut window = listed();
+        follow(&mut window, Message::Play);
+        let task = saving.then(|| window.app.update(Message::StartWarning(Event::Start)));
+        window.edit(|card| {
+            card.targets = vec!["editor".into()];
+            card.default_target = Some("editor".into());
+        });
+        let task = task.unwrap_or_else(|| window.app.recheck_start_warning());
+        follow_task(&mut window, task);
+        assert!(!is_open(&window));
+        assert_eq!(started(&window), None);
+        assert_eq!(notice(&window), Some(CHANGED), "{saving}");
     }
 
     // News of something else leaves it, with what the list says now.
@@ -352,6 +378,7 @@ fn a_question_that_isnt_so_any_more_closes_and_starts_nothing() {
     follow_task(&mut window, task);
     let question = window.app.start_warning.open.as_ref().unwrap();
     assert_eq!(question.warning.anticheat.names, ["Ricochet"]);
+    assert_eq!(notice(&window), None);
 }
 
 #[test]
