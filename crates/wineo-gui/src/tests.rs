@@ -2735,6 +2735,46 @@ fn gui_cancel_interrupts_a_real_before_hook() {
 }
 
 #[test]
+fn a_start_canceled_just_before_the_game_runs_is_no_error() {
+    let root = tempfile::tempdir().unwrap();
+    let paths =
+        Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
+            .unwrap();
+    let (after, ran) = (root.path().join("after"), root.path().join("ran"));
+    let config = paths.environment_config("game");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let text = format!(
+        "schema_version = 1\nkind = 'native'\n[hooks]\nafter = 'touch \"{}\"'\n\
+         [targets.game]\nexe = '/bin/sh'\nargs = ['-c', 'touch \"{}\"']\n",
+        after.display(),
+        ran.display()
+    );
+    std::fs::write(config, text).unwrap();
+    let mut app = selected_app(State::Inactive);
+    app.paths = paths;
+    let start = app.begin_start("game".into(), "game".into());
+    let _ = app.update(Message::CancelStart);
+    let mut said = Vec::new();
+    crate::test_tasks::each_action(start, |action| {
+        if let iced_runtime::Action::Output(message) = action {
+            said.push(message);
+        }
+    });
+    // It got as far as it can without the game running.
+    let starting = crate::panel::event_status(&wineo_core::launch::LaunchEvent::Starting).unwrap();
+    let is_starting =
+        |message: &Message| matches!(message, Message::LaunchProgress(_, now) if *now == starting);
+    assert!(said.iter().any(is_starting), "{said:?}");
+    for message in said {
+        drop(app.update(message));
+    }
+    assert!(app.operation.is_none());
+    assert!(app.panel_error.is_none(), "{:?}", app.panel_error);
+    assert!(app.main_window.is_some());
+    assert!(after.exists() && !ran.exists());
+}
+
+#[test]
 fn launcher_after_cleanup_gets_confirmation_and_its_fresh_token() {
     let mut app = hook_app(wineo_core::hooks::Phase::After);
     app.cards[0].busy = false;
