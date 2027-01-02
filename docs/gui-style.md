@@ -508,6 +508,42 @@ correct through a transition.
 Clicking unused Library space closes the panel. Card clicks, scrollbars,
 menus, and the panel itself keep their own input handling.
 
+## Game details in the panel
+
+- The details block sits between the tags and the notes. Each row is a muted
+  label with its value beside it, and the value drops under its label when
+  the two don't fit side by side. Long values wrap in place. A row with
+  nothing to show is left out, never shown empty.
+- The description is cut at four lines, with **More** as a button under it,
+  right-aligned, only when it's cut. The whole text opens docked over the
+  panel like notes: a heading, **Back**, 16 px padding, and a scroll.
+- Links are secondary buttons in one wrapping row.
+- A ProtonDB tier is an 8 px round dot beside the word, never the dot alone:
+  success for Platinum and Gold, warning for Silver and Bronze, danger for
+  Borked. `Not enough reports yet` and `No reports` have no dot. The report
+  count follows in muted text, with grouped digits.
+- The anti-cheat row's words and its **Details** button wrap together.
+- News that arrives while the panel is open never moves the focused or
+  highlighted control, or what's under the pointer.
+
+The lookup question and its progress use the offer strip, in the primary
+tone. The progress strip is one line with a dot, a bar, the count, and
+**Hide** when that fits. Narrower, the count and **Hide** share a line with
+the bar full width below and no dot, and narrower still **Hide** goes under
+the bar.
+
+The Steam number field keeps one line of news under it: warning color for a
+number Steam doesn't show or that wasn't checked, danger for an error, and
+muted for the saved line. The line's button sits at its right, and goes
+under it below 160 px. When a button goes away, focus returns to the field.
+
+The anti-cheat warning is a dialog in the section style: 24 px padding, as
+wide as the window less 40 px and kept between 280 and 600 px, a section
+heading, 14 px body text, and two right-aligned buttons. **Cancel** comes
+first, secondary, and holds the focus; **Start anyway** is the accent
+button. The safe answer is the one a stray Enter gives. While it's open it
+takes all input, and a held stick stops repeating when it opens.
+
 ## List rows
 
 Plan 0062 added these.
