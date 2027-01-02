@@ -250,6 +250,8 @@ impl App {
             || self.tag_writes.flags_pending()
             || self.progress_writes.pending()
             || self.lookup.writing()
+            || self.start_warning.saving()
+            || self.number_writes > 0
         {
             work.push("a library write".to_owned());
         }

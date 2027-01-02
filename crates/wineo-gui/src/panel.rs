@@ -560,6 +560,16 @@ impl App {
         )
         .then_some(target)
     }
+    /// Whether `name` could start `target` now, whatever the panel has
+    /// picked by now.
+    pub(crate) fn can_start(&self, name: &str, target: &str) -> bool {
+        let busy = self.operation.is_some() || self.tool_blocks_launch(name);
+        self.has_target(name, target)
+            && self
+                .cards
+                .iter()
+                .any(|card| card.name == name && play_enabled(card, busy, Some(target)))
+    }
     pub(crate) fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
         // The game takes the pad from here; the gate opens on the next real
         // focus.

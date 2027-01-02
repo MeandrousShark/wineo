@@ -51,7 +51,7 @@ pub(crate) struct Lookup {
     /// The game whose panel is open, and since when.
     resting: Option<(String, Instant)>,
     wake: wake::Wake,
-    desk: Desk,
+    pub(crate) desk: Desk,
 }
 
 #[derive(Debug, Clone)]
@@ -136,7 +136,7 @@ impl Desk {
         self.0.changed.notify_one();
     }
 
-    fn take_look_again(&self) -> bool {
+    pub(crate) fn take_look_again(&self) -> bool {
         use std::sync::atomic::Ordering;
         self.0.look_again.swap(false, Ordering::Relaxed)
     }

@@ -137,7 +137,8 @@ impl StartWarning {
 }
 
 impl App {
-    /// A small question is over the Library, with the sidebar beside it.
+    /// A small question is over the Library or another section, with the
+    /// sidebar beside it.
     pub(crate) fn question_open(&self) -> bool {
         self.hook_stop_confirm.is_some() || self.start_warning.is_open()
     }
@@ -190,7 +191,7 @@ impl App {
         if looks != self.start_warning.looks
             || self.closing
             || self.exiting
-            || self.startable(&start.name).as_ref() != Some(&start.target)
+            || !self.can_start(&start.name, &start.target)
         {
             return Task::none();
         }
@@ -208,8 +209,9 @@ impl App {
             let show = self.show_window();
             return show.chain(self.focus_start_warning());
         }
-        // Where a page or dialog is open there's no place for the question.
-        if self.page_open() {
+        // A page or dialog has the input. A section of the sidebar hasn't, so
+        // the question goes over it.
+        if self.settings.is_some() || self.input_covered() {
             return self.tray_blocked(start.name, Saying::said(crate::tray::play_blocked));
         }
         let show = if start.from_tray || self.main_window.is_none() {
@@ -235,8 +237,7 @@ impl App {
 
     /// Whether the open question's game could start now.
     fn warned_can_start(&self, question: &Question) -> bool {
-        let Start { name, target, .. } = &question.start;
-        self.startable(name).as_ref() == Some(target)
+        self.can_start(&question.start.name, &question.start.target)
     }
 
     fn start_anyway(&mut self) -> Task<Message> {
@@ -320,7 +321,7 @@ impl App {
         )
     }
 
-    fn has_target(&self, name: &str, target: &str) -> bool {
+    pub(crate) fn has_target(&self, name: &str, target: &str) -> bool {
         self.cards
             .iter()
             .any(|card| card.name == name && card.targets.iter().any(|it| it == target))

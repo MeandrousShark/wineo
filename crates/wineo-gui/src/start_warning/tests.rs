@@ -356,14 +356,78 @@ fn a_question_that_isnt_so_any_more_closes_and_starts_nothing() {
 
 #[test]
 fn a_new_list_checks_the_open_question() {
+    use crate::game_lookup::Event as Lookup;
+    use wineo_core::details::{Store, StoreId};
+    // A turn's news of another game can come with a new list too.
+    let other = StoreId::new(Store::Gog, "1").unwrap();
+    for news in [Lookup::Turned, Lookup::Found(vec![other])] {
+        let mut window = listed();
+        follow(&mut window, Message::Play);
+        anticheat_list(&window.app.paths, json!([]));
+        follow(&mut window, Message::Lookup(news.clone()));
+        assert!(!is_open(&window), "{news:?}");
+    }
+}
+
+#[test]
+fn a_library_read_again_checks_the_open_question() {
     let mut window = listed();
     follow(&mut window, Message::Play);
-    anticheat_list(&window.app.paths, json!([]));
-    follow(
-        &mut window,
-        Message::Lookup(crate::game_lookup::Event::Turned),
-    );
+    let cards = window.app.cards.clone();
+    follow(&mut window, Message::Loaded(Ok(cards.clone())));
+    assert!(is_open(&window), "nothing changed");
+    let number = library::AppId::parse("570");
+    library::set_app_id_for(&window.app.paths, "alpha", None, number).unwrap();
+    follow(&mut window, Message::Loaded(Ok(cards)));
     assert!(!is_open(&window));
+    assert_eq!(started(&window), None);
+}
+
+#[test]
+fn what_was_pressed_starts_whatever_is_picked_meanwhile() {
+    type Leave = fn(&mut App) -> Task<Message>;
+    let ways: [(&str, Leave); 3] = [
+        ("the panel closes", |app| app.update(Message::ClosePanel)),
+        ("another game", |app| {
+            app.update(Message::OpenCard("beta".into()))
+        }),
+        ("another target", |app| {
+            app.update(Message::TargetPicked("game".into()))
+        }),
+    ];
+    for (way, leave) in ways {
+        for warned in [true, false] {
+            let mut window = listed();
+            window.edit(|card| {
+                card.targets = vec!["game".into(), "editor".into()];
+                card.default_target = Some("game".into());
+            });
+            if !warned {
+                anticheat_list(&window.app.paths, json!([]));
+            }
+            let _ = window.app.update(Message::TargetPicked("editor".into()));
+            let look = window.app.update(Message::Play);
+            drop(leave(&mut window.app));
+            follow_task(&mut window, look);
+            if warned {
+                let question = window.app.start_warning.open.as_ref().expect(way);
+                assert_eq!(question.start.target, "editor", "{way}");
+                follow(&mut window, Message::StartWarning(Event::Start));
+            }
+            assert_eq!(started(&window), Some("alpha"), "{way}, {warned}");
+        }
+    }
+
+    // A target that's gone by then starts nothing.
+    let mut window = listed();
+    let look = window.app.update(Message::Play);
+    window.edit(|card| {
+        card.targets = vec!["editor".into()];
+        card.default_target = Some("editor".into());
+    });
+    follow_task(&mut window, look);
+    assert!(!is_open(&window));
+    assert_eq!(started(&window), None);
 }
 
 #[test]
@@ -399,6 +463,7 @@ fn nothing_closes_it_while_start_anyway_is_saved() {
     let saving = window.app.update(Message::StartWarning(Event::Start));
     assert!(window.app.start_warning.saving());
     assert!(window.app.library_writes_pending());
+    assert_eq!(window.app.abandoned_work(), ["a library write"]);
     follow(&mut window, Message::StartWarning(Event::Cancel));
     let _ = window.app.update(Message::StartWarning(Event::Start));
     assert!(is_open(&window));
@@ -423,7 +488,8 @@ fn a_start_that_cant_be_saved_goes_ahead_and_asks_next_time() {
 }
 
 #[test]
-fn the_tray_asks_in_the_window_and_not_over_a_page() {
+fn the_tray_asks_in_the_window_over_a_section_and_not_over_a_page() {
+    use crate::sidebar::Section;
     let play = || Message::Tray(crate::tray::Event::Play("alpha".into()));
     let mut window = listed();
     crate::tray::tests::with_tray(&mut window.app);
@@ -441,18 +507,55 @@ fn the_tray_asks_in_the_window_and_not_over_a_page() {
     assert_eq!(window.app.start_warning.questions, question);
     assert!(window.app.feature_notice.is_none());
 
-    let mut window = listed();
-    let _ = window
-        .app
-        .update(Message::Section(crate::sidebar::Section::Trash));
-    follow(&mut window, play());
-    assert!(!is_open(&window));
-    assert_eq!(started(&window), None);
-    let notice = window.app.feature_notice.as_ref().map(|(text, _)| text);
-    assert_eq!(
-        notice.map(|text| text.as_str()),
-        Some(crate::tray::play_blocked().as_str())
-    );
+    for section in [
+        Section::Checkup,
+        Section::Downloads,
+        Section::Snapshots,
+        Section::Trash,
+    ] {
+        let mut window = listed();
+        drop(window.app.update(Message::Section(section)));
+        follow(&mut window, play());
+        assert!(is_open(&window), "{section:?}");
+        assert!(window.app.feature_notice.is_none(), "{section:?}");
+        assert_eq!(window.app.section, section, "it stays where it was");
+        let shown = texts(window.app.view(), window.app.window_size);
+        assert!(shown.iter().any(|text| text == NOTE), "{section:?}");
+        // The keys and the controller are the question's.
+        assert!(focused(&mut window, CANCEL_ID), "{section:?}");
+        window.key(Named::Tab);
+        assert!(focused(&mut window, START_ID), "{section:?}");
+        window.key(Named::Escape);
+        assert!(!is_open(&window), "{section:?}");
+        assert_eq!(window.app.section, section);
+        assert_eq!(started(&window), None);
+        follow(&mut window, play());
+        press(&mut window, Raw::DPadRight);
+        press(&mut window, Raw::South);
+        assert_eq!(started(&window), Some("alpha"), "{section:?}");
+    }
+
+    type Cover = fn(&mut App);
+    let covers: [(&str, Cover); 3] = [
+        ("Settings", |app| {
+            drop(app.update(Message::Section(Section::Settings)));
+        }),
+        ("a flow", |app| drop(app.update(Message::Add))),
+        ("a dialog", |app| app.close_prompt = true),
+    ];
+    for (cover, open) in covers {
+        let mut window = listed();
+        open(&mut window.app);
+        follow(&mut window, play());
+        assert!(!is_open(&window), "{cover}");
+        assert_eq!(started(&window), None, "{cover}");
+        let notice = window.app.feature_notice.as_ref().map(|(text, _)| text);
+        assert_eq!(
+            notice.map(|text| text.as_str()),
+            Some(crate::tray::play_blocked().as_str()),
+            "{cover}"
+        );
+    }
 }
 
 #[test]
