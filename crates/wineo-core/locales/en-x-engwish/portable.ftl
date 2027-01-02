@@ -23,9 +23,9 @@ core-portable-templates-changed = tempwates changed whiwe they were being copied
 core-portable-left = { $error }; copied fiwes wemain at { $paths }; move them aside and twy again
 
 ## Warnings from a copy that finished. library.toml keeps each environment's
-## star, hidden flag, progress, and notes.
+## star, hidden flag, progress, notes, and Steam number.
 
-core-portable-library-newer = Can't wead the souwce library.toml: it was witten by a newer wineo. The copy of { $name } didn't keep its fav, hidden flag, added date, pwogwess, or notes.
+core-portable-library-newer = Can't wead the souwce library.toml: it was witten by a newer wineo. The copy of { $name } didn't keep its fav, hidden flag, added date, pwogwess, notes, or Steam numbew.
 # $error is the system's or a parser's own words.
-core-portable-library-unreadable = Can't wead the souwce library.toml: { $error }. The copy of { $name } didn't keep its fav, hidden flag, added date, pwogwess, or notes.
-core-portable-library-unwritten = Can't update library.toml: { $error }. The copy of { $name } may not keep its fav, hidden flag, pwogwess, or notes.
+core-portable-library-unreadable = Can't wead the souwce library.toml: { $error }. The copy of { $name } didn't keep its fav, hidden flag, added date, pwogwess, notes, or Steam numbew.
+core-portable-library-unwritten = Can't update library.toml: { $error }. The copy of { $name } may not keep its fav, hidden flag, pwogwess, notes, or Steam numbew.

@@ -996,13 +996,16 @@ fn check_library(
             }
             // The fix skips it, so this finding offers none and `--fix`
             // never claims to have dealt with it.
-            if inspection.with_notes.contains(&name) {
-                report.push(Problem::stray(
-                    Code::LibraryEntryStray,
-                    &name,
-                    text!("core-validate-library-stray-notes", name),
-                    None,
-                ));
+            let kept = if inspection.with_notes.contains(&name) {
+                Some(text!("core-validate-library-stray-notes", name))
+            } else if inspection.with_app_id.contains(&name) {
+                Some(text!("core-validate-library-stray-app-id", name))
+            } else {
+                None
+            };
+            if let Some(kept) = kept {
+                let code = Code::LibraryEntryStray;
+                report.push(Problem::stray(code, &name, kept, None));
                 continue;
             }
             report.push(Problem::stray(

@@ -182,7 +182,7 @@ fn portable_copies_warn_and_clear_a_stale_destination_entry_when_the_source_libr
         );
         assert!(
             warnings[0].to_string().ends_with(
-                "The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+                "The copy of game didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number."
             ),
             "{warnings:?}"
         );
@@ -1092,7 +1092,7 @@ fn a_librarys_reason_loses_its_space_and_then_its_stops() {
         assert_eq!(
             library_unread("game", &problem).to_string(),
             format!(
-                "Can't read the source library.toml: {shown}. The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+                "Can't read the source library.toml: {shown}. The copy of game didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number."
             )
         );
     }

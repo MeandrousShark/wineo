@@ -4039,6 +4039,36 @@ fn fixing_stray_entries_keeps_the_one_with_notes_and_its_finding() {
     assert_eq!(library_problems(&f.check()), [noted]);
 }
 
+#[test]
+fn fixing_stray_entries_keeps_the_one_with_a_steam_number_and_its_finding() {
+    let f = Fixture::new();
+    f.wine("hades", HEALTHY);
+    let kept =
+        "schema_version = 1\n[environments.hades]\n[environments.given]\napp_id = \"1145360\"\n";
+    let damaged = "[environments.damaged]\napp_id = \"0007\"\n";
+    write_library(&f, &format!("{kept}{damaged}"));
+    let strays = |report: &Report| -> Vec<_> {
+        let problems = report.problems.iter();
+        problems
+            .filter(|problem| problem.code == Code::LibraryEntryStray)
+            .map(|problem| (problem.message.to_string(), problem.fix.clone()))
+            .collect()
+    };
+    let given = (
+        "library.toml has an entry for given, which doesn't exist, and it holds a Steam number someone gave it, so it's kept. Delete the entry from the file if you don't need it.".to_owned(),
+        None,
+    );
+    let gone = (
+        "library.toml has an entry for damaged, which doesn't exist".to_owned(),
+        Some(Fix::RemoveStrayLibraryEntries),
+    );
+    assert_eq!(strays(&f.check()), [given.clone(), gone]);
+
+    apply(&f.paths, &Fix::RemoveStrayLibraryEntries, no_download).unwrap();
+    assert_eq!(fs::read_to_string(f.paths.library_file()).unwrap(), kept);
+    assert_eq!(strays(&f.check()), [given]);
+}
+
 mod cant_know;
 mod english_text;
 mod leftovers;

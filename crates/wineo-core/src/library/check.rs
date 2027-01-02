@@ -54,11 +54,13 @@ pub(crate) struct Inspection {
     /// The names in `entries` whose notes aren't empty, which the stray
     /// entry fix leaves alone.
     pub(crate) with_notes: BTreeSet<String>,
+    /// The same for those with a Steam number someone gave.
+    pub(crate) with_app_id: BTreeSet<String>,
     pub(crate) findings: Vec<Finding>,
 }
 
-/// How much of a found `progress`, `notes`, or `app_id` a finding prints, since notes
-/// can be long.
+/// How much of a found `progress`, `notes`, or `app_id` a finding prints, since
+/// notes can be long.
 const FOUND_MAX_CHARS: usize = 60;
 
 pub(crate) fn inspect(paths: &Paths) -> Inspection {
@@ -672,6 +674,9 @@ fn inspect_environments(item: &Item, inspection: &mut Inspection) {
         if has_notes(entry) {
             inspection.with_notes.insert(name.to_owned());
         }
+        if has_app_id(entry) {
+            inspection.with_app_id.insert(name.to_owned());
+        }
         inspect_entry(name, entry, inspection);
     }
 }
@@ -811,6 +816,10 @@ fn has_notes(entry: &Item) -> bool {
     notes::read(entry.as_table_like().and_then(|table| table.get("notes"))).is_some()
 }
 
+fn has_app_id(entry: &Item) -> bool {
+    app_id::read(entry.as_table_like().and_then(|table| table.get("app_id"))).is_some()
+}
+
 pub(super) fn is_id(item: &Item) -> bool {
     item.as_str().and_then(super::Id::parse).is_some()
 }
@@ -913,9 +922,9 @@ fn display_path(keys: &[&str]) -> String {
 
 /// Removes every entry whose environment isn't in what `known` returns,
 /// which is read under the file's lock so a name created meanwhile stays.
-/// An entry with notes stays too, since they'd be lost with it, and
-/// `validate` points at it instead. Never writes a file that can't be read.
-/// Returns the names removed.
+/// An entry with notes or a Steam number stays too, since they'd be lost with
+/// it, and `validate` points at it instead. Never writes a file that can't be
+/// read. Returns the names removed.
 pub(crate) fn remove_strays(
     paths: &Paths,
     known: impl FnOnce() -> anyhow::Result<BTreeSet<String>>,
@@ -939,7 +948,9 @@ pub(crate) fn remove_strays(
         };
         let strays: Vec<String> = table
             .iter()
-            .filter(|(name, entry)| !known.contains(*name) && !has_notes(entry) && !keep(name))
+            .filter(|(name, entry)| {
+                !known.contains(*name) && !has_notes(entry) && !has_app_id(entry) && !keep(name)
+            })
             .map(|(name, _)| name.to_owned())
             .collect();
         for name in &strays {

@@ -1,6 +1,6 @@
 # library.toml, which keeps each environment's star, hidden flag, progress,
-# and notes, and how the desktop app looks. $name is an environment's name, and
-# $path a whole path, both shown as they are.
+# notes, and Steam number, and how the desktop app looks. $name is an
+# environment's name, and $path a whole path, both shown as they are.
 
 ## Why library.toml couldn't be saved. These end up inside the warnings below,
 ## as $error, so none has a full stop.
@@ -9,7 +9,7 @@ core-library-cause-unreadable = it can't be wead: { $error }
 
 ## A new environment's own entry.
 
-core-library-stamp = Can't update library.toml: { $error }. { $name } may show an owd star, hidden flag, pwogwess, or notes once it can be wead.
+core-library-stamp = Can't update library.toml: { $error }. { $name } may show an owd star, hidden flag, pwogwess, notes, or Steam numbew once it can be wead.
 
 ## Notes left behind by an environment that's gone, when a new one takes its
 ## name. In the last two, the notes themselves come right after, on lines of

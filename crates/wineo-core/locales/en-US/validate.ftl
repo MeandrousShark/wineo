@@ -88,6 +88,7 @@ core-validate-not-on-macos =
 
 core-validate-library-stray = library.toml has an entry for { $name }, which doesn't exist
 core-validate-library-stray-notes = library.toml has an entry for { $name }, which doesn't exist, and it holds notes, so it's kept. Read them with `wineo notes show { $name }` and remove them with `wineo notes clear { $name }`.
+core-validate-library-stray-app-id = library.toml has an entry for { $name }, which doesn't exist, and it holds a Steam number someone gave it, so it's kept. Delete the entry from the file if you don't need it.
 
 ## Runners and prefixes.
 

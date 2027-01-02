@@ -64,19 +64,19 @@ fn a_library_that_cant_be_read_or_written_says_what_the_copy_lost() {
     assert_eq!(
         warnings(Some("[broken\n"), None),
         [
-            "Can't read the source library.toml: unclosed table, expected `]`. The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+            "Can't read the source library.toml: unclosed table, expected `]`. The copy of game didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number."
         ]
     );
     assert_eq!(
         warnings(Some("schema_version = 99\n"), None),
         [
-            "Can't read the source library.toml: it was written by a newer wineo. The copy of game didn't keep its favorite, hidden flag, added date, progress, or notes."
+            "Can't read the source library.toml: it was written by a newer wineo. The copy of game didn't keep its favorite, hidden flag, added date, progress, notes, or Steam number."
         ]
     );
     assert_eq!(
         warnings(None, Some("[broken\n")),
         [
-            "Can't update library.toml: it can't be read: invalid config /LIBRARY: TOML parse error at line 1, column 8\n  |\n1 | [broken\n  |        ^\nunclosed table, expected `]`. The copy of game may not keep its favorite, hidden flag, progress, or notes."
+            "Can't update library.toml: it can't be read: invalid config /LIBRARY: TOML parse error at line 1, column 8\n  |\n1 | [broken\n  |        ^\nunclosed table, expected `]`. The copy of game may not keep its favorite, hidden flag, progress, notes, or Steam number."
         ]
     );
 }
