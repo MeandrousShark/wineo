@@ -77,6 +77,17 @@ impl State {
         Duration::try_from(now.duration_since(end)).map_or(gap, |since| gap.saturating_sub(since))
     }
 
+    /// Takes `now` for the last end when there's no telling when it was: its
+    /// sender died, or the clock was set back since. Whether it did.
+    fn settle_end(&mut self, now: Timestamp) -> bool {
+        let is_unknown = self.sending || self.last_end.is_some_and(|end| end > now);
+        if is_unknown {
+            self.sending = false;
+            self.last_end = Some(now);
+        }
+        is_unknown
+    }
+
     fn paused_until(&self, source: Source, now: Timestamp) -> Option<Timestamp> {
         let ahead = |pauses: &BTreeMap<String, Timestamp>, longest| {
             pauses
@@ -150,8 +161,10 @@ impl Turns {
         }
     }
 
-    /// Waits for the lock and then for the gap. The state is written before
-    /// `Go`, so a request whose end couldn't be recorded is never sent.
+    /// Waits for the gap without the lock, so anyone else waiting has as good
+    /// a chance at the next turn, and asks about it again with the lock held:
+    /// another request may have gone out meanwhile. The state is written
+    /// before `Go`, so a request whose end couldn't be recorded is never sent.
     pub(super) fn take(
         &self,
         source: Source,
@@ -159,23 +172,31 @@ impl Turns {
         waiting: &mut dyn FnMut(Wait),
         cancel: &Token,
     ) -> Result<Start> {
-        if cancel.is_canceled() {
-            return Ok(Start::Canceled);
-        }
         let waiting = std::cell::RefCell::new(waiting);
-        let Some(lock) = self.hold(&|| waiting.borrow_mut()(Wait::Turn), cancel)? else {
-            return Ok(Start::Canceled);
-        };
-        let mut state = self.read()?;
-        let now = Timestamp::now();
-        if let Some(until) = state.paused_until(source, now) {
-            return Ok(Start::Paused(until));
-        }
-        let gap = state.gap_left(self.gap, now);
-        if !gap.is_zero() {
+        let (lock, mut state) = loop {
+            if cancel.is_canceled() {
+                return Ok(Start::Canceled);
+            }
+            let Some(lock) = self.hold(&|| waiting.borrow_mut()(Wait::Turn), cancel)? else {
+                return Ok(Start::Canceled);
+            };
+            let mut state = self.read()?;
+            let now = Timestamp::now();
+            if let Some(until) = state.paused_until(source, now) {
+                return Ok(Start::Paused(until));
+            }
+            let gap = state.gap_left(self.gap, now);
+            if gap.is_zero() {
+                break (lock, state);
+            }
+            // Or the whole gap would be left each time this looks.
+            if state.settle_end(now) {
+                files::write_atomic(&self.state, encode(&state))?;
+            }
+            drop(lock);
             waiting.borrow_mut()(Wait::Gap);
             sleep(gap, cancel);
-        }
+        };
         if cancel.is_canceled() {
             return Ok(Start::Canceled);
         }
@@ -280,8 +301,8 @@ fn encode(state: &State) -> Vec<u8> {
     serde_json::to_vec(state).expect("times and flags are JSON")
 }
 
-/// Timed on the monotonic clock, so setting the clock during it changes
-/// nothing.
+/// Timed on the monotonic clock, so setting the clock during it doesn't
+/// change how long it is.
 fn sleep(wait: Duration, cancel: &Token) {
     let started = Instant::now();
     while !cancel.is_canceled() {

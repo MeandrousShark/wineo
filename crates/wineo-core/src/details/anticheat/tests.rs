@@ -1105,3 +1105,43 @@ fn a_game_given_a_number_leaves_the_list_though_its_match_is_not_known() {
     f.entries(&[seven, entry("more", "Supported", Some(7))]);
     assert!(!accepted());
 }
+
+#[test]
+fn a_saved_list_is_cleaned_like_one_that_just_came() {
+    let f = Fixture::new();
+    f.game(&titled("Game"));
+    let long = "x".repeat(300);
+    let mut names = vec![
+        "A\u{1b}[31m\u{202e}\nB".to_owned(),
+        " ".to_owned(),
+        long.clone(),
+    ];
+    names.extend((0..40).map(|n| format!("Guard {n}")));
+    let saved = |slug: &str| {
+        json!({
+            "copy": {"fetched": Timestamp::now(), "etag": null, "entries": [
+                {"name": " \u{202e}Game\n", "slug": slug, "status": "Broken", "anticheats": names},
+                {"name": "\u{1b}", "status": "Broken"},
+            ]},
+            "failures": 0, "ask_again": Timestamp::now(),
+        })
+    };
+    let write = |contents: Value| {
+        fs::create_dir_all(f.paths.details_dir()).unwrap();
+        fs::write(path(&f.paths), contents.to_string()).unwrap();
+    };
+    write(saved("\u{202e}game "));
+    let entries = f.saved().copy.unwrap().entries;
+    let [listed] = &entries[..] else {
+        panic!("{entries:?}");
+    };
+    assert_eq!((listed.name.as_str(), listed.id()), ("Game", "game"));
+    assert_eq!(listed.anticheats.len(), 20);
+    let shown = f.warned().unwrap().anticheat.names;
+    assert_eq!(shown[..3], ["A[31m B", &long[..80], "Guard 0"]);
+    assert_eq!(shown.len(), 10);
+
+    // One whose id is too long is left out, as from the list.
+    write(saved(&long));
+    assert_eq!(f.warned(), None);
+}

@@ -9,6 +9,7 @@ use wineo_core::operation::Operation;
 use wineo_core::report::{Game, InstallReport, shown_title};
 use wineo_core::runtime::State;
 use wineo_core::time::Zone;
+use wineo_l10n::shared::count as grouped;
 
 use crate::commands::table::unfinished_install;
 use crate::language::{self, tr};
@@ -224,18 +225,26 @@ impl<'a> Table<'a> {
     pub fn count(&self, total: Option<usize>) -> String {
         let count = self.rows.len();
         let mut parts = vec![match total {
-            Some(total) => tr!("list-count-of", count = count, total = total),
-            None => tr!("list-count", count = count),
+            Some(total) => tr!(
+                "list-count-of",
+                count = count,
+                total = total,
+                shown = grouped(count as u64),
+                all = grouped(total as u64)
+            ),
+            None => tr!("list-count", count = count, shown = grouped(count as u64)),
         }];
         let mut states = BTreeMap::<(u8, String), usize>::new();
         for state in self.rows.iter().filter_map(|row| row.now) {
             *states.entry(state.counted()).or_default() += 1;
         }
-        parts.extend(
-            states
-                .into_iter()
-                .map(|((_, state), count)| tr!("list-count-state", count = count, state = state)),
-        );
+        parts.extend(states.into_iter().map(|((_, state), count)| {
+            tr!(
+                "list-count-state",
+                count = grouped(count as u64),
+                state = state
+            )
+        }));
         language::list(&parts)
     }
 

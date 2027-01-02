@@ -378,3 +378,52 @@ fn a_language_without_one_of_its_own_asks_for_english() {
         assert_eq!(Language::for_tag(tag), language, "{tag}");
     }
 }
+
+#[test]
+fn names_are_bounded_when_they_come_and_when_theyre_read() {
+    let long = "x".repeat(201);
+    let cut = &long[..200];
+    let many = || -> Vec<String> { (0..30).map(|n| format!("{n}{long}")).collect() };
+    let named = || -> Vec<Named> {
+        let names = many().into_iter();
+        names.map(|name| Named { id: Some(1), name }).collect()
+    };
+    let check = |record: &Record| {
+        for names in [&record.developers, &record.publishers] {
+            assert_eq!(names.len(), 20);
+            assert!(names.iter().all(|name| name.len() == 200));
+        }
+        for named in [&record.genres, &record.themes] {
+            assert_eq!(named.len(), 20);
+            assert!(named.iter().all(|named| named.name.len() == 200));
+        }
+        assert_eq!(record.titles, [cut]);
+    };
+    check(&Record::from_gamesdb(gamesdb::Release {
+        title: Some(long.clone()),
+        game_title: None,
+        summary: None,
+        developers: many(),
+        publishers: many(),
+        genres: named(),
+        themes: named(),
+        first_release: None,
+        steam_ids: Vec::new(),
+    }));
+
+    let (_root, paths) = setup();
+    let id = epic("a");
+    let unchecked = Record {
+        titles: vec![long.clone()],
+        developers: many(),
+        publishers: many(),
+        genres: named(),
+        themes: named(),
+        ..Record::default()
+    };
+    let english = Language::English;
+    keep(&paths, &id, english, Said::about(unchecked), now());
+    let file = fs::read_to_string(path(&paths, &id, english)).unwrap();
+    assert!(file.contains(&format!("\"29{long}\"")), "as it was given");
+    check(&load(&paths, &id, english).unwrap().copy.unwrap().record);
+}

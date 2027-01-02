@@ -1153,3 +1153,63 @@ fn missing_looks_up_games_by_the_number_they_were_given() {
     assert_eq!(shown["details"]["developers"], json!(["Supergiant Games"]));
     assert_eq!(server.count(), 2);
 }
+
+#[test]
+fn missing_groups_big_counts() {
+    let f = Fixture::new();
+    // All one game, so each request is about every one of them.
+    for at in 0..1_000 {
+        gog(&f, &format!("g{at}"), "7");
+    }
+    let missing = &["details", "--missing"];
+    let server = Server::start(|_, before| match before {
+        0 => Reply::new(429, &[("Retry-After", "1")], b""),
+        1 => status(404),
+        _ => panic!("nothing is left to ask"),
+    });
+    let (status, seen) = {
+        let mut pty = Pty::spawn(command(&f, &server.base, missing));
+        pty.expect("0 of 1,000 games");
+        pty.finish()
+    };
+    assert_eq!(status.code(), Some(1), "{seen}");
+    assert!(seen.contains("Looked up 0 games."), "{seen}");
+    assert!(seen.contains("1,000 games weren't looked up."), "{seen}");
+
+    std::thread::sleep(Duration::from_millis(1_100));
+    let (status, seen) = {
+        let mut pty = Pty::spawn(command(&f, &server.base, missing));
+        pty.expect("1,000 of 1,000 games");
+        pty.finish()
+    };
+    assert_eq!(status.code(), Some(0), "{seen}");
+    assert!(seen.contains("Looked up 1,000 games."), "{seen}");
+    let unknown = "No details were found for 1,000 of them.";
+    assert!(seen.contains(unknown), "{seen}");
+
+    let folder = f.cache_dir().join("details");
+    let saved = fs::read_dir(folder).unwrap().map(|it| it.unwrap().path());
+    let failed: Vec<_> = saved
+        .filter(|path| {
+            path.file_name()
+                .unwrap()
+                .to_str()
+                .unwrap()
+                .starts_with("gog-")
+        })
+        .collect();
+    let [file] = &failed[..] else {
+        panic!("{failed:?}");
+    };
+    let mut contents: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    let hour = jiff::SignedDuration::from_mins(59);
+    contents["failures"] = json!(1);
+    contents["ask_again"] = json!(jiff::Timestamp::now() + hour);
+    fs::write(file, contents.to_string()).unwrap();
+    check(
+        &run(&f, &server, missing),
+        1,
+        "Looked up 0 games.\n",
+        "error: 1,000 games failed before, and it's too soon to try them again.\n",
+    );
+}

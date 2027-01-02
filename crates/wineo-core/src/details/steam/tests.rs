@@ -249,3 +249,20 @@ fn a_description_is_cleaned_after_its_entities_are_decoded() {
     ]));
     assert_eq!(record_of(&body, 1).summary.as_deref(), Some("a[31mb"));
 }
+
+#[test]
+fn names_are_bounded() {
+    let long = "x".repeat(201);
+    let many: Vec<Value> = (0..30).map(|_| json!({"name": long})).collect();
+    let game = json!({
+        "id": 1, "success": 1, "name": long,
+        "basic_info": {"developers": many, "publishers": many},
+    });
+    let body = items(json!([game]));
+    let record = record_of(&body, 1);
+    let cut = &long[..200];
+    assert_eq!(record.titles, [cut]);
+    assert_eq!(record.developers, [cut; 20]);
+    assert_eq!(record.publishers, [cut; 20]);
+    assert_eq!(labels(&body, &[1])[&1].title.as_deref(), Some(cut));
+}

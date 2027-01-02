@@ -399,3 +399,16 @@ fn the_last_line_counts_games_and_only_the_states_they_have() {
     assert_eq!(table(&games[..1], false).count(Some(118)), "1 of 118 games");
     assert_eq!(table(&games[..1], false).count(Some(1)), "1 of 1 game");
 }
+
+#[test]
+fn big_counts_are_grouped() {
+    let games = vec![in_state(State::SteamRunning, None); 1_234];
+    assert_eq!(
+        table(&games, false).count(None),
+        "1,234 games, 1,234 running"
+    );
+    assert_eq!(
+        table(&games, false).count(Some(5_678)),
+        "1,234 of 5,678 games, 1,234 running"
+    );
+}

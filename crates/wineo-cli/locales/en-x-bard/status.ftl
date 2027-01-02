@@ -87,16 +87,17 @@ list-running-for = running, { $time }
 
 ## The line under the table, parts joined with commas: how many games it lists,
 ## or how many of $total with a filter, then how many are in each state.
+## $shown and $all are $count and $total with their digits grouped.
 
 list-count =
     { $count ->
-        [one] { $count } game in all
-       *[other] { $count } games in all
+        [one] { $shown } game in all
+       *[other] { $shown } games in all
     }
 list-count-of =
     { $total ->
-        [one] { $count } game out of { $total }
-       *[other] { $count } games out of { $total }
+        [one] { $shown } game out of { $all }
+       *[other] { $shown } games out of { $all }
     }
 # $state is a state word, like running or not installed.
 list-count-state = { $count } { $state }

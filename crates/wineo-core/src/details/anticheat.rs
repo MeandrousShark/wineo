@@ -119,31 +119,45 @@ impl Listed {
             },
         };
         let anticheats = entry.get("anticheats").and_then(Value::as_array);
-        let listed = Self {
-            name: clean::name(text("name")?)?,
-            slug: text("slug").and_then(clean::name),
+        let names = anticheats.into_iter().flatten();
+        Self {
+            name: text("name")?.to_owned(),
+            slug: text("slug").map(str::to_owned),
             status: text("status")?.to_owned(),
-            anticheats: anticheats
-                .into_iter()
-                .flatten()
-                .filter_map(|name| clean::name(name.as_str()?))
-                .map(|name| cut(&name))
+            anticheats: names
+                .filter_map(|name| name.as_str().map(str::to_owned))
                 .collect(),
             steam,
+        }
+        .cleaned()
+    }
+
+    /// For an entry from the list, and for one from wineo's file of it, which
+    /// something else may have written.
+    fn cleaned(self) -> Option<Self> {
+        let mut listed = Self {
+            name: clean::line(&self.name)?,
+            slug: self.slug.as_deref().and_then(clean::line),
+            anticheats: self
+                .anticheats
+                .iter()
+                .filter_map(|name| clean::name(name))
+                .map(|name| clean::cut(&name, ANTICHEAT_MAX_CHARS))
+                .take(clean::MAX_NAMES)
+                .collect(),
+            ..self
         };
         // Not cut, since two entries could then have the same one.
-        let is_short = listed.id().chars().nth(ID_MAX_CHARS).is_none();
-        is_short.then_some(listed)
+        if listed.id().chars().nth(ID_MAX_CHARS).is_some() {
+            return None;
+        }
+        listed.name = clean::cut(&listed.name, clean::NAME_MAX_CHARS);
+        Some(listed)
     }
 
     fn id(&self) -> &str {
         self.slug.as_deref().unwrap_or(&self.name)
     }
-}
-
-fn cut(name: &str) -> String {
-    let cut: String = name.chars().take(ANTICHEAT_MAX_CHARS).collect();
-    cut.trim_end().to_owned()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,7 +191,12 @@ fn path(paths: &Paths) -> PathBuf {
 }
 
 fn load(paths: &Paths) -> Option<Saved> {
-    saved::read_up_to(&path(paths), FILE_LIMIT)
+    let mut saved: Saved = saved::read_up_to(&path(paths), FILE_LIMIT)?;
+    if let Some(copy) = &mut saved.copy {
+        let entries = std::mem::take(&mut copy.entries);
+        copy.entries = entries.into_iter().filter_map(Listed::cleaned).collect();
+    }
+    Some(saved)
 }
 
 /// Whether it's time to get the list.

@@ -235,3 +235,120 @@ fn a_wait_after_failures_that_is_too_long_to_be_real_is_over_and_forgotten() {
         assert_eq!((kept.in_a_row, kept.until.is_some()), (in_a_row, is_real));
     }
 }
+
+fn turns_at(root: &tempfile::TempDir, gap: Duration) -> Turns {
+    let paths = Paths::from_lookup(|key| (key == "HOME").then(|| root.path().into())).unwrap();
+    Turns::new(&paths, gap)
+}
+
+/// Takes a turn for Steam, running `between` each time it waits for the gap.
+fn take(turns: &Turns, between: &mut dyn FnMut()) -> Start {
+    let mut waiting = |wait| {
+        if wait == Wait::Gap {
+            between();
+        }
+    };
+    turns
+        .take(Source::Steam, &mut || true, &mut waiting, &Token::new())
+        .unwrap()
+}
+
+fn is_free(turns: &Turns) -> bool {
+    let canceled = Token::new();
+    canceled.cancel();
+    turns.hold(&|| {}, &canceled).unwrap().is_some()
+}
+
+/// Another asker's request, gone out and over as soon as it can.
+fn other_request(turns: &Turns, pause: Option<Pause>) {
+    assert!(is_free(turns), "it would wait for good");
+    let at_once = Turns {
+        lock: turns.lock.clone(),
+        state: turns.state.clone(),
+        gap: Duration::ZERO,
+    };
+    let start = take(&at_once, &mut || panic!("there's no gap"));
+    let Start::Go(turn) = start else {
+        panic!("no turn");
+    };
+    turn.end(Timestamp::now(), pause);
+}
+
+#[test]
+fn a_wait_for_the_gap_leaves_the_lock_to_others() {
+    let root = tempfile::tempdir().unwrap();
+    let turns = turns_at(&root, Duration::from_millis(100));
+    other_request(&turns, None);
+    let mut waits = 0;
+    let start = take(&turns, &mut || {
+        waits += 1;
+        assert!(is_free(&turns));
+    });
+    assert!(matches!(start, Start::Go(_)));
+    // The clock may be a hair slower than the sleep.
+    assert!((1..=2).contains(&waits), "{waits}");
+    assert!(!is_free(&turns));
+}
+
+#[test]
+fn a_request_sent_during_the_wait_has_a_gap_after_it_too() {
+    let root = tempfile::tempdir().unwrap();
+    let gap = Duration::from_millis(300);
+    let turns = turns_at(&root, gap);
+    other_request(&turns, None);
+    std::thread::sleep(gap / 2);
+    let mut others = Vec::new();
+    let start = take(&turns, &mut || {
+        if others.len() < 2 {
+            other_request(&turns, None);
+            others.push(Timestamp::now());
+        }
+    });
+    let since = Timestamp::now().duration_since(others[1]);
+    assert!(matches!(start, Start::Go(_)));
+    // Less what the other took to come back with the time.
+    assert!(since >= SignedDuration::from_millis(280), "{since}");
+}
+
+#[test]
+fn a_pause_set_during_the_wait_counts() {
+    let root = tempfile::tempdir().unwrap();
+    let turns = turns_at(&root, Duration::from_millis(50));
+    other_request(&turns, None);
+    let until = Timestamp::now() + SignedDuration::from_hours(1);
+    let start = take(&turns, &mut || {
+        other_request(&turns, Some(Pause::SlowDown(Source::Steam, until)));
+    });
+    assert!(matches!(start, Start::Paused(at) if at == until));
+}
+
+#[test]
+fn an_end_that_isnt_known_costs_one_gap() {
+    let hour = SignedDuration::from_hours(1);
+    let now = Timestamp::now();
+    for (sending, last_end) in [
+        (true, None),
+        (true, Some(now - hour)),
+        (false, Some(now + hour)),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let gap = Duration::from_millis(100);
+        let turns = turns_at(&root, gap);
+        let state = State {
+            sending,
+            last_end,
+            ..State::default()
+        };
+        files::write_atomic(&turns.state, encode(&state)).unwrap();
+        let mut waits = 0;
+        let began = Instant::now();
+        let start = take(&turns, &mut || {
+            waits += 1;
+            assert!(waits < 5, "it never ends");
+        });
+        assert!(matches!(start, Start::Go(_)));
+        assert!(began.elapsed() >= gap);
+        // The clock may be a hair slower than the sleep.
+        assert!(waits <= 2, "{waits}");
+    }
+}

@@ -12,7 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::clean;
-use super::saved::{Label, Language, Record, Said, are_names};
+use super::saved::{Label, Language, Record, Said};
 use crate::text::{Text, text};
 
 const ADDRESS: &str = "https://api.steampowered.com/IStoreBrowseService/GetItems/v1/";
@@ -127,7 +127,7 @@ pub(super) fn labels(body: &[u8], ids: &[u32]) -> HashMap<u32, Label> {
             let item = Item::deserialize(item).ok()?;
             (ids.contains(&id) && item.success == FOUND).then(|| {
                 let label = Label {
-                    title: are_names(item.name).pop(),
+                    title: clean::names(item.name).pop(),
                     kind: item.kind,
                 };
                 (id, label)
@@ -159,10 +159,10 @@ fn record(item: Item) -> Record {
     let release = item.release.unwrap_or_default();
     let names = |companies: Option<Vec<Company>>| {
         let companies = companies.unwrap_or_default().into_iter();
-        are_names(companies.map(|company| company.name))
+        clean::names(companies.map(|company| company.name))
     };
     Record {
-        titles: are_names(item.name),
+        titles: clean::names(item.name),
         summary: info.short_description.as_deref().and_then(clean::summary),
         developers: names(info.developers),
         publishers: names(info.publishers),

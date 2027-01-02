@@ -26,29 +26,30 @@ details-waiting = Waitin' for a turn to hail the stores...
 # $value is what was typed, and $keys and $none what can be.
 details-unknown-genre = never heard o' genre `{ $value }`: use { $keys }, or { $none }
 
-## details --missing. The first is a count that's redrawn, out of $count.
+## details --missing. The first is a count that's redrawn, out of $games.
+## $games is $count with its digits grouped.
 
 details-progress =
     { $count ->
-        [one] { $tried } o' { $count } game
-       *[other] { $tried } o' { $count } games
+        [one] { $tried } o' { $games } game
+       *[other] { $tried } o' { $games } games
     }
 details-looked-up =
     { $count ->
-        [one] Got word o' { $count } game.
-       *[other] Got word o' { $count } games.
+        [one] Got word o' { $games } game.
+       *[other] Got word o' { $games } games.
     }
 # Counted in the line above too.
 details-not-known = Nary a detail turned up for { $count } o' them.
 details-wait-longer =
     { $count ->
-        [one] { $count } game ran aground before, an' it be too soon to try it again.
-       *[other] { $count } games ran aground before, an' it be too soon to try 'em again.
+        [one] { $games } game ran aground before, an' it be too soon to try it again.
+       *[other] { $games } games ran aground before, an' it be too soon to try 'em again.
     }
 details-not-asked =
     { $count ->
-        [one] { $count } game be left without word.
-       *[other] { $count } games be left without word.
+        [one] { $games } game be left without word.
+       *[other] { $games } games be left without word.
     }
 
 ## details --app-id, the number a game has on Steam. $title is Steam's, and
