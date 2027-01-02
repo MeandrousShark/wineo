@@ -131,7 +131,7 @@ impl Listed {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Copy {
+struct ListCopy {
     fetched: Timestamp,
     etag: Option<String>,
     entries: Vec<Listed>,
@@ -141,7 +141,7 @@ struct Copy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct Saved {
     /// None when there was no list yet.
-    copy: Option<Copy>,
+    copy: Option<ListCopy>,
     /// How many times in a row asking has failed since a list came.
     failures: u32,
     ask_again: Timestamp,
@@ -177,7 +177,7 @@ fn parse(body: &[u8]) -> Option<Vec<Listed>> {
 }
 
 /// Saves what came of asking. A failure leaves the last list as it was.
-fn keep(paths: &Paths, said: Result<Copy, Text>, now: Timestamp) -> Option<Message> {
+fn keep(paths: &Paths, said: Result<ListCopy, Text>, now: Timestamp) -> Option<Message> {
     let (copy, failures) = match said {
         Ok(copy) => (Some(copy), 0),
         Err(_) => {
@@ -396,13 +396,13 @@ impl Online {
                 let now = Timestamp::now();
                 let said = match outcome {
                     Outcome::Answer(answer) => parse(&answer.body)
-                        .map(|entries| Copy {
+                        .map(|entries| ListCopy {
                             fetched: now,
                             etag: answer.etag.clone(),
                             entries,
                         })
                         .ok_or_else(|| text!("core-details-malformed")),
-                    Outcome::Unchanged => Ok(Copy {
+                    Outcome::Unchanged => Ok(ListCopy {
                         fetched: now,
                         ..old.clone().expect("only a saved list has an ETag to send")
                     }),
@@ -443,7 +443,7 @@ impl Online {
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub fn keep_fresh_anticheat_list(paths: &Paths) {
-    let copy = Copy {
+    let copy = ListCopy {
         fetched: Timestamp::now(),
         etag: None,
         entries: Vec::new(),

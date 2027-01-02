@@ -55,7 +55,7 @@ impl Fixture {
     /// Saves a list as if it came `age` hours ago.
     fn list(&self, body: &[u8], age: i64) {
         let at = Timestamp::now() - hours(age);
-        let copy = Copy {
+        let copy = ListCopy {
             fetched: at,
             etag: Some("\"one\"".into()),
             entries: parse(body).unwrap(),
