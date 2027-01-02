@@ -1075,3 +1075,28 @@ fn a_stores_game_given_a_number_keeps_its_own_details() {
     assert!(server.seen()[0].target.starts_with(GAMESDB));
     assert_eq!(server.count(), 1);
 }
+
+#[test]
+fn missing_looks_up_games_by_the_number_they_were_given() {
+    let f = Fixture::new();
+    given(&f, "plain", "");
+    given(&f, "store", "gog_id = \"1\"\n");
+    steam(&f, "hades", 1145360);
+    let server = Server::start(|target, _| {
+        if target.starts_with(GAMESDB) {
+            release("1", "Words.")
+        } else {
+            ok(HADES)
+        }
+    });
+    let output = run(&f, &server, &["details", "--missing"]);
+    check(&output, 0, "Looked up 3 games.\n", "");
+    // Two of them are one game on Steam, and the third keeps its own store.
+    let seen = server.seen();
+    assert_eq!(seen.len(), 2);
+    assert!(seen[0].target.contains("1145360"));
+    assert!(seen[1].target.starts_with(GAMESDB));
+    let shown = json(&run(&f, &server, &["status", "plain", "--json"]));
+    assert_eq!(shown["details"]["developers"], json!(["Supergiant Games"]));
+    assert_eq!(server.count(), 2);
+}

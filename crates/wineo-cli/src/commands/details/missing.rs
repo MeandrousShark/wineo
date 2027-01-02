@@ -6,13 +6,16 @@ use std::collections::HashMap;
 use std::io::IsTerminal as _;
 use std::process::ExitCode;
 
-use wineo_core::details::{Answered, End, Language, Online, Report, Store, StoreId, Wait, load};
+use wineo_core::details::{
+    Answered, End, Game, Language, Online, Report, Store, StoreId, Wait, load,
+};
 use wineo_core::environment::{self, Environment};
 use wineo_core::paths::Paths;
 use wineo_core::text::Worded;
 
 use super::{Need, ask, failed, language, stopped, unsaved};
 use crate::cancel;
+use crate::commands::library_state;
 use crate::commands::transfer::Cancellation;
 use crate::language::{self as words, tr};
 use crate::style;
@@ -20,10 +23,13 @@ use crate::style;
 pub fn run(paths: &Paths) -> anyhow::Result<ExitCode> {
     let mut work = Work::new(paths, language());
     let mut queues = [Vec::new(), Vec::new()];
+    let library = library_state::lenient(paths);
     for name in environment::names(paths)? {
         match Environment::load(paths, &name) {
             Ok(environment) => {
-                if let Some(id) = StoreId::of(&environment.config)
+                let entry = library.environments.get(&name);
+                let app_id = entry.and_then(|entry| entry.app_id);
+                if let Some(id) = Game::new(&environment.config, app_id).store_id()
                     && work.add(&id, name)
                 {
                     // Steam's come many at a time, so they go first.
