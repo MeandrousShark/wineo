@@ -93,6 +93,7 @@ mod picker;
 mod portable_page;
 mod prefix_facts;
 mod presets;
+mod pressed;
 mod progress;
 mod random_pick;
 mod removal;
@@ -619,6 +620,9 @@ pub(crate) enum Message {
     Install,
     Uninstall(String),
     SteamRequested(String, Result<Saying, PanelError>),
+    /// A start of a game that isn't the one that was pressed any more, or
+    /// what was confirmed about it isn't so.
+    StartChanged(Box<pressed::Start>),
     StartWarning(start_warning::Event),
     ConfirmHookStop,
     CancelHookStop,
@@ -1559,6 +1563,7 @@ impl App {
             rescan,
             self.lookup_subscription(),
             settings_tick,
+            self.start_warning_watch(),
             tray,
             tray_poll,
             dock,
@@ -1764,14 +1769,22 @@ impl App {
             return Task::none();
         }
         let task = match self.route(message, mouse_back) {
-            ControlFlow::Break(task) => return task,
-            ControlFlow::Continue(task) => task,
+            ControlFlow::Break(task) => task,
+            ControlFlow::Continue(task) => self.settle_panel(panel_was_open, task),
         };
-        self.settle_panel(panel_was_open, task)
+        // Only a task can move the focus to something behind the question.
+        if self.start_warning.is_open() && task.units() > 0 {
+            task.chain(self.hold_start_warning_focus())
+        } else {
+            task
+        }
     }
 
     /// Messages ignored while an overlay or the card collapse owns the input.
     fn message_blocked(&self, message: &Message) -> bool {
+        if self.start_warning.is_open() && start_warning::is_behind(message) {
+            return true;
+        }
         if self.input_covered()
             && (matches!(
                 message,
@@ -1978,6 +1991,7 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
+            Message::StartChanged(start) => self.start_changed(&start),
             Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
             Message::SwitchOffered(generation, found) => {
                 self.switch_offered(generation, found);

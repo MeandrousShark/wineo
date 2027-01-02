@@ -23,6 +23,7 @@ use wineo_core::winetricks::WinetricksEvent;
 use crate::Message;
 use crate::language::{Saying, Told, tr};
 use crate::panel::{PanelError, event_status};
+use crate::pressed::{Changed, Handoff, Start};
 use crate::task;
 
 /// The panel's note when the after hook a stop asked about had already
@@ -45,123 +46,140 @@ pub(crate) enum LogSource {
 /// a game or hook that opens it finds it free.
 pub(crate) fn start(
     paths: Paths,
-    name: String,
-    target: String,
+    handoff: Handoff,
     token: Token,
     install_done: Token,
     let_go: impl Future<Output = ()> + Send + 'static,
 ) -> Task<Message> {
     let (sender, receiver) = unbounded();
-    let progress_name = name.clone();
-    let finish_name = name.clone();
+    let start = handoff.start.clone();
     let work = Task::perform(
         async move {
             let_go.await;
             task::join(
                 move || {
-                    let work = || -> anyhow::Result<_> {
-                        let exe = std::env::current_exe()
-                            .told(|| Saying::said(|| tr!("panel-program-not-found")))?;
-                        let log = Runtime::new(&paths, &name).install_log_path();
-                        if let Some(parent) = log.parent() {
-                            std::fs::create_dir_all(parent)?;
-                        }
-                        let capture = hook_capture(&paths, &name, &target)?;
-                        let hook_output = match &capture {
-                            Some(capture) => wineo_core::hooks::Output::File(
-                                capture.try_clone().told(hook_output_lost)?,
-                            ),
-                            None => wineo_core::hooks::Output::Inherit,
-                        };
-                        let mut after_output_start = None;
-                        let mut undoing = false;
-                        let result = launch::start(
-                            &paths,
-                            &name,
-                            Overrides {
-                                target: Some(target),
-                                ..Overrides::default()
-                            },
-                            &exe,
-                            &token,
-                            hook_output,
-                            Output::Log(&log),
-                            |event| {
-                                if let Some(status) = event_status(&event) {
-                                    let _ = sender.unbounded_send(Message::LaunchProgress(
-                                        progress_name.clone(),
-                                        status,
-                                    ));
-                                }
-                                if let Some(line) = after_hook_warning(&event, &mut undoing) {
-                                    eprintln!("{line}");
-                                }
-                                if let Some(note) = launch_note(&event) {
-                                    let _ = sender.unbounded_send(Message::LaunchNote(
-                                        progress_name.clone(),
-                                        note,
-                                    ));
-                                }
-                                // LogStarted comes after install.log was emptied, so
-                                // the panel never tails a previous run's text.
-                                match &event {
-                                    launch::LaunchEvent::Winetricks(
-                                        WinetricksEvent::LogStarted,
-                                    ) => {
-                                        let _ = sender.unbounded_send(Message::InstallPhase(
-                                            progress_name.clone(),
-                                            true,
-                                        ));
-                                    }
-                                    launch::LaunchEvent::Winetricks(WinetricksEvent::Done(_)) => {
-                                        install_done.cancel();
-                                        let _ = sender.unbounded_send(Message::InstallPhase(
-                                            progress_name.clone(),
-                                            false,
-                                        ));
-                                    }
-                                    launch::LaunchEvent::AfterHook(token) => {
-                                        after_output_start = capture
-                                            .as_ref()
-                                            .and_then(|capture| capture.position().ok());
-                                        let _ = sender.unbounded_send(Message::AfterHookPhase(
-                                            progress_name.clone(),
-                                            token.clone(),
-                                        ));
-                                    }
-                                    _ => {}
-                                }
-                            },
-                        );
-                        // An error before Done still ends the install phase.
-                        install_done.cancel();
-                        let capture = capture.and_then(|capture| capture.finish().ok());
-                        Ok((result, capture, after_output_start))
+                    let tell = |message| {
+                        let _ = sender.unbounded_send(message);
                     };
-                    match work() {
-                        Ok((result, mut capture, after_output_start)) => result.map_err(|error| {
-                            let panel = launch_error(&error, capture.as_mut(), after_output_start);
-                            start_failed(&error, panel)
-                        }),
-                        Err(error) => Err(start_failed(&error, PanelError::from_error(&error))),
-                    }
+                    start_now(&paths, handoff, &token, &install_done, tell)
                 },
                 |error| {
                     let error = anyhow::Error::from(error);
-                    start_failed(&error, PanelError::from_error(&error))
+                    not_started(&error, PanelError::from_error(&error))
                 },
             )
             .await
         },
-        move |result| match result {
-            Ok(outcome) => Message::StartFinished(finish_name, Ok(outcome)),
-            Err((panel, false)) => Message::StartFinished(finish_name, Err(panel)),
-            Err((panel, true)) => Message::StartNeedsSwitch(finish_name, panel),
-        },
+        move |result| start_message(start, result),
     );
     Task::batch([Task::run(receiver, |message| message), work])
 }
 
+/// How a start that didn't happen ended.
+pub(crate) enum NotStarted {
+    Failed(PanelError),
+    /// The environment's CrossOver isn't usable while the other one is.
+    NeedsSwitch(PanelError),
+    /// `Handoff::check` refused it.
+    Changed,
+}
+
+pub(crate) fn start_message(
+    start: Start,
+    result: Result<launch::StartOutcome, NotStarted>,
+) -> Message {
+    let name = start.name.clone();
+    match result {
+        Ok(outcome) => Message::StartFinished(name, Ok(outcome)),
+        Err(NotStarted::Failed(panel)) => Message::StartFinished(name, Err(panel)),
+        Err(NotStarted::NeedsSwitch(panel)) => Message::StartNeedsSwitch(name, panel),
+        Err(NotStarted::Changed) => Message::StartChanged(Box::new(start)),
+    }
+}
+
+/// `start` on a thread that may block, which tells `tell` how it goes.
+pub(crate) fn start_now(
+    paths: &Paths,
+    handoff: Handoff,
+    token: &Token,
+    install_done: &Token,
+    tell: impl Fn(Message),
+) -> Result<launch::StartOutcome, NotStarted> {
+    let Start { name, target, .. } = &handoff.start;
+    // Core would only say that there's no such environment.
+    if handoff.confirmed.is_some() && !paths.environment_config(name).exists() {
+        return Err(NotStarted::Changed);
+    }
+    let work = || -> anyhow::Result<_> {
+        let exe =
+            std::env::current_exe().told(|| Saying::said(|| tr!("panel-program-not-found")))?;
+        let log = Runtime::new(paths, name).install_log_path();
+        if let Some(parent) = log.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        let capture = hook_capture(paths, name, target)?;
+        let hook_output = match &capture {
+            Some(capture) => {
+                wineo_core::hooks::Output::File(capture.try_clone().told(hook_output_lost)?)
+            }
+            None => wineo_core::hooks::Output::Inherit,
+        };
+        let mut after_output_start = None;
+        let mut undoing = false;
+        let result = launch::start_if(
+            paths,
+            name,
+            Overrides {
+                target: Some(target.clone()),
+                ..Overrides::default()
+            },
+            &exe,
+            token,
+            hook_output,
+            Output::Log(&log),
+            |environment| handoff.check(paths, environment),
+            |event| {
+                if let Some(status) = event_status(&event) {
+                    tell(Message::LaunchProgress(name.clone(), status));
+                }
+                if let Some(line) = after_hook_warning(&event, &mut undoing) {
+                    eprintln!("{line}");
+                }
+                if let Some(note) = launch_note(&event) {
+                    tell(Message::LaunchNote(name.clone(), note));
+                }
+                // LogStarted comes after install.log was emptied, so
+                // the panel never tails a previous run's text.
+                match &event {
+                    launch::LaunchEvent::Winetricks(WinetricksEvent::LogStarted) => {
+                        tell(Message::InstallPhase(name.clone(), true));
+                    }
+                    launch::LaunchEvent::Winetricks(WinetricksEvent::Done(_)) => {
+                        install_done.cancel();
+                        tell(Message::InstallPhase(name.clone(), false));
+                    }
+                    launch::LaunchEvent::AfterHook(token) => {
+                        after_output_start =
+                            capture.as_ref().and_then(|capture| capture.position().ok());
+                        tell(Message::AfterHookPhase(name.clone(), token.clone()));
+                    }
+                    _ => {}
+                }
+            },
+        );
+        // An error before Done still ends the install phase.
+        install_done.cancel();
+        let capture = capture.and_then(|capture| capture.finish().ok());
+        Ok((result, capture, after_output_start))
+    };
+    match work() {
+        Ok((result, mut capture, after_output_start)) => result.map_err(|error| {
+            let panel = launch_error(&error, capture.as_mut(), after_output_start);
+            not_started(&error, panel)
+        }),
+        Err(error) => Err(not_started(&error, PanelError::from_error(&error))),
+    }
+}
 /// A failed start's panel error, and whether it failed because the
 /// environment's CrossOver isn't usable while the other one is. Read from
 /// the error's type, which its text no longer has.
@@ -171,6 +189,16 @@ fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) 
         Some(wineo_core::Error::OtherCrossOver(_))
     );
     (panel, switch)
+}
+
+fn not_started(error: &anyhow::Error, panel: PanelError) -> NotStarted {
+    if error.is::<Changed>() {
+        return NotStarted::Changed;
+    }
+    match start_failed(error, panel) {
+        (panel, true) => NotStarted::NeedsSwitch(panel),
+        (panel, false) => NotStarted::Failed(panel),
+    }
 }
 
 /// The log's line, in English, for the after hook of a launch being undone

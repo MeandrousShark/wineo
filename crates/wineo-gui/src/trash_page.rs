@@ -260,6 +260,19 @@ pub(crate) enum Event {
     Recovered(u64, Result<Vec<CoreMessage>, CoreMessage>),
 }
 
+impl Event {
+    pub(crate) fn is_input(&self) -> bool {
+        !matches!(
+            self,
+            Self::Loaded(..)
+                | Self::Restored(..)
+                | Self::Reviewed(..)
+                | Self::Pruned(..)
+                | Self::Recovered(..)
+        )
+    }
+}
+
 fn message(event: Event) -> Message {
     Message::Trash(event)
 }

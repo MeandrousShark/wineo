@@ -115,6 +115,7 @@ pub(super) struct Card {
     #[cfg(test)]
     pub(super) playtime_text: Option<String>,
     /// From `library.toml`.
+    pub(super) id: Option<wineo_core::library::Id>,
     pub(super) added: Option<Timestamp>,
     pub(super) favorite: bool,
     pub(super) hidden: bool,
@@ -124,6 +125,8 @@ pub(super) struct Card {
     pub(super) source: Source,
     pub(super) tags: Vec<String>,
     pub(super) targets: Vec<String>,
+    /// What each of them runs.
+    pub(super) runs: std::sync::Arc<std::collections::BTreeMap<String, crate::pressed::Runs>>,
     pub(super) default_target: Option<String>,
     pub(super) art: Option<ArtFile>,
     pub(super) panel_art: HashMap<String, ArtPaths>,
@@ -623,6 +626,7 @@ pub(super) fn load_library_caching(
         let mut prefix = None;
         let mut kind = None;
         let mut targets = Vec::new();
+        let mut runs = std::collections::BTreeMap::new();
         let mut default_target = None;
         // The overview works the title out from the same snapshot.
         let title = item.title.clone();
@@ -653,6 +657,7 @@ pub(super) fn load_library_caching(
                 epic_card = crate::epic_library::card(paths, env);
                 prefix = env.prefix(paths).ok();
                 targets = env.config.targets.keys().cloned().collect();
+                runs = crate::pressed::Runs::all(&env.config);
                 default_target = launch::default_target(env).ok().map(str::to_owned);
                 if matches!(item.kind, Some(report::KindReport::Proxied { .. })) {
                     targets = vec!["steam".to_owned()];
@@ -699,6 +704,7 @@ pub(super) fn load_library_caching(
             last_played_unknown: played.last_played_unknown,
             #[cfg(test)]
             playtime_text: None,
+            id: entry.and_then(|entry| entry.id),
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
@@ -727,6 +733,7 @@ pub(super) fn load_library_caching(
             error,
             art,
             targets,
+            runs: runs.into(),
             default_target,
             panel_art,
             gog: gog_card,
@@ -753,6 +760,7 @@ pub(super) fn load_library_caching(
             last_played_unknown: played.last_played_unknown,
             #[cfg(test)]
             playtime_text: None,
+            id: entry.and_then(|entry| entry.id),
             added: entry.and_then(|entry| entry.added),
             favorite: entry.is_some_and(|entry| entry.favorite),
             hidden: entry.is_some_and(|entry| entry.hidden),
@@ -776,6 +784,7 @@ pub(super) fn load_library_caching(
             error: Some(message),
             art: None,
             targets: Vec::new(),
+            runs: std::sync::Arc::default(),
             default_target: None,
             panel_art: HashMap::new(),
             gog: None,

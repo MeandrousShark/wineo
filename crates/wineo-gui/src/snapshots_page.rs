@@ -224,6 +224,16 @@ impl Page {
         self.selected.as_deref()
     }
 
+    #[cfg(test)]
+    pub(crate) fn ask_recovery(&mut self) {
+        self.review = Some(Review::Recover);
+    }
+
+    /// A confirmation is up.
+    pub(crate) fn reviewing(&self) -> bool {
+        self.review.is_some()
+    }
+
     pub(crate) fn busy(&self) -> bool {
         self.working
     }

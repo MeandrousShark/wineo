@@ -100,6 +100,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         sessions: Some(0),
         last_played_unknown: false,
         playtime_text: None,
+        id: None,
         added: None,
         favorite: false,
         hidden: false,
@@ -108,6 +109,7 @@ pub(crate) fn card(name: &str, state: State, seconds: i64) -> Card {
         source: wineo_core::source::Source::new(Default::default()),
         tags: Vec::new(),
         targets: vec!["game".into()],
+        runs: std::sync::Arc::default(),
         default_target: Some("game".into()),
         art: None,
         panel_art: HashMap::new(),
@@ -2736,42 +2738,60 @@ fn gui_cancel_interrupts_a_real_before_hook() {
 
 #[test]
 fn a_start_canceled_just_before_the_game_runs_is_no_error() {
+    use crate::pressed::{Handoff, Start};
     let root = tempfile::tempdir().unwrap();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
             .unwrap();
-    let (after, ran) = (root.path().join("after"), root.path().join("ran"));
+    let (hooks, ran) = (root.path().join("hooks"), root.path().join("ran"));
     let config = paths.environment_config("game");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let text = format!(
-        "schema_version = 1\nkind = 'native'\n[hooks]\nafter = 'touch \"{}\"'\n\
-         [targets.game]\nexe = '/bin/sh'\nargs = ['-c', 'touch \"{}\"']\n",
-        after.display(),
+        "schema_version = 1\nkind = 'native'\n[hooks]\nbefore = 'echo before >> \"{0}\"'\n\
+         after = 'echo after >> \"{0}\"'\n\
+         [targets.game]\nexe = '/bin/sh'\nargs = ['-c', 'touch \"{1}\"']\n",
+        hooks.display(),
         ran.display()
     );
     std::fs::write(config, text).unwrap();
     let mut app = selected_app(State::Inactive);
-    app.paths = paths;
-    let start = app.begin_start("game".into(), "game".into());
-    let _ = app.update(Message::CancelStart);
-    let mut said = Vec::new();
-    crate::test_tasks::each_action(start, |action| {
-        if let iced_runtime::Action::Output(message) = action {
-            said.push(message);
-        }
-    });
-    // It got as far as it can without the game running.
+    app.paths = paths.clone();
+    let start = Start::new(&app.cards[0], "game".into(), false);
+    let handoff = Handoff {
+        start: start.clone(),
+        confirmed: None,
+    };
+    drop(app.begin_start(handoff.clone()));
+    let token = app.operation.as_ref().unwrap().token.clone().unwrap();
+    // Cancel comes while the worker has everything ready and nothing runs.
     let starting = crate::panel::event_status(&wineo_core::launch::LaunchEvent::Starting).unwrap();
     let is_starting =
         |message: &Message| matches!(message, Message::LaunchProgress(_, now) if *now == starting);
-    assert!(said.iter().any(is_starting), "{said:?}");
-    for message in said {
+    let said = std::cell::RefCell::new(Vec::new());
+    let result = crate::worker::start_now(&paths, handoff, &token, &Token::new(), |message| {
+        if is_starting(&message) {
+            assert!(!token.is_canceled());
+            assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\n");
+            token.cancel();
+        }
+        said.borrow_mut().push(message);
+    });
+    assert!(token.is_canceled(), "{said:?}");
+    for message in said.into_inner() {
+        let cancels = is_starting(&message);
         drop(app.update(message));
+        if cancels {
+            drop(app.update(Message::CancelStart));
+        }
     }
+    drop(app.update(crate::worker::start_message(start, result)));
     assert!(app.operation.is_none());
     assert!(app.panel_error.is_none(), "{:?}", app.panel_error);
     assert!(app.main_window.is_some());
-    assert!(after.exists() && !ran.exists());
+    assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\nafter\n");
+    assert!(!ran.exists());
+    let locks = wineo_core::operation::Locks::new(&paths);
+    assert_eq!(locks.busy_with("game").unwrap(), None);
 }
 
 #[test]

@@ -147,6 +147,7 @@ start-warning-note = Its anti-cheat works not on Linux, by the word of AreWeAnti
 start-warning-note-named = Its anti-cheat ({ $names }) works not on Linux, by the word of AreWeAntiCheatYet. Such parts as want it not, like a story mode, may yet run.
 start-warning-start = Begin anyway
 start-warning-changed = { $title } hath changed, so it was not begun.
+start-warning-busy = { $title } is otherwise engaged, so it was not begun.
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.

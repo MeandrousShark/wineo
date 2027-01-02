@@ -26,6 +26,7 @@ use crate::library::Card;
 use crate::logview::{self, LogView};
 use crate::panel_buttons::{Asks, PanelButton, Spot};
 use crate::prefix_facts::{Facts, Live};
+use crate::pressed::Handoff;
 use crate::theme::Palette;
 use crate::ui::{self, PickListStyle, ScrollStyle, secondary_button};
 use crate::worker::LogSource;
@@ -526,6 +527,9 @@ impl App {
     /// A start from the tray, through the same checks and operation slot as
     /// Play. One that can't start now shows the window on that card.
     pub(crate) fn start_named(&mut self, name: String) -> Task<Message> {
+        if let Some(show) = self.show_start_warning() {
+            return show;
+        }
         if self.tray_card_gone(&name) {
             return self.show_window();
         }
@@ -570,7 +574,13 @@ impl App {
                 .iter()
                 .any(|card| card.name == name && play_enabled(card, busy, Some(target)))
     }
-    pub(crate) fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
+    /// Starts what was pressed, if it's still that once the launch reads it.
+    pub(crate) fn begin_start(&mut self, handoff: Handoff) -> Task<Message> {
+        let name = handoff.start.name.clone();
+        #[cfg(test)]
+        {
+            self.start_warning.dispatched = Some(handoff.start.clone());
+        }
         // The game takes the pad from here; the gate opens on the next real
         // focus.
         self.close_pad_gate();
@@ -589,14 +599,7 @@ impl App {
         self.clear_panel_messages(&name);
         // Asked here, before `sync_adapter` tells the reader to let go.
         let let_go = crate::pad::adapter::let_go(self.adapter.held());
-        worker::start(
-            self.paths.clone(),
-            name,
-            target,
-            token,
-            install_done,
-            let_go,
-        )
+        worker::start(self.paths.clone(), handoff, token, install_done, let_go)
     }
     pub(crate) fn install_selected(&mut self) -> Task<Message> {
         let Some(card) = self
@@ -1784,6 +1787,7 @@ mod tests {
             sessions: Some(0),
             last_played_unknown: false,
             playtime_text: None,
+            id: None,
             added: None,
             favorite: false,
             hidden: false,
@@ -1792,6 +1796,7 @@ mod tests {
             source: wineo_core::source::Source::new(Default::default()),
             tags: Vec::new(),
             targets: vec!["game".into()],
+            runs: std::sync::Arc::default(),
             default_target: Some("game".into()),
             art: None,
             panel_art: HashMap::new(),

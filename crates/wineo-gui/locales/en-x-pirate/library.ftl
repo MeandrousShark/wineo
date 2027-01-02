@@ -147,6 +147,7 @@ start-warning-note = Its anti-cheat sinks on Linux, so says AreWeAntiCheatYet. P
 start-warning-note-named = Its anti-cheat ({ $names }) sinks on Linux, so says AreWeAntiCheatYet. Parts without it, like a story mode, may yet float.
 start-warning-start = Set sail anyway
 start-warning-changed = { $title } changed, so it never set sail.
+start-warning-busy = { $title } be busy, so it never set sail.
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.

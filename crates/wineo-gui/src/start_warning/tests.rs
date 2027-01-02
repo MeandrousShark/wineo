@@ -3,6 +3,9 @@ use std::fs;
 use iced::keyboard::Modifiers;
 use iced::{Rectangle, Size};
 use serde_json::json;
+use wineo_core::capabilities::Capabilities;
+use wineo_core::library;
+use wineo_core::paths::Paths;
 
 use super::*;
 use crate::OperationKind;
@@ -442,6 +445,9 @@ fn what_was_pressed_starts_whatever_is_picked_meanwhile() {
                 follow(&mut window, Message::StartWarning(Event::Start));
             }
             assert_eq!(started(&window), Some("alpha"), "{way}, {warned}");
+            let sent = window.app.start_warning.dispatched.as_ref().unwrap();
+            let sent = (sent.name.as_str(), sent.target.as_str());
+            assert_eq!(sent, ("alpha", "editor"), "{way}, {warned}");
         }
     }
 
@@ -455,6 +461,7 @@ fn what_was_pressed_starts_whatever_is_picked_meanwhile() {
     follow_task(&mut window, look);
     assert!(!is_open(&window));
     assert_eq!(started(&window), None);
+    assert_eq!(notice(&window), Some(CHANGED));
 }
 
 #[test]
@@ -589,11 +596,9 @@ fn the_tray_asks_in_the_window_over_a_section_and_not_over_a_page() {
 fn the_question_fits_small_windows_in_every_language() {
     let mut window = listed();
     follow(&mut window, Message::Play);
-    for card in &mut window.app.cards {
-        card.display_title =
-            "An Exceedingly Long Title: Unbreakablesubtitlethatgoesonandonandonforever".into();
-    }
     let question = window.app.start_warning.open.as_mut().unwrap();
+    question.start.title =
+        "An Exceedingly Long Title: Unbreakablesubtitlethatgoesonandonandonforever".into();
     question.warning.anticheat.names = vec!["Easy Anti-Cheat".into(), "BattlEye".into()];
     for language in wineo_l10n::listed() {
         wineo_l10n::with_language(language.tag, || {
@@ -616,8 +621,8 @@ fn the_question_fits_small_windows_in_every_language() {
 fn the_question_is_all_from_catalogs() {
     let mut window = listed();
     follow(&mut window, Message::Play);
-    window.app.cards[0].display_title = "balatro".into();
     let question = window.app.start_warning.open.as_mut().unwrap();
+    question.start.title = "balatro".into();
     question.warning.anticheat.names = vec!["vossk".into()];
     wineo_l10n::with_language("en-x-pseudo", || {
         let mut sweep = crate::language::sweep::Sweep::default();
@@ -633,4 +638,412 @@ fn the_question_is_all_from_catalogs() {
         }
         sweep.done();
     });
+}
+
+fn tray(name: &str) -> Message {
+    Message::Tray(crate::tray::Event::Play(name.into()))
+}
+
+#[test]
+fn one_start_is_asked_about_at_a_time() {
+    for name in ["alpha", "beta"] {
+        for saving in [false, true] {
+            let case = format!("{name}, {saving}");
+            let mut window = listed();
+            crate::tray::tests::with_tray(&mut window.app);
+            window.app.desktop.on_start = library::OnStart::Hide;
+            follow(&mut window, Message::Play);
+            window.key(Named::Tab);
+            let save = saving.then(|| window.app.update(Message::StartWarning(Event::Start)));
+            let question = window.app.start_warning.questions;
+            // Its yes may be on disk already, which would start it at once.
+            if name == "alpha" && saving {
+                let about = &window
+                    .app
+                    .start_warning
+                    .open
+                    .as_ref()
+                    .unwrap()
+                    .warning
+                    .about;
+                details::accept_warning(&window.app.paths, about).unwrap();
+            }
+            follow(&mut window, tray(name));
+            assert!(is_open(&window), "{case}");
+            assert_eq!(window.app.start_warning.questions, question, "{case}");
+            assert_eq!(started(&window), None, "{case}");
+            assert!(window.app.main_window.is_some(), "{case}");
+            assert!(saving || focused(&mut window, START_ID), "{case}");
+            let save =
+                save.unwrap_or_else(|| window.app.update(Message::StartWarning(Event::Start)));
+            follow_task(&mut window, save);
+            assert_eq!(started(&window), Some("alpha"), "{case}");
+        }
+    }
+}
+
+#[test]
+fn a_game_that_cant_start_leaves_the_open_question_alone_too() {
+    let mut window = listed();
+    follow(&mut window, Message::Play);
+    for card in &mut window.app.cards {
+        card.busy |= card.name == "beta";
+    }
+    follow(&mut window, tray("beta"));
+    assert!(is_open(&window));
+    assert_eq!(notice(&window), None);
+    assert_eq!(window.app.selected.as_deref(), Some("alpha"));
+}
+
+#[test]
+fn a_game_that_isnt_what_was_pressed_never_starts() {
+    use crate::pressed::Runs;
+    type Change = fn(&mut Card);
+    let id = |digit: &str| library::Id::parse(&digit.repeat(32));
+    let changes: [(&str, bool, Change); 4] = [
+        ("another game", false, |card| {
+            card.id = library::Id::parse(&"b".repeat(32));
+        }),
+        ("a game without an id", false, |card| card.id = None),
+        ("another program", false, |card| {
+            let other = Runs::Steam("570".into());
+            card.runs = std::sync::Arc::new([("game".to_owned(), other)].into());
+        }),
+        ("its first tag", true, |card| card.tags = vec!["a".into()]),
+    ];
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    enum When {
+        Looking,
+        LookingUnlisted,
+        Asking,
+        Saving,
+    }
+    for (case, starts, change) in changes {
+        for when in [
+            When::Looking,
+            When::LookingUnlisted,
+            When::Asking,
+            When::Saving,
+        ] {
+            let case = format!("{case}, {when:?}");
+            let mut window = listed();
+            let entry = library::Entry {
+                id: id("a"),
+                ..library::Entry::default()
+            };
+            library::put(&window.app.paths, "alpha", Some(&entry)).unwrap();
+            window.edit(|card| card.id = library::Id::parse(&"a".repeat(32)));
+            if when == When::LookingUnlisted {
+                anticheat_list(&window.app.paths, json!([]));
+            }
+            let mut task = window.app.update(Message::Play);
+            if matches!(when, When::Asking | When::Saving) {
+                follow_task(&mut window, task);
+                task = Task::none();
+            }
+            if when == When::Saving {
+                task = window.app.update(Message::StartWarning(Event::Start));
+            }
+            window.edit(|card| {
+                change(card);
+                // The list knows it by its title.
+                if !starts {
+                    card.display_title = "Another".into();
+                }
+            });
+            if when == When::Asking {
+                task = window.app.recheck_start_warning();
+            }
+            follow_task(&mut window, task);
+            if starts {
+                let asks = matches!(when, When::Looking | When::Asking);
+                assert_eq!(is_open(&window), asks, "{case}");
+                assert_eq!(started(&window).is_some(), !asks, "{case}");
+                continue;
+            }
+            assert!(!is_open(&window), "{case}");
+            assert_eq!(started(&window), None, "{case}");
+            assert_eq!(notice(&window), Some(CHANGED), "{case}");
+        }
+    }
+}
+
+/// Alpha's card as the library has it, and a confirmed start of it.
+fn handoff(window: &mut Window) -> Handoff {
+    let entry = library::Entry {
+        id: library::Id::parse(&"a".repeat(32)),
+        ..library::Entry::default()
+    };
+    library::put(&window.app.paths, "alpha", Some(&entry)).unwrap();
+    window.app.cards = crate::library::load_library(&window.app.paths).unwrap();
+    follow(window, Message::Play);
+    let question = window.app.start_warning.open.as_ref().unwrap();
+    window.app.confirmed(question).unwrap()
+}
+
+#[test]
+fn the_launch_checks_what_was_pressed_and_confirmed() {
+    type Change = fn(&Paths);
+    fn entry(paths: &Paths, change: impl FnOnce(&mut library::Entry)) {
+        let mut entry = library::load(paths).environments.remove("alpha").unwrap();
+        change(&mut entry);
+        library::put(paths, "alpha", Some(&entry)).unwrap();
+    }
+    fn config(paths: &Paths, from: &str, to: &str) {
+        let path = paths.environment_config("alpha");
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.contains(from));
+        fs::write(path, text.replace(from, to)).unwrap();
+    }
+    // Whether it starts, when only pressed and when confirmed too.
+    let changes: [(&str, bool, bool, Change); 11] = [
+        ("nothing", true, true, |_| {}),
+        ("another id", false, false, |paths| {
+            entry(paths, |entry| {
+                entry.id = library::Id::parse(&"b".repeat(32))
+            });
+        }),
+        ("no id", false, false, |paths| {
+            entry(paths, |entry| entry.id = None);
+        }),
+        ("another program", false, false, |paths| {
+            config(paths, "game.exe", "other.exe");
+        }),
+        ("another argument", false, false, |paths| {
+            config(paths, "default = true", "default = true\nargs = ['-x']");
+        }),
+        ("another prefix", false, false, |paths| {
+            config(paths, "/games/alpha", "/games/other");
+        }),
+        ("no such target", false, false, |paths| {
+            config(paths, "targets.game", "targets.editor");
+        }),
+        ("a setting", true, true, |paths| {
+            config(paths, "default = true", "default = true\ngamemode = true");
+        }),
+        ("another number", true, false, |paths| {
+            entry(paths, |entry| entry.app_id = library::AppId::parse("570"));
+        }),
+        ("off the list", true, false, |paths| {
+            anticheat_list(paths, json!([]))
+        }),
+        ("turned off", true, false, |paths| answer(paths, false)),
+    ];
+    for (case, pressed, both, change) in changes {
+        let mut window = listed();
+        let mut handoff = handoff(&mut window);
+        assert!(handoff.start.runs.is_some());
+        let paths = window.app.paths.clone();
+        change(&paths);
+        let environment = Environment::load(&paths, "alpha").unwrap();
+        assert_eq!(handoff.check(&paths, &environment).is_ok(), both, "{case}");
+        handoff.confirmed = None;
+        assert_eq!(
+            handoff.check(&paths, &environment).is_ok(),
+            pressed,
+            "{case}"
+        );
+    }
+}
+
+#[test]
+fn a_launch_that_finds_it_changed_runs_nothing_and_says_so() {
+    for (gone, canceled) in [(false, false), (true, false), (false, true)] {
+        let mut window = listed();
+        let hook = window.app.paths.library_file().with_file_name("hook");
+        lay_down(
+            &window.app.paths,
+            "alpha",
+            &format!("[hooks]\nbefore = 'touch \"{}\"'", hook.display()),
+        );
+        let handoff = handoff(&mut window);
+        window.app.start_warning.close();
+        let start = handoff.start.clone();
+        drop(window.app.begin_start(handoff.clone()));
+        let paths = window.app.paths.clone();
+        if gone {
+            fs::remove_file(paths.environment_config("alpha")).unwrap();
+        } else {
+            answer(&paths, false);
+        }
+        if canceled {
+            let _ = window.app.update(Message::CancelStart);
+        }
+        let token = wineo_core::cancel::Token::new();
+        let result = crate::worker::start_now(&paths, handoff, &token, &token, |message| {
+            panic!("{message:?}")
+        });
+        drop(
+            window
+                .app
+                .update(crate::worker::start_message(start, result)),
+        );
+        assert!(window.app.operation.is_none());
+        assert!(window.app.panel_error.is_none());
+        assert_eq!(notice(&window), (!canceled).then_some(CHANGED));
+        assert!(!hook.exists());
+    }
+}
+
+#[test]
+fn a_tray_start_that_changed_brings_the_window_to_say_so() {
+    for from_tray in [true, false] {
+        let mut window = listed();
+        let start = Start::new(&window.app.cards[0], "game".into(), from_tray);
+        window.app.main_window = None;
+        drop(window.app.update(Message::StartChanged(Box::new(start))));
+        assert_eq!(window.app.main_window.is_some(), from_tray);
+        assert_eq!(notice(&window), Some(CHANGED));
+    }
+}
+
+#[test]
+fn what_was_confirmed_has_to_be_so_once_its_saved() {
+    // Turned off on disk by another program, or here.
+    for here in [false, true] {
+        let mut window = listed();
+        follow(&mut window, Message::Play);
+        if !here {
+            answer(&window.app.paths, false);
+        }
+        let save = window.app.update(Message::StartWarning(Event::Start));
+        if here {
+            window.app.set_lookup(library::Details::default());
+        }
+        follow_task(&mut window, save);
+        assert!(!is_open(&window));
+        assert_eq!(started(&window), None, "{here}");
+        assert_eq!(notice(&window), Some(CHANGED), "{here}");
+        assert_eq!(accepted(&window).is_empty(), !here);
+    }
+
+    // And what goes to the launch has it all to check again.
+    let mut window = listed();
+    follow(&mut window, Message::Play);
+    let question = window.app.start_warning.open.as_ref().unwrap();
+    let confirmed = window.app.confirmed(question).unwrap().confirmed.unwrap();
+    assert_eq!(confirmed.about, question.warning.about);
+}
+
+#[test]
+fn a_game_that_turned_busy_says_so_after_start_anyway() {
+    let mut window = listed();
+    follow(&mut window, Message::Play);
+    let save = window.app.update(Message::StartWarning(Event::Start));
+    window.edit(|card| card.busy = true);
+    follow_task(&mut window, save);
+    assert!(!is_open(&window));
+    assert_eq!(started(&window), None);
+    let busy = "alpha is busy, so it wasn't started.";
+    assert_eq!(notice(&window), Some(busy));
+}
+
+#[test]
+fn nothing_behind_the_question_gets_any_input() {
+    use crate::checkup::{Event as Checkup, Scope};
+    use crate::snapshots_page::Event as Snapshots;
+    use crate::{downloads_page, trash_page};
+    let mut window = listed();
+    let input = || {
+        let fix = wineo_core::validate::Fix::RecoverSnapshot {
+            environment: "alpha".into(),
+        };
+        [
+            Message::Checkup(Checkup::ReviewRecovery(Scope::Global, fix)),
+            Message::Checkup(Checkup::ConfirmRecovery(Scope::Global)),
+            Message::Checkup(Checkup::DismissRecovery(Scope::Global)),
+            Message::Snapshots(Snapshots::Confirm),
+            Message::Snapshots(Snapshots::Dismiss),
+            Message::Trash(trash_page::Event::CheckAgain),
+            Message::Downloads(downloads_page::Event::Refresh),
+            Message::SectionClicked(Section::Trash),
+            Message::Undo,
+            Message::Remove("alpha".into()),
+            Message::SnapshotsEnvironment("alpha".into()),
+            Message::CopyPortable("alpha".into()),
+        ]
+    };
+    for message in input() {
+        assert!(!window.app.message_blocked(&message), "{message:?}");
+    }
+    follow(&mut window, Message::Play);
+    for message in input() {
+        assert!(window.app.message_blocked(&message), "{message:?}");
+    }
+    let news = [
+        Message::Snapshots(Snapshots::Finishing(0)),
+        Message::Trash(trash_page::Event::Restored(0, Ok(Vec::new()))),
+        Message::Downloads(downloads_page::Event::Measured(0, Ok(1))),
+        Message::StartWarning(Event::Cancel),
+    ];
+    for message in news {
+        assert!(!window.app.message_blocked(&message), "{message:?}");
+    }
+}
+
+#[test]
+fn focus_never_stays_behind_the_question() {
+    let behind = crate::panel::PANEL_PLAY_ID;
+    let mut window = listed();
+    follow(&mut window, Message::Play);
+    for id in [CANCEL_ID, START_ID] {
+        follow_task(&mut window, iced::widget::operation::focus(Id::new(id)));
+        follow(&mut window, Message::StartWarning(Event::Recheck));
+        assert!(focused(&mut window, id), "one that's in it stays");
+    }
+    follow_task(&mut window, iced::widget::operation::focus(Id::new(behind)));
+    assert!(!focused(&mut window, CANCEL_ID) && !focused(&mut window, START_ID));
+    follow(&mut window, Message::StartWarning(Event::Recheck));
+    assert!(focused(&mut window, CANCEL_ID));
+}
+
+#[test]
+fn a_page_that_asks_to_confirm_covers_the_trays_play() {
+    use crate::checkup::Scope;
+    let fix = || wineo_core::validate::Fix::RecoverSnapshot {
+        environment: "alpha".into(),
+    };
+    for page in ["Checkup", "a game's Checkup", "Snapshots"] {
+        let mut window = listed();
+        match page {
+            "Checkup" => {
+                drop(window.app.update(Message::Section(Section::Checkup)));
+                window.app.ask_recovery(Scope::Global, fix());
+            }
+            "Snapshots" => {
+                drop(window.app.update(Message::Section(Section::Snapshots)));
+                window.app.snapshots_page.as_mut().unwrap().ask_recovery();
+            }
+            _ => window
+                .app
+                .ask_recovery(Scope::Environment("alpha".into()), fix()),
+        }
+        let section = window.app.section;
+        follow(&mut window, tray("alpha"));
+        assert!(!is_open(&window), "{page}");
+        assert_eq!(started(&window), None, "{page}");
+        assert_eq!(notice(&window), Some("Close this page to play."), "{page}");
+        assert_eq!(window.app.section, section, "{page}");
+        let confirming = window.app.checkup_recovery_open()
+            || window
+                .app
+                .snapshots_page
+                .as_ref()
+                .is_some_and(|it| it.reviewing());
+        assert!(confirming, "{page}: it's still there");
+    }
+}
+
+#[test]
+fn another_programs_list_reaches_the_open_question() {
+    let mut window = listed();
+    assert_eq!(window.app.start_warning_watch().units(), 0);
+    follow(&mut window, Message::Play);
+    assert_eq!(window.app.start_warning_watch().units(), 1);
+    let open = window.app.subscription().units();
+    anticheat_list(&window.app.paths, json!([]));
+    follow(&mut window, Message::StartWarning(Event::Recheck));
+    assert!(!is_open(&window));
+    assert_eq!(notice(&window), Some(CHANGED));
+    assert_eq!(window.app.subscription().units() + 1, open);
 }

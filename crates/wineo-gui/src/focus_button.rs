@@ -309,6 +309,43 @@ impl iced::advanced::widget::Operation for Cycle {
     }
 }
 
+/// Focuses the first of `ids` unless one of them has the focus already.
+pub(crate) fn hold(ids: [&'static str; 2]) -> impl iced::advanced::widget::Operation {
+    Hold {
+        ids: ids.map(iced::widget::Id::new),
+        held: false,
+    }
+}
+
+struct Hold {
+    ids: [iced::widget::Id; 2],
+    held: bool,
+}
+
+impl iced::advanced::widget::Operation for Hold {
+    fn traverse(&mut self, operate: &mut dyn FnMut(&mut dyn iced::advanced::widget::Operation)) {
+        operate(self);
+    }
+
+    fn focusable(
+        &mut self,
+        id: Option<&iced::widget::Id>,
+        _bounds: Rectangle,
+        state: &mut dyn Focusable,
+    ) {
+        self.held |= state.is_focused() && id.is_some_and(|id| self.ids.contains(id));
+    }
+
+    fn finish(&self) -> iced::advanced::widget::operation::Outcome<()> {
+        use iced::advanced::widget::operation::{Outcome, focusable};
+        if self.held {
+            Outcome::None
+        } else {
+            Outcome::Chain(Box::new(focusable::focus(self.ids[0].clone())))
+        }
+    }
+}
+
 struct FocusControl<'a, M, R: AdvancedRenderer = iced::Renderer> {
     content: Element<'a, M, iced::Theme, R>,
     enabled: bool,

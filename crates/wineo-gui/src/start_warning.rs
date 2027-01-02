@@ -2,22 +2,24 @@
 //! (plan 0100). Every start goes through `start_or_ask`, which reads the
 //! saved list away from the window, and only after a yes to looking games
 //! up: with any other answer a game starts just as it did without this.
+//! While the question is open it's the only start there is, and it has all
+//! the input.
 
 use iced::keyboard::{Key, Modifiers, key::Named};
 use iced::widget::text::Wrapping;
 use iced::widget::{Id, Space, column, container, row, text};
-use iced::{Element, Fill, Task};
-use wineo_core::capabilities::Capabilities;
-use wineo_core::details::{self, AntiCheatWarning, Warned};
+use iced::{Element, Fill, Subscription, Task};
+use wineo_core::details::{self, AntiCheatWarning};
 use wineo_core::environment::Environment;
-use wineo_core::library::{self, Guarded, PadAction};
-use wineo_core::paths::Paths;
-use wineo_core::source::Platform;
+use wineo_core::library::{Guarded, PadAction};
 
 use crate::keys::Direction;
 use crate::language::{self, Saying, tr};
+use crate::library::Card;
 use crate::pad::{self, Input};
-use crate::{App, Message, focus_button, rescan, task, ui};
+use crate::pressed::{Confirmed, Handoff, Look, Start};
+use crate::sidebar::Section;
+use crate::{App, Message, OperationKind, focus_button, rescan, task, ui};
 
 pub(crate) const CANCEL_ID: &str = "start-warning-cancel";
 pub(crate) const START_ID: &str = "start-warning-start";
@@ -31,6 +33,9 @@ pub(crate) struct StartWarning {
     /// next.
     questions: u64,
     open: Option<Question>,
+    /// The last start that went to the launch.
+    #[cfg(test)]
+    pub(crate) dispatched: Option<Start>,
 }
 
 #[derive(Debug)]
@@ -41,21 +46,14 @@ struct Question {
     saving: bool,
 }
 
-/// A start that was asked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct Start {
-    name: String,
-    target: String,
-    /// From the tray or the Dock, so the window may be closed.
-    from_tray: bool,
-}
-
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     /// What the list says before a start.
-    Looked(u64, Start, Option<Box<AntiCheatWarning>>),
+    Looked(u64, Box<Start>, Option<Box<AntiCheatWarning>>),
     /// What it says now about the game in the open question.
     LookedAgain(u64, Option<Box<AntiCheatWarning>>),
+    /// It's time to look again, since another program can change the list.
+    Recheck,
     Start,
     Cancel,
     /// A controller's confirm, on what has the focus.
@@ -64,51 +62,50 @@ pub(crate) enum Event {
     Accepted(u64, bool),
 }
 
-/// What `details::warned_on` goes by.
-struct Look {
-    paths: Paths,
-    capabilities: Capabilities,
-    name: String,
-    title: String,
-    platform: Option<Platform>,
-}
-
-impl Look {
-    fn read(self) -> Option<AntiCheatWarning> {
-        let environment = Environment::load(&self.paths, &self.name).ok()?;
-        let mut library = library::load(&self.paths);
-        let entry = library.environments.remove(&self.name).unwrap_or_default();
-        details::warned_on(
-            self.capabilities,
-            &self.paths,
-            &environment,
-            &entry,
-            || self.title,
-            || self.platform,
-        )
-    }
-}
-
 /// Remembers the yes, unless the game isn't what was asked about any more.
 /// One that can't be saved counts all the same, and is asked about again
 /// next time.
-fn accept(look: Look, watch: &rescan::Watch, about: &Warned) -> bool {
-    let paths = look.paths.clone();
-    if look.read().is_none_or(|now| now.about != *about) {
+fn accept(handoff: &Handoff, confirmed: &Confirmed, watch: &rescan::Watch) -> bool {
+    let paths = &confirmed.look.paths;
+    let holds = Environment::load(paths, &handoff.start.name)
+        .is_ok_and(|environment| handoff.check(paths, &environment).is_ok());
+    if !holds {
         return false;
     }
-    let saved = details::accept_warning(&paths, about);
-    watch.refresh_library(&paths);
+    let saved = details::accept_warning(paths, &confirmed.about);
+    watch.refresh_library(paths);
     !matches!(saved, Ok(Guarded::Gone))
+}
+
+/// Whether `message` is someone using what's behind the question, beyond
+/// what `App::input_covered` keeps from everything that's covered.
+pub(crate) fn is_behind(message: &Message) -> bool {
+    match message {
+        Message::Section(_)
+        | Message::SectionClicked(_)
+        | Message::Undo
+        | Message::Remove(_)
+        | Message::SnapshotsEnvironment(_)
+        | Message::CopyPortable(_)
+        | Message::OpenTool(..) => true,
+        Message::Checkup(event) => event.is_input(),
+        Message::Snapshots(event) => event.is_input(),
+        Message::Trash(event) => event.is_input(),
+        Message::Downloads(event) => event.is_input(),
+        Message::Portable(_, event) => event.is_input(),
+        Message::Tool(_, _, event) => event.is_input(),
+        _ => false,
+    }
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
-        Event::Looked(look, start, warning) => app.start_looked(look, start, warning),
+        Event::Looked(look, start, warning) => app.start_looked(look, *start, warning),
         Event::LookedAgain(question, warning) => {
             app.warning_looked_again(question, warning.map(|it| *it));
             Task::none()
         }
+        Event::Recheck => app.recheck_start_warning(),
         Event::Start => app.start_anyway(),
         Event::Cancel => app.cancel_start_warning(),
         Event::Chose(id) => match id {
@@ -150,36 +147,55 @@ impl App {
         target: String,
         from_tray: bool,
     ) -> Task<Message> {
+        if let Some(show) = self.show_start_warning() {
+            return show;
+        }
         // A look that isn't back yet was for an earlier press.
         self.start_warning.looks = self.start_warning.looks.wrapping_add(1);
-        let look = self.look_for_warning(&name);
-        let Some(look) = look.filter(|_| self.lookup_allowed()) else {
-            return self.begin_start(name, target);
+        let Some(card) = self.cards.iter().find(|card| card.name == name) else {
+            return Task::none();
         };
+        let start = Start::new(card, target, from_tray);
+        if !self.lookup_allowed() {
+            return self.begin_start(Handoff {
+                start,
+                confirmed: None,
+            });
+        }
+        let look = self.look_for_warning(card);
         let looks = self.start_warning.looks;
-        let start = Start {
-            name,
-            target,
-            from_tray,
-        };
         task::blocking_value(
             move || look.read(),
             move |warning| {
                 let warning = warning.ok().flatten().map(Box::new);
-                Message::StartWarning(Event::Looked(looks, start, warning))
+                Message::StartWarning(Event::Looked(looks, Box::new(start), warning))
             },
         )
     }
 
-    fn look_for_warning(&self, name: &str) -> Option<Look> {
-        let card = self.cards.iter().find(|card| card.name == name)?;
-        Some(Look {
+    /// With the question open, a start of any game only brings it forward:
+    /// one is asked about at a time. None when it isn't open.
+    pub(crate) fn show_start_warning(&mut self) -> Option<Task<Message>> {
+        if !self.start_warning.is_open() {
+            return None;
+        }
+        let show = self.show_window();
+        Some(show.chain(self.hold_start_warning_focus()))
+    }
+
+    fn look_for_warning(&self, card: &Card) -> Look {
+        Look {
             paths: self.paths.clone(),
             capabilities: self.capabilities,
             name: card.name.clone(),
             title: card.display_title.clone(),
             platform: card.source.platform,
-        })
+        }
+    }
+
+    /// The card of what was pressed, while it's still that.
+    fn pressed_card(&self, start: &Start) -> Option<&Card> {
+        self.cards.iter().find(|card| start.is_on(card))
     }
 
     fn start_looked(
@@ -188,26 +204,37 @@ impl App {
         start: Start,
         warning: Option<Box<AntiCheatWarning>>,
     ) -> Task<Message> {
-        if looks != self.start_warning.looks
-            || self.closing
-            || self.exiting
-            || !self.can_start(&start.name, &start.target)
-        {
+        if looks != self.start_warning.looks || self.closing || self.exiting {
+            return Task::none();
+        }
+        if self.pressed_card(&start).is_none() {
+            return self.pressed_changed(&start);
+        }
+        if !self.can_start(&start.name, &start.target) {
             return Task::none();
         }
         match warning.filter(|warning| !warning.is_accepted) {
             Some(warning) => self.ask_to_start(start, *warning),
-            None => self.begin_start(start.name, start.target),
+            None => self.begin_start(Handoff {
+                start,
+                confirmed: None,
+            }),
         }
     }
 
     fn ask_to_start(&mut self, start: Start, warning: AntiCheatWarning) -> Task<Message> {
-        // Asked again from the tray while it's open.
-        if let Some(open) = &self.start_warning.open
-            && open.start.name == start.name
-        {
+        // A confirmation inside a page has the input too. `tray_blocked` could
+        // open the game's card over it, so the notice comes alone.
+        let is_confirming = self.checkup_recovery_open()
+            || (self.section == Section::Snapshots
+                && self
+                    .snapshots_page
+                    .as_ref()
+                    .is_some_and(crate::snapshots_page::Page::reviewing));
+        if is_confirming {
             let show = self.show_window();
-            return show.chain(self.focus_start_warning());
+            self.flag_notice(Saying::said(crate::tray::play_blocked));
+            return show;
         }
         // A page or dialog has the input. A section of the sidebar hasn't, so
         // the question goes over it.
@@ -235,22 +262,38 @@ impl App {
         iced::widget::operation::focus(Id::new(CANCEL_ID))
     }
 
+    /// Takes the focus back from anything behind the question.
+    pub(crate) fn hold_start_warning_focus(&self) -> Task<Message> {
+        if !self.start_warning.is_open() || self.close_prompt {
+            return Task::none();
+        }
+        iced::advanced::widget::operate(focus_button::hold([CANCEL_ID, START_ID])).discard()
+    }
+
+    /// Another program's change to the list isn't in anything the rescan
+    /// reads, so the question asks for itself.
+    pub(crate) fn start_warning_watch(&self) -> Subscription<Message> {
+        if self.start_warning.is_open() && !self.start_warning.saving() {
+            iced::time::every(rescan::INTERVAL).map(|_| Message::StartWarning(Event::Recheck))
+        } else {
+            Subscription::none()
+        }
+    }
+
     /// Whether the open question's game could start now.
     fn warned_can_start(&self, question: &Question) -> bool {
         self.can_start(&question.start.name, &question.start.target)
     }
 
     fn start_anyway(&mut self) -> Task<Message> {
-        let ready = self
-            .start_warning
-            .open
-            .as_ref()
-            .filter(|question| !question.saving && self.warned_can_start(question))
-            .map(|question| (question.start.name.clone(), question.warning.about.clone()));
-        let Some((name, about)) = ready.filter(|_| !self.close_prompt) else {
+        let ready = self.start_warning.open.as_ref().filter(|question| {
+            !self.close_prompt && !question.saving && self.warned_can_start(question)
+        });
+        let Some(question) = ready else {
             return Task::none();
         };
-        let Some(look) = self.look_for_warning(&name) else {
+        let Some(handoff) = self.confirmed(question) else {
+            self.close_changed();
             return Task::none();
         };
         if let Some(question) = &mut self.start_warning.open {
@@ -258,12 +301,28 @@ impl App {
         }
         let (watch, questions) = (self.shown.clone(), self.start_warning.questions);
         task::blocking_value(
-            move || accept(look, &watch, &about),
+            move || {
+                let confirmed = handoff.confirmed.as_ref();
+                confirmed.is_some_and(|confirmed| accept(&handoff, confirmed, &watch))
+            },
             move |same| {
                 let same = same.unwrap_or(false);
                 Message::StartWarning(Event::Accepted(questions, same))
             },
         )
+    }
+
+    /// The question's start once it's confirmed, unless the game isn't what
+    /// was asked about.
+    fn confirmed(&self, question: &Question) -> Option<Handoff> {
+        let card = self.pressed_card(&question.start)?;
+        Some(Handoff {
+            start: question.start.clone(),
+            confirmed: Some(Confirmed {
+                look: self.look_for_warning(card),
+                about: question.warning.about.clone(),
+            }),
+        })
     }
 
     fn start_accepted(&mut self, questions: u64, is_same: bool) -> Task<Message> {
@@ -276,15 +335,43 @@ impl App {
         if self.closing || self.exiting {
             return Task::none();
         }
-        let Start { name, target, .. } = &question.start;
-        if !is_same || !self.has_target(name, target) {
-            self.say_it_changed(name.clone());
+        let is_same = is_same && self.lookup_allowed();
+        let Some(handoff) = self.confirmed(&question).filter(|_| is_same) else {
+            self.say_it_changed(question.start.title);
             return Task::none();
-        }
+        };
         if !self.warned_can_start(&question) {
+            let title = question.start.title;
+            self.flag_notice(Saying::said(move || {
+                tr!("start-warning-busy", title = title.as_str())
+            }));
             return Task::none();
         }
-        self.begin_start(question.start.name, question.start.target)
+        // The launch checks it all once more, against the config it goes by.
+        self.begin_start(handoff)
+    }
+
+    /// The launch found that it isn't what was pressed.
+    pub(crate) fn start_changed(&mut self, start: &Start) -> Task<Message> {
+        let operation = self.operation.take_if(|operation| {
+            operation.name == start.name && operation.kind == OperationKind::Start
+        });
+        let say = if operation.is_some_and(|operation| operation.cancelled) {
+            Task::none()
+        } else {
+            self.pressed_changed(start)
+        };
+        Task::batch([say, self.reload_library_once()])
+    }
+
+    /// Says so in the window, which a tray's Play may not have.
+    fn pressed_changed(&mut self, start: &Start) -> Task<Message> {
+        self.say_it_changed(start.title.clone());
+        if start.from_tray && self.main_window.is_none() {
+            self.show_window()
+        } else {
+            Task::none()
+        }
     }
 
     fn cancel_start_warning(&mut self) -> Task<Message> {
@@ -316,14 +403,11 @@ impl App {
             self.start_warning.close();
             return Task::none();
         }
-        let Start { name, target, .. } = &question.start;
-        let look = self
-            .look_for_warning(name)
-            .filter(|_| self.has_target(name, target));
-        let Some(look) = look else {
+        let Some(card) = self.pressed_card(&question.start) else {
             self.close_changed();
             return Task::none();
         };
+        let look = self.look_for_warning(card);
         let questions = self.start_warning.questions;
         task::blocking_value(
             move || look.read(),
@@ -355,14 +439,12 @@ impl App {
 
     fn close_changed(&mut self) {
         if let Some(question) = self.start_warning.close() {
-            self.say_it_changed(question.start.name);
+            self.say_it_changed(question.start.title);
         }
     }
 
     /// The game, its number, or the list isn't what the question was about.
-    fn say_it_changed(&mut self, name: String) {
-        let card = self.cards.iter().find(|card| card.name == name);
-        let title = card.map_or(name, |card| card.display_title.clone());
+    fn say_it_changed(&mut self, title: String) {
         self.flag_notice(Saying::said(move || {
             tr!("start-warning-changed", title = title.as_str())
         }));
@@ -410,12 +492,8 @@ impl App {
     pub(crate) fn start_warning_view(&self) -> Option<Element<'_, Message>> {
         let question = self.start_warning.open.as_ref()?;
         let palette = self.palette;
-        let name = &question.start.name;
-        let title = self
-            .cards
-            .iter()
-            .find(|card| card.name == *name)
-            .map_or(name, |card| &card.display_title);
+        // What it was called when it was pressed, which a notice says too.
+        let title = &question.start.title;
         let names = &question.warning.anticheat.names;
         let words = if names.is_empty() {
             tr!("start-warning-note")

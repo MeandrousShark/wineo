@@ -147,6 +147,7 @@ start-warning-note = Its anti-cheat doesn't wowk on Linux, accowding to AreWeAnt
 start-warning-note-named = Its anti-cheat ({ $names }) doesn't wowk on Linux, accowding to AreWeAntiCheatYet. Pawts without it, wike a stowy mode, may stiww wun.
 start-warning-start = Stawt anyway
 start-warning-changed = { $title } changed, so it wasn't stawted.
+start-warning-busy = { $title } is busy, so it wasn't stawted.
 
 ## Notes in the panel and the view that edits them. $error is what went
 ## wrong, from wineo's core, in English.
