@@ -184,6 +184,7 @@ fn tab_walks_a_wine_environment_with_several_targets() {
     let mut expected = vec![
         BACK_ID,
         "field",
+        "settings-steam-number",
         "settings-runner",
         "settings-gamemode",
         "settings-gamemode-reset",
@@ -533,6 +534,7 @@ fn tab_walks_the_macs_shorter_pages() {
         &[
             BACK_ID,
             "field",
+            "settings-steam-number",
             "settings-runner",
             "settings-tags-input",
             "settings-env-new-name",

@@ -270,6 +270,22 @@ settings-lookup-stopped = Wooking up stopped untiw wineo westawts: { $reason }.
 settings-retroarch-quit = Quit RetroArch when its game cwoses
 settings-retroarch-quit-note = Whiwe it's on, settings changed fwom RetroArch's menu duwing these games aren't saved when it quits. Save Current Configuration in its menu awso saves wineo's quit settings into RetroArch's own config.
 
+## The Steam number field on a game's page. $number is what was typed, and
+## $error is why it couldn't be saved.
+
+settings-number = Steam numbew
+settings-number-note = The numbew in the addwess of the game's page on Steam.
+settings-number-check = Check
+settings-number-use = Use this
+settings-number-clear = Cweaw
+settings-number-checking = Asking Steam...
+settings-number-not-shown = Steam doesn't show a game with numbew { $number }. Use it anyway?
+settings-number-not-a-game = { $number } on Steam isn't a game.
+settings-number-unchecked = Steam couldn't be asked, so this numbew wasn't checked ;w;
+settings-number-unchecked-off = Wooking up game detaiws is off, so this numbew wasn't checked.
+settings-number-gone = This game changed, so nothing was saved.
+settings-number-save-failed = Couldn't save the numbew: { $error } ;w;
+
 ## The Controller tab. Each action's name is the row where a button is bound to it.
 
 settings-controller-switch = Use a contwowwer in the Wibwawy

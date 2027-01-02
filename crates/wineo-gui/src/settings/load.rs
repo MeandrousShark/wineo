@@ -114,6 +114,10 @@ pub(crate) struct Texts {
     pub(crate) input: Option<library::Input>,
     /// The custom theme files as read, on the global page.
     pub(crate) themes: Option<Themes>,
+    /// The game's Steam number and whether Steam may be asked about one, on
+    /// its own page. It isn't part of the draft, so a change to it alone
+    /// keeps the page's edits.
+    pub(crate) number: Option<super::steam_number::Loaded>,
 }
 
 impl Texts {
@@ -128,6 +132,7 @@ impl Texts {
             details_lookup: None,
             input: None,
             themes: None,
+            number: super::steam_number::load(paths, name),
         }
     }
     pub(crate) fn read_global(paths: &Paths) -> Self {
@@ -142,6 +147,7 @@ impl Texts {
             details_lookup: Some(library.details.lookup),
             input: Some(library.input),
             themes: Some(themes::list(paths)),
+            number: None,
         }
     }
 }

@@ -529,6 +529,11 @@ impl App {
         )
     }
 
+    /// A game was given another Steam number.
+    pub(crate) fn look_up_again(&self) {
+        self.lookup.desk.look_again();
+    }
+
     /// The library was read again and has other games, ids, or numbers than
     /// before.
     pub(crate) fn lookup_cards_changed(&self, cards: &[Card]) {

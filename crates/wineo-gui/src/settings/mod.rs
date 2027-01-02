@@ -14,6 +14,7 @@ pub(crate) mod load;
 mod press;
 mod runner_picker;
 pub(crate) mod steam_key;
+mod steam_number;
 pub(crate) mod steamgriddb;
 mod switch;
 mod tabs;
@@ -171,6 +172,8 @@ pub(crate) enum Event {
     Gog(gog::Event),
     /// The Epic section.
     Epic(epic::Event),
+    /// The Steam number field, which is written at once, outside the draft.
+    Number(steam_number::Event),
     /// An edit on one target's card.
     Target(String, TargetEdit),
     /// Opens or closes a target's card, which only changes the view.
@@ -272,6 +275,9 @@ impl Event {
                             crate::epic_legendary::Event::Progress(..)
                                 | crate::epic_legendary::Event::Done(..)
                         )
+                )
+                | Event::Number(
+                    steam_number::Event::Checked(..) | steam_number::Event::Written(..)
                 )
                 | Event::Scanned(..)
                 | Event::PickedPath(..)
@@ -540,6 +546,7 @@ pub(crate) struct Page {
     steam_key_busy_sequence: Option<u64>,
     steam_key_input_session: Option<u64>,
     steam_key: steam_key::Settings,
+    number: steam_number::Field,
     gog: gog::Settings,
     epic: epic::Settings,
     /// The row to show once the page loads.
@@ -655,6 +662,8 @@ pub(crate) struct Step {
     close: bool,
     /// Show advanced settings was flipped to this, which the app writes.
     advanced: Option<bool>,
+    /// The task writes the game's Steam number.
+    writes_number: bool,
 }
 
 impl Step {
@@ -666,6 +675,7 @@ impl Step {
             task,
             close: false,
             advanced: None,
+            writes_number: false,
         }
     }
     fn close() -> Self {
@@ -743,6 +753,7 @@ impl Page {
             steam_key_busy_sequence: None,
             steam_key_input_session: None,
             steam_key: steam_key::Settings::default(),
+            number: steam_number::Field::default(),
             gog: gog::Settings::default(),
             epic: epic::Settings::default(),
             reveal: None,
@@ -1298,6 +1309,32 @@ impl App {
         if let Event::CaptureButton(action) = event {
             return self.toggle_capture(action);
         }
+        // The page that wrote it may be closed by now.
+        let written = match &event {
+            Event::Number(steam_number::Event::Written(.., result)) => {
+                self.number_writes = self.number_writes.saturating_sub(1);
+                if result.is_ok() {
+                    self.number_written()
+                } else {
+                    Task::none()
+                }
+            }
+            _ => Task::none(),
+        };
+        let handled = self.settings_event(event);
+        Task::batch([written, handled])
+    }
+    /// A game was given another Steam number, or none.
+    fn number_written(&mut self) -> Task<Message> {
+        self.look_up_again();
+        let (paths, watch) = (self.paths.clone(), self.shown.clone());
+        let refresh = crate::task::blocking_value(
+            move || watch.refresh_library(&paths),
+            |_| Message::OverlayInput,
+        );
+        Task::batch([refresh, self.reload_library_once()])
+    }
+    fn settings_event(&mut self, event: Event) -> Task<Message> {
         self.update_settings_work_refusal();
         if matches!(event, Event::SteamKeySet | Event::SteamKeyRemove)
             && self.steam_key_work.pending.is_some()
@@ -1485,6 +1522,7 @@ impl App {
             let write = self.save_field(crate::sort_control::Field::AdvancedSettings(on));
             step.task = Task::batch([std::mem::replace(&mut step.task, Task::none()), write]);
         }
+        self.number_writes += usize::from(step.writes_number);
         if current_sequence != previous_sequence {
             self.steamgriddb_sequence = self.steamgriddb_sequence.max(current_sequence);
             self.track_steamgriddb(generation, current_sequence);

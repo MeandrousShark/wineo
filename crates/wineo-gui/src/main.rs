@@ -442,6 +442,8 @@ pub(crate) struct App {
     pub(crate) steam_request: Option<String>,
     pub(crate) panel_error: Option<PanelError>,
     pub(crate) start_warning: start_warning::StartWarning,
+    /// Steam numbers being written to `library.toml`.
+    pub(crate) number_writes: usize,
     pub(crate) hook_stop_confirm: Option<String>,
     pub(crate) hook_stop_identity: Option<wineo_core::process::Identity>,
     /// When the panel's polite Stop may turn into Force stop, by name.
@@ -1064,6 +1066,7 @@ impl App {
             steam_request: None,
             panel_error: None,
             start_warning: start_warning::StartWarning::default(),
+            number_writes: 0,
             hook_stop_confirm: None,
             hook_stop_identity: None,
             force_stop_at: None,
@@ -2615,6 +2618,7 @@ impl App {
             || self.presets.writing.is_some()
             || self.lookup.writing()
             || self.start_warning.saving()
+            || self.number_writes > 0
             || self.steam_auto.running()
     }
 

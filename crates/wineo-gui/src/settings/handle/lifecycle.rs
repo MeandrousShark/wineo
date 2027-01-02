@@ -191,7 +191,8 @@ impl Page {
                 Step::task(self.reload(paths, Mode::Replace))
             }
         } else {
-            // Only the global file changed under an environment page.
+            // Only the global file or the Steam number changed under an
+            // environment page.
             Step::task(self.reload(paths, Mode::Rebase))
         }
     }

@@ -340,6 +340,9 @@ fn editor_view<'a>(
         ),
         palette,
     ));
+    if let Some(number) = page.number.view(locked || page.leave_prompt, palette) {
+        sections = sections.push(number);
+    }
     if !info.native {
         let runner = super::runner_picker::picker(
             RUNNER_ID,
@@ -1842,7 +1845,7 @@ fn key_field_id(id: &str) -> String {
 }
 
 /// What a key or an account is waiting on, beside a spinner.
-fn busy_note(label: String, palette: Palette) -> Element<'static, Message> {
+pub(super) fn busy_note(label: String, palette: Palette) -> Element<'static, Message> {
     row![
         crate::spinner::spinner(palette, 16.0),
         text(label).size(13).color(palette.muted),
