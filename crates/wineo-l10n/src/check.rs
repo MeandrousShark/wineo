@@ -498,7 +498,8 @@ pub fn plain_english(sources: &[&Path], allowed: &str) -> Vec<String> {
 /// Found are uses and imports of `size`, `size_in`, `count`, and `count_in`
 /// from `units` or `shared`, and a number or an argument with a unit after
 /// it, like `32 MiB` or `{size} MB`, in a string or a message. A size put
-/// together some other way isn't.
+/// together some other way isn't, and neither is a count grouped by a helper
+/// written by hand.
 ///
 /// `allowed` has one site a line, as `plain_english`'s has, like
 /// `log.rs: string "{limit} MB": why` or `en-US/epic.ftl: message "id": why`.
