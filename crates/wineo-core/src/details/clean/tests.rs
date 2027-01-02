@@ -225,3 +225,22 @@ fn a_name_is_one_clean_line() {
         assert_eq!(name(raw).as_deref(), expected, "{raw:?}");
     }
 }
+
+#[test]
+fn a_name_is_cut_and_a_list_of_them_too() {
+    let longest = "\u{e9}".repeat(NAME_MAX_CHARS);
+    assert_eq!(name(&longest).as_ref(), Some(&longest));
+    assert_eq!(name(&format!("{longest}x")).as_ref(), Some(&longest));
+    // What's taken out doesn't count, and no space is left at the cut.
+    assert_eq!(name(&format!("\u{202e}{longest}")).as_ref(), Some(&longest));
+    let spaced = format!("{} b", "a".repeat(NAME_MAX_CHARS - 1));
+    assert_eq!(name(&spaced), Some("a".repeat(NAME_MAX_CHARS - 1)));
+    // A title someone typed is theirs.
+    assert_eq!(line(&format!("{longest}x")), Some(format!("{longest}x")));
+
+    let short = " \u{202e}A ".to_owned();
+    let many = [" ".to_owned(), short.clone(), format!("{longest}x")];
+    let kept = names(many.into_iter().chain((0..30).map(|n| n.to_string())));
+    assert_eq!(kept[..3], [short, longest, "0".to_owned()]);
+    assert_eq!(kept.len(), MAX_NAMES);
+}

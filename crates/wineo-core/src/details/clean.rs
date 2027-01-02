@@ -6,6 +6,10 @@
 use crate::library;
 
 const SUMMARY_MAX_CHARS: usize = 4000;
+// A broken answer or file could hold anything. Real names are well within
+// these.
+pub(super) const NAME_MAX_CHARS: usize = 200;
+pub(super) const MAX_NAMES: usize = 20;
 /// From the `&` to the `;`. None that `character` knows is near it.
 const ENTITY_MAX_BYTES: usize = 32;
 
@@ -52,13 +56,35 @@ pub(super) fn summary(text: &str) -> Option<String> {
 /// lose a `<b>` that was meant as text.
 pub(super) fn plain(text: &str) -> Option<String> {
     let text = library::clean_notes(&text.replace(turns_text, ""))?;
-    let cut: String = text.trim().chars().take(SUMMARY_MAX_CHARS).collect();
-    Some(cut.trim_end().to_owned())
+    Some(cut(text.trim(), SUMMARY_MAX_CHARS))
 }
 
-/// A name from a source on one line, with nothing in it that a terminal or
-/// the text around it would act on. None when nothing is left.
-pub fn name(name: &str) -> Option<String> {
+pub(super) fn cut(text: &str, most: usize) -> String {
+    let cut: String = text.chars().take(most).collect();
+    cut.trim_end().to_owned()
+}
+
+/// A name from a source or a file of its answers, as `line` has it, and cut.
+pub(super) fn name(name: &str) -> Option<String> {
+    Some(cut(&line(name)?, NAME_MAX_CHARS))
+}
+
+/// The first of `names` with something in them to show. Each stays as it
+/// came, but for one that's too long.
+pub(super) fn names(names: impl IntoIterator<Item = String>) -> Vec<String> {
+    let kept = names.into_iter().filter_map(kept_name);
+    kept.take(MAX_NAMES).collect()
+}
+
+pub(super) fn kept_name(raw: String) -> Option<String> {
+    let clean = name(&raw)?;
+    let is_long = raw.chars().nth(NAME_MAX_CHARS).is_some();
+    Some(if is_long { clean } else { raw })
+}
+
+/// A name on one line, with nothing in it that a terminal or the text around
+/// it would act on. None when nothing is left.
+pub fn line(name: &str) -> Option<String> {
     let spaced: String = name
         .chars()
         .filter(|c| !turns_text(*c))

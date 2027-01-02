@@ -183,7 +183,8 @@ impl Language {
 }
 
 /// What a source said about a game. Names are as they came, but for those
-/// with nothing in them, so whatever shows one cleans it.
+/// with nothing in them and those that are too long, so whatever shows one
+/// cleans it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Record {
@@ -209,20 +210,30 @@ pub struct Record {
 
 impl Record {
     pub(super) fn from_gamesdb(release: gamesdb::Release) -> Self {
-        let named = |mut named: Vec<Named>| {
-            named.retain(|named| clean::name(&named.name).is_some());
-            named
-        };
         Self {
-            titles: are_names([release.title, release.game_title].into_iter().flatten()),
+            titles: clean::names([release.title, release.game_title].into_iter().flatten()),
             summary: release.summary.as_deref().and_then(clean::summary),
-            developers: are_names(release.developers),
-            publishers: are_names(release.publishers),
+            developers: clean::names(release.developers),
+            publishers: clean::names(release.publishers),
             genres: named(release.genres),
             themes: named(release.themes),
             steam_ids: release.steam_ids,
             released: release.first_release.and_then(|day| day.parse().ok()),
             ..Self::default()
+        }
+    }
+
+    /// A record from a file, which something else may have written, held to
+    /// what one from a source is.
+    fn checked(self) -> Self {
+        Self {
+            titles: clean::names(self.titles),
+            summary: self.summary.as_deref().and_then(clean::plain),
+            developers: clean::names(self.developers),
+            publishers: clean::names(self.publishers),
+            genres: named(self.genres),
+            themes: named(self.themes),
+            ..self
         }
     }
 
@@ -237,12 +248,13 @@ impl Record {
     }
 }
 
-/// Those of `names` with something in them to show, each as it came.
-pub(super) fn are_names(names: impl IntoIterator<Item = String>) -> Vec<String> {
-    names
-        .into_iter()
-        .filter(|name| clean::name(name).is_some())
-        .collect()
+/// `clean::names` for those with an id.
+fn named(all: Vec<Named>) -> Vec<Named> {
+    let kept = all.into_iter().filter_map(|Named { id, name }| {
+        let name = clean::kept_name(name)?;
+        Some(Named { id, name })
+    });
+    kept.take(clean::MAX_NAMES).collect()
 }
 
 /// What came back about one game.
@@ -386,9 +398,8 @@ pub(super) fn title(paths: &Paths, id: &StoreId, language: Language) -> Option<S
 
 fn load_contents(paths: &Paths, id: &StoreId, language: Language) -> Option<Contents> {
     let mut contents: Contents = read(&path(paths, id, language))?;
-    // Something else may have written it.
     if let Some(copy) = &mut contents.saved.copy {
-        copy.record.summary = copy.record.summary.as_deref().and_then(clean::plain);
+        copy.record = std::mem::take(&mut copy.record).checked();
     }
     (contents.store == id.store && contents.id == id.id && contents.language == language)
         .then_some(contents)
