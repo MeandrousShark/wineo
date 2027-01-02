@@ -340,20 +340,48 @@ fn edit(paths: &Paths, args: &Edit) -> anyhow::Result<ExitCode> {
     let Ok(text) = String::from_utf8(bytes) else {
         return kept(&path, || tr!("notes-not-utf8"), None);
     };
-    let reason = match library::set_notes_for(paths, name, added, from, &text) {
-        Ok(NotesSaved::Set(changed)) => {
+    match save_edit(paths, name, added, from, &text) {
+        Ok(changed) => {
             remove(&path);
             // What's stored now, never the editor's text, which may have
             // blank lines at the ends that weren't saved.
             let stored = library::clean_notes(&text);
             say_saved(name, stored.as_deref(), changed);
-            return Ok(ExitCode::SUCCESS);
+            Ok(ExitCode::SUCCESS)
         }
-        Ok(NotesSaved::Gone) => library_state::shown(&gone(name)).into(),
-        Ok(NotesSaved::Changed(_)) => tr!("notes-changed-meanwhile", name = name).into(),
-        Err(error) => language::error(&error.into()),
-    };
-    kept(&path, move || reason.clone().whole(), None)
+        Err(reason) => kept(&path, reason, None),
+    }
+}
+
+/// Why an edit wasn't saved, worded each time it's asked for, so the sentence
+/// around it is in the same language.
+type Unsaved = Box<dyn Fn() -> String + Send + Sync>;
+
+/// Saves an edit of the notes `from`, and says whether anything changed.
+fn save_edit(
+    paths: &Paths,
+    name: &str,
+    added: Option<jiff::Timestamp>,
+    from: Option<&str>,
+    text: &str,
+) -> Result<bool, Unsaved> {
+    match library::set_notes_for(paths, name, added, from, text) {
+        Ok(NotesSaved::Set(changed)) => Ok(changed),
+        Ok(NotesSaved::Gone) => {
+            let gone = gone(name);
+            Err(Box::new(move || library_state::shown(&gone)))
+        }
+        Ok(NotesSaved::Changed(_)) => {
+            let name = name.to_owned();
+            Err(Box::new(move || {
+                tr!("notes-changed-meanwhile", name = name.as_str())
+            }))
+        }
+        Err(error) => {
+            let error = anyhow::Error::from(error);
+            Err(Box::new(move || language::error(&error).whole()))
+        }
+    }
 }
 
 /// Ctrl+C ignored until this drops, as git does while an editor runs, so it
@@ -401,15 +429,16 @@ fn kept(
         remove(path);
         return Err(language::told(reason));
     }
-    eprintln!(
-        "{}",
-        style::error_stderr(tr!("error-line", message = reason()))
-    );
+    eprintln!("{}", style::error_stderr(error_line(reason)));
     eprintln!(
         "{}",
         tr!("notes-text-kept", path = path.display().to_string())
     );
     Ok(ExitCode::FAILURE)
+}
+
+fn error_line(reason: impl Fn() -> String) -> String {
+    tr!("error-line", message = reason())
 }
 
 /// Removes the file once it holds nothing that isn't stored. Failing to is
@@ -427,5 +456,33 @@ fn remove(path: &Path) {
                 ))
             ))
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::ffi::OsString;
+
+    use super::*;
+    use crate::language::testing_tests::testing;
+
+    #[test]
+    fn a_save_that_fails_after_an_edit_is_worded_in_one_language() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths = Paths::from_lookup(move |key| {
+            (key == "HOME").then(|| OsString::from(home.as_os_str()))
+        })
+        .unwrap();
+        let long = "x".repeat(library::NOTES_MAX_CHARS + 1);
+        testing(|| {
+            let Err(reason) = save_edit(&paths, "hades", None, None, &long) else {
+                panic!("the notes are too long");
+            };
+            assert_eq!(
+                error_line(reason),
+                "error: Notes can be at most 4,000 characters long, and these are 4,001."
+            );
+        });
     }
 }

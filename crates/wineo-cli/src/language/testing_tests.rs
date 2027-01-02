@@ -30,9 +30,17 @@ fn unknown() -> anyhow::Error {
     Error::UnknownEnvironment("hades".to_owned()).into()
 }
 
-fn testing<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn testing<T>(f: impl FnOnce() -> T) -> T {
     register();
     with_language(TESTING, f)
+}
+
+/// That what `said` gives in the test language is all English, for what has a
+/// sentence there around words it doesn't.
+pub(crate) fn assert_all_english<T: PartialEq + std::fmt::Debug>(said: impl Fn() -> T) {
+    register();
+    let english = with_language("en-US", &said);
+    assert_eq!(testing(said), english);
 }
 
 const UNKNOWN: &str = "environment `hades` does not exist";
@@ -160,5 +168,13 @@ fn two_of_cores_messages_in_one_sentence_are_in_one_language() {
             format!("Failed {UNKNOWN}: {space}")
         );
         assert!(said(&no_space(), &no_space()).contains("ging nicht: Zu wenig"));
+    });
+}
+
+/// The joining of a list is core's, and the test language has none.
+#[test]
+fn an_unknown_genre_is_refused_in_one_language() {
+    assert_all_english(|| {
+        error_message(&crate::commands::details::parse_genre("opera").unwrap_err())
     });
 }

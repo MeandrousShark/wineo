@@ -219,12 +219,15 @@ pub(crate) fn emulator_by_id(id: &str) -> anyhow::Result<Emulator> {
         .into_iter()
         .find(|emulator| emulator.id() == id)
         .ok_or_else(|| {
-            let known: Vec<&str> = Emulator::BUILT_IN.iter().map(|e| e.id()).collect();
-            anyhow::anyhow!(tr!(
-                "roms-unknown-emulator",
-                id = id,
-                known = language::list(&known)
-            ))
+            let id = id.to_owned();
+            language::told(move || {
+                let known: Vec<&str> = Emulator::BUILT_IN.iter().map(|e| e.id()).collect();
+                tr!(
+                    "roms-unknown-emulator",
+                    id = id.as_str(),
+                    known = language::list(&known)
+                )
+            })
         })
 }
 
@@ -581,16 +584,7 @@ impl Flow<'_> {
                         Some(query) => {
                             let found = named_cores(self.paths, &cores, query)?;
                             if found.len() > 1 && !self.interactive() {
-                                anyhow::bail!(tr!(
-                                    "roms-core-ambiguous",
-                                    query = query.as_str(),
-                                    cores = language::list(
-                                        &found
-                                            .iter()
-                                            .map(|core| core.path.display().to_string())
-                                            .collect::<Vec<_>>()
-                                    )
-                                ));
+                                return Err(ambiguous_core(query, &found));
                             }
                             found
                         }
@@ -901,18 +895,7 @@ impl Flow<'_> {
                 .filter(|entry| matches!(entry.state, EntryState::AlreadyImported(_)))
                 .count();
             let unusable = listing.entries.len() - imported;
-            let mut parts = Vec::new();
-            if imported > 0 {
-                parts.push(tr!("roms-part-imported", count = imported));
-            }
-            if unusable > 0 {
-                parts.push(tr!("roms-part-unusable", count = unusable));
-            }
-            anyhow::bail!(tr!(
-                "roms-nothing-to-import",
-                folder = folder,
-                parts = language::list(&parts)
-            ));
+            return Err(nothing_to_import(folder, imported, unusable));
         }
         let mut choices: Vec<Choice<Picked>> = numbered(
             new.iter()
@@ -1172,6 +1155,40 @@ fn is_single(paths: &Paths, folder: &str, listing: &Listing) -> bool {
     same_path(&entry.rom, &given)
 }
 
+fn ambiguous_core(query: &str, found: &[Core]) -> anyhow::Error {
+    let query = query.to_owned();
+    let paths: Vec<String> = found
+        .iter()
+        .map(|core| core.path.display().to_string())
+        .collect();
+    language::told(move || {
+        tr!(
+            "roms-core-ambiguous",
+            query = query.as_str(),
+            cores = language::list(&paths)
+        )
+    })
+}
+
+/// For a folder with games, none of them left to import.
+fn nothing_to_import(folder: &str, imported: usize, unusable: usize) -> anyhow::Error {
+    let folder = folder.to_owned();
+    language::told(move || {
+        let mut parts = Vec::new();
+        if imported > 0 {
+            parts.push(tr!("roms-part-imported", count = imported));
+        }
+        if unusable > 0 {
+            parts.push(tr!("roms-part-unusable", count = unusable));
+        }
+        tr!(
+            "roms-nothing-to-import",
+            folder = folder.as_str(),
+            parts = language::list(&parts)
+        )
+    })
+}
+
 /// Every core `query` names. Several cores can share an id.
 fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec<Core>> {
     if cores.is_empty() {
@@ -1183,11 +1200,14 @@ fn named_cores(paths: &Paths, cores: &[Core], query: &str) -> anyhow::Result<Vec
         .cloned()
         .collect();
     if found.is_empty() {
-        anyhow::bail!(tr!(
-            "roms-no-core-named",
-            query = query,
-            installed = language::list(&core_flags(cores))
-        ));
+        let (query, flags) = (query.to_owned(), core_flags(cores));
+        return Err(language::told(move || {
+            tr!(
+                "roms-no-core-named",
+                query = query.as_str(),
+                installed = language::list(&flags)
+            )
+        }));
     }
     Ok(found)
 }
@@ -1254,11 +1274,14 @@ fn find_game(
         [one] => Ok((*one).clone()),
         many => {
             let files: Vec<String> = many.iter().map(|entry| relative(root, entry)).collect();
-            anyhow::bail!(tr!(
-                "roms-game-ambiguous",
-                query = query,
-                files = language::list(&files)
-            ))
+            let query = query.to_owned();
+            Err(language::told(move || {
+                tr!(
+                    "roms-game-ambiguous",
+                    query = query.as_str(),
+                    files = language::list(&files)
+                )
+            }))
         }
     }
 }
@@ -1494,5 +1517,45 @@ fn finish(report: &BatchReport, all: bool) -> ExitCode {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::error_message;
+    use crate::language::testing_tests::assert_all_english;
+    use wineo_core::rom_import::EntrySystem;
+
+    /// Each of these names several things, and how a list of them is joined
+    /// is core's, which the test language has no words for.
+    #[test]
+    fn a_refusal_that_lists_things_is_worded_in_one_language() {
+        let paths = Paths::from_lookup(|key| (key == "HOME").then(|| "/home/me".into())).unwrap();
+        let cores = ["/one/snes9x_libretro.so", "/two/snes9x_libretro.so"].map(|path| Core {
+            path: path.into(),
+            info: None,
+        });
+        let game = |rom: &str| Entry {
+            rom: rom.into(),
+            file_name: "game.sfc".to_owned(),
+            title: "Game".to_owned(),
+            note: None,
+            system: EntrySystem::Unknown,
+            state: EntryState::New,
+        };
+        let listing = Listing {
+            entries: vec![game("/roms/a/game.sfc"), game("/roms/b/game.sfc")],
+            skipped: Vec::new(),
+        };
+        let root = Path::new("/roms");
+        assert_all_english(|| error_message(&emulator_by_id("zsnes").unwrap_err()));
+        assert_all_english(|| error_message(&named_cores(&paths, &cores, "bsnes").unwrap_err()));
+        assert_all_english(|| error_message(&ambiguous_core("snes9x", &cores)));
+        assert_all_english(|| {
+            let found = find_game(&paths, root, &listing, "Game", "/roms");
+            error_message(&found.map(|_| ()).unwrap_err())
+        });
+        assert_all_english(|| error_message(&nothing_to_import("/roms", 2, 1)));
     }
 }

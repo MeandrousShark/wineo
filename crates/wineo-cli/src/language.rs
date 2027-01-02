@@ -315,6 +315,6 @@ pub(crate) fn warning_line(warning: &Message) -> String {
 #[cfg(test)]
 mod core_tests;
 #[cfg(test)]
-mod testing_tests;
+pub(crate) mod testing_tests;
 #[cfg(test)]
 mod tests;

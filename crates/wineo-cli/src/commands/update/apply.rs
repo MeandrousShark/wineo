@@ -653,18 +653,7 @@ fn all(paths: &Paths, args: &Args) -> anyhow::Result<ExitCode> {
         return Err(error);
     }
     if !failures.is_empty() {
-        let names: Vec<_> = failures
-            .iter()
-            .map(|(name, _)| language::text(name))
-            .collect();
-        println!(
-            "{}",
-            tr!(
-                "update-failed-summary",
-                count = failures.len(),
-                names = language::list(&names)
-            )
-        );
+        println!("{}", failed_summary(&failures));
     }
     Ok(failure_code(&failures))
 }
@@ -888,6 +877,20 @@ fn setup_stopped(error: anyhow::Error, name: &str, recovery: bool) -> anyhow::Er
     }
 }
 
+/// The closing line naming each game that failed.
+fn failed_summary(failures: &[(Text, Later)]) -> String {
+    tr!(
+        "update-failed-summary",
+        count = failures.len(),
+        names = language::list(
+            &failures
+                .iter()
+                .map(|(name, _)| language::text(name))
+                .collect::<Vec<_>>()
+        )
+    )
+}
+
 /// Says what an update changed, and the files of yours it touched.
 fn report(paths: &Paths, ready: &Ready, updated: &Updated) {
     println!(
@@ -1011,5 +1014,14 @@ mod tests {
             stopped(&setup_stopped(canceled(), "disco", true)),
             Some(Stop::Interrupted(name)) if name == "disco"
         ));
+    }
+
+    #[test]
+    fn the_failed_games_are_named_in_one_language() {
+        // A subject of core's that the test language has no words for.
+        let subject = wineo_core::text::listed(&["Disco".to_owned(), "Elysium".to_owned()]);
+        let reason: Later = std::sync::Arc::new(|| "x".into());
+        let failures = [(subject, reason)];
+        crate::language::testing_tests::assert_all_english(|| failed_summary(&failures));
     }
 }

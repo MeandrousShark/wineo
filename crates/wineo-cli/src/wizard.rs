@@ -398,7 +398,7 @@ fn ask_template<I: Input, W: Write>(
                 format!("{}  ({})", listed.name, describe_template(&template)),
                 Some((listed.name.clone(), template)),
             )),
-            Err(err) => broken.push(format!("{}: {}", listed.name, language::top(&err).whole())),
+            Err(err) => broken.push((listed.name, err)),
         }
     }
     let default = current
@@ -410,9 +410,12 @@ fn ask_template<I: Input, W: Write>(
         .map_or(1, |index| index + 1)
         .to_string();
     let mut heading = tr!("wizard-template-question");
-    for note in broken {
+    for (name, err) in broken {
         heading.push('\n');
-        heading.push_str(&tr!("wizard-template-broken", note = note));
+        heading.push_str(&tr!(
+            "wizard-template-broken",
+            note = format!("{name}: {}", language::top(&err).whole())
+        ));
     }
     prompt.choose(
         &heading,

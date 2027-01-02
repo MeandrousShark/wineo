@@ -308,11 +308,14 @@ pub fn parse_genre(value: &str) -> anyhow::Result<Option<Genre>> {
         return Ok(None);
     }
     Genre::from_key(value).map(Some).ok_or_else(|| {
-        anyhow!(tr!(
-            "details-unknown-genre",
-            value = value,
-            keys = language::list(&Genre::ALL.map(Genre::key)),
-            none = NONE
-        ))
+        let value = value.to_owned();
+        language::told(move || {
+            tr!(
+                "details-unknown-genre",
+                value = value.as_str(),
+                keys = language::list(&Genre::ALL.map(Genre::key)),
+                none = NONE
+            )
+        })
     })
 }

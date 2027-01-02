@@ -91,11 +91,14 @@ impl Heroic {
             HeroicGogLookup::NotInstalled => Ok(None),
             HeroicGogLookup::Found(entry) => Ok(Some(entry)),
             HeroicGogLookup::Conflict(conflict) => {
-                anyhow::bail!(tr!(
-                    "gog-migrate-conflict",
-                    id = id,
-                    conflict = conflict_text(paths, &conflict)
-                ))
+                let (id, places) = (id.to_owned(), conflict_text(paths, &conflict));
+                Err(language::told(move || {
+                    tr!(
+                        "gog-migrate-conflict",
+                        id = id.as_str(),
+                        conflict = places()
+                    )
+                }))
             }
         }
     }
@@ -115,18 +118,27 @@ impl Heroic {
             .collect();
         unreadable.extend(listing.conflicts.iter().map(|conflict| Unreadable {
             subject: Subject::Id(conflict.id.clone()),
-            message: conflict_text(paths, conflict).into(),
+            message: language::as_one(conflict_text(paths, conflict)),
         }));
         (listing.games, unreadable)
     }
 }
 
-fn conflict_text(paths: &Paths, conflict: &HeroicGogConflict) -> String {
-    tr!(
-        "gog-migrate-places",
-        count = conflict.places.len(),
-        places = language::text(&conflict.places_text(|folder| style::path(paths, folder)))
-    )
+/// The folders of a conflict, worded each time it's asked for, so the sentence
+/// around them is in the same language.
+fn conflict_text(
+    paths: &Paths,
+    conflict: &HeroicGogConflict,
+) -> impl Fn() -> String + Send + Sync + 'static {
+    let count = conflict.places.len();
+    let places = conflict.places_text(|folder| style::path(paths, folder));
+    move || {
+        tr!(
+            "gog-migrate-places",
+            count = count,
+            places = language::text(&places)
+        )
+    }
 }
 
 /// Something in Heroic's records that can't be used, and what it is.
@@ -753,7 +765,48 @@ pub(super) fn forget(paths: &Paths, path: &str) -> anyhow::Result<ExitCode> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::testing_tests::assert_all_english;
     use wineo_core::gog::folder::{JournalKind, Target, Track};
+
+    /// Two Heroic configs that put one game in two folders.
+    #[test]
+    fn a_game_in_two_folders_is_worded_in_one_language() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().to_owned();
+        let paths =
+            Paths::from_lookup(move |key| (key == "HOME").then(|| home.as_os_str().to_owned()))
+                .unwrap();
+        let sources = ["one", "two"].map(|name| {
+            let config = root.path().join(name);
+            std::fs::create_dir_all(config.join("gog_store")).unwrap();
+            std::fs::write(
+                config.join("gog_store/installed.json"),
+                format!(
+                    r#"{{"installed":[{{"appName":"7","platform":"windows","install_path":"/games/{name}"}}]}}"#
+                ),
+            )
+            .unwrap();
+            HeroicSource::from_config_dir_with_home(config, root.path().to_owned())
+        });
+        let heroic = Heroic {
+            sources: sources.into(),
+        };
+        // Listed with every game, and asked for by itself.
+        assert_all_english(|| {
+            let (_, unreadable) = heroic.games(&paths);
+            let [entry] = unreadable.as_slice() else {
+                panic!("expected the one conflict");
+            };
+            entry
+                .message
+                .clone()
+                .within(|warning| tr!("update-game-warning", name = "hades", warning = warning))
+        });
+        assert_all_english(|| {
+            let error = heroic.find(&paths, "7").map(|_| ()).unwrap_err();
+            crate::error_message(&error)
+        });
+    }
 
     fn journal(kind: JournalKind, track: Track) -> Journal {
         Journal {
