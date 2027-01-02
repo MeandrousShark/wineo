@@ -108,6 +108,27 @@ A few things to know:
   Steam's work. Steam canceling prints `Steam canceled the install.` without
   an `error:` prefix, since nothing in wineo failed. Without `-f`, and for a no-op like `Already installed.`,
   they exit 0 once the request is handed to Steam.
+- [`details NAME`](details.md) exits 0 when there is anything to show: details,
+  a rating, or an anti-cheat problem. `No reports` and `Not enough reports yet`
+  count. Parts that failed are lines on stderr. It exits 1 when there is
+  nothing to show: the game has no store id, nothing was found, or a lookup
+  failed or has to wait with nothing saved.
+- `details --missing` exits 0 when every game was looked up or isn't known to
+  its store, and when there was nothing to do. It exits 1 when a game failed,
+  is still waiting after an earlier failure, or wasn't reached because a
+  server said to slow down or couldn't be reached. Not getting the anti-cheat
+  list is only a warning.
+- `details NAME --app-id N` exits 0 once the number is saved, also when Steam
+  couldn't be asked and it's saved unchecked, and for `auto` even with nothing
+  to take back. It exits 1 for a number that's refused (a Steam, native, or
+  emulated game, a number that isn't a game, or one that isn't digits), and
+  without a terminal unless `--yes` is given. Answering no exits 130 and
+  prints `Nothing was changed.`
+- `list --genre` with a genre wineo doesn't know exits 1 and names the ones it
+  does. A filter that matches nothing exits 0.
+- The [anti-cheat line](details.md#the-anti-cheat-warning) that `start`,
+  `restart`, and `run` print changes no exit code, and a game starts whether
+  or not the line could be written.
 - The process wineo starts for a detached run never reports the game's exit
   code. It's recorded with the run instead: see `status NAME`.
 

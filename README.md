@@ -281,13 +281,17 @@ wineo manpages ~/.local/share/man/man1
   everything in a folder you can move to another drive.
 - **Artwork.** Store icons, posters, heroes, and logos per environment, from
   your own files or SteamGridDB.
+- **Game details.** A description, genres, developer, and release date for
+  each game, ProtonDB's rating, and a warning before starting a game whose
+  anti-cheat doesn't work on Linux. Wineo asks before it looks anything up,
+  and [says exactly what it sends where](docs/details.md#what-wineo-sends-where).
 - **Desktop app.** A poster library of everything you have, with guided
   flows for the rest. See [Desktop app](#desktop-app) below.
 - **Languages.** The app and the terminal speak English, English (UK),
   English (Pirate), English (Shakespearean), and English (Engwish), picked in Settings, with
   `wineo set --global language=`, or from the system's locale. See
   [Languages](docs/languages.md).
-- **Scripting friendly.** `--json` output for `status` and `list`, and live
+- **Scripting friendly.** `--json` output for `status`, `list`, and `details`, and live
   shell completion for environment and target names.
 
 ## Desktop app
@@ -357,6 +361,7 @@ Every command has `--help`. The common ones:
 | List your library, only tagged games, or a search | `wineo list`, `wineo list --tag game`, `wineo list gta` |
 | List what you played last, or only what's installed from Steam | `wineo list --sort last-played`, `wineo list --source steam --installed` |
 | Tag environments, one or many at once | `wineo tag add co-op hades celeste`, `wineo tag rm co-op hades` |
+| See what a game is about and how it runs on Linux | `wineo details hades`, `wineo details --missing`, `wineo list --genre rpg` |
 | Track where you are with a game | `wineo progress set playing hades`, `wineo progress clear hades`, `wineo list --progress playing` |
 | Keep notes on an environment | `wineo notes edit hades`, `wineo notes set hades "Stuck on the third boss."`, `wineo notes show hades` |
 | Set an environment's whole tag list | `wineo set hades 'tags=["game", "co-op"]'` |
@@ -397,6 +402,7 @@ you pass `--portable DIR` or set it up for a portable folder. A Mac has
 - [GOG games](docs/gog.md)
 - [Epic games](docs/epic.md)
 - [Emulated games](docs/emulators.md)
+- [Game details, ratings, and anti-cheat](docs/details.md)
 - [Launch options](docs/launch-options.md)
 - [Hooks](docs/hooks.md)
 - [Downloads and imports](docs/downloads-and-imports.md)

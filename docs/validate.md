@@ -236,7 +236,11 @@ prefixes there. CrossOver bottles never count, so on macOS nothing is listed.
 | Library | A key it doesn't know | warning | |
 | Library | `[appearance]` names a theme that doesn't exist or can't be read, or a light theme as the dark one (or the reverse) | warning | |
 | Library | A file in `themes/` doesn't parse | warning | |
-| Library | An entry for an environment that no longer exists | warning | remove it |
+| Library | An entry for an environment that no longer exists | warning | remove it, unless it holds notes or a [Steam number you gave](details.md#a-steam-number-you-give-a-game) |
+| Library | An `app_id` that isn't a Steam number in quotes with no `0` in front, or one on a Steam, native, or emulated game | warning | |
+| Library | An `anticheat_accepted` that isn't a list of text | warning | |
+| Library | A `[details]` value that isn't `true` or `false` | warning | |
+| Library | A preset's `genres` or `not_genres` with a key wineo doesn't know | warning | |
 
 Some things are left out on purpose:
 

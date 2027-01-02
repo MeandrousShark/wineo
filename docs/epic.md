@@ -294,6 +294,11 @@ GOG and Epic games.
 - Prerequisite installers, like Epic's online services or Easy Anti-Cheat's,
   are named in the install review and never run. Anti-cheat works if the
   game supports it on Linux; wineo does nothing for or against it.
+- wineo does [warn](details.md#the-anti-cheat-warning) before starting a game
+  whose anti-cheat is known not to work on Linux.
+- [Game details](details.md) come from GOG's GamesDB, which knows many Epic
+  games, and there's no store page link. A ProtonDB rating needs the matching
+  Steam game; give the game a Steam number when GamesDB names none.
 - No cloud saves, overlay, achievements, or Epic playtime, and no choosing
   which parts or DLC to download.
 - Epic games get no umu game id, so umu's protonfixes don't apply to them.

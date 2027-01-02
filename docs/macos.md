@@ -183,6 +183,10 @@ macOS.` The [feature backlog](features.md) lists what may come later.
 gamemode, gamescope, MangoHud, Wine Wayland, and desktop entries are Linux
 software, so they won't.
 
+[Game details](details.md) work for a game you give a Steam number. ProtonDB
+ratings and the anti-cheat warning are about Linux, so a Mac shows neither
+and never asks for them.
+
 A template's settings that CrossOver can't use, like the `gaming`
 template's DXVK, are left out, and `new` says so.
 

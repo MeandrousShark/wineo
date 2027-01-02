@@ -161,6 +161,89 @@ client is `running`, with `"started_by": "steam"`. Its `played` is Steam's
 total, with `sessions` `null`, since Steam keeps no sessions, and `seconds`
 `null` when Steam's playtime can't be read.
 
+`status NAME --json` also has `details`, `protondb`, and `anticheat`, from
+what's saved, each `null` when there's nothing. They're described under
+[Details](#details). `status` never goes online for them.
+
+## Details
+
+`wineo details NAME --json` returns one object:
+
+```json
+{
+  "name": "hades",
+  "details": {
+    "summary": "Defy the god of the dead...",
+    "genres": ["action", "rpg", "indie", "hack-and-slash"],
+    "other_genres": [],
+    "developers": ["Supergiant Games"],
+    "publishers": ["Supergiant Games"],
+    "released": "2020-09-17",
+    "on_steam_since": null,
+    "store_url": "https://store.steampowered.com/app/1145360",
+    "source": "steam",
+    "language": "en"
+  },
+  "protondb": {
+    "tier": "platinum",
+    "recent_tier": "platinum",
+    "reports": 2839,
+    "app_id": "1145360",
+    "app_id_from": "steam",
+    "url": "https://www.protondb.com/app/1145360"
+  },
+  "anticheat": null
+}
+```
+
+`details` is `null` when nothing usable is saved for the game.
+
+| Field | Value |
+|---|---|
+| `summary` | The store's short description, or `null` |
+| `genres` | Wineo's genre keys, maybe empty: `action`, `adventure`, `rpg`, `strategy`, `simulation`, `sports`, `racing`, `casual`, `indie`, `mmo`, `shooter`, `platformer`, `puzzle`, `fighting`, `hack-and-slash`, `arcade`, `music`, `visual-novel`, `horror`, `survival` |
+| `other_genres` | The store's genres that have no key, as the store words them |
+| `developers`, `publishers` | Lists of names, maybe empty |
+| `released` | The release day, or `null` |
+| `on_steam_since` | The day an early access game came to Steam, or `null`. At most one of this and `released` is set |
+| `store_url` | The game's store page, or `null` |
+| `source` | `steam` or `gamesdb` |
+| `language` | The language of the text shown, `en` today |
+
+`protondb` is `null` when no rating is saved, when the game has no Steam
+number, for a game that can't be rated (native, emulated, or on macOS), and
+for a tier wineo doesn't know.
+
+| Field | Value |
+|---|---|
+| `tier` | `platinum`, `gold`, `silver`, `bronze`, `borked`, or `pending` while ProtonDB has too few reports. A game ProtonDB has never heard of is `pending` with `reports` `0` |
+| `recent_tier` | The tier from recent reports, which can equal `tier`, or `null` |
+| `reports` | How many reports, as a number |
+| `app_id` | The Steam number the rating is for, as text |
+| `app_id_from` | `steam` for a Steam game's own number, `match` for one found for a GOG or Epic game, `you` for one [you gave](details.md#a-steam-number-you-give-a-game) |
+| `url` | The game's page on ProtonDB |
+
+`anticheat` is `null` unless the game's anti-cheat is
+[known not to work on Linux](details.md#the-anti-cheat-warning):
+
+```json
+{
+  "status": "broken",
+  "names": ["Easy Anti-Cheat"],
+  "url": "https://areweanticheatyet.com/"
+}
+```
+
+`status` is `broken` or `denied`, and `names` holds up to 10 anti-cheat names,
+maybe none. It's there whether or not you chose **Start anyway** in the app.
+
+The text in `details` and `names` comes from the stores and the list, so
+unlike the rest of wineo's JSON it isn't wineo's own wording.
+
+When there is nothing to show at all, `details --json` exits 1 with a message
+on stderr and no JSON. `--json` can't be combined with `--missing` or
+`--app-id`.
+
 ## Collections
 
 Nameless `status --json` and `list --json` return the same envelope:
@@ -185,6 +268,9 @@ and `started_by`, and an emulated game's `emulation`. In `list` each also has:
 | `last_played` | When it was last played, or `null` |
 | `added` | When it was added to the library, or `null` when that isn't known |
 
+Every item, in `list` and in nameless `status`, also has `genres`: the game's
+[genre keys](#details), empty when no details are saved.
+
 A play log that can't be read is a warning on stderr. Its game is still
 listed, isn't in `errors`, and doesn't change the exit status.
 
@@ -194,13 +280,14 @@ with any of the given values (`none` for those with no progress), and
 `list SEARCH...` only those
 whose title, name, or a tag matches the words, with the desktop app's search
 rules ([gui.md](gui.md#the-library)). `list --source` keeps those from any of
-the given sources, `list --installed` leaves out Steam games that aren't
+the given sources, `list --genre` those with every given genre (`none` for
+those with no genre), `list --installed` leaves out Steam games that aren't
 installed, and `list --running` keeps only those running or starting. With
 more than one filter, all have to match. Nameless `status` includes environments that are running,
 busy, or unresolved, or whose last run was lost. Both sort by environment name. `list --sort`,
 `--reverse`, and `--favorites-first` change that, and the
 [saved order](config-files.md#how-list-is-ordered) never does. A config that
-can't be read still appears, with empty `tags`, unless `--tag`, `--source`, or
+can't be read still appears, with empty `tags`, unless `--tag`, `--source`, `--genre`, or
 `--installed` is given; a search matches it by name only.
 
 If a runtime status cannot be read for one environment, or with one of those

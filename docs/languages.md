@@ -152,6 +152,24 @@ respelled. It gets no joke and no face, which a test checks. The few that may
 have one, like "The trash is empty", are listed with a reason in
 `light_messages.txt`, beside the app's or the terminal's `compared_text.txt`.
 
+## Who has checked a translation
+
+Each language records whether someone fluent has read it. One that nobody
+has, or that was only partly checked, says so under the Language row in
+Settings: `Nobody fluent has checked this translation yet.`, with a **Report a
+mistake** link to wineo's issues page.
+
+| Language | Checked by |
+|---|---|
+| English (US), English (UK) | Written by the maintainer |
+| English (Pirate), English (Shakespearean), English (Engwish) | Made up, so there is nobody to check them |
+
+None of today's languages shows the note. The first real translation will.
+
+Numbers follow the language too: sizes, counts, and dates are written with
+its own separators, and a sentence is never half in one language. When part
+of a sentence has no translation, the whole sentence is in English.
+
 ## Adding a language
 
 Catalogs ship inside wineo; there's no folder to drop one into.
@@ -159,7 +177,8 @@ Catalogs ship inside wineo; there's no folder to drop one into.
 1. Add a row to the table in `crates/wineo-l10n/src/languages.rs`: its
    tag, its name in itself, whether the Language list shows it, the base
    language whose plural rules it follows, and whether it translates core's
-   messages (`core`). A language that does has to have all of them, unless it's
+   messages (`core`), how it writes numbers (`decimal` and `thousands`), and
+   who has checked it (`checked`). A language that does has to have all of them, unless it's
    partial (below). `countries` lists the ones that get it for its base's
    language. A real language uses its
    plain tag (`de`, `pt-BR`) as both; a made-up one uses a private-use tag
