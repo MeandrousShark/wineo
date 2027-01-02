@@ -268,29 +268,47 @@ pub fn title(
 
 /// `title` for one environment, with Steam's name for a Steam game.
 pub fn title_of(paths: &Paths, global: &GlobalConfig, environment: &Environment) -> String {
-    let kind = kind_report(paths, global, &environment.config.kind);
-    let steam_name = match &kind {
-        KindReport::Proxied { title, .. } => Some(title.as_deref()),
-        KindReport::Wine | KindReport::Native => None,
+    // Only this game's manifest is read, since every start may ask for it.
+    let steam_name = match &environment.config.kind {
+        Kind::Proxied(proxied) => {
+            let install = crate::steam::active_for(paths, global);
+            let (_, manifest) = crate::steam::app_details(install.as_ref(), &proxied.app_id);
+            let name = manifest.map(|manifest| manifest.name);
+            Some(name.or_else(|| proxied.title.clone()))
+        }
+        Kind::Wine(_) | Kind::Native => None,
     };
     title(
         &environment.name,
         &environment.config,
-        steam_name,
+        steam_name.as_ref().map(Option::as_deref),
         crate::launch::default_target(environment).ok(),
     )
 }
 
 /// What a Steam game runs on. None for any other game, and when Steam doesn't
-/// show it. Like `title_of`, it looks through all of Steam's libraries.
+/// show it. It looks through all of Steam's libraries.
 pub fn steam_platform_of(
     paths: &Paths,
     global: &GlobalConfig,
     environment: &Environment,
 ) -> Option<Platform> {
-    match &environment.config.kind {
-        Kind::Proxied(proxied) => SteamFiles::with_global(paths, global).platform(&proxied.app_id),
-        Kind::Wine(_) | Kind::Native => None,
+    SteamPlatforms::new(paths, global).of(environment)
+}
+
+/// `steam_platform_of` for many games, with Steam's libraries read once.
+pub struct SteamPlatforms<'a>(SteamFiles<'a>);
+
+impl<'a> SteamPlatforms<'a> {
+    pub fn new(paths: &'a Paths, global: &'a GlobalConfig) -> Self {
+        Self(SteamFiles::with_global(paths, global))
+    }
+
+    pub fn of(&self, environment: &Environment) -> Option<Platform> {
+        match &environment.config.kind {
+            Kind::Proxied(proxied) => self.0.platform(&proxied.app_id),
+            Kind::Wine(_) | Kind::Native => None,
+        }
     }
 }
 

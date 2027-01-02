@@ -365,7 +365,9 @@ help-status--json = Write out machine-readable JSON
 help-details = Reveal what a game is about, seeking it online when nought is saved
 help-details--name = Environment to reveal
 help-details--refresh = Ask anew this instant, and heed not the saved copy
-help-details--missing = Seek tidings of every game that hath nought saved
+help-details--missing = Seek tidings of every game that lacketh details or a rating
+help-details--app-id = Bestow on the game its number on Steam, or `auto` to take it back
+help-details--yes = Use the number unasked, and without a terminal
 help-details--json = Write out machine-readable JSON
 
 ## wineo stats

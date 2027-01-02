@@ -1,5 +1,7 @@
 use crate::config::Emulation;
-use crate::details::{Day, Details, Genres, Shown};
+use crate::details::{
+    AntiCheat, Day, Details, Genres, NumberFrom, Rated, Rating, Shown, Tier, protondb_page,
+};
 use crate::library::Progress;
 use crate::operation::Operation;
 use crate::report::{ComponentReport, EnvironmentReport, KindReport, Played};
@@ -178,15 +180,64 @@ pub struct NamedOutput<'a> {
 #[derive(Serialize)]
 pub struct LookedUpOutput<'a> {
     pub details: Option<DetailsOutput<'a>>,
+    pub protondb: Option<ProtonDbOutput>,
+    pub anticheat: Option<&'a AntiCheat>,
 }
 
 impl<'a> LookedUpOutput<'a> {
-    pub fn new(shown: &'a Shown) -> Self {
+    pub fn new(shown: &'a Shown, rated: Option<&Rated>, anticheat: Option<&'a AntiCheat>) -> Self {
         Self {
             details: shown
                 .known()
                 .map(|details| DetailsOutput::new(details, shown.links.store.as_deref())),
+            protondb: rated.and_then(ProtonDbOutput::new),
+            anticheat,
         }
+    }
+
+    /// Whether every part is null.
+    pub fn is_empty(&self) -> bool {
+        self.details.is_none() && self.protondb.is_none() && self.anticheat.is_none()
+    }
+}
+
+/// ProtonDB's rating for a game.
+#[derive(Serialize)]
+pub struct ProtonDbOutput {
+    /// A tier, or `pending` for too few reports or none.
+    pub tier: &'static str,
+    /// Null when there's none, or wineo doesn't know it.
+    pub recent_tier: Option<Tier>,
+    pub reports: u64,
+    /// Text, as a Steam game's own is.
+    pub app_id: String,
+    /// `steam`, `match`, or `you`.
+    pub app_id_from: NumberFrom,
+    pub url: String,
+}
+
+impl ProtonDbOutput {
+    /// None without an answer, and for a tier wineo doesn't know.
+    fn new(rated: &Rated) -> Option<Self> {
+        let (tier, recent_tier, reports) = match rated.rating.as_ref()?.rating {
+            Rating::Rated {
+                tier,
+                recent,
+                reports,
+            } => (tier.id(), recent, reports),
+            Rating::Pending { reports } => ("pending", None, reports),
+            Rating::NoReports => ("pending", None, 0),
+            Rating::OtherTier => return None,
+        };
+        Some(Self {
+            tier,
+            recent_tier,
+            reports,
+            app_id: rated.app_id.to_string(),
+            app_id_from: rated.from,
+            // The title is only for a game without a number.
+            url: protondb_page(Some(rated.app_id), ""),
+        })
     }
 }
 
@@ -284,7 +335,7 @@ impl<'a> NamedOutput<'a> {
     pub fn new(
         report: &'a EnvironmentReport,
         configured_runner: Option<&'a str>,
-        shown: &'a Shown,
+        looked_up: LookedUpOutput<'a>,
     ) -> Self {
         Self {
             status: StatusOutput {
@@ -321,7 +372,7 @@ impl<'a> NamedOutput<'a> {
             played: report.played.as_ref().map(PlayedOutput::from),
             notes: report.notes.as_deref(),
             bottle_busy: report.bottle_busy,
-            looked_up: LookedUpOutput::new(shown),
+            looked_up,
         }
     }
 }

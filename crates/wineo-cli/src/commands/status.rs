@@ -9,7 +9,7 @@ use wineo_core::paths::Paths;
 use wineo_core::report::{self, EnvironmentReport, KindReport, OverviewFilter};
 use wineo_core::runtime::{RunKind, RunMode, RunState, State};
 use wineo_core::stats::Source;
-use wineo_core::view::NamedOutput;
+use wineo_core::view::{LookedUpOutput, NamedOutput};
 
 use super::table::{self, LABEL_GAP, LABEL_INDENT, LABEL_WIDTH, SavedGenres, label_line};
 use super::{details as looked_up, json, library_state};
@@ -52,15 +52,24 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
             let now = Timestamp::now();
             let entry = library.environments.get(&name);
             let game = Game::new(&environment.config, entry.and_then(|entry| entry.app_id));
-            // The title is only for a link, which isn't shown here.
-            let shown = details::show(paths, game, &name, looked_up::language(), now);
+            let title = report::title_of(paths, &global, &environment);
+            let shown = details::show(paths, game, &title, looked_up::language(), now);
+            let platform = report::steam_platform_of(paths, &global, &environment);
+            let rated = details::rated(paths, game, platform);
+            let entry = entry.cloned().unwrap_or_default();
+            let warning = details::warned(paths, &environment, &entry, || title, || platform);
+            let anticheat = warning.as_ref().map(|warning| &warning.anticheat);
             if args.json {
                 let configured = environment.config.wine().map(|wine| wine.runner.as_str());
-                json::print(&NamedOutput::new(&report, configured, &shown))?;
+                let looked_up = LookedUpOutput::new(&shown, rated.as_ref(), anticheat);
+                json::print(&NamedOutput::new(&report, configured, looked_up))?;
             } else {
                 print!("{}", render(&report, now, &LocalZone::new()));
                 for line in shown.known().into_iter().flat_map(details_lines) {
                     println!("{line}");
+                }
+                for (label, value) in looked_up::rows::rows(rated.as_ref(), anticheat) {
+                    println!("{}", label_line(&label, &value));
                 }
             }
             Ok(ExitCode::SUCCESS)

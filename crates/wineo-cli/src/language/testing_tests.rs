@@ -26,7 +26,7 @@ fn no_space() -> anyhow::Error {
 }
 
 /// One with no translation.
-fn unknown() -> anyhow::Error {
+pub(crate) fn unknown() -> anyhow::Error {
     Error::UnknownEnvironment("hades".to_owned()).into()
 }
 

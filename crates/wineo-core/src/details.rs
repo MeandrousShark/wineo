@@ -8,7 +8,8 @@
 //! `Online::ask_steam` and `Online::ask_gamesdb` look games up and save what
 //! comes back, and `show` says what there is to show of it, without going
 //! online. `Online::ask_rating` and `rated` do the same for ProtonDB's rating,
-//! which goes by a game's number on Steam. `check_number` asks what a number is
+//! which goes by a game's number on Steam, and `Online::ask_rating_of` finds the
+//! number first. `check_number` asks what a number is
 //! before a game is given it. `Online::ask_anticheat` gets the list of games
 //! whose anti-cheat doesn't work on Linux, and `warned` finds a game in it.
 
@@ -33,6 +34,7 @@ mod genre;
 mod genre_cache;
 mod matching;
 mod number;
+mod one_rating;
 mod rating;
 mod request;
 mod saved;
@@ -44,8 +46,8 @@ pub use again::{ask_again, is_due};
 #[cfg(any(test, feature = "test-support"))]
 pub use anticheat::keep_fresh_anticheat_list;
 pub use anticheat::{
-    AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning, warned,
-    warned_on,
+    AntiCheat, AntiCheatReport, AntiCheatStatus, AntiCheatWarning, Warned, accept_warning,
+    is_due as is_anticheat_due, warned, warned_on,
 };
 pub use ask::{Answered, End, Report};
 pub use check::{Asker, Check, Found, NotAsked, check_number};
@@ -54,6 +56,7 @@ pub use fill::{Fill, Next, Progress, Waiting, Wants, Why, is_allowed};
 pub use game::{Game, steam_title};
 pub use genre::{Genre, Genres};
 pub use genre_cache::GenreCache;
+pub use one_rating::{AskedRating, RatingNeed, RatingProblem, rating_need};
 pub use rating::{
     NumberFrom, Rated, Rating, RatingCopy, RatingReport, SavedRating, Tier, can_be_rated,
     can_be_rated_on, rated, rated_on,

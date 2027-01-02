@@ -13,6 +13,7 @@ use wineo_core::supervisor::{self, Notice, SteamHook, Supervisor};
 
 use crate::cancel;
 use crate::commands::build;
+use crate::commands::details::rows;
 use crate::commands::transfer::Cancellation;
 use crate::language::{self, Told, tr};
 
@@ -125,6 +126,8 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
         if launch.wayland == Wayland::NoSession {
             note(&tr!("run-no-wayland", name = environment.name.as_str()));
         }
+
+        rows::say_starting(paths, global, environment);
 
         let supervisor = Supervisor::with_token(&cancellation.token);
         if matches!(launch.host, launch::Host::Proxied { .. }) {
@@ -326,9 +329,9 @@ fn after(
 }
 
 /// The terminal may already be gone after a SIGHUP, and a failed write must
-/// not abort the shutdown.
+/// not abort the shutdown, as `crate::output` would on a closed pipe.
 fn note(message: &str) {
-    let _ = writeln!(crate::output::stderr(), "{message}");
+    let _ = writeln!(std::io::stderr(), "{message}");
 }
 
 fn warn(err: anyhow::Error) {

@@ -1013,6 +1013,10 @@ pub fn start(
             started,
         };
         events(LaunchEvent::Starting);
+        // What's told of it may take a moment, and nothing has started yet.
+        if token.is_canceled() {
+            return Err(Error::Canceled(Work::Launch).into());
+        }
         match supervisor::start(exe, paths.portable_root(), &spec)
             .say(|| text!("core-process-start", program = name))?
         {
