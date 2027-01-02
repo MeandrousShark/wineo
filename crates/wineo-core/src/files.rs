@@ -21,6 +21,9 @@ pub(crate) struct Observed {
     /// `device` it survives reboots and differs between a subvolume and its
     /// snapshots.
     pub(crate) fsid: Option<u64>,
+    /// Whether it's on an APFS disk, where `fsid` is only the mount's device
+    /// number, and changes when the disk is plugged back in.
+    pub(crate) apfs: bool,
 }
 
 /// Reads every field through one descriptor, so a path swapped between
@@ -37,10 +40,11 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
     let stat = rustix::fs::fstat(&fd)?;
     let kind = crate::os::file_type(&stat);
     let (mount, birth) = crate::os::mount_and_birth(&fd, &stat)?;
-    let fsid = if kind == FileType::Symlink {
-        None
+    let (fsid, apfs) = if kind == FileType::Symlink {
+        (None, false)
     } else {
-        Some(rustix::fs::fstatvfs(&fd)?.f_fsid).filter(|&id| id != 0)
+        let fsid = Some(rustix::fs::fstatvfs(&fd)?.f_fsid).filter(|&id| id != 0);
+        (fsid, crate::os::is_apfs(&fd)?)
     };
     Ok(Some(Observed {
         kind,
@@ -49,6 +53,7 @@ pub(crate) fn observe(path: &Path) -> io::Result<Option<Observed>> {
         mount,
         birth,
         fsid,
+        apfs,
     }))
 }
 

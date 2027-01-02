@@ -157,6 +157,32 @@ pub struct Identity {
         with = "crate::files::fsid_bits"
     )]
     fsid: Option<u64>,
+    /// Whether the disk is APFS, read with the rest. It's never saved, so
+    /// only what was just looked at knows.
+    #[serde(skip)]
+    apfs: bool,
+}
+
+/// Whether what's there `now` is what was `saved`. `apfs` is the format of
+/// the disk it's on now.
+fn same(saved: Identity, now: Identity, apfs: bool) -> bool {
+    saved.inode == now.inode
+        && saved.birth == now.birth
+        && match (saved.birth, saved.fsid, now.fsid) {
+            // On a Mac the statfs ID and the device are both the mount's
+            // number, which changes when a disk is plugged back in. Inode
+            // and birth time, which APFS keeps to the nanosecond, pick the
+            // file alone there.
+            (Some(_), _, _) if apfs => true,
+            // Inode and birth time pick the file and the statfs ID picks
+            // the filesystem. Unlike device numbers and mount IDs it
+            // survives reboots (btrfs renumbers subvolume devices at
+            // mount time), and it differs for a btrfs snapshot, which
+            // shares inodes and birth times with its source.
+            (Some(_), Some(saved), Some(now)) => saved == now,
+            // Without birth time, a changed mount ID could hide inode reuse.
+            _ => saved.device == now.device && (saved.birth.is_some() || saved.mount == now.mount),
+        }
 }
 
 impl Identity {
@@ -167,21 +193,7 @@ impl Identity {
     }
 
     pub(crate) fn matches(self, current: Self) -> bool {
-        self.inode == current.inode
-            && self.birth == current.birth
-            && match (self.birth, self.fsid, current.fsid) {
-                // Inode and birth time pick the file and the statfs ID picks
-                // the filesystem. Unlike device numbers and mount IDs it
-                // survives reboots (btrfs renumbers subvolume devices at
-                // mount time), and it differs for a btrfs snapshot, which
-                // shares inodes and birth times with its source.
-                (Some(_), Some(saved), Some(now)) => saved == now,
-                // Without birth time, a changed mount ID could hide inode reuse.
-                _ => {
-                    self.device == current.device
-                        && (self.birth.is_some() || self.mount == current.mount)
-                }
-            }
+        same(self, current, current.apfs)
     }
 }
 

@@ -30,7 +30,18 @@ pub(super) fn identity(path: &Path) -> Result<Option<Identity>> {
         mount: seen.mount,
         birth: seen.birth,
         fsid: seen.fsid,
+        #[cfg(not(test))]
+        apfs: seen.apfs,
+        #[cfg(test)]
+        apfs: FAKE_APFS.get().unwrap_or(seen.apfs),
     }))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What this thread takes every disk's format for: APFS, another one, or
+    /// None to read it.
+    pub(super) static FAKE_APFS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
 }
 
 pub(super) fn require(path: &Path, expected: Identity) -> Result<()> {
