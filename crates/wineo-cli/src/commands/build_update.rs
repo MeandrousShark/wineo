@@ -302,20 +302,20 @@ fn failure_message(provider: Provider, error: &anyhow::Error) -> String {
 /// The closing line after one or more families failed.
 fn summary(verb: Verb, failures: &[(&str, Worded)], report: &Report) -> String {
     let total = report.families.len();
-    let names = language::list(&failures.iter().map(|(label, _)| *label).collect::<Vec<_>>());
+    let names = || language::list(&failures.iter().map(|(label, _)| *label).collect::<Vec<_>>());
     let failed = failures.len();
     style::error_stderr(match verb {
         Verb::Check => tr!(
             "build-update-check-summary",
             failed = failed,
             total = total,
-            names = names
+            names = names()
         ),
         Verb::Update => tr!(
             "build-update-update-summary",
             failed = failed,
             total = total,
-            names = names
+            names = names()
         ),
     })
 }
@@ -468,5 +468,20 @@ mod tests {
     fn the_comma_before_the_joining_word_is_the_languages() {
         let shown = wineo_l10n::with_language("en-x-pseudo", || join(&["a", "b", "c"], "x"));
         assert_eq!(shown.matches("[, ]").count(), 2, "{shown}");
+    }
+
+    /// The joining of a list is core's, and the test language has none.
+    #[test]
+    fn the_closing_line_of_a_failed_run_is_in_one_language() {
+        let reason = Worded::from(String::new());
+        let failures = [("Disco", reason.clone()), ("Elysium", reason)];
+        let report = Report {
+            families: Vec::new(),
+        };
+        for verb in [Verb::Check, Verb::Update] {
+            crate::language::testing_tests::assert_all_english(|| {
+                summary(verb, &failures, &report)
+            });
+        }
     }
 }

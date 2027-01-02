@@ -180,13 +180,15 @@ impl<'a> LibrarySettings<'a> {
             )?,
             list_sort: take(LIST_SORT, pairs, unset, |value| {
                 SortKey::parse(value).ok_or_else(|| {
-                    let keys = language::list(&SortKey::ALL.map(SortKey::as_str));
-                    anyhow::anyhow!(tr!(
-                        "set-list-sort-unknown",
-                        key = LIST_SORT,
-                        value = value,
-                        keys = keys
-                    ))
+                    let value = value.to_owned();
+                    language::told(move || {
+                        tr!(
+                            "set-list-sort-unknown",
+                            key = LIST_SORT,
+                            value = value.as_str(),
+                            keys = language::list(&SortKey::ALL.map(SortKey::as_str))
+                        )
+                    })
                 })
             })?,
             list_favorites_first: take(LIST_FAVORITES_FIRST, pairs, unset, |value| {
@@ -266,4 +268,18 @@ fn write_language(paths: &Paths, change: Change<&str>) -> anyhow::Result<()> {
         );
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The joining of a list is core's, and the test language has none.
+    #[test]
+    fn an_unknown_sort_is_refused_in_one_language() {
+        crate::language::testing_tests::assert_all_english(|| {
+            let refused = LibrarySettings::take(&mut vec![(LIST_SORT, "nope")], &mut Vec::new());
+            crate::error_message(&refused.map(|_| ()).unwrap_err())
+        });
+    }
 }

@@ -371,3 +371,9 @@ fn dry_heroic_commands_with_art_only_search_and_never_apply() {
         }
     }
 }
+
+/// The joining of a list is core's, and the test language has none.
+#[test]
+fn the_games_a_dry_run_would_fill_in_are_named_in_one_language() {
+    crate::language::testing_tests::assert_all_english(|| would_backfill(&["disco", "elysium"]));
+}
