@@ -561,7 +561,8 @@ ahead of the rest. A strip shows how far along it is, like `12 of 140
 games`, with **Hide**. That strip is for this first run only: hidden or
 finished, it doesn't come back, and a game you import later, from the app or
 the terminal, is looked up quietly. In a narrow window the strip folds onto
-two lines.
+two lines. A controller reaches the strips' buttons by pushing up past the
+star while a game's panel is open.
 
 When a site asks wineo to slow down or can't be reached, wineo waits and
 asks again by itself, and Settings says when. A portable folder never asks

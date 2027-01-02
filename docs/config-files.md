@@ -743,7 +743,9 @@ the list. A clone starts without either.
 
 `[details]` holds `lookup`, the answer to the app's question about
 [looking up game details](details.md#what-wineo-sends-where): `true`, `false`,
-or no key until it's answered. The answers themselves are in wineo's cache,
+or no key until it's answered. Beside it, `strip_done = true` records that
+the first lookup's progress strip was hidden or finished, so it isn't shown
+again. The answers themselves are in wineo's cache,
 not here: see [where it's saved](details.md#where-its-saved).
 
 `id` is wineo's own: 32 lowercase hex characters, written when an
@@ -768,7 +770,7 @@ repair it: the original is copied to `library.toml.broken-<time>` (with
 the new file replaces it. The repair keeps each setting whose line still
 reads correctly on its own, under an entry, `[view]` (and
 `[view.list_columns]`), `[appearance]`,
-`[desktop]`, `[input]`, `[steam]`, `[list]`, or a preset, and reports what it couldn't keep. A
+`[desktop]`, `[input]`, `[steam]`, `[list]`, `[details]`, or a preset, and reports what it couldn't keep. A
 file from a newer wineo is never repaired;
 update wineo instead. The fix that removes entries for environments that no
 longer exist adds `schema_version = 1` if the file had none.

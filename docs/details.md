@@ -187,7 +187,8 @@ How long an answer is good for:
 
 | Answer | Asked again after |
 |---|---|
-| Details, or "this store doesn't know the game" | 30 days, when the app's panel next opens on the game |
+| Details | 30 days, when the app's panel next opens on the game |
+| "This store doesn't know the game" | 30 days, by itself, in the app and with `details --missing` |
 | A rating | 7 days, when the app's panel next opens on the game |
 | The anti-cheat list | 7 days |
 | A failed request | 1 hour, doubling up to 1 day |
