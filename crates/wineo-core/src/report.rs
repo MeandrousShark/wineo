@@ -18,7 +18,7 @@ use crate::paths::Paths;
 use crate::refresh::{RefreshSnapshot, SteamFiles};
 use crate::runners::Runners;
 use crate::runtime::{RunStatus, Runtime, State, Status};
-use crate::source::Source;
+use crate::source::{Platform, Source};
 use crate::stats;
 use crate::text::{Message, Text, text};
 use crate::time::LocalZone;
@@ -279,6 +279,19 @@ pub fn title_of(paths: &Paths, global: &GlobalConfig, environment: &Environment)
         steam_name,
         crate::launch::default_target(environment).ok(),
     )
+}
+
+/// What a Steam game runs on. None for any other game, and when Steam doesn't
+/// show it. Like `title_of`, it looks through all of Steam's libraries.
+pub fn steam_platform_of(
+    paths: &Paths,
+    global: &GlobalConfig,
+    environment: &Environment,
+) -> Option<Platform> {
+    match &environment.config.kind {
+        Kind::Proxied(proxied) => SteamFiles::with_global(paths, global).platform(&proxied.app_id),
+        Kind::Wine(_) | Kind::Native => None,
+    }
 }
 
 fn display_title(
