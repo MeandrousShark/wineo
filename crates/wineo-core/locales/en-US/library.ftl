@@ -85,6 +85,7 @@ core-library-found-nothing = nothing
 core-library-expected-bool = expected true or false
 core-library-expected-table = expected a table
 core-library-expected-text = expected text
+core-library-expected-texts = expected a list of text
 core-library-expected-date = expected a date and time with an offset, like 2026-10-17T18:00:00Z
 core-library-expected-id = expected 32 lowercase hex characters, which wineo writes itself
 core-library-expected-number = expected a whole number from { $least } to { $most }

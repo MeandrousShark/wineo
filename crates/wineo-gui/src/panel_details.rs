@@ -203,10 +203,17 @@ fn open(url: &str) -> Task<Message> {
     ask_opener(crate::open::command(url))
 }
 
-/// Runs `opener` and says when it didn't work. It can run the browser itself
+fn ask_opener(opener: std::process::Command) -> Task<Message> {
+    wait_on_opener(opener, |opened| Message::GameDetails(Event::Opened(opened)))
+}
+
+/// Runs `opener` and has `answer` say when it didn't work. It can run the browser itself
 /// and not return until that closes, so a thread of its own waits on it: one
 /// of the runtime's would hold up the app's exit.
-fn ask_opener(mut opener: std::process::Command) -> Task<Message> {
+pub(crate) fn wait_on_opener(
+    mut opener: std::process::Command,
+    answer: fn(Result<(), Saying>) -> Message,
+) -> Task<Message> {
     let (sender, receiver) = iced::futures::channel::oneshot::channel();
     std::thread::spawn(move || {
         opener
@@ -215,9 +222,7 @@ fn ask_opener(mut opener: std::process::Command) -> Task<Message> {
             .stderr(std::process::Stdio::null());
         let _ = sender.send(crate::settings::load::run_opener(opener));
     });
-    Task::perform(receiver, |opened| {
-        Message::GameDetails(Event::Opened(opened.unwrap_or(Ok(()))))
-    })
+    Task::perform(receiver, move |opened| answer(opened.unwrap_or(Ok(()))))
 }
 
 impl App {

@@ -85,6 +85,7 @@ core-library-found-nothing = nothing
 core-library-expected-bool = expected true or false
 core-library-expected-table = expected a tabwe
 core-library-expected-text = expected text
+core-library-expected-texts = expected a wist of text
 core-library-expected-date = expected a date and time with an offset, wike 2026-10-17T18:00:00Z
 core-library-expected-id = expected 32 wowewcase hex chawacters, which wineo wites itsewf
 core-library-expected-number = expected a whole number fwom { $least } to { $most }

@@ -66,7 +66,7 @@ impl<'a> Batch<'a> {
             Err(error) => {
                 warn(
                     language::message(error)
-                        .within(|error| tr!("gog-extras-skipped-playtime", error = error)),
+                        .inside(|error| tr!("gog-extras-skipped-playtime", error = error)),
                 );
                 None
             }
@@ -76,7 +76,7 @@ impl<'a> Batch<'a> {
             Err(error) => {
                 warn(
                     language::error(&error)
-                        .within(|error| tr!("gog-extras-skipped-both", error = error)),
+                        .inside(|error| tr!("gog-extras-skipped-both", error = error)),
                 );
                 return false;
             }
@@ -119,7 +119,7 @@ impl<'a> Batch<'a> {
             }
             Err(error) => {
                 warn(
-                    language::error(&error).within(|error| tr!("gog-extras-failed", error = error)),
+                    language::error(&error).inside(|error| tr!("gog-extras-failed", error = error)),
                 );
                 false
             }

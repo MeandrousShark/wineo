@@ -28,6 +28,7 @@ core-art-steamgriddb-url = bad API URL
 core-art-steamgriddb-unreadable = SteamGridDB sent an unreadable answer: { $error }
 # $errors is a list of what SteamGridDB said, in English.
 core-art-steamgriddb-refused = SteamGridDB refused the request: { $errors }
-core-art-too-large = { $url } is larger than 32 MiB
+# $most is a size, like 32 MiB.
+core-art-too-large = { $url } is larger than { $most }
 core-art-download-status = the download answered with status { $status }
 core-art-download-read = failed to download { $url }: { $error }

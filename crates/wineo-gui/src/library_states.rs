@@ -270,12 +270,13 @@ fn strip_style(tone: iced::Color) -> container::Style {
 /// means for the library.
 pub(crate) fn banner_text(problem: &Problem) -> String {
     // The newer-wineo message is already a sentence.
-    let message = language::message(&CoreMessage::from(problem.message()).without_stop()).whole();
-    if problem.newer_version {
-        tr!("banner-library-newer", problem = message)
-    } else {
-        tr!("banner-library-broken", problem = message)
-    }
+    language::message(&CoreMessage::from(problem.message()).without_stop()).within(|message| {
+        if problem.newer_version {
+            tr!("banner-library-newer", problem = message)
+        } else {
+            tr!("banner-library-broken", problem = message)
+        }
+    })
 }
 
 /// The everything-hidden state's count.

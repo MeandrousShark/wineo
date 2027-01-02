@@ -1,0 +1,7 @@
+# Sizes core writes out itself, one site a line, with why. `finished_sizes` in
+# wineo-l10n's checks says how a line reads.
+
+en-US/epic.ftl: message "core-epic-legendary-question": a whole number, which one language words as another does
+en-x-engwish/epic.ftl: message "core-epic-legendary-question": a whole number, which one language words as another does
+log.rs: string "wineo: the log passed {limit_mb} MB; all output before this reset was dropped": a line in the log, which stays English
+units.rs: string "{bytes} B": what writes the English sizes

@@ -748,6 +748,19 @@ fn portable_copies_carry_progress_and_notes_over_a_stale_destination_entry() {
 }
 
 #[test]
+fn portable_copies_carry_an_accepted_anti_cheat_warning() {
+    let f = Fixture::new(true);
+    let copied = Entry {
+        anticheat_accepted: vec!["pubg-battlegrounds".into()],
+        ..test_entry(false, false, Some(1_792_254_000))
+    };
+    library::put(&f.from, "game", Some(&copied)).unwrap();
+    let review = inspect_native(&f.from, &f.to, "game").unwrap();
+    execute_native_with(&f.from, &f.to, &review, &Token::new(), &mut |_| {}).unwrap();
+    assert_eq!(library::load(&f.to).environments.get("game"), Some(&copied));
+}
+
+#[test]
 fn portable_copies_save_the_notes_of_a_stale_destination_entry() {
     // The source has an entry with other notes, one without notes, or none.
     let sources = [

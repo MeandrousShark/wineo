@@ -32,7 +32,8 @@ pub fn is_due(again: Timestamp, failures: u32, now: Timestamp) -> bool {
     !is_ahead(again, longest_wait(failures), now)
 }
 
-/// `ask_again` for a rating, which changes sooner than a game's details do.
+/// `ask_again` for a rating or the anti-cheat list, which change sooner than
+/// a game's details do.
 pub(super) fn rating_again(failures: u32, now: Timestamp) -> Timestamp {
     after(now, longest_rating_wait(failures))
 }

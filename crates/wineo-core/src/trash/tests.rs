@@ -2797,6 +2797,20 @@ fn remove_and_restore_carry_progress_and_notes() {
 }
 
 #[test]
+fn remove_and_restore_carry_an_accepted_anti_cheat_warning() {
+    let f = Fixture::new();
+    f.config("game", "kind = 'native'\n");
+    let saved = crate::library::Entry {
+        anticheat_accepted: vec!["pubg-battlegrounds".into()],
+        ..library_entry()
+    };
+    crate::library::put(&f.paths, "game", Some(&saved)).unwrap();
+    let entry = remove(&f.paths, "game", false).unwrap();
+    assert!(restore(&f.paths, &entry.id).unwrap().is_empty());
+    assert_eq!(crate::library::load(&f.paths).environments["game"], saved);
+}
+
+#[test]
 fn bad_progress_and_notes_in_a_manifest_read_as_none_and_the_rest_restores() {
     for (progress, notes) in [("\"later\"", "3"), ("[1]", "{ a = 1 }"), ("true", "\"  \"")] {
         let f = Fixture::new();

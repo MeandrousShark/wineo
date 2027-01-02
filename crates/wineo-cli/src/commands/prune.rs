@@ -93,12 +93,15 @@ pub fn run(paths: &Paths, args: Args) -> anyhow::Result<ExitCode> {
     for entry in &review.unreadable {
         println!(
             "{}",
-            tr!(
-                "prune-entry-unreadable",
-                id = entry.id.as_str(),
-                scope = language::text(&entry.scope()),
-                reason = language::message(&entry.reason).whole()
-            )
+            language::as_one(|| {
+                tr!(
+                    "prune-entry-unreadable",
+                    id = entry.id.as_str(),
+                    scope = language::text(&entry.scope()),
+                    reason = language::message(&entry.reason).whole()
+                )
+            })
+            .whole()
         );
     }
     if !args.yes {

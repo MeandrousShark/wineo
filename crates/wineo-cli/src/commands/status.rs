@@ -266,17 +266,20 @@ fn header(report: &EnvironmentReport, now: Timestamp, tz: &dyn Zone) -> String {
     let name = &report.name;
     let status = &report.status;
     if let Some(install) = table::unfinished_install(status.state, &report.kind) {
-        let state = words::install_progress(install);
         return match &install.problem {
             Some(reason) => language::message(&reason.clone().into()).within(|reason| {
                 tr!(
                     "status-header-install-problem",
                     name = name.as_str(),
-                    state = state,
+                    state = words::install_progress(install),
                     reason = reason
                 )
             }),
-            None => tr!("status-header", name = name.as_str(), state = state),
+            None => tr!(
+                "status-header",
+                name = name.as_str(),
+                state = words::install_progress(install)
+            ),
         };
     }
     match (status.state, &status.run) {

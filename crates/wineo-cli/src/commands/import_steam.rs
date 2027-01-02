@@ -259,10 +259,11 @@ fn key(paths: &Paths, global: &GlobalConfig, remove: bool) -> anyhow::Result<Exi
                 .ok_or_else(|| anyhow::anyhow!(tr!("import-steam-not-found")))?;
             let api = SteamApi::from_env().map_err(|error| Message::top_error(&error))?;
             owned::check_key(&api, &install, key).map_err(|error| {
-                anyhow::anyhow!(
-                    language::top(&error)
+                let said = Message::top_error(&error);
+                language::told(move || {
+                    language::message(&said)
                         .within(|error| tr!("import-steam-key-check-failed", error = error))
-                )
+                })
             })
         },
         |key| Ok(steam::key::save_key(paths, &*keyring(), key)?),

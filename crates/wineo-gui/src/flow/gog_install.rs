@@ -43,8 +43,10 @@ use wineo_core::targets::{self, Batch, Spec, Written};
 
 use super::frame;
 use super::gog::{Extras, adding_extras, entries_failed, import_extras};
+#[cfg(test)]
+use super::gog_update::setup_window_question;
 use super::gog_update::{
-    PROGRESS_INTERVAL, logged_out, partway, setup_window_buttons, setup_window_question,
+    PROGRESS_INTERVAL, logged_out, partway, setup_question, setup_window_buttons,
 };
 use super::heroic::{self, Prerequisite};
 use super::review_card::{LABEL_WIDTH, ReviewCard};
@@ -837,7 +839,7 @@ impl Install {
             Stage::Review | Stage::Working => body = self.review_view(body, palette),
             Stage::Question => {
                 if let Some(label) = &self.question {
-                    body = body.push(text(setup_window_question(&label.whole())));
+                    body = body.push(text(setup_question(label)));
                 }
             }
             Stage::Target => body = self.target_view(body, palette),
@@ -1171,19 +1173,21 @@ fn installer_product_rows(plan: &install::Plan) -> Vec<(String, String)> {
     let mut rows = Vec::new();
     let mut dlc = Vec::new();
     for product in plan.products() {
-        let version = match (product.status, &product.version) {
+        let version = || match (product.status, &product.version) {
             (ProductStatus::Installed, Some(version)) => version.clone(),
             (ProductStatus::Installed, None) => tr!("gog-version-unknown"),
             _ => tr!("gog-version-unavailable"),
         };
         if product.id == plan.gog_id() {
-            rows.push((tr!("store-row-version"), version));
+            rows.push((tr!("store-row-version"), version()));
         } else {
-            dlc.push(tr!(
-                "gog-dlc-version",
-                label = crate::language::text(&plan.dlc_label(product.id)),
-                version = version
-            ));
+            dlc.push(crate::language::as_one(|| {
+                tr!(
+                    "gog-dlc-version",
+                    label = crate::language::text(&plan.dlc_label(product.id)),
+                    version = version()
+                )
+            }));
         }
     }
     // One DLC per row; the rest have no label, so they sit under the first.
@@ -2113,6 +2117,19 @@ pub(super) mod tests {
         assert!(page.ready());
         fits(&page, &[(280.0, 240.0), (900.0, 720.0)]);
         set_graphical_session(None);
+    }
+
+    /// The test language has no words for a DLC's label.
+    #[test]
+    fn a_dlcs_version_line_is_worded_in_one_language() {
+        let world = World::new();
+        let prepared = world.prepare(&rimworld(), &Choices::default(), false);
+        let plan = prepared.plan.as_deref().unwrap();
+        crate::language::register();
+        // Ideology has no Linux installer, so its version is a word.
+        let line = || product_rows(plan)[2].1.clone();
+        let english = wineo_l10n::with_language("en-US", line);
+        assert_eq!(wineo_l10n::with_language("qaa", line), english);
     }
 
     /// Made on a worker that spoke Pirate, then drawn there and in English.

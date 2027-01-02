@@ -1913,3 +1913,81 @@ fn the_list_words_origins_and_kinds_in_the_language() {
     assert_eq!(runner_word(HeroicRunnerKind::Wine), "Wine");
     assert_eq!(runner_word(HeroicRunnerKind::Proton), "Proton");
 }
+
+/// A message of core's that the test language has no words for.
+fn untranslated() -> wineo_core::text::Message {
+    wineo_core::text::Message::of_error(&wineo_core::Error::UnknownEnvironment("hades".to_owned()))
+}
+
+fn issue(kind: HeroicIssueKind, field: Option<&str>) -> HeroicIssue {
+    HeroicIssue {
+        kind,
+        field: field.map(str::to_owned),
+        message: untranslated(),
+    }
+}
+
+/// A game whose warnings are core's sentence and the terminal's word.
+fn warned_import(root: &Path) -> HeroicImport {
+    let mut imported = reviewed_import(root);
+    imported.issues = vec![
+        issue(HeroicIssueKind::Unsupported, Some("disableUMU")),
+        issue(HeroicIssueKind::Unsupported, Some("eacRuntime")),
+    ];
+    imported
+}
+
+#[test]
+fn a_bulk_rows_reason_and_warning_are_worded_in_one_language() {
+    use wineo_core::heroic_import::{SkipReason, Skipped};
+    let root = tempdir().unwrap();
+    let ready = |imported| Entry::Ready(Game::Windows(plan_for(root.path(), imported)));
+    let skipped = Entry::Skipped(Skipped {
+        name: "blocked".to_owned(),
+        title: "Blocked".to_owned(),
+        reason: SkipReason::Blocked(untranslated()),
+    });
+    let pending = Entry::Pending(PendingGame::new(
+        plan_for(root.path(), reviewed_import(root.path())),
+        Component::Dxvk,
+        None,
+        untranslated(),
+    ));
+    // One warning every ready row shares is said once, under the table.
+    let shared = waiting(vec![ready(warned_import(root.path())), skipped, pending]);
+    // Otherwise each is said on its row.
+    let own = waiting(vec![
+        ready(warned_import(root.path())),
+        ready(reviewed_import(root.path())),
+    ]);
+    for library in [shared, own] {
+        crate::language::testing_tests::assert_all_english(|| {
+            render_bulk_table("", "copy", &bulk_rows(&library), &[])
+        });
+    }
+}
+
+#[test]
+fn the_final_reviews_warnings_are_worded_in_one_language() {
+    let root = tempdir().unwrap();
+    let paths = paths(root.path());
+    let global = global_with_runners(root.path());
+    let source = heroic_source(root.path());
+    let context = |verbose| ReviewContext {
+        paths: &paths,
+        global: &global,
+        source: &source,
+        verbose,
+    };
+    let warned = plan_for(root.path(), warned_import(root.path()));
+    crate::language::testing_tests::assert_all_english(|| {
+        final_facts_text(&context(false), &warned, false)
+    });
+    // One about no setting in particular is named by the terminal's own word.
+    let mut imported = reviewed_import(root.path());
+    imported.issues = vec![issue(HeroicIssueKind::NeedsAttention, None)];
+    let unnamed = plan_for(root.path(), imported);
+    crate::language::testing_tests::assert_all_english(|| {
+        final_facts_text(&context(true), &unnamed, true)
+    });
+}

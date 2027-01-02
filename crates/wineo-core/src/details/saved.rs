@@ -335,18 +335,23 @@ pub(super) fn path(paths: &Paths, id: &StoreId, language: Language) -> PathBuf {
 /// What's in the small file at `path`, or None when it can't be read, is too
 /// large, or holds something else.
 pub(super) fn read<T: DeserializeOwned>(path: &Path) -> Option<T> {
+    read_up_to(path, FILE_LIMIT)
+}
+
+/// `read` for a file of at most `most` bytes.
+pub(super) fn read_up_to<T: DeserializeOwned>(path: &Path, most: usize) -> Option<T> {
     // Opening a pipe would wait for somebody to write to it.
     if !path.metadata().ok()?.is_file() {
         return None;
     }
     let mut bytes = Vec::new();
-    let limit = FILE_LIMIT as u64 + 1;
+    let limit = most as u64 + 1;
     File::open(path)
         .ok()?
         .take(limit)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() > FILE_LIMIT {
+    if bytes.len() > most {
         return None;
     }
     serde_json::from_slice(&bytes).ok()

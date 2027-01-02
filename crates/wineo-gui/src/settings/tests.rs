@@ -11,6 +11,12 @@ use form::{EnvRow, Source};
 use handle::refused;
 use load::Current;
 
+thread_local! {
+    /// The addresses the page asked the browser for.
+    pub(super) static LINKS: std::cell::RefCell<Vec<&'static str>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
 fn global_page(paths: &Paths) -> Page {
     let mut page = Page::new_global(1);
     let _ = page.reload(paths, Mode::Replace);

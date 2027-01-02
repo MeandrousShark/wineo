@@ -3,7 +3,7 @@ use std::path::PathBuf;
 
 use crate::config::{Arch, Launcher};
 use crate::operation::Operation;
-use crate::text::{List, Message, Text, count, lines, list, text};
+use crate::text::{List, Message, Text, count, grouped, lines, list, size, text};
 
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
@@ -523,8 +523,8 @@ impl Error {
             Self::UnknownPreset(name) => text!("core-error-preset-unknown", name),
             Self::NotesTooLong { length } => text!(
                 "core-error-notes-too-long",
-                most = with_thousands(crate::library::NOTES_MAX_CHARS),
-                length = with_thousands(*length)
+                most = grouped(crate::library::NOTES_MAX_CHARS),
+                length = grouped(*length)
             ),
             Self::AppIdInvalid(number) => text!("core-error-app-id-invalid", number),
             Self::AppIdRefused(why) => why.text(),
@@ -654,7 +654,11 @@ impl Error {
                 environment,
                 runner,
             } => text!("core-error-wayland-unsupported", environment, runner),
-            Self::ArtTooLarge(path) => text!("core-error-art-too-large", path),
+            Self::ArtTooLarge(path) => text!(
+                "core-error-art-too-large",
+                path,
+                most = size(crate::art::MAX_BYTES)
+            ),
             Self::ArtFormat { path, accepted } => text!("core-error-art-format", path, accepted),
             Self::IconDecode { path, .. } => text!("core-error-icon-decode", path),
             Self::NoArt { spot, kind } => {
@@ -809,19 +813,6 @@ pub fn chain(err: &dyn std::error::Error) -> String {
         source = err.source();
     }
     text
-}
-
-/// Groups digits in threes (`4,000`), so a long count reads at a glance.
-fn with_thousands(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
 }
 
 /// A warning as a line that says it is one, among lines that aren't.

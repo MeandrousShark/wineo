@@ -185,6 +185,7 @@ core-gog-review-no-owner = none yet, { $name } takes this fowder
 core-gog-review-no-download = none, uses the packages awweady downwoaded
 # $size is a size, like 1.5 GiB.
 core-gog-review-unpacked = about { $size } (an estimate)
+core-gog-size = { $size }
 
 ## Progress lines. $done and $size are sizes, like 1.5 GiB.
 

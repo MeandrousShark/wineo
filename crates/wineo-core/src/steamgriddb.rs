@@ -13,7 +13,7 @@ use crate::download::Transport;
 use crate::error::{Error, Result, Work};
 use crate::key_store::{self, KeySpec};
 use crate::paths::Paths;
-use crate::text::{Message, Say, Text, fail, list, text};
+use crate::text::{Message, Say, Text, fail, list, size, text};
 
 pub use crate::key_store::{Key, KeySource, Keyring, KeyringError, NoKeyring, Removed, Saved};
 
@@ -349,7 +349,7 @@ pub(crate) fn download_image(
         return Err(DownloadStatus(response.status).into());
     }
     if total.is_some_and(|length| length > MAX_BYTES) {
-        fail!("core-art-too-large", url);
+        fail!("core-art-too-large", url, most = size(MAX_BYTES));
     }
     let mut body = response.body;
     let mut bytes = Vec::new();
@@ -380,7 +380,7 @@ pub(crate) fn download_image(
         }
         bytes.extend_from_slice(&buffer[..count]);
         if bytes.len() as u64 > MAX_BYTES {
-            fail!("core-art-too-large", url);
+            fail!("core-art-too-large", url, most = size(MAX_BYTES));
         }
         progress(bytes.len() as u64, total);
     }

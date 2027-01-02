@@ -54,6 +54,15 @@ fn nothing_is_made_from_an_english_string() {
     assert_eq!(check::plain_english(&[&source()], allowed), NONE);
 }
 
+/// A size or a big count that's written out already would read the same in
+/// every language, but for what `finished_sizes.txt` lists.
+#[test]
+fn no_message_holds_a_finished_size() {
+    let allowed = include_str!("finished_sizes.txt");
+    let problems = check::finished_sizes(&[&source()], "text.rs", CATALOGS, allowed);
+    assert_eq!(problems, NONE);
+}
+
 #[test]
 fn no_id_is_a_shared_word_too() {
     assert_eq!(check::distinct(&[CATALOGS, wineo_l10n::SHARED]), NONE);

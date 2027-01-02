@@ -16,8 +16,7 @@ use zip::ZipArchive;
 
 use crate::gog::folder::EntryType;
 use crate::paths::Paths;
-use crate::text::{Say, Text, text};
-use crate::units;
+use crate::text::{Say, Text, size, text};
 
 mod stage;
 
@@ -104,8 +103,8 @@ impl PackageError {
                 place,
             } => text!(
                 "core-gog-package-no-space",
-                needed = units::size(*needed),
-                free = units::size(*free),
+                needed = size(*needed),
+                free = size(*free),
                 place
             ),
             Self::Canceled => text!("core-gog-canceled"),

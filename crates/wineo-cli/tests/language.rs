@@ -143,11 +143,11 @@ fn a_british_computer_gets_british_spelling() {
     let f = Fixture::new();
     let mut command = unpinned(&f);
     command.env("LC_ALL", "en_GB.UTF-8");
-    let result = run(command, &["set", "--global", "language=de"]);
+    let result = run(command, &["set", "--global", "language=fo"]);
     assert_success(&result);
     assert_eq!(
         stderr(&result),
-        "warning: this version of wineo has no de catalogue, so it follows the system language instead\n"
+        "warning: this version of wineo has no fo catalogue, so it follows the system language instead\n"
     );
 }
 
@@ -363,13 +363,13 @@ fn a_malformed_tag_is_refused_even_when_a_later_language_is_fine() {
 #[test]
 fn a_well_formed_tag_with_no_catalog_is_written_with_a_warning() {
     let f = Fixture::new();
-    let result = run(f.wineo(), &["set", "--global", "language=de"]);
+    let result = run(f.wineo(), &["set", "--global", "language=fo"]);
     assert_success(&result);
     assert_eq!(
         stderr(&result),
-        "warning: this version of wineo has no de catalog, so it follows the system language instead\n"
+        "warning: this version of wineo has no fo catalog, so it follows the system language instead\n"
     );
-    assert_eq!(language_line(&f).as_deref(), Some("language = \"de\""));
+    assert_eq!(language_line(&f).as_deref(), Some("language = \"fo\""));
     // Matching a shipped catalog by language or country isn't worth a warning.
     for tag in ["language=en-SG", "language=en-AU"] {
         let result = run(f.wineo(), &["set", "--global", tag]);
@@ -425,11 +425,11 @@ fn set_itself_speaks_pirate_english() {
         unpinned(&f),
         &["set", "--global", "language=en-x-pirate"],
     ));
-    let result = run(unpinned(&f), &["set", "--global", "language=de"]);
+    let result = run(unpinned(&f), &["set", "--global", "language=fo"]);
     assert_success(&result);
     assert_eq!(
         stderr(&result),
-        "avast: this wineo has no de catalog aboard, so it follows the system language instead\n"
+        "avast: this wineo has no fo catalog aboard, so it follows the system language instead\n"
     );
     // The setting changed during that run, so this one is English again.
     let result = run(
@@ -900,4 +900,61 @@ fn help_speaks_engwish() {
     let text = stdout(&result);
     assert!(text.contains(&about), "{about}: {text}");
     assert!(!text.contains("Remove an environment"), "{text}");
+}
+
+/// Every shipped language, and the one only the tests have, which writes
+/// `1,5`.
+const TAGS: [&str; 6] = [
+    "en-US",
+    "en-GB",
+    "en-x-pirate",
+    "en-x-bard",
+    "en-x-engwish",
+    "qaa",
+];
+
+#[test]
+fn a_size_is_written_as_the_language_writes_it() {
+    for tag in TAGS {
+        let f = Fixture::new();
+        // The fixture's own follows the latest DXVK, which would refuse.
+        f.write_template("gaming", "schema_version = 1\ngamemode = true\n");
+        f.install_build("dxvk", "2.0", &["x64", "x32"]);
+        let big = f.data_dir().join("dxvk/2.0/x64/big");
+        fs::write(big, vec![0; 3 * 1024 * 1024 / 2]).unwrap();
+        let mut command = f.wineo();
+        command.env("WINEO_LANGUAGE", tag);
+        let result = run(command, &["dxvk", "remove", "2.0", "--yes"]);
+        assert_success(&result);
+        let size = if tag == "qaa" { "1,5 MiB" } else { "1.5 MiB" };
+        assert!(stdout(&result).contains(size), "{tag}: {}", stdout(&result));
+    }
+}
+
+#[test]
+fn json_is_the_same_in_every_language() {
+    let f = Fixture::new();
+    assert_success(&f.run(&["new", "-n", "app"]));
+    fs::write(
+        f.config_dir().join("environments/broken.toml"),
+        "nope = 1\n",
+    )
+    .unwrap();
+    for args in [
+        &["list", "--json"][..],
+        &["status", "--json"],
+        &["validate", "--json"],
+        &["stats", "--json"],
+    ] {
+        let said = |tag: &str| {
+            let mut command = f.wineo();
+            command.env("WINEO_LANGUAGE", tag);
+            stdout(&run(command, args))
+        };
+        let english = said("en-US");
+        assert!(english.starts_with(['{', '[']), "{args:?}: {english}");
+        for tag in TAGS {
+            assert_eq!(said(tag), english, "{tag} {args:?}");
+        }
+    }
 }

@@ -76,15 +76,7 @@ pub(super) fn library(
             .iter()
             .map(|backfill| backfill.environment.as_str())
             .collect();
-        let names = language::list(&names);
-        println!(
-            "{}",
-            tr!(
-                "import-heroic-would-backfill",
-                count = backfills.len(),
-                names = names
-            )
-        );
+        println!("{}", would_backfill(&names));
     }
     for (component, versions) in if yes {
         Vec::new()
@@ -213,6 +205,14 @@ fn missing_builds(
         }
     }
     Ok(builds)
+}
+
+fn would_backfill(names: &[&str]) -> String {
+    tr!(
+        "import-heroic-would-backfill",
+        count = names.len(),
+        names = language::list(names)
+    )
 }
 
 #[cfg(test)]

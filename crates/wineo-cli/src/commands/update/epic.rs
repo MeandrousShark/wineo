@@ -90,7 +90,7 @@ pub(super) fn offered(
             owned
                 .warning
                 .iter()
-                .map(|warning| (warning.to_string(), language::message(warning).whole())),
+                .map(|warning| (warning.to_string(), language::message(warning))),
         );
     }
     Ok((owned, warnings))
@@ -106,7 +106,7 @@ pub(super) fn check_one(paths: &Paths, args: &Args, name: &str) -> anyhow::Resul
     let (offered, warnings) = offered(paths, args.refresh)?;
     let status = core_update::check(paths, name, offered.as_ref())?;
     for (_, shown) in &warnings {
-        warn(shown);
+        warn(shown.clone());
     }
     if args.json {
         let warnings: Vec<&String> = warnings.iter().map(|(json, _)| json).collect();
@@ -291,7 +291,7 @@ fn dry_run_owned(paths: &Paths, args: &Args) -> anyhow::Result<Option<Owned>> {
     let mut warnings = Vec::new();
     let owned = list::dry_run(paths, &global, &import_args(args), &mut warnings)?;
     for (_, shown) in &warnings {
-        warn(shown);
+        warn(shown.clone());
     }
     Ok(owned)
 }
@@ -589,7 +589,7 @@ pub(super) fn report(paths: &Paths, plan: &Plan, updated: &Updated) {
         // The entry's window class and icon come from the program.
         if let Err(error) = crate::commands::art::apply_desktop(paths, &updated.environment) {
             warn(
-                language::error(&error).within(|error| tr!("update-desktop-failed", error = error)),
+                language::error(&error).inside(|error| tr!("update-desktop-failed", error = error)),
             );
         }
     }

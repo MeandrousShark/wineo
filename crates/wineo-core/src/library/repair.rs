@@ -14,7 +14,7 @@ use super::check::{is_id, is_newer, is_offset_datetime};
 use super::columns::{ListColumn, read_width};
 use super::preset::readable_name;
 use super::record::{Recorded, valid_app_id};
-use super::{RandomPool, SCHEMA_VERSION, SortKey, read_zoom};
+use super::{RandomPool, SCHEMA_VERSION, SortKey, anticheat, read_zoom};
 use crate::error::{Error, IoContext, Result};
 use crate::operation::Locks;
 use crate::paths::Paths;
@@ -1302,6 +1302,7 @@ fn valid_entry_field(key: &str, item: &Item) -> bool {
         "id" => is_id(item),
         // Any text, so a progress value newer than this release survives.
         "progress" | "notes" | "app_id" => item.as_str().is_some(),
+        anticheat::KEY => anticheat::is_valid(item),
         // A newer release may have written it.
         _ => true,
     }

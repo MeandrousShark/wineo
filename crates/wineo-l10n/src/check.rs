@@ -31,7 +31,7 @@ struct Message {
 }
 
 /// Every catalog parses with no errors and names a shipped language other
-/// than the pseudo-locale; no message id appears twice in a language,
+/// than the pseudo-locale and the tests' own; no message id appears twice in a language,
 /// counting the shared catalogs; every message has a value and formats
 /// without a Fluent error; and every shipped language has every `en-US`
 /// message in `catalogs` and no others, with the same argument names and the
@@ -108,7 +108,7 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
     let mut to_format: Vec<(&str, String, BTreeSet<String>)> = Vec::new();
     for catalog in &all {
         match find(catalog.tag) {
-            Some(language) if !language.is_pseudo() && language.tag == catalog.tag => {}
+            Some(language) if language.has_catalogs() && language.tag == catalog.tag => {}
             _ => problems.push(format!(
                 "{}: no shipped language {}",
                 catalog.file, catalog.tag
@@ -163,7 +163,7 @@ fn checked(catalogs: &[Catalog], core: bool) -> Vec<String> {
     let reference = messages_of(catalogs, EN_US.tag);
     let others = LANGUAGES
         .iter()
-        .filter(|language| *language != EN_US && !language.is_pseudo())
+        .filter(|language| *language != EN_US && language.has_catalogs())
         .filter(|language| !core || language.core);
     for language in others {
         let tag = language.tag;
@@ -489,6 +489,108 @@ pub fn plain_english(sources: &[&Path], allowed: &str) -> Vec<String> {
     )
 }
 
+/// No message of core's holds a size or a grouped count that's written out
+/// already, since each language writes them its own way: core passes the
+/// number on with `text::size` or `text::grouped`, and `but`, the one file
+/// that words those, is left out. Looks in the non-test `.rs` files under
+/// `sources`, and in what `catalogs` say.
+///
+/// Found are uses and imports of `size`, `size_in`, `count`, and `count_in`
+/// from `units` or `shared`, and a number or an argument with a unit after
+/// it, like `32 MiB` or `{size} MB`, in a string or a message. A size put
+/// together some other way isn't, and neither is a count grouped by a helper
+/// written by hand.
+///
+/// `allowed` has one site a line, as `plain_english`'s has, like
+/// `log.rs: string "{limit} MB": why` or `en-US/epic.ftl: message "id": why`.
+pub fn finished_sizes(
+    sources: &[&Path],
+    but: &str,
+    catalogs: &[Catalog],
+    allowed: &str,
+) -> Vec<String> {
+    let (problems, scanned) = live_scans(sources);
+    let in_code = scanned
+        .iter()
+        .filter(|(file, _)| !sources.iter().any(|source| **file == source.join(but)))
+        .flat_map(|(file, scan)| {
+            scan.sizes
+                .iter()
+                .map(move |(line, what)| (file.as_path(), *line, what.clone()))
+        });
+    let in_messages = catalogs.iter().flat_map(|catalog| {
+        let lines = catalog.source.lines().enumerate();
+        let mut id = "";
+        lines.filter_map(move |(index, line)| {
+            if line.starts_with('#') {
+                return None;
+            }
+            if let Some((name, _)) = line.split_once(" =")
+                && !line.starts_with([' ', '['])
+            {
+                id = name;
+            }
+            has_size(line).then(|| {
+                let what = format!("message {id:?}");
+                (Path::new(catalog.file), index + 1, what)
+            })
+        })
+    });
+    unlisted(
+        problems,
+        sources,
+        in_code.chain(in_messages),
+        allowed,
+        quoted_site,
+        "is a finished size or count; use text::size or text::grouped",
+    )
+}
+
+/// Whether `text` has a number, or the end of an argument, with a unit of
+/// size after it.
+fn has_size(text: &str) -> bool {
+    const UNITS: [&str; 12] = [
+        "B", "KiB", "MiB", "GiB", "TiB", "PiB", "kB", "KB", "MB", "GB", "TB", "PB",
+    ];
+    UNITS.iter().any(|unit| {
+        text.match_indices(unit).any(|(at, _)| {
+            let before = text[..at].trim_end();
+            let after = &text[at + unit.len()..];
+            before.ends_with(|c: char| c.is_ascii_digit() || c == '}')
+                && !after.starts_with(|c: char| c.is_alphanumeric() || c == '_')
+        })
+    })
+}
+
+/// Whether `name` from the module `from` writes out a size or a count.
+fn writes_numbers(from: &str, name: &str) -> bool {
+    ["units", "shared"].contains(&from)
+        && ["size", "size_in", "count", "count_in", "*"].contains(&name)
+}
+
+fn number_imports(tree: &syn::UseTree, from: &str, found: &mut Vec<(usize, String)>) {
+    match tree {
+        syn::UseTree::Path(path) => number_imports(&path.tree, &path.ident.to_string(), found),
+        syn::UseTree::Group(group) => {
+            for tree in &group.items {
+                number_imports(tree, from, found);
+            }
+        }
+        syn::UseTree::Name(syn::UseName { ident })
+        | syn::UseTree::Rename(syn::UseRename { ident, .. })
+            if writes_numbers(from, &ident.to_string()) =>
+        {
+            let line = ident.span().start().line;
+            found.push((line, format!("import {:?}", format!("{from}::{ident}"))));
+        }
+        syn::UseTree::Glob(glob) if writes_numbers(from, "*") => {
+            let line = glob.star_token.spans[0].start().line;
+            found.push((line, format!("import {:?}", format!("{from}::*"))));
+        }
+        _ => {}
+    }
+}
+
 /// `problems` with each of `sites`, a file, a line, and what's there, that
 /// `allowed` doesn't list as often as it's found, and each it lists that
 /// isn't there. `parse` reads a line of the list, and `wrong` says why a site
@@ -739,6 +841,10 @@ struct Scan {
     english: Vec<(usize, String, String)>,
     /// Lines that name `Text::new` outside the macros that check it.
     made: Vec<usize>,
+    /// Sizes and counts written out, or what writes them: line and what.
+    sizes: Vec<(usize, String)>,
+    /// Whether an attribute is being visited, like a doc comment.
+    attribute: bool,
 }
 
 impl Scan {
@@ -757,6 +863,8 @@ impl Scan {
             flattened: Vec::new(),
             english: Vec::new(),
             made: Vec::new(),
+            sizes: Vec::new(),
+            attribute: false,
         }
     }
 
@@ -1121,6 +1229,7 @@ impl<'ast> Visit<'ast> for Scan {
             self.widgets.append(&mut inner.widgets);
             self.flattened.append(&mut inner.flattened);
             self.made.append(&mut inner.made);
+            self.sizes.append(&mut inner.sizes);
             self.english.append(&mut inner.english);
         }
     }
@@ -1213,6 +1322,9 @@ impl<'ast> Visit<'ast> for Scan {
         for (line, path) in found {
             self.flatten(line, path);
         }
+        if !self.test {
+            number_imports(&item.tree, "", &mut self.sizes);
+        }
         syn::visit::visit_item_use(self, item);
     }
 
@@ -1262,7 +1374,17 @@ impl<'ast> Visit<'ast> for Scan {
             }
             self.tell("#[error]", found);
         }
+        let was = std::mem::replace(&mut self.attribute, true);
         syn::visit::visit_attribute(self, attr);
+        self.attribute = was;
+    }
+
+    fn visit_lit_str(&mut self, literal: &'ast syn::LitStr) {
+        if !self.test && !self.attribute && has_size(&literal.value()) {
+            let line = literal.span().start().line;
+            self.sizes
+                .push((line, format!("string {:?}", literal.value())));
+        }
     }
 
     fn visit_expr_path(&mut self, path: &'ast syn::ExprPath) {
@@ -1273,6 +1395,10 @@ impl<'ast> Visit<'ast> for Scan {
             .map(|segment| segment.ident.to_string())
             .collect();
         let named = |at: usize| names[names.len() - at].as_str();
+        if !self.test && names.len() >= 2 && writes_numbers(named(2), named(1)) {
+            let what = format!("call {:?}", format!("{}::{}", named(2), named(1)));
+            self.sizes.push((line_of_path(&path.path), what));
+        }
         // Called or handed to `map`, on whatever it's given.
         let flattens = match names.last().map(String::as_str) {
             Some("one_line" | "chain") => names.len() >= 2 && named(2) == "error",

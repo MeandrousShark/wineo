@@ -61,6 +61,30 @@ fn the_review_shows_versions_sizes_and_the_estimate() {
     assert_eq!(pending.heading().to_string(), "Update rimworld");
 }
 
+#[test]
+fn the_reviews_sizes_are_written_as_the_language_writes_them() {
+    let (root, paths) = setup();
+    native_game(&paths, root.path(), "rimworld", RIMWORLD, "1.0", false);
+    let keyring = keyring();
+    save_login(&paths, &keyring);
+    let mut product = native_product(RIMWORLD, "RimWorld", "1.1");
+    let installer = &mut product["downloads"]["installers"][0];
+    let size = 3_u64 * 1024 * 1024 * 1024 / 2;
+    installer["total_size"] = size.into();
+    installer["files"][0]["size"] = size.into();
+    let server = product_server(vec![product]);
+    let planned = plan_with(&paths, &keyring, server.client(), "rimworld", &Token::new()).unwrap();
+    let Planned::Update(pending) = planned else {
+        panic!("expected an update");
+    };
+    let values = || review_rows(&pending).split_off(2).into_iter();
+    let values = || values().map(|(_, value)| value).collect::<Vec<_>>();
+    assert_eq!(values(), ["1.5 GiB", "about 1.5 GiB (an estimate)"]);
+    wineo_l10n::with_language("qaa", || {
+        assert_eq!(values(), ["1,5 GiB", "etwa 1,5 GiB (geschätzt)"]);
+    });
+}
+
 const ROYALTY: u64 = 1233017772;
 
 /// RimWorld with Royalty installed at 1.0 and GOG offering 1.1 of both,

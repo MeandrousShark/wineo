@@ -380,7 +380,12 @@ fn set_global_completes_the_shipped_languages_after_language_equals() {
         "fish",
         &["wineo", "set", "--global", "language=en-x"],
     );
-    assert_eq!(names, shipped[2..]);
+    // The joke ones, wherever they are among the rest.
+    let jokes: Vec<_> = shipped
+        .into_iter()
+        .filter(|setting| setting.starts_with("language=en-x"))
+        .collect();
+    assert_eq!(names, jokes);
     for words in [
         vec!["wineo", "set", "--global", "lang"],
         vec!["wineo", "set", "hades", "language="],

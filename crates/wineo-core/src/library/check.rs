@@ -15,7 +15,7 @@ use super::record::{Recorded, valid_app_id};
 use super::{
     CloseWindow, GroupBy, INTERFACE_SIZE_MAX, INTERFACE_SIZE_MIN, Motion, OnStart, OnStop,
     Progress, RandomPool, ReadFailure, SCHEMA_VERSION, SortKey, ViewLayout, ZOOM_MAX, ZOOM_MIN,
-    app_id, edit, notes, read_document, read_zoom,
+    anticheat, app_id, edit, notes, read_document, read_zoom,
 };
 use crate::details::Genre;
 use crate::paths::Paths;
@@ -799,6 +799,8 @@ fn inspect_entry(name: &str, item: &Item, inspection: &mut Inspection) {
                 ));
                 continue;
             }
+            anticheat::KEY if anticheat::is_valid(value) => continue,
+            anticheat::KEY => text!("core-library-expected-texts"),
             _ => {
                 inspection
                     .findings

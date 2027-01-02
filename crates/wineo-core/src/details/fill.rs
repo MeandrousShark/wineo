@@ -4,7 +4,8 @@
 //! A game that can have a rating needs up to three things, one after the
 //! other: its details, its number on Steam, and the rating for that number.
 //! Steam's details come many at a time, so they're first. Then each game gets
-//! all it needs before the next.
+//! all it needs before the next. The list for the anti-cheat warning goes
+//! before all of them, and counts as no game.
 //!
 //! `Fill::turn` sends at most one request, so whoever runs it can show how
 //! far it got, and stop, between any two.
@@ -20,7 +21,7 @@ use super::ask::SteamQueue;
 use super::game::{Game as GameOf, Lookup};
 use super::number::{self, State};
 use super::saved::{self, Language, Saved, Store, StoreId};
-use super::{End, Online, Report, Source, rating};
+use super::{End, Online, Report, Source, anticheat, rating};
 use crate::cancel::Token;
 use crate::capabilities::Capabilities;
 use crate::config::Kind;
@@ -159,6 +160,9 @@ struct List {
     saved: HashMap<StoreId, Vec<Saved>>,
     /// Games whose number or rating is still to be tried.
     unrated: HashSet<Lookup>,
+    /// Whether any environment could be on the anti-cheat list, one without an
+    /// id too.
+    can_warn: bool,
 }
 
 impl List {
@@ -168,17 +172,20 @@ impl List {
         let names = environment::names(paths).ok()?;
         let entries = library::load(paths).environments;
         let steam = SteamFiles::new(paths).with_appinfo(Some(appinfo));
+        let mut can_warn = false;
         let mut games: Vec<(Option<Timestamp>, Game)> = names
             .iter()
             .filter_map(|name| {
                 let environment = Environment::load(paths, name).ok()?;
+                let is_rated = is_rated(&environment, &steam, capabilities);
+                can_warn |= is_rated;
                 let entry = entries.get(name);
                 let app_id = entry.and_then(|entry| entry.app_id);
                 let lookup = GameOf::new(&environment.config, app_id).lookup()?;
                 let game = Game {
                     name: name.clone(),
                     lookup,
-                    is_rated: is_rated(&environment, &steam, capabilities),
+                    is_rated,
                 };
                 Some((entry.and_then(|entry| entry.added), game))
             })
@@ -206,6 +213,7 @@ impl List {
             games,
             saved,
             unrated,
+            can_warn,
         })
     }
 
@@ -458,6 +466,7 @@ impl Fill {
         self.list = list;
         self.listed = self.looked;
         self.count();
+        anticheat::forget_left(&self.paths);
         let now = Timestamp::now();
         let mut seen = HashSet::new();
         let lookups = self.list.games.iter().map(|game| &game.lookup);
@@ -616,9 +625,16 @@ impl Fill {
         }
         let was_done = self.list.progress().is_done();
         self.drop_ended_waits();
-        let has_batch = !self.steam.is_empty() && !self.is_waiting(Source::Steam);
-        let next = if has_batch { None } else { self.next() };
-        let is_fill_idle = !has_batch && next.is_none();
+        let needs_list = self.list.can_warn
+            && !self.is_waiting(Source::GitHub)
+            && anticheat::is_due(&self.paths);
+        let has_batch = !needs_list && !self.steam.is_empty() && !self.is_waiting(Source::Steam);
+        let next = if needs_list || has_batch {
+            None
+        } else {
+            self.next()
+        };
+        let is_fill_idle = !needs_list && !has_batch && next.is_none();
         let now_wanted = wants();
         let front = self
             .front(&now_wanted)
@@ -629,6 +645,8 @@ impl Fill {
             let source = step.source(&lookup.id);
             let asked = self.ask_for_panel(&lookup, &step, &now_wanted, wants, cancel)?;
             (source, asked)
+        } else if needs_list {
+            (Some(Source::GitHub), self.ask_for_list(wants, cancel)?)
         } else if has_batch {
             (Some(Source::Steam), self.ask_for_batch(wants, cancel)?)
         } else if let Some((lookup, step)) = next {
@@ -709,6 +727,18 @@ impl Fill {
         };
         self.keep_numbers(lookup, numbers);
         asked
+    }
+
+    fn ask_for_list(&self, wants: &dyn Fn() -> Wants, cancel: &Token) -> Result<Asked> {
+        let mut asked = Asked::new();
+        asked.end = self.online.ask_anticheat_on(
+            self.capabilities,
+            &mut || self.goes(wants),
+            &mut |_| {},
+            &mut |report| asked.unsaved = report.unsaved,
+            cancel,
+        )?;
+        Ok(asked)
     }
 
     /// Details of many Steam games in one request.

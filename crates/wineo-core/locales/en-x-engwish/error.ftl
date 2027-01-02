@@ -228,7 +228,8 @@ core-error-keyring = the keywing faiwed: { $reason }
 core-error-art-environment-changed = enviwonment `{ $name }` changed befowe awtwowk could be witten
 core-error-art-not-stored = library.toml can't be wead. Awtwowk for `{ $name }` wasn't stowed.
 core-error-art-not-removed = library.toml can't be wead. Awtwowk for `{ $name }` wasn't wemoved.
-core-error-art-too-large = { $path } is wawger than 32 MiB
+# $most is a size, like 32 MiB.
+core-error-art-too-large = { $path } is wawger than { $most }
 # $accepted is image formats, like PNG, JPEG, or WebP.
 core-error-art-format = { $path } is not a { $accepted } image
 core-error-icon-decode = { $path } could not be decoded as an image

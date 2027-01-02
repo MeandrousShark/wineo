@@ -15,7 +15,7 @@ use rustix::process::Signal;
 use super::Error;
 use crate::cancel::Token;
 use crate::process::{self, Ended, Escalation};
-use crate::text::{Text, text};
+use crate::text::{Text, size, text};
 
 /// How long an interrupted command gets to clean up before it is killed.
 const STOP_GRACE: Duration = Duration::from_secs(5);
@@ -149,7 +149,7 @@ pub(crate) fn run(
     if !stdout_whole {
         return Err(failed(text!(
             "core-epic-command-long",
-            size = STDOUT_LIMIT / 1024 / 1024
+            most = size(STDOUT_LIMIT as u64)
         )));
     }
     Ok(output)

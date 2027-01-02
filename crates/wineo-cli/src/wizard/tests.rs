@@ -966,3 +966,17 @@ fn guided_art_is_not_stored_in_an_environment_replaced_during_the_installer() {
 fn unit_tests_never_search_the_real_applications_folders() {
     assert!(wineo_core::test_support::crossover_search_roots().is_empty());
 }
+
+#[test]
+fn a_template_that_cant_be_used_is_worded_in_one_language() {
+    let root = tempfile::tempdir().unwrap();
+    fs::write(root.path().join("bad.toml"), "nope = 1\n").unwrap();
+    let templates = Templates::at(root.path().to_owned());
+    crate::language::testing_tests::assert_all_english(|| {
+        let mut prompt = Prompt::new(Script::new(&["1"]), Vec::new());
+        ask_template(&mut prompt, &templates, None, false).unwrap();
+        let output = String::from_utf8_lossy(prompt.output()).into_owned();
+        let line = output.lines().find(|line| line.contains("bad: "));
+        line.expect("the broken template is listed").to_owned()
+    });
+}

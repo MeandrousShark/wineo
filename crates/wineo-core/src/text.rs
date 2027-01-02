@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize, Serializer};
-use wineo_l10n::{Catalog, FluentArgs, Language, Messages, catalog};
+use wineo_l10n::{Catalog, FluentArgs, Language, Messages, catalog, shared};
 
 mod layers;
 mod message;
@@ -164,6 +164,11 @@ pub enum Arg {
     Word(String),
     Path(PathBuf),
     Count(u64),
+    /// A byte count, written out as a size when it's worded.
+    Size(u64),
+    /// A count that can be big, its digits in threes as the language writes
+    /// them.
+    Grouped(u64),
     #[doc(hidden)]
     Text(Nested),
     #[doc(hidden)]
@@ -202,6 +207,10 @@ pub struct Nested(Words);
 /// argument of their own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Count(u64);
+
+/// A number a message shows in the way its language writes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Number(Arg);
 
 /// `items` with a message between every two: `list(&names,
 /// text!("core-list-comma"))`.
@@ -283,6 +292,16 @@ pub fn count(n: impl Unsigned) -> Count {
     Count(n.widened())
 }
 
+/// `bytes` as a message shows a size, like `1.5 GiB`.
+pub fn size(bytes: u64) -> Number {
+    Number(Arg::Size(bytes))
+}
+
+/// `n` with its digits in threes, like `1,421`.
+pub fn grouped(n: impl Unsigned) -> Number {
+    Number(Arg::Grouped(n.widened()))
+}
+
 #[doc(hidden)]
 pub trait Unsigned {
     fn widened(self) -> u64;
@@ -301,12 +320,12 @@ unsigned!(u8, u16, u32, u64, usize);
 
 /// Who a sentence is worded for.
 #[derive(Clone, Copy)]
-enum Voice<'a> {
+enum Voice {
     /// Core's own, which always says something.
     English,
     /// A language's catalogs, where anything missing leaves the whole
     /// message unsaid, unless the language is built on English.
-    In(&'a Language),
+    In(&'static Language),
 }
 
 impl Text {
@@ -342,7 +361,7 @@ impl Text {
 }
 
 impl Words {
-    fn say(&self, voice: Voice<'_>) -> Option<String> {
+    fn say(&self, voice: Voice) -> Option<String> {
         let (id, args) = match self {
             Self::Plain(text) => return Some(text.clone()),
             Self::Named { id, args } => (id, args),
@@ -390,11 +409,22 @@ fn bare(id: &str, args: &[(Cow<'static, str>, Arg)]) -> String {
 }
 
 impl Arg {
-    fn say(&self, voice: Voice<'_>) -> Option<String> {
+    fn say(&self, voice: Voice) -> Option<String> {
         match self {
             Self::Word(word) => Some(word.clone()),
             Self::Path(path) => Some(path.display().to_string()),
             Self::Count(count) => Some(count.to_string()),
+            Self::Size(bytes) => Some(match voice {
+                Voice::English => crate::units::size(*bytes),
+                Voice::In(language) => shared::size_in(language, *bytes),
+            }),
+            Self::Grouped(n) => Some(shared::count_in(
+                match voice {
+                    Voice::English => wineo_l10n::EN_US,
+                    Voice::In(language) => language,
+                },
+                *n,
+            )),
             Self::Text(text) => text.0.say(voice),
             Self::Message(message) => message.say(voice),
             Self::List {
@@ -482,6 +512,12 @@ impl ToArg for PathBuf {
 impl ToArg for Count {
     fn to_arg(&self) -> Arg {
         Arg::Count(self.0)
+    }
+}
+
+impl ToArg for Number {
+    fn to_arg(&self) -> Arg {
+        self.0.clone()
     }
 }
 

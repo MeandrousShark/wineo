@@ -228,7 +228,8 @@ core-error-keyring = the keyring failed: { $reason }
 core-error-art-environment-changed = environment `{ $name }` changed before artwork could be written
 core-error-art-not-stored = library.toml can't be read. Artwork for `{ $name }` wasn't stored.
 core-error-art-not-removed = library.toml can't be read. Artwork for `{ $name }` wasn't removed.
-core-error-art-too-large = { $path } is larger than 32 MiB
+# $most is a size, like 32 MiB.
+core-error-art-too-large = { $path } is larger than { $most }
 # $accepted is image formats, like PNG, JPEG, or WebP.
 core-error-art-format = { $path } is not a { $accepted } image
 core-error-icon-decode = { $path } could not be decoded as an image
