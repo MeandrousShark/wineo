@@ -72,6 +72,11 @@ impl Lookup {
         }
     }
 
+    /// Whether what `number` says is settled, and isn't just not known yet.
+    pub(super) fn is_number_decided(&self, paths: &Paths) -> bool {
+        self.given.is_some() || number::is_decided(paths, &self.id)
+    }
+
     /// The number it was given, when its details don't come from Steam, so
     /// that nothing else asks what Steam calls it.
     pub(super) fn to_name(&self) -> Option<u32> {
