@@ -329,9 +329,9 @@ fn after(
 }
 
 /// The terminal may already be gone after a SIGHUP, and a failed write must
-/// not abort the shutdown.
+/// not abort the shutdown, as `crate::output` would on a closed pipe.
 fn note(message: &str) {
-    let _ = writeln!(crate::output::stderr(), "{message}");
+    let _ = writeln!(std::io::stderr(), "{message}");
 }
 
 fn warn(err: anyhow::Error) {
