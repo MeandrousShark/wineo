@@ -4,6 +4,12 @@ A finished plan bumps the minor version and fixes between plans bump the
 patch version. A plan released in parts bumps the minor version for each
 part. See `AGENTS.md` for the rule.
 
+## 1.16.2 - 2027-01-02
+
+Fixes:
+
+- On a Mac, the trash on an APFS disk no longer reads as unverifiable after the disk is unplugged and plugged back in, so its entries can be restored and emptied again. Other disk formats keep the full check. See [Trash](docs/trash.md).
+
 ## 1.16.1 - 2027-01-01
 
 The first published build of 1.16. The 1.16.0 tag was never published: a new advisory stopped its release build.
