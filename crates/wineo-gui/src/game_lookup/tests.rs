@@ -20,7 +20,7 @@ use crate::test_tasks::each_action;
 
 #[allow(dead_code)] // Core's tests use the rest.
 #[path = "../../../wineo-core/src/details/tests/server.rs"]
-mod server;
+pub(crate) mod server;
 
 use server::{Reply, Server};
 

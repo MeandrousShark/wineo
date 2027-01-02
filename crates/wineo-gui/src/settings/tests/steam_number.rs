@@ -10,13 +10,8 @@ use wineo_core::library::{self, AppId};
 use super::choice::{Window, environment_window};
 use super::custom_themes::texts;
 use super::*;
+use crate::game_lookup::tests::server::{Reply, Server};
 use crate::settings::steam_number::{Answer, CLEAR_ID, Event as Number, FIELD_ID, USE_ID};
-
-#[allow(dead_code)] // Core's tests use the rest.
-#[path = "../../../../wineo-core/src/details/tests/server.rs"]
-mod server;
-
-use server::{Reply, Server};
 
 const UNCHECKED: &str = "Looking up game details is off, so this number wasn't checked.";
 const NOTE: &str = "The number in the address of the game's page on Steam.";
