@@ -780,6 +780,40 @@ and emulated games have neither row, and no game has them on a Mac. See
 [Game details](details.md) for what's looked up, what's sent, and the same
 in the terminal.
 
+### The anti-cheat warning
+
+When a game's anti-cheat is known not to work on Linux, wineo asks before it
+starts the game from the app:
+
+> **Apex Legends may not work online**
+>
+> Its anti-cheat (Easy Anti-Cheat) doesn't work on Linux, according to
+> AreWeAntiCheatYet. Parts without it, like a story mode, may still run.
+
+**Cancel** holds the focus, and Esc, or B on a controller, cancels too.
+**Start anyway** starts the game and is remembered, so that game isn't asked
+about again. Cancel isn't remembered. wineo asks again only if the game
+turns out to be a different one on the list, say after you change its
+[Steam number](#environment-settings), or if it left the list and came back.
+
+Every way of starting from the app asks: Play, Enter, a double-click, a
+controller, **Launch** after adding or installing a game, and Play in the
+tray or Dock menu, which opens the window to ask. If a Settings page, an
+import, or another question is open then, the window says `Close this page
+to play.` and nothing starts. Choosing Play again while the question is
+showing only brings the window forward.
+
+What you confirm is what starts. If the game, its number, or what its target
+runs changes while the question is open or just after you answer, nothing
+starts, and a notice says so: `Apex Legends changed, so it wasn't started.`
+If it's already running by then, the notice says it's busy.
+
+The warning needs [lookups](#looking-up-game-details) turned on, and goes by
+the list wineo last saved, so it never waits for the network and never
+keeps a game from starting. Nothing on a Mac is asked about. In the
+terminal, `wineo start`, `run`, and `restart` print a line and start the
+game; see [Game details](details.md#the-anti-cheat-warning).
+
 ### Progress and notes
 
 The **Progress** row says where you are with a game: No progress, Playing,
