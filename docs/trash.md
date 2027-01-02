@@ -174,7 +174,8 @@ They don't try to tell apart a byte-for-byte clone of a whole filesystem, such
 as an ext4 disk image mounted where the original was: it keeps the
 filesystem's UUID, so its statfs ID, inodes, and creation times all match.
 Such a clone carries its own copy of the trash folder, so its entries describe
-its own files. Nor do they guard against another program deliberately
+its own files. The same goes for a copy of a whole APFS disk on a Mac, which
+keeps its inodes and creation times. Nor do they guard against another program deliberately
 swapping paths while wineo works.
 Listing trash does not rewrite its manifests. Restore, prune, and recovery keep
 their identity, content, and current mount-boundary checks.
