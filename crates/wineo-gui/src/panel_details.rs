@@ -842,7 +842,7 @@ fn rating_value(rating: Rating, palette: Palette) -> Option<Element<'static, Mes
             let count = text(tr!(
                 "panel-rating-reports",
                 count = reports,
-                reports = wineo_l10n::shared::count(reports.into())
+                reports = wineo_l10n::shared::count(reports)
             ))
             .color(palette.muted);
             let rating = row![mark, line(words)]
