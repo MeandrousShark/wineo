@@ -30,6 +30,17 @@ pub enum Tier {
 }
 
 impl Tier {
+    /// As ProtonDB and `--json` have it.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Platinum => "platinum",
+            Self::Gold => "gold",
+            Self::Silver => "silver",
+            Self::Bronze => "bronze",
+            Self::Borked => "borked",
+        }
+    }
+
     fn from_id(id: &str) -> Option<Self> {
         Some(match id {
             "platinum" => Self::Platinum,
@@ -101,7 +112,8 @@ pub struct RatingReport {
 }
 
 /// Where a game's Steam number is from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum NumberFrom {
     /// It's a Steam game.
     Steam,
@@ -201,6 +213,11 @@ pub(super) fn keep(
     let contents = Contents { app_id, saved };
     let unsaved = saved::write(&path(paths, app_id), &contents);
     (contents.saved, unsaved)
+}
+
+/// ProtonDB's page about a Steam number.
+pub fn page(app_id: u32) -> String {
+    format!("https://www.protondb.com/app/{app_id}")
 }
 
 fn url(app_id: u32) -> String {

@@ -365,7 +365,9 @@ help-status--json = Pwint machine-weadabwe JSON
 help-details = Show what a game is about, wooking it up onwine when nothing is saved
 help-details--name = Enviwonment to show
 help-details--refresh = Ask again now instead of using the saved copy
-help-details--missing = Wook up evewy game that has nothing saved
+help-details--missing = Wook up evewy game with detaiws or a wating missing
+help-details--app-id = Give the game its numbew on Steam, or `auto` to take it back
+help-details--yes = Use the numbew without a question, and without a tewminal
 help-details--json = Pwint machine-weadabwe JSON
 
 ## wineo stats

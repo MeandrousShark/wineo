@@ -608,6 +608,32 @@ fn stop_ends_an_attached_run() {
     assert!(stats_log.contains("\"end\":\"stopped\""), "{stats_log}");
 }
 
+/// Its own lines about stopping are lost, and nothing else is.
+#[test]
+fn stop_ends_an_attached_run_whose_stderr_is_closed() {
+    let f = Fixture::new();
+    let after = f.root.path().join("after-ran");
+    let hooks = format!("[hooks]\nafter = 'touch \"{}\"'\n", after.display());
+    f.environment("app", &format!("{APP}\n{hooks}"));
+    let run = KillOnDrop::new(
+        f.wineo()
+            .args(["run", "app"])
+            .stdout(Stdio::null())
+            .stderr(common::closed_pipe())
+            .spawn()
+            .unwrap(),
+    );
+    wait_for("the attached run to start", || {
+        f.fake_program_running("app")
+    });
+    assert_success(&f.run(&["stop", "app"]));
+    let output = run.wait_with_output().unwrap();
+    // As `stop_ends_an_attached_run` has it with an open one.
+    assert_eq!(output.status.code(), Some(0));
+    assert!(f.state("app").contains("status = \"stopped\""));
+    assert!(after.exists());
+}
+
 #[test]
 fn stop_cleans_up_after_a_dead_supervisor() {
     let f = Fixture::new();

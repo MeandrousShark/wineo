@@ -266,3 +266,5 @@ details-genres
 details-released
 details-on-steam
 details-store-page
+details-tier
+details-anticheat
