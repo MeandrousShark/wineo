@@ -6,7 +6,6 @@ use iced::Task;
 use iced::widget::text::Wrapping;
 use iced::widget::{Text, column, row, text};
 use iced::{Center, Element, Fill};
-use jiff::Timestamp;
 use wineo_core::cancel::Token;
 use wineo_core::details::{self, Asker, Found, Language, NotAsked};
 use wineo_core::environment::Environment;
@@ -201,10 +200,10 @@ fn check(paths: &Paths, name: &str, number: &str, cancel: &Token) -> Answer {
 fn write(
     paths: &Paths,
     name: &str,
-    added: Option<Timestamp>,
+    identity: Identity,
     app_id: Option<AppId>,
 ) -> Result<Written, Saying> {
-    match library::set_app_id_for(paths, name, added, app_id) {
+    match library::set_app_id_of(paths, name, identity.id, identity.added, app_id) {
         Ok(Guarded::Gone) => Ok(Written::Gone),
         Ok(Guarded::Set(_)) => Ok(Written::Saved(load(paths, name))),
         Err(error) => Err(Saying::top(&error)),
@@ -385,13 +384,13 @@ impl Field {
         let Some(saved) = &self.saved else {
             return Next::none();
         };
-        let added = saved.identity.added;
+        let identity = saved.identity;
         self.state = State::Saving(why);
         self.sequence += 1;
         let sequence = self.sequence;
         let (paths, name) = (paths.clone(), name.to_owned());
         let task = task::blocking(
-            move || write(&paths, &name, added, app_id),
+            move || write(&paths, &name, identity, app_id),
             move |result| {
                 let event = Event::Written(generation, sequence, result);
                 Message::Settings(super::Event::Number(event))

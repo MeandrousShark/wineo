@@ -574,12 +574,23 @@ impl App {
                 .iter()
                 .any(|card| card.name == name && play_enabled(card, busy, Some(target)))
     }
-    /// Starts what was pressed, if it's still that once the launch reads it.
-    pub(crate) fn begin_start(&mut self, handoff: Handoff) -> Task<Message> {
-        let name = handoff.start.name.clone();
+    pub(crate) fn begin_start(&mut self, name: String, target: String) -> Task<Message> {
+        self.launch(name, target, None)
+    }
+    /// Starts what was confirmed, if it's still that once the launch reads it.
+    pub(crate) fn begin_confirmed(&mut self, handoff: Handoff) -> Task<Message> {
+        let (name, target) = (handoff.start.name.clone(), handoff.start.target.clone());
+        self.launch(name, target, Some(handoff))
+    }
+    fn launch(
+        &mut self,
+        name: String,
+        target: String,
+        confirmed: Option<Handoff>,
+    ) -> Task<Message> {
         #[cfg(test)]
         {
-            self.start_warning.dispatched = Some(handoff.start.clone());
+            self.start_warning.dispatched = Some((name.clone(), target.clone()));
         }
         // The game takes the pad from here; the gate opens on the next real
         // focus.
@@ -599,7 +610,15 @@ impl App {
         self.clear_panel_messages(&name);
         // Asked here, before `sync_adapter` tells the reader to let go.
         let let_go = crate::pad::adapter::let_go(self.adapter.held());
-        worker::start(self.paths.clone(), handoff, token, install_done, let_go)
+        worker::start(
+            self.paths.clone(),
+            name,
+            target,
+            confirmed,
+            token,
+            install_done,
+            let_go,
+        )
     }
     pub(crate) fn install_selected(&mut self) -> Task<Message> {
         let Some(card) = self

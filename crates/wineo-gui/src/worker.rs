@@ -23,7 +23,7 @@ use wineo_core::winetricks::WinetricksEvent;
 use crate::Message;
 use crate::language::{Saying, Told, tr};
 use crate::panel::{PanelError, event_status};
-use crate::pressed::{Changed, Handoff, Start};
+use crate::pressed::{Changed, Handoff, Refused, Start};
 use crate::task;
 
 /// The panel's note when the after hook a stop asked about had already
@@ -46,13 +46,16 @@ pub(crate) enum LogSource {
 /// a game or hook that opens it finds it free.
 pub(crate) fn start(
     paths: Paths,
-    handoff: Handoff,
+    name: String,
+    target: String,
+    confirmed: Option<Handoff>,
     token: Token,
     install_done: Token,
     let_go: impl Future<Output = ()> + Send + 'static,
 ) -> Task<Message> {
     let (sender, receiver) = unbounded();
-    let start = handoff.start.clone();
+    let asked = confirmed.as_ref().map(|handoff| handoff.start.clone());
+    let finish_name = name.clone();
     let work = Task::perform(
         async move {
             let_go.await;
@@ -61,7 +64,15 @@ pub(crate) fn start(
                     let tell = |message| {
                         let _ = sender.unbounded_send(message);
                     };
-                    start_now(&paths, handoff, &token, &install_done, tell)
+                    start_now(
+                        &paths,
+                        &name,
+                        &target,
+                        confirmed.as_ref(),
+                        &token,
+                        &install_done,
+                        tell,
+                    )
                 },
                 |error| {
                     let error = anyhow::Error::from(error);
@@ -70,7 +81,7 @@ pub(crate) fn start(
             )
             .await
         },
-        move |result| start_message(start, result),
+        move |result| start_message(finish_name, asked, result),
     );
     Task::batch([Task::run(receiver, |message| message), work])
 }
@@ -80,34 +91,53 @@ pub(crate) enum NotStarted {
     Failed(PanelError),
     /// The environment's CrossOver isn't usable while the other one is.
     NeedsSwitch(PanelError),
+    /// Another of its targets runs.
+    Running(PanelError),
     /// `Handoff::check` refused it.
     Changed,
 }
 
+/// `asked` is the start that was confirmed, if one was.
 pub(crate) fn start_message(
-    start: Start,
+    name: String,
+    asked: Option<Start>,
     result: Result<launch::StartOutcome, NotStarted>,
 ) -> Message {
-    let name = start.name.clone();
+    use launch::StartOutcome::{AlreadyRunning, SteamAlreadyRunning};
+    if let Some(start) = asked {
+        let refused = match &result {
+            Ok(AlreadyRunning | SteamAlreadyRunning) | Err(NotStarted::Running(_)) => {
+                Some(Refused::Busy)
+            }
+            Err(NotStarted::Changed) => Some(Refused::Changed),
+            _ => None,
+        };
+        if let Some(why) = refused {
+            return Message::StartRefused(Box::new(start), why);
+        }
+    }
     match result {
         Ok(outcome) => Message::StartFinished(name, Ok(outcome)),
-        Err(NotStarted::Failed(panel)) => Message::StartFinished(name, Err(panel)),
+        Err(NotStarted::Failed(panel) | NotStarted::Running(panel)) => {
+            Message::StartFinished(name, Err(panel))
+        }
         Err(NotStarted::NeedsSwitch(panel)) => Message::StartNeedsSwitch(name, panel),
-        Err(NotStarted::Changed) => Message::StartChanged(Box::new(start)),
+        Err(NotStarted::Changed) => unreachable!("only a confirmed start is checked"),
     }
 }
 
 /// `start` on a thread that may block, which tells `tell` how it goes.
 pub(crate) fn start_now(
     paths: &Paths,
-    handoff: Handoff,
+    name: &str,
+    target: &str,
+    confirmed: Option<&Handoff>,
     token: &Token,
     install_done: &Token,
     tell: impl Fn(Message),
 ) -> Result<launch::StartOutcome, NotStarted> {
-    let Start { name, target, .. } = &handoff.start;
     // Core would only say that there's no such environment.
-    if handoff.confirmed.is_some() && !paths.environment_config(name).exists() {
+    if confirmed.is_some() && !paths.environment_config(name).exists() {
         return Err(NotStarted::Changed);
     }
     let work = || -> anyhow::Result<_> {
@@ -130,38 +160,38 @@ pub(crate) fn start_now(
             paths,
             name,
             Overrides {
-                target: Some(target.clone()),
+                target: Some(target.to_owned()),
                 ..Overrides::default()
             },
             &exe,
             token,
             hook_output,
             Output::Log(&log),
-            |environment| handoff.check(paths, environment),
+            |environment| confirmed.map_or(Ok(()), |it| it.check(paths, environment)),
             |event| {
                 if let Some(status) = event_status(&event) {
-                    tell(Message::LaunchProgress(name.clone(), status));
+                    tell(Message::LaunchProgress(name.to_owned(), status));
                 }
                 if let Some(line) = after_hook_warning(&event, &mut undoing) {
                     eprintln!("{line}");
                 }
                 if let Some(note) = launch_note(&event) {
-                    tell(Message::LaunchNote(name.clone(), note));
+                    tell(Message::LaunchNote(name.to_owned(), note));
                 }
                 // LogStarted comes after install.log was emptied, so
                 // the panel never tails a previous run's text.
                 match &event {
                     launch::LaunchEvent::Winetricks(WinetricksEvent::LogStarted) => {
-                        tell(Message::InstallPhase(name.clone(), true));
+                        tell(Message::InstallPhase(name.to_owned(), true));
                     }
                     launch::LaunchEvent::Winetricks(WinetricksEvent::Done(_)) => {
                         install_done.cancel();
-                        tell(Message::InstallPhase(name.clone(), false));
+                        tell(Message::InstallPhase(name.to_owned(), false));
                     }
                     launch::LaunchEvent::AfterHook(token) => {
                         after_output_start =
                             capture.as_ref().and_then(|capture| capture.position().ok());
-                        tell(Message::AfterHookPhase(name.clone(), token.clone()));
+                        tell(Message::AfterHookPhase(name.to_owned(), token.clone()));
                     }
                     _ => {}
                 }
@@ -191,9 +221,12 @@ fn start_failed(error: &anyhow::Error, panel: PanelError) -> (PanelError, bool) 
     (panel, switch)
 }
 
-fn not_started(error: &anyhow::Error, panel: PanelError) -> NotStarted {
+pub(crate) fn not_started(error: &anyhow::Error, panel: PanelError) -> NotStarted {
     if error.is::<Changed>() {
         return NotStarted::Changed;
+    }
+    if let Some(wineo_core::Error::DifferentTargetRunning { .. }) = error.downcast_ref() {
+        return NotStarted::Running(panel);
     }
     match start_failed(error, panel) {
         (panel, true) => NotStarted::NeedsSwitch(panel),

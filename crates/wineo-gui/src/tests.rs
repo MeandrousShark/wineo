@@ -2738,7 +2738,6 @@ fn gui_cancel_interrupts_a_real_before_hook() {
 
 #[test]
 fn a_start_canceled_just_before_the_game_runs_is_no_error() {
-    use crate::pressed::{Handoff, Start};
     let root = tempfile::tempdir().unwrap();
     let paths =
         Paths::from_lookup(|key| (key == "HOME").then(|| root.path().as_os_str().to_owned()))
@@ -2756,26 +2755,29 @@ fn a_start_canceled_just_before_the_game_runs_is_no_error() {
     std::fs::write(config, text).unwrap();
     let mut app = selected_app(State::Inactive);
     app.paths = paths.clone();
-    let start = Start::new(&app.cards[0], "game".into(), false);
-    let handoff = Handoff {
-        start: start.clone(),
-        confirmed: None,
-    };
-    drop(app.begin_start(handoff.clone()));
+    drop(app.begin_start("game".into(), "game".into()));
     let token = app.operation.as_ref().unwrap().token.clone().unwrap();
     // Cancel comes while the worker has everything ready and nothing runs.
     let starting = crate::panel::event_status(&wineo_core::launch::LaunchEvent::Starting).unwrap();
     let is_starting =
         |message: &Message| matches!(message, Message::LaunchProgress(_, now) if *now == starting);
     let said = std::cell::RefCell::new(Vec::new());
-    let result = crate::worker::start_now(&paths, handoff, &token, &Token::new(), |message| {
-        if is_starting(&message) {
-            assert!(!token.is_canceled());
-            assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\n");
-            token.cancel();
-        }
-        said.borrow_mut().push(message);
-    });
+    let result = crate::worker::start_now(
+        &paths,
+        "game",
+        "game",
+        None,
+        &token,
+        &Token::new(),
+        |message| {
+            if is_starting(&message) {
+                assert!(!token.is_canceled());
+                assert_eq!(std::fs::read_to_string(&hooks).unwrap(), "before\n");
+                token.cancel();
+            }
+            said.borrow_mut().push(message);
+        },
+    );
     assert!(token.is_canceled(), "{said:?}");
     for message in said.into_inner() {
         let cancels = is_starting(&message);
@@ -2784,7 +2786,7 @@ fn a_start_canceled_just_before_the_game_runs_is_no_error() {
             drop(app.update(Message::CancelStart));
         }
     }
-    drop(app.update(crate::worker::start_message(start, result)));
+    drop(app.update(crate::worker::start_message("game".into(), None, result)));
     assert!(app.operation.is_none());
     assert!(app.panel_error.is_none(), "{:?}", app.panel_error);
     assert!(app.main_window.is_some());

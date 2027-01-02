@@ -5,7 +5,7 @@ mod choice;
 mod editor;
 mod emulator;
 pub(crate) mod epic;
-mod form;
+pub(crate) mod form;
 mod global;
 pub(crate) mod gog;
 mod handle;
@@ -1325,10 +1325,25 @@ impl App {
                     Task::none()
                 }
             }
+            Event::Saved(
+                _,
+                Ok(Report {
+                    targets: Some(targets),
+                    ..
+                }),
+            ) => self.targets_saved(targets),
             _ => Task::none(),
         };
         let handled = self.settings_event(event);
         Task::batch([written, handled])
+    }
+    /// The card has what was saved at once, or Play would be about what it
+    /// ran before until the library is read again.
+    fn targets_saved(&mut self, saved: &crate::library::Targets) -> Task<Message> {
+        if let Some(card) = self.cards.iter_mut().find(|card| card.name == saved.name) {
+            saved.show_on(card);
+        }
+        self.outdate_reads()
     }
     /// A game was given another Steam number, or none.
     fn number_written(&mut self) -> Task<Message> {

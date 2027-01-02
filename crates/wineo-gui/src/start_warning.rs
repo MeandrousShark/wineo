@@ -17,7 +17,7 @@ use crate::keys::Direction;
 use crate::language::{self, Saying, tr};
 use crate::library::Card;
 use crate::pad::{self, Input};
-use crate::pressed::{Confirmed, Handoff, Look, Start};
+use crate::pressed::{Handoff, Look, Refused, Start};
 use crate::sidebar::Section;
 use crate::{App, Message, OperationKind, focus_button, rescan, task, ui};
 
@@ -33,9 +33,9 @@ pub(crate) struct StartWarning {
     /// next.
     questions: u64,
     open: Option<Question>,
-    /// The last start that went to the launch.
+    /// The name and target of the last start that went to the launch.
     #[cfg(test)]
-    pub(crate) dispatched: Option<Start>,
+    pub(crate) dispatched: Option<(String, String)>,
 }
 
 #[derive(Debug)]
@@ -65,14 +65,14 @@ pub(crate) enum Event {
 /// Remembers the yes, unless the game isn't what was asked about any more.
 /// One that can't be saved counts all the same, and is asked about again
 /// next time.
-fn accept(handoff: &Handoff, confirmed: &Confirmed, watch: &rescan::Watch) -> bool {
-    let paths = &confirmed.look.paths;
+fn accept(handoff: &Handoff, watch: &rescan::Watch) -> bool {
+    let paths = &handoff.look.paths;
     let holds = Environment::load(paths, &handoff.start.name)
         .is_ok_and(|environment| handoff.check(paths, &environment).is_ok());
     if !holds {
         return false;
     }
-    let saved = details::accept_warning(paths, &confirmed.about);
+    let saved = details::accept_warning(paths, &handoff.about);
     watch.refresh_library(paths);
     !matches!(saved, Ok(Guarded::Gone))
 }
@@ -157,10 +157,7 @@ impl App {
         };
         let start = Start::new(card, target, from_tray);
         if !self.lookup_allowed() {
-            return self.begin_start(Handoff {
-                start,
-                confirmed: None,
-            });
+            return self.begin_start(name, start.target);
         }
         let look = self.look_for_warning(card);
         let looks = self.start_warning.looks;
@@ -207,18 +204,17 @@ impl App {
         if looks != self.start_warning.looks || self.closing || self.exiting {
             return Task::none();
         }
-        if self.pressed_card(&start).is_none() {
-            return self.pressed_changed(&start);
+        let warning = warning.filter(|warning| !warning.is_accepted);
+        // It would be asking about another game.
+        if warning.is_some() && self.pressed_card(&start).is_none() {
+            return self.say_refused(&start, Refused::Changed);
         }
         if !self.can_start(&start.name, &start.target) {
             return Task::none();
         }
-        match warning.filter(|warning| !warning.is_accepted) {
+        match warning {
             Some(warning) => self.ask_to_start(start, *warning),
-            None => self.begin_start(Handoff {
-                start,
-                confirmed: None,
-            }),
+            None => self.begin_start(start.name, start.target),
         }
     }
 
@@ -301,10 +297,7 @@ impl App {
         }
         let (watch, questions) = (self.shown.clone(), self.start_warning.questions);
         task::blocking_value(
-            move || {
-                let confirmed = handoff.confirmed.as_ref();
-                confirmed.is_some_and(|confirmed| accept(&handoff, confirmed, &watch))
-            },
+            move || accept(&handoff, &watch),
             move |same| {
                 let same = same.unwrap_or(false);
                 Message::StartWarning(Event::Accepted(questions, same))
@@ -318,10 +311,8 @@ impl App {
         let card = self.pressed_card(&question.start)?;
         Some(Handoff {
             start: question.start.clone(),
-            confirmed: Some(Confirmed {
-                look: self.look_for_warning(card),
-                about: question.warning.about.clone(),
-            }),
+            look: self.look_for_warning(card),
+            about: question.warning.about.clone(),
         })
     }
 
@@ -341,32 +332,32 @@ impl App {
             return Task::none();
         };
         if !self.warned_can_start(&question) {
-            let title = question.start.title;
-            self.flag_notice(Saying::said(move || {
-                tr!("start-warning-busy", title = title.as_str())
-            }));
+            self.say_its_busy(question.start.title);
             return Task::none();
         }
         // The launch checks it all once more, against the config it goes by.
-        self.begin_start(handoff)
+        self.begin_confirmed(handoff)
     }
 
-    /// The launch found that it isn't what was pressed.
-    pub(crate) fn start_changed(&mut self, start: &Start) -> Task<Message> {
+    /// The launch refused a confirmed start.
+    pub(crate) fn start_refused(&mut self, start: &Start, why: Refused) -> Task<Message> {
         let operation = self.operation.take_if(|operation| {
             operation.name == start.name && operation.kind == OperationKind::Start
         });
         let say = if operation.is_some_and(|operation| operation.cancelled) {
             Task::none()
         } else {
-            self.pressed_changed(start)
+            self.say_refused(start, why)
         };
         Task::batch([say, self.reload_library_once()])
     }
 
     /// Says so in the window, which a tray's Play may not have.
-    fn pressed_changed(&mut self, start: &Start) -> Task<Message> {
-        self.say_it_changed(start.title.clone());
+    fn say_refused(&mut self, start: &Start, why: Refused) -> Task<Message> {
+        match why {
+            Refused::Changed => self.say_it_changed(start.title.clone()),
+            Refused::Busy => self.say_its_busy(start.title.clone()),
+        }
         if start.from_tray && self.main_window.is_none() {
             self.show_window()
         } else {
@@ -447,6 +438,12 @@ impl App {
     fn say_it_changed(&mut self, title: String) {
         self.flag_notice(Saying::said(move || {
             tr!("start-warning-changed", title = title.as_str())
+        }));
+    }
+
+    fn say_its_busy(&mut self, title: String) {
+        self.flag_notice(Saying::said(move || {
+            tr!("start-warning-busy", title = title.as_str())
         }));
     }
 

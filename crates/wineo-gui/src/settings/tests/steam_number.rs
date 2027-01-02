@@ -404,6 +404,29 @@ fn another_game_with_the_name_gets_no_number() {
 }
 
 #[test]
+fn a_replacement_added_at_the_same_time_gets_no_number() {
+    let (_root, paths, _) = opened(Some(true));
+    let put = |digit: &str| {
+        let entry = library::Entry {
+            id: library::Id::parse(&digit.repeat(32)),
+            added: Some("2026-12-01T00:00:00Z".parse().unwrap()),
+            ..library::Entry::default()
+        };
+        library::put(&paths, "game", Some(&entry)).unwrap();
+    };
+    for (now, saves) in [("b", false), ("a", true)] {
+        put("a");
+        let mut app = open_app(&paths);
+        check_for(&mut app, "620", title("620", None));
+        put(now);
+        follow(&mut app, send(Number::Use));
+        assert_eq!(saved(&paths).is_some(), saves);
+        let gone = "This game changed, so nothing was saved.";
+        assert_eq!(says(&app, &paths, gone), !saves);
+    }
+}
+
+#[test]
 fn a_number_that_cant_be_saved_says_why() {
     let (_root, paths, mut app) = opened(Some(false));
     let folder = paths.library_file().parent().unwrap().to_owned();

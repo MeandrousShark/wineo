@@ -446,8 +446,8 @@ fn what_was_pressed_starts_whatever_is_picked_meanwhile() {
             }
             assert_eq!(started(&window), Some("alpha"), "{way}, {warned}");
             let sent = window.app.start_warning.dispatched.as_ref().unwrap();
-            let sent = (sent.name.as_str(), sent.target.as_str());
-            assert_eq!(sent, ("alpha", "editor"), "{way}, {warned}");
+            let want = ("alpha".to_owned(), "editor".to_owned());
+            assert_eq!(*sent, want, "{way}, {warned}");
         }
     }
 
@@ -696,7 +696,7 @@ fn a_game_that_cant_start_leaves_the_open_question_alone_too() {
 }
 
 #[test]
-fn a_game_that_isnt_what_was_pressed_never_starts() {
+fn a_warned_game_that_isnt_what_was_pressed_never_starts() {
     use crate::pressed::Runs;
     type Change = fn(&mut Card);
     let id = |digit: &str| library::Id::parse(&digit.repeat(32));
@@ -714,17 +714,11 @@ fn a_game_that_isnt_what_was_pressed_never_starts() {
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum When {
         Looking,
-        LookingUnlisted,
         Asking,
         Saving,
     }
     for (case, starts, change) in changes {
-        for when in [
-            When::Looking,
-            When::LookingUnlisted,
-            When::Asking,
-            When::Saving,
-        ] {
+        for when in [When::Looking, When::Asking, When::Saving] {
             let case = format!("{case}, {when:?}");
             let mut window = listed();
             let entry = library::Entry {
@@ -733,9 +727,6 @@ fn a_game_that_isnt_what_was_pressed_never_starts() {
             };
             library::put(&window.app.paths, "alpha", Some(&entry)).unwrap();
             window.edit(|card| card.id = library::Id::parse(&"a".repeat(32)));
-            if when == When::LookingUnlisted {
-                anticheat_list(&window.app.paths, json!([]));
-            }
             let mut task = window.app.update(Message::Play);
             if matches!(when, When::Asking | When::Saving) {
                 follow_task(&mut window, task);
@@ -795,52 +786,55 @@ fn the_launch_checks_what_was_pressed_and_confirmed() {
         assert!(text.contains(from));
         fs::write(path, text.replace(from, to)).unwrap();
     }
-    // Whether it starts, when only pressed and when confirmed too.
-    let changes: [(&str, bool, bool, Change); 11] = [
-        ("nothing", true, true, |_| {}),
-        ("another id", false, false, |paths| {
+    // Whether it starts.
+    let changes: [(&str, bool, Change); 12] = [
+        ("nothing", true, |_| {}),
+        ("another id", false, |paths| {
             entry(paths, |entry| {
                 entry.id = library::Id::parse(&"b".repeat(32))
             });
         }),
-        ("no id", false, false, |paths| {
+        ("no id", false, |paths| {
             entry(paths, |entry| entry.id = None);
         }),
-        ("another program", false, false, |paths| {
+        ("another program", false, |paths| {
             config(paths, "game.exe", "other.exe");
         }),
-        ("another argument", false, false, |paths| {
+        ("another argument", false, |paths| {
             config(paths, "default = true", "default = true\nargs = ['-x']");
         }),
-        ("another prefix", false, false, |paths| {
-            config(paths, "/games/alpha", "/games/other");
+        ("another prefix", false, |paths| {
+            config(paths, "games/alpha", "games/other");
         }),
-        ("no such target", false, false, |paths| {
+        ("no such target", false, |paths| {
             config(paths, "targets.game", "targets.editor");
         }),
-        ("a setting", true, true, |paths| {
+        ("a setting", true, |paths| {
             config(paths, "default = true", "default = true\ngamemode = true");
         }),
-        ("another number", true, false, |paths| {
+        ("the same program, spelled out", true, |paths| {
+            let home = paths.expand("~/games");
+            config(paths, "~/games", home.to_str().unwrap());
+        }),
+        ("another number", false, |paths| {
             entry(paths, |entry| entry.app_id = library::AppId::parse("570"));
         }),
-        ("off the list", true, false, |paths| {
+        ("off the list", false, |paths| {
             anticheat_list(paths, json!([]))
         }),
-        ("turned off", true, false, |paths| answer(paths, false)),
+        ("turned off", false, |paths| answer(paths, false)),
     ];
-    for (case, pressed, both, change) in changes {
+    for (case, starts, change) in changes {
         let mut window = listed();
-        let mut handoff = handoff(&mut window);
+        config(&window.app.paths, "/games/alpha", "~/games/alpha");
+        let handoff = handoff(&mut window);
         assert!(handoff.start.runs.is_some());
         let paths = window.app.paths.clone();
         change(&paths);
         let environment = Environment::load(&paths, "alpha").unwrap();
-        assert_eq!(handoff.check(&paths, &environment).is_ok(), both, "{case}");
-        handoff.confirmed = None;
         assert_eq!(
             handoff.check(&paths, &environment).is_ok(),
-            pressed,
+            starts,
             "{case}"
         );
     }
@@ -859,7 +853,7 @@ fn a_launch_that_finds_it_changed_runs_nothing_and_says_so() {
         let handoff = handoff(&mut window);
         window.app.start_warning.close();
         let start = handoff.start.clone();
-        drop(window.app.begin_start(handoff.clone()));
+        drop(window.app.begin_confirmed(handoff.clone()));
         let paths = window.app.paths.clone();
         if gone {
             fs::remove_file(paths.environment_config("alpha")).unwrap();
@@ -870,14 +864,20 @@ fn a_launch_that_finds_it_changed_runs_nothing_and_says_so() {
             let _ = window.app.update(Message::CancelStart);
         }
         let token = wineo_core::cancel::Token::new();
-        let result = crate::worker::start_now(&paths, handoff, &token, &token, |message| {
-            panic!("{message:?}")
-        });
-        drop(
-            window
-                .app
-                .update(crate::worker::start_message(start, result)),
+        let result = crate::worker::start_now(
+            &paths,
+            "alpha",
+            "game",
+            Some(&handoff),
+            &token,
+            &token,
+            |message| panic!("{message:?}"),
         );
+        drop(window.app.update(crate::worker::start_message(
+            "alpha".into(),
+            Some(start),
+            result,
+        )));
         assert!(window.app.operation.is_none());
         assert!(window.app.panel_error.is_none());
         assert_eq!(notice(&window), (!canceled).then_some(CHANGED));
@@ -891,7 +891,11 @@ fn a_tray_start_that_changed_brings_the_window_to_say_so() {
         let mut window = listed();
         let start = Start::new(&window.app.cards[0], "game".into(), from_tray);
         window.app.main_window = None;
-        drop(window.app.update(Message::StartChanged(Box::new(start))));
+        drop(
+            window
+                .app
+                .update(Message::StartRefused(Box::new(start), Refused::Changed)),
+        );
         assert_eq!(window.app.main_window.is_some(), from_tray);
         assert_eq!(notice(&window), Some(CHANGED));
     }
@@ -921,7 +925,7 @@ fn what_was_confirmed_has_to_be_so_once_its_saved() {
     let mut window = listed();
     follow(&mut window, Message::Play);
     let question = window.app.start_warning.open.as_ref().unwrap();
-    let confirmed = window.app.confirmed(question).unwrap().confirmed.unwrap();
+    let confirmed = window.app.confirmed(question).unwrap();
     assert_eq!(confirmed.about, question.warning.about);
 }
 
@@ -1046,4 +1050,97 @@ fn another_programs_list_reaches_the_open_question() {
     assert!(!is_open(&window));
     assert_eq!(notice(&window), Some(CHANGED));
     assert_eq!(window.app.subscription().units() + 1, open);
+}
+
+#[test]
+fn a_play_with_nothing_to_ask_compares_nothing() {
+    use crate::pressed::Runs;
+    // The list doesn't have the game, or its warning was accepted before.
+    for accepted in [false, true] {
+        let mut window = listed();
+        if accepted {
+            follow(&mut window, Message::Play);
+            follow(&mut window, Message::StartWarning(Event::Start));
+            window.app.operation = None;
+        } else {
+            anticheat_list(&window.app.paths, json!([]));
+        }
+        let look = window.app.update(Message::Play);
+        window.edit(|card| {
+            let other = Runs::Steam("570".into());
+            card.runs = std::sync::Arc::new([("game".to_owned(), other)].into());
+            card.id = library::Id::parse(&"b".repeat(32));
+        });
+        follow_task(&mut window, look);
+        assert_eq!(started(&window), Some("alpha"), "{accepted}");
+        assert_eq!(notice(&window), None, "{accepted}");
+    }
+}
+
+#[test]
+fn a_confirmed_start_of_a_game_that_runs_by_then_says_its_busy() {
+    use crate::panel::PanelError;
+    use crate::worker::{NotStarted, start_message};
+    use wineo_core::launch::StartOutcome;
+    type Result = std::result::Result<StartOutcome, NotStarted>;
+    let results: [fn() -> Result; 3] = [
+        || Ok(StartOutcome::AlreadyRunning),
+        || Ok(StartOutcome::SteamAlreadyRunning),
+        || {
+            let error = anyhow::Error::from(wineo_core::Error::DifferentTargetRunning {
+                name: "alpha".into(),
+                running: "editor".into(),
+                requested: "game".into(),
+            });
+            let panel = PanelError::from_error(&error);
+            Err(crate::worker::not_started(&error, panel))
+        },
+    ];
+    for (at, result) in results.into_iter().enumerate() {
+        for asked in [true, false] {
+            let mut window = listed();
+            let handoff = handoff(&mut window);
+            window.app.start_warning.close();
+            let start = asked.then(|| handoff.start.clone());
+            drop(window.app.begin_confirmed(handoff));
+            drop(
+                window
+                    .app
+                    .update(start_message("alpha".into(), start, result())),
+            );
+            assert!(window.app.operation.is_none());
+            let busy = "alpha is busy, so it wasn't started.";
+            assert_eq!(notice(&window), asked.then_some(busy), "{at}");
+            // Nothing was asked, so it's as it always was.
+            assert_eq!(window.app.panel_error.is_some(), at == 2 && !asked, "{at}");
+        }
+    }
+}
+
+#[test]
+fn a_play_right_after_the_games_settings_are_saved_starts() {
+    use crate::settings::{Event as Settings, form::Edits, load};
+    let mut window = listed();
+    handoff(&mut window);
+    window.app.start_warning.close();
+    let paths = window.app.paths.clone();
+    let edits = Edits {
+        pairs: vec![("targets.game.exe".into(), "C:\\other.exe".into())],
+        ..Edits::default()
+    };
+    let report = load::save(&paths, "alpha", &edits).unwrap();
+    assert!(report.failed.is_none(), "{report:?}");
+    // A read from before the save is on its way, and another one begins.
+    let revisions = window.app.shown.revisions();
+    drop(
+        window
+            .app
+            .update(Message::Settings(Settings::Saved(1, Ok(report)))),
+    );
+    assert_ne!(window.app.shown.revisions(), revisions);
+    follow(&mut window, Message::Play);
+    let question = window.app.start_warning.open.as_ref().unwrap();
+    let handoff = window.app.confirmed(question).unwrap();
+    let environment = Environment::load(&paths, "alpha").unwrap();
+    assert!(handoff.check(&paths, &environment).is_ok());
 }

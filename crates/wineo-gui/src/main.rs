@@ -620,9 +620,8 @@ pub(crate) enum Message {
     Install,
     Uninstall(String),
     SteamRequested(String, Result<Saying, PanelError>),
-    /// A start of a game that isn't the one that was pressed any more, or
-    /// what was confirmed about it isn't so.
-    StartChanged(Box<pressed::Start>),
+    /// A confirmed start that didn't happen.
+    StartRefused(Box<pressed::Start>, pressed::Refused),
     StartWarning(start_warning::Event),
     ConfirmHookStop,
     CancelHookStop,
@@ -1991,7 +1990,7 @@ impl App {
                 Task::none()
             }
             Message::StartFinished(name, result) => self.start_finished(name, result),
-            Message::StartChanged(start) => self.start_changed(&start),
+            Message::StartRefused(start, why) => self.start_refused(&start, why),
             Message::StartNeedsSwitch(name, error) => self.start_needs_switch(name, error),
             Message::SwitchOffered(generation, found) => {
                 self.switch_offered(generation, found);

@@ -1,7 +1,8 @@
-//! What a press to start a game was about. It's carried to the launch, which
-//! starts nothing if the game, or what it runs, isn't that any more. A game
-//! is the same one only while its id in the library is, whatever its name.
-//! The program's own file being replaced isn't noticed.
+//! What **Start anyway** was about. It's carried to the launch, which starts
+//! nothing if the game, or what it runs, isn't that any more. A game is the
+//! same one only while its id in the library is, whatever its name. The
+//! program's own file being replaced isn't noticed. A start that nothing was
+//! asked about carries none of this.
 
 use std::collections::BTreeMap;
 
@@ -18,7 +19,7 @@ use crate::library::Card;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Identity {
-    id: Option<Id>,
+    pub(crate) id: Option<Id>,
     pub(crate) added: Option<Timestamp>,
 }
 
@@ -62,17 +63,25 @@ pub(crate) enum Runs {
 }
 
 impl Runs {
-    fn program(target: &Target, prefix: Option<&str>) -> Self {
+    fn program(paths: &Paths, target: &Target, prefix: Option<&str>) -> Self {
+        // `~` and the home folder it stands for are one place.
+        let place = |path: &str| {
+            if path.starts_with('~') {
+                paths.expand(path).to_string_lossy().into_owned()
+            } else {
+                path.to_owned()
+            }
+        };
         Self::Program {
-            exe: target.exe.clone(),
+            exe: place(&target.exe),
             args: target.args.clone(),
-            cwd: target.cwd.clone(),
-            prefix: prefix.map(str::to_owned),
+            cwd: target.cwd.as_deref().map(place),
+            prefix: prefix.map(place),
         }
     }
 
     /// What each target of an environment runs.
-    pub(crate) fn all(config: &EnvironmentConfig) -> BTreeMap<String, Self> {
+    pub(crate) fn all(paths: &Paths, config: &EnvironmentConfig) -> BTreeMap<String, Self> {
         let prefix = match &config.kind {
             Kind::Proxied(proxied) => {
                 return BTreeMap::from([("steam".to_owned(), Self::Steam(proxied.app_id.clone()))]);
@@ -82,7 +91,7 @@ impl Runs {
         };
         let targets = config.targets.iter();
         targets
-            .map(|(name, target)| (name.clone(), Self::program(target, prefix)))
+            .map(|(name, target)| (name.clone(), Self::program(paths, target, prefix)))
             .collect()
     }
 }
@@ -156,18 +165,21 @@ fn entry(paths: &Paths, name: &str) -> Entry {
     library.environments.remove(name).unwrap_or_default()
 }
 
-/// What **Start anyway** was about, which has to be so until the start.
+/// A confirmed start on its way to the launch. What it was about has to be so
+/// until then.
 #[derive(Debug, Clone)]
-pub(crate) struct Confirmed {
+pub(crate) struct Handoff {
+    pub(crate) start: Start,
     pub(crate) look: Look,
     pub(crate) about: Warned,
 }
 
-/// A start on its way to the launch.
-#[derive(Debug, Clone)]
-pub(crate) struct Handoff {
-    pub(crate) start: Start,
-    pub(crate) confirmed: Option<Confirmed>,
+/// Why a confirmed start didn't happen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Refused {
+    Changed,
+    /// It runs already.
+    Busy,
 }
 
 /// The game isn't what was pressed, or what was confirmed about it isn't so.
@@ -193,18 +205,16 @@ impl Handoff {
             ..
         } = &self.start;
         let entry = entry(paths, name);
-        let now = Runs::all(&environment.config);
+        let now = Runs::all(paths, &environment.config);
         // A card that can be started always says what it runs.
         let runs_it = runs
             .as_ref()
             .is_none_or(|runs| now.get(target) == Some(runs));
-        let holds = self.confirmed.as_ref().is_none_or(|confirmed| {
-            details::is_allowed(paths)
-                && confirmed
-                    .look
-                    .read_for(environment, &entry)
-                    .is_some_and(|now| now.about == confirmed.about)
-        });
+        let holds = details::is_allowed(paths)
+            && self
+                .look
+                .read_for(environment, &entry)
+                .is_some_and(|now| now.about == self.about);
         if runs_it && holds && identity.is_still(&Identity::of(&entry)) {
             Ok(())
         } else {

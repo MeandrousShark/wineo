@@ -556,13 +556,11 @@ fn a_start_waits_for_the_let_go_before_it_launches() {
     let flag = let_go.clone();
     // An environment that doesn't exist, so the launch errors out at once
     // and nothing real starts.
-    let card = crate::tests::card("qa-no-such-environment", State::Inactive, 0);
     let task = start(
         paths,
-        Handoff {
-            start: Start::new(&card, "none".to_owned(), false),
-            confirmed: None,
-        },
+        "qa-no-such-environment".to_owned(),
+        "none".to_owned(),
+        None,
         Token::new(),
         Token::new(),
         async move { flag.store(true, Ordering::SeqCst) },
