@@ -18,6 +18,7 @@ use super::view::{section, setting_row, with_slot};
 use crate::chips::input_style;
 use crate::language::{Saying, tr};
 use crate::panel_details::{Given, given};
+use crate::pressed::Identity;
 use crate::theme::Palette;
 use crate::ui::{tab_field, text_input};
 use crate::{Message, task};
@@ -33,7 +34,7 @@ pub(crate) struct Loaded {
     /// Whether Steam may be asked from the app.
     is_allowed: bool,
     /// Tells the game from another that got its name.
-    added: Option<Timestamp>,
+    identity: Identity,
     given: Option<Given>,
 }
 
@@ -47,7 +48,7 @@ pub(crate) fn load(paths: &Paths, name: &str) -> Option<Loaded> {
     let entry = library.environments.remove(name).unwrap_or_default();
     Some(Loaded {
         is_allowed: details::is_allowed(paths),
-        added: entry.added,
+        identity: Identity::of(&entry),
         given: given(paths, &config, &entry, language()),
     })
 }
@@ -59,7 +60,10 @@ fn language() -> Language {
 #[derive(Debug, Clone)]
 pub(crate) enum Event {
     Text(String),
+    /// **Check**, which never saves by itself.
     Check,
+    /// **Use this** on a number there's nobody to ask about.
+    UseTyped,
     /// The check's sequence, and what came of it.
     Checked(u64, u64, Box<Answer>),
     Use,
@@ -87,6 +91,15 @@ pub(crate) enum Unchecked {
     Unreachable,
 }
 
+impl Unchecked {
+    fn words(self) -> String {
+        match self {
+            Self::Off => tr!("settings-number-unchecked-off"),
+            Self::Unreachable => tr!("settings-number-unchecked"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Written {
     Saved(Option<Loaded>),
@@ -98,11 +111,16 @@ pub(crate) enum Written {
 enum State {
     #[default]
     Idle,
-    Checking(#[expect(dead_code, reason = "cancels when dropped")] CancelOnDrop),
+    Checking {
+        #[expect(dead_code, reason = "cancels when dropped")]
+        cancel: CancelOnDrop,
+        /// The button said that it would be used.
+        uses: bool,
+    },
     /// The number, and its title when Steam shows it.
     Offered(AppId, Option<String>),
     /// The number, when Steam couldn't be asked about it.
-    Unasked(AppId),
+    Unasked(AppId, Unchecked),
     Saving(Option<Unchecked>),
     /// Saved without being checked.
     Unchecked(Unchecked),
@@ -123,6 +141,8 @@ impl Drop for CancelOnDrop {
 #[derive(Debug, Default)]
 pub(crate) struct Field {
     saved: Option<Loaded>,
+    /// The last game that was read, which outlives a read that failed.
+    of: Option<Identity>,
     input: String,
     state: State,
     /// Only the latest check or save lands.
@@ -208,18 +228,30 @@ impl Field {
     /// A read of the page. What's being typed stays.
     pub(super) fn land(&mut self, loaded: Option<Loaded>) {
         let was = self.saved_number();
+        let now = loaded.as_ref().map(|loaded| loaded.identity);
+        let is_other = self.of.zip(now).is_some_and(|(of, now)| !of.is_still(&now));
+        self.of = now.or(self.of);
         self.saved = loaded;
-        if self.input == was {
+        if self.input == was || is_other {
             self.input = self.saved_number();
         }
-        if self.saved.is_none() {
+        // What's offered or asked about was for the game before. A save is
+        // left to say that it's another game now.
+        let is_saving = matches!(self.state, State::Saving(_));
+        if self.saved.is_none() || (is_other && !is_saving) {
             self.state = State::Idle;
+            self.sequence += 1;
         }
     }
 
     #[cfg(test)]
     pub(super) fn sequence(&self) -> u64 {
         self.sequence
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_offering(&self) -> bool {
+        matches!(self.state, State::Offered(..))
     }
 
     #[cfg(test)]
@@ -238,14 +270,14 @@ impl Field {
     }
 
     fn is_busy(&self) -> bool {
-        matches!(self.state, State::Checking(_) | State::Saving(_))
+        matches!(self.state, State::Checking { .. } | State::Saving(_))
     }
 
     fn can_check(&self) -> bool {
         let typed = self.input.trim();
         self.saved.is_some()
             && !self.is_busy()
-            && !matches!(self.state, State::Offered(..) | State::Unasked(_))
+            && !matches!(self.state, State::Offered(..) | State::Unasked(..))
             && !typed.is_empty()
             && typed != self.saved_number()
     }
@@ -266,9 +298,12 @@ impl Field {
                 }
                 Next::none()
             }
-            Event::Check if self.can_check() => {
+            Event::Check | Event::UseTyped if self.can_check() => {
                 let cancel = Token::new();
-                self.state = State::Checking(CancelOnDrop(cancel.clone()));
+                self.state = State::Checking {
+                    cancel: CancelOnDrop(cancel.clone()),
+                    uses: matches!(event, Event::UseTyped),
+                };
                 self.sequence += 1;
                 let sequence = self.sequence;
                 let (paths, name) = (paths.clone(), name.to_owned());
@@ -289,6 +324,7 @@ impl Field {
             Event::Checked(of, sequence, answer)
                 if of == generation && sequence == self.sequence =>
             {
+                let uses = matches!(self.state, State::Checking { uses: true, .. });
                 self.state = match *answer {
                     Answer::Offer(app_id, title) => State::Offered(app_id, title),
                     Answer::NotAGame(app_id) => State::Failed(Saying::said(move || {
@@ -296,11 +332,10 @@ impl Field {
                     })),
                     Answer::Refused(error) => State::Failed(error),
                     Answer::Canceled => State::Idle,
-                    Answer::Unchecked(app_id, Unchecked::Unreachable) => State::Unasked(app_id),
-                    // The button said Use this, since there was nobody to ask.
-                    Answer::Unchecked(app_id, why) => {
+                    Answer::Unchecked(app_id, why @ Unchecked::Off) if uses => {
                         return self.write(paths, name, generation, Some(app_id), Some(why));
                     }
+                    Answer::Unchecked(app_id, why) => State::Unasked(app_id, why),
                 };
                 Next::none()
             }
@@ -308,9 +343,8 @@ impl Field {
                 State::Offered(app_id, _) => {
                     self.write(paths, name, generation, Some(app_id), None)
                 }
-                State::Unasked(app_id) => {
-                    let why = Some(Unchecked::Unreachable);
-                    self.write(paths, name, generation, Some(app_id), why)
+                State::Unasked(app_id, why) => {
+                    self.write(paths, name, generation, Some(app_id), Some(why))
                 }
                 _ => Next::none(),
             },
@@ -332,7 +366,11 @@ impl Field {
                 self.state = failed.unwrap_or_else(|| why.map_or(State::Idle, State::Unchecked));
                 Next::none()
             }
-            Event::Check | Event::Checked(..) | Event::Clear | Event::Written(..) => Next::none(),
+            Event::Check
+            | Event::UseTyped
+            | Event::Checked(..)
+            | Event::Clear
+            | Event::Written(..) => Next::none(),
         }
     }
 
@@ -347,7 +385,7 @@ impl Field {
         let Some(saved) = &self.saved else {
             return Next::none();
         };
-        let added = saved.added;
+        let added = saved.identity.added;
         self.state = State::Saving(why);
         self.sequence += 1;
         let sequence = self.sequence;
@@ -366,20 +404,25 @@ impl Field {
     pub(super) fn view(&self, locked: bool, palette: Palette) -> Option<Element<'_, Message>> {
         let saved = self.saved.as_ref()?;
         let can_check = !locked && self.can_check();
+        // Without Steam there's nothing to wait for before saving it.
+        let press = if saved.is_allowed {
+            Event::Check
+        } else {
+            Event::UseTyped
+        };
         let field = text_input("", &self.input)
             .id(FIELD_ID)
             .on_input_maybe((!locked).then_some(|input| send(Event::Text(input))))
-            .on_submit_maybe(can_check.then(|| send(Event::Check)))
+            .on_submit_maybe(can_check.then(|| send(press.clone())))
             .width(Fill)
             .padding([6, 10])
             .style(move |_, status| input_style(palette, status));
-        // Without Steam there's nothing to wait for before saving it.
         let check = if saved.is_allowed {
             press::secondary(
                 CHECK_ID,
                 tr!("settings-number-check"),
                 can_check,
-                Press::then(send(Event::Check), Some(FIELD_ID.into())),
+                Press::then(send(press), Some(FIELD_ID.into())),
                 palette,
             )
         } else {
@@ -388,7 +431,7 @@ impl Field {
                 tr!("settings-number-use"),
                 palette.primary,
                 can_check,
-                Press::then(send(Event::Check), Some(FIELD_ID.into())),
+                Press::then(send(press), Some(FIELD_ID.into())),
             )
         };
         let control = row![tab_field(field, !locked), check]
@@ -435,7 +478,9 @@ impl Field {
         };
         Some(match &self.state {
             State::Idle => return None,
-            State::Checking(_) => super::view::busy_note(tr!("settings-number-checking"), palette),
+            State::Checking { .. } => {
+                super::view::busy_note(tr!("settings-number-checking"), palette)
+            }
             State::Saving(_) => super::view::busy_note(tr!("pages-saving"), palette),
             State::Offered(app_id, title) => {
                 let words = match title {
@@ -449,16 +494,11 @@ impl Field {
                 };
                 beside(words.into(), take(tr!("settings-number-use")))
             }
-            State::Unasked(_) => beside(
-                line(tr!("settings-number-unchecked"), palette.warning),
+            State::Unasked(_, why) => beside(
+                line(why.words(), palette.warning),
                 take(tr!("settings-number-use-anyway")),
             ),
-            State::Unchecked(Unchecked::Off) => {
-                line(tr!("settings-number-unchecked-off"), palette.warning)
-            }
-            State::Unchecked(Unchecked::Unreachable) => {
-                line(tr!("settings-number-unchecked"), palette.warning)
-            }
+            State::Unchecked(why) => line(why.words(), palette.warning),
             State::Failed(error) => wrapped(error).size(13).color(palette.danger).into(),
         })
     }

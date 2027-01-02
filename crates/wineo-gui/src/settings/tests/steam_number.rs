@@ -12,7 +12,7 @@ use super::custom_themes::texts;
 use super::*;
 use crate::game_lookup::tests::server::{Reply, Server};
 use crate::settings::steam_number::{
-    Answer, CLEAR_ID, Event as Number, FIELD_ID, USE_ID, Unchecked,
+    Answer, CHECK_ID, CLEAR_ID, Event as Number, FIELD_ID, USE_ID, Unchecked,
 };
 
 const UNCHECKED: &str = "Looking up game details is off, so this number wasn't checked.";
@@ -161,6 +161,88 @@ fn a_number_steam_couldnt_be_asked_about_is_saved_only_when_used_anyway() {
 }
 
 #[test]
+fn a_press_on_check_never_saves_even_once_lookup_is_off() {
+    let (_root, paths, mut app) = opened(Some(true));
+    type_in(&mut app, "620");
+    assert!(says(&app, &paths, "Check"));
+    library::set_details_lookup(&paths, false).unwrap();
+    follow(&mut app, send(Number::Check));
+    assert_eq!(saved(&paths), None);
+    assert!(says(&app, &paths, UNCHECKED));
+    assert!(says(&app, &paths, "Use it anyway"));
+    follow(&mut app, send(Number::Use));
+    assert_eq!(saved(&paths).as_deref(), Some("620"));
+    assert!(says(&app, &paths, UNCHECKED), "it still wasn't checked");
+}
+
+#[test]
+fn what_the_button_says_is_what_a_press_or_enter_sends() {
+    for (lookup, sends) in [(true, "Number(Check)"), (false, "Number(UseTyped)")] {
+        let (_root, paths, window) = environment_window(GAME, iced::Size::new(900.0, 2000.0));
+        library::set_details_lookup(&paths, lookup).unwrap();
+        let size = window.app.window_size;
+        for id in [FIELD_ID, CHECK_ID] {
+            let mut window = Window::new(open_app(&paths), size);
+            window.focus(FIELD_ID);
+            window.letter("6", Modifiers::empty());
+            window.focus(id);
+            window.key(Named::Enter);
+            let sent = window.sent.iter().any(|sent| sent.contains(sends));
+            assert!(sent, "{id}: {:?}", window.sent);
+        }
+    }
+}
+
+#[test]
+fn another_game_with_the_name_drops_what_was_offered_or_asked() {
+    let id = |digit: &str| library::Id::parse(&digit.repeat(32));
+    let put = |paths: &Paths, id, added: &str| {
+        let entry = library::Entry {
+            id,
+            added: Some(added.parse().unwrap()),
+            ..library::Entry::default()
+        };
+        library::put(paths, "game", Some(&entry)).unwrap();
+    };
+    let (old, new) = ("2026-11-01T00:00:00Z", "2026-12-01T00:00:00Z");
+    // The same time is no proof once there's an id.
+    for (was, now, added, is_other) in [
+        (id("a"), id("b"), old, true),
+        (id("a"), None, old, true),
+        (None, id("b"), new, true),
+        (None, id("b"), old, false),
+        (id("a"), id("a"), new, false),
+    ] {
+        for asking in [false, true] {
+            let case = format!("{was:?} {now:?} {asking}");
+            let (_root, paths) = setup();
+            write(&paths, GAME);
+            put(&paths, was, old);
+            let mut page = page(&paths);
+            let number = |event| Event::Number(event);
+            let _ = page.update(&paths, number(Number::Text("620".into())));
+            let _ = page.update(&paths, number(Number::UseTyped));
+            let answer = Number::Checked(1, page.number.sequence(), Box::new(title("620", None)));
+            if !asking {
+                let _ = page.update(&paths, number(answer.clone()));
+            }
+            put(&paths, now, added);
+            check(&mut page, &paths);
+            land(&mut page, &paths);
+            if asking {
+                let _ = page.update(&paths, number(answer));
+            }
+            assert_eq!(page.number.is_offering(), !is_other, "{case}");
+            assert_eq!(
+                page.number.input(),
+                if is_other { "" } else { "620" },
+                "{case}"
+            );
+        }
+    }
+}
+
+#[test]
 fn what_isnt_a_game_or_a_number_is_refused() {
     let (_root, paths, mut app) = opened(Some(true));
     check_for(
@@ -176,7 +258,7 @@ fn what_isnt_a_game_or_a_number_is_refused() {
     let (_root, paths, mut app) = opened(Some(false));
     for number in ["0620", "portal", "4294967296"] {
         type_in(&mut app, number);
-        follow(&mut app, send(Number::Check));
+        follow(&mut app, send(Number::UseTyped));
         let shown = texts(&app, &paths);
         let refusal = format!("`{number}`: use only digits");
         assert!(
@@ -193,7 +275,7 @@ fn with_lookup_off_a_number_is_saved_and_said_to_be_unchecked() {
         let (_root, paths, mut app) = opened(lookup);
         assert!(says(&app, &paths, "Use this") && !says(&app, &paths, "Check"));
         type_in(&mut app, " 620 ");
-        follow(&mut app, send(Number::Check));
+        follow(&mut app, send(Number::UseTyped));
         assert_eq!(saved(&paths).as_deref(), Some("620"), "{lookup:?}");
         assert!(says(&app, &paths, UNCHECKED), "{lookup:?}");
         // Until something else is typed.
@@ -207,12 +289,12 @@ fn with_lookup_off_a_number_is_saved_and_said_to_be_unchecked() {
 fn an_answer_about_what_was_typed_over_or_a_closed_page_saves_nothing() {
     let (_root, paths, mut app) = opened(Some(false));
     type_in(&mut app, "620");
-    let late = app.update(send(Number::Check));
+    let late = app.update(send(Number::UseTyped));
     type_in(&mut app, "6200");
     follow_task(&mut app, late);
     assert_eq!(saved(&paths), None);
 
-    let late = app.update(send(Number::Check));
+    let late = app.update(send(Number::UseTyped));
     app.settings = None;
     follow_task(&mut app, late);
     assert_eq!(saved(&paths), None);
@@ -224,7 +306,7 @@ fn a_saved_number_has_the_library_and_the_lookup_look_again() {
     let cards = crate::library::load_library(&paths).unwrap();
     let _ = app.update(Message::Loaded(Ok(cards)));
     type_in(&mut app, "620");
-    follow(&mut app, send(Number::Check));
+    follow(&mut app, send(Number::UseTyped));
     assert_eq!(app.cards[0].app_id, AppId::parse("620"));
     assert!(!app.library_writes_pending());
 
@@ -312,7 +394,7 @@ fn another_game_with_the_name_gets_no_number() {
     };
     library::put(&paths, "game", Some(&other)).unwrap();
     type_in(&mut app, "620");
-    follow(&mut app, send(Number::Check));
+    follow(&mut app, send(Number::UseTyped));
     assert_eq!(saved(&paths), None);
     assert!(says(
         &app,
@@ -328,7 +410,7 @@ fn a_number_that_cant_be_saved_says_why() {
     let set = |mode| fs::set_permissions(&folder, fs::Permissions::from_mode(mode)).unwrap();
     set(0o500);
     type_in(&mut app, "620");
-    follow(&mut app, send(Number::Check));
+    follow(&mut app, send(Number::UseTyped));
     set(0o700);
     let shown = texts(&app, &paths);
     let failed = |text: &String| text.starts_with("Couldn't save the number: ");
@@ -449,7 +531,7 @@ fn each_state(mut look: impl FnMut(&App, &str)) {
     let (_root, _paths, mut app) = opened(Some(false));
     look(&app, "off");
     type_in(&mut app, "620");
-    follow(&mut app, send(Number::Check));
+    follow(&mut app, send(Number::UseTyped));
     look(&app, "off and saved");
 }
 
