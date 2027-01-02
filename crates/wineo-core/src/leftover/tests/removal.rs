@@ -11,6 +11,7 @@ use super::*;
 use crate::cancel::Token;
 use crate::config::Arch;
 use crate::error::Error;
+use crate::files::fake_disk::{FakeDisk, Format, replug};
 use crate::operation::Locks;
 use crate::operation::lock_wait_hooks::on_config_wait;
 use crate::snapshot;
@@ -413,6 +414,41 @@ fn a_folder_swapped_in_after_it_was_read_isnt_moved() {
     assert!(said.contains("isn't the folder that was shown"), "{said}");
     assert!(old.join("system.reg").exists());
     assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+}
+
+/// It's the same folder by its inode and birth time. A record in the trash
+/// gets by with those on APFS, but what was shown a moment ago doesn't.
+#[test]
+fn a_disk_replugged_since_it_was_shown_stops_the_move() {
+    let (shown, identity) = ("isn't the folder that was shown", "identity changed");
+    for (step, why, reading) in [
+        // Before anything is written.
+        (None, shown, false),
+        // Before the removal's first look, its last one, and ours.
+        (Some("leftover.after_config"), identity, false),
+        (Some("leftover.before_move"), identity, true),
+        (Some("leftover.before_last"), shown, true),
+    ] {
+        let _disk = FakeDisk::new(Format::Apfs);
+        let f = Fixture::with_runner();
+        let old = f.prefix("old-game");
+        let review = f.review("old-game").unwrap();
+        match step {
+            Some(step) => at(step, replug),
+            None => replug(),
+        }
+        let mut read = false;
+        let error = move_to_trash(&f.paths, &review, &Token::new(), |event| {
+            read |= event == RemoveEvent::Reading;
+        })
+        .unwrap_err();
+        let said = format!("{error:#}");
+        assert!(said.contains(why), "{step:?}: {said}");
+        assert_eq!(read, reading, "{step:?}");
+        assert!(old.join("system.reg").exists(), "{step:?}");
+        assert_eq!(trash::list(&f.paths).unwrap(), [], "{step:?}");
+        assert_eq!(trash::pending_entries(&f.paths).unwrap().len(), 0);
+    }
 }
 
 /// Right away while it's read, and at the last moment too.

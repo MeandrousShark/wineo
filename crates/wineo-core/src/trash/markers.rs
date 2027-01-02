@@ -11,10 +11,10 @@ use crate::files::found;
 use crate::paths::{self, Paths};
 use crate::text::{Say, fail, text};
 
-use super::identity::{create_storage, identity, parent, require, sync};
+use super::identity::{create_storage, identity, parent, require_recorded, sync};
 use super::{
     Identity, Intent, Kind, Manifest, PENDING_DIR, PendingEntry, PendingMarker, VERSION, failpoint,
-    id_valid, matches_identity,
+    id_valid, matches_recorded,
 };
 
 fn marker_root(paths: &Paths) -> Result<(PathBuf, Option<Identity>)> {
@@ -102,7 +102,7 @@ pub(super) fn markers(paths: &Paths) -> Result<Vec<(PathBuf, PendingMarker)>> {
 pub(super) fn marker_matches(paths: &Paths, marker: &PendingMarker) -> Result<bool> {
     let (root, physical) = marker_root(paths)?;
     Ok(match (marker.portable_identity, physical) {
-        (Some(saved), Some(current)) => saved.matches(current) || marker.root == root,
+        (Some(saved), Some(current)) => saved.records(current) || marker.root == root,
         (Some(_), None) => marker.root == root,
         (None, None) => paths.portable_root().is_none() && marker.root == root,
         _ => false,
@@ -149,7 +149,7 @@ pub(super) fn relocated_marker_root(
     };
     let resolved = paths::resolve(candidate);
     for ancestor in resolved.ancestors() {
-        if matches_identity(identity(ancestor)?, saved) {
+        if matches_recorded(identity(ancestor)?, saved) {
             return Ok(Some(ancestor.to_owned()));
         }
     }
@@ -223,7 +223,7 @@ pub(super) fn finish_marker(paths: &Paths, manifest: &Manifest) -> Result<()> {
 pub(super) fn retire_marker(paths: &Paths, manifest: &Manifest) -> Result<()> {
     let (path, marker) = marker_for(paths, &manifest.id)?
         .say(|| text!("core-trash-marker-missing", id = manifest.id))?;
-    require(&paths.trash_dir(), marker.metadata_identity)?;
+    require_recorded(&paths.trash_dir(), marker.metadata_identity)?;
     if !marker.finished || marker.manifest.name != manifest.name {
         fail!("core-trash-marker-unfinished", id = manifest.id);
     }

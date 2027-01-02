@@ -17,7 +17,7 @@ use super::identity::{identity, parent, sync};
 use super::markers::path_overlap;
 use super::payload::retained_identity;
 use super::{
-    Kind, MANIFEST, Manifest, Phase, Step, VERSION, entry_dir, matches_identity, resolved,
+    Kind, MANIFEST, Manifest, Phase, Step, VERSION, entry_dir, matches_recorded, resolved,
 };
 
 pub(super) fn write_manifest(paths: &Paths, manifest: &Manifest) -> Result<()> {
@@ -197,7 +197,7 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
     if manifest.id != id {
         fail!("core-trash-id-mismatch", id = manifest.id);
     }
-    if !matches_identity(identity(dir)?, manifest.entry_identity) {
+    if !matches_recorded(identity(dir)?, manifest.entry_identity) {
         fail!("core-trash-folder-changed");
     }
     if manifest.removed_at.parse::<jiff::Timestamp>().is_err() {
@@ -309,16 +309,16 @@ fn verify_manifest(paths: &Paths, id: &str, dir: &Path, manifest: &Manifest) -> 
         let retained = resolved(paths, &config.retained)?;
         let current = identity(&source)?;
         let saved = identity(&retained)?;
-        let bytes = if matches_identity(current, config.identity) {
+        let bytes = if matches_recorded(current, config.identity) {
             Some(fs::read(&source)?)
-        } else if matches_identity(saved, retained_identity(config))
+        } else if matches_recorded(saved, retained_identity(config))
             && digest_matches(&retained, &config.digest)?
         {
             Some(fs::read(&retained)?)
         } else if config
             .returned_identity
-            .is_some_and(|returned| matches_identity(current, returned))
-            || saved.is_none() && matches_identity(current, retained_identity(config))
+            .is_some_and(|returned| matches_recorded(current, returned))
+            || saved.is_none() && matches_recorded(current, retained_identity(config))
         {
             // A returned copy may still be partial. Recovery validates it
             // before changing either side; the config is only parsed once it

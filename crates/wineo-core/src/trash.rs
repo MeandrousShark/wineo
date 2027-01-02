@@ -40,7 +40,8 @@ pub(crate) use identity::foreign_mount;
 #[cfg(test)]
 pub(crate) use identity::set_fake_mounts;
 use identity::{
-    delete_owned, identity, parent, preflight_tree, require, require_same_mount_as_parent, sync,
+    delete_owned, identity, parent, preflight_tree, require_recorded, require_same_mount_as_parent,
+    sync,
 };
 pub use manifest::Unverifiable;
 #[cfg(any(test, feature = "test-support"))]
@@ -163,26 +164,15 @@ pub struct Identity {
     apfs: bool,
 }
 
-/// Whether what's there `now` is what was `saved`. `apfs` is the format of
-/// the disk it's on now.
-fn same(saved: Identity, now: Identity, apfs: bool) -> bool {
-    saved.inode == now.inode
-        && saved.birth == now.birth
-        && match (saved.birth, saved.fsid, now.fsid) {
-            // On a Mac the statfs ID and the device are both the mount's
-            // number, which changes when a disk is plugged back in. Inode
-            // and birth time, which APFS keeps to the nanosecond, pick the
-            // file alone there.
-            (Some(_), _, _) if apfs => true,
-            // Inode and birth time pick the file and the statfs ID picks
-            // the filesystem. Unlike device numbers and mount IDs it
-            // survives reboots (btrfs renumbers subvolume devices at
-            // mount time), and it differs for a btrfs snapshot, which
-            // shares inodes and birth times with its source.
-            (Some(_), Some(saved), Some(now)) => saved == now,
-            // Without birth time, a changed mount ID could hide inode reuse.
-            _ => saved.device == now.device && (saved.birth.is_some() || saved.mount == now.mount),
-        }
+/// Whether what's there `now` is what a trash record `saved`. `apfs` is the
+/// format of the disk it's on now.
+///
+/// On a Mac the statfs ID and the device are both the mount's number, which
+/// changes when a disk is plugged back in, and a record outlives that. Inode
+/// and birth time, which APFS keeps to the nanosecond, are enough there.
+fn is_recorded(saved: Identity, now: Identity, apfs: bool) -> bool {
+    saved.matches(now)
+        || apfs && saved.birth.is_some() && (saved.inode, saved.birth) == (now.inode, now.birth)
 }
 
 impl Identity {
@@ -192,13 +182,35 @@ impl Identity {
         identity(path)
     }
 
+    /// Whether two looks at the disk found the same thing. A disk plugged
+    /// back in between them counts as another one.
     pub(crate) fn matches(self, current: Self) -> bool {
-        same(self, current, current.apfs)
+        self.inode == current.inode
+            && self.birth == current.birth
+            && match (self.birth, self.fsid, current.fsid) {
+                // Inode and birth time pick the file and the statfs ID picks
+                // the filesystem. Unlike device numbers and mount IDs it
+                // survives reboots (btrfs renumbers subvolume devices at
+                // mount time), and it differs for a btrfs snapshot, which
+                // shares inodes and birth times with its source.
+                (Some(_), Some(saved), Some(now)) => saved == now,
+                // Without birth time, a changed mount ID could hide inode reuse.
+                _ => {
+                    self.device == current.device
+                        && (self.birth.is_some() || self.mount == current.mount)
+                }
+            }
+    }
+
+    /// Whether `current` is what this identity, from a trash record, names.
+    /// Private to the trash, since it's looser than `matches` on APFS.
+    fn records(self, current: Self) -> bool {
+        is_recorded(self, current, current.apfs)
     }
 }
 
-fn matches_identity(current: Option<Identity>, saved: Identity) -> bool {
-    current.is_some_and(|current| saved.matches(current))
+fn matches_recorded(current: Option<Identity>, recorded: Identity) -> bool {
+    current.is_some_and(|current| recorded.records(current))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -855,12 +867,12 @@ fn prune_locked(paths: &Paths, manifest: &mut Manifest) -> Result<()> {
         }
         let (_, retained) = verify_parents(paths, &payload)?;
         match identity(&retained)? {
-            Some(found) if retained_identity(&payload).matches(found) => {
+            Some(found) if retained_identity(&payload).records(found) => {
                 require_same_mount_as_parent(&retained)?;
                 manifest.payloads[index].step = Step::Deleting;
                 write_manifest(paths, manifest)?;
                 delete_owned(&retained)?;
-                require(parent(&retained)?, payload.destination_parent)?;
+                require_recorded(parent(&retained)?, payload.destination_parent)?;
             }
             Some(_) => fail!("core-trash-retained-changed", path = retained),
             None if payload.step == Step::Deleting => {}
@@ -927,12 +939,12 @@ pub fn recover(paths: &Paths, id: &str) -> Result<Vec<Message>> {
 pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<Message>> {
     let mut notes = Vec::new();
     if let Some((_, marker)) = marker_for(paths, id)? {
-        require(&paths.trash_dir(), marker.metadata_identity)?;
+        require_recorded(&paths.trash_dir(), marker.metadata_identity)?;
         if let Some(saved) = marker.portable_identity {
             let root = paths
                 .portable_root()
                 .say(|| text!("core-trash-recover-portable"))?;
-            require(root, saved)?;
+            require_recorded(root, saved)?;
         }
         let dir = entry_dir(paths, id)?;
         if identity(&dir)?.is_none() || !dir.join(MANIFEST).exists() {
@@ -953,7 +965,7 @@ pub fn recover_noting(paths: &Paths, id: &str) -> Result<Vec<Message>> {
                     for payload in &marker.manifest.payloads {
                         let source = resolved(paths, &payload.original)?;
                         let retained = resolved(paths, &payload.retained)?;
-                        require(&source, payload.identity)?;
+                        require_recorded(&source, payload.identity)?;
                         if identity(&retained)?.is_some() {
                             fail!("core-trash-recover-payload-stray", id, path = retained);
                         }

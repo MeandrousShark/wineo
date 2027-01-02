@@ -13,12 +13,12 @@ use crate::text::{Say, fail, text};
 use super::BEFORE_RETAINED_DROP;
 use super::digest::{contained_in, copy_verified, digest_matches, digest_until, same_tree};
 use super::identity::{
-    check_tree_mounts, create_storage, delete_owned, identity, parent, rename_owned, require,
-    require_same_mount_as_parent, sync,
+    check_tree_mounts, create_storage, delete_owned, identity, parent, rename_owned,
+    require_recorded, require_same_mount_as_parent, require_seen, sync,
 };
 use super::manifest::write_manifest;
 use super::{
-    Identity, Kind, Manifest, Payload, Stage, Step, entry_dir, failpoint, matches_identity,
+    Identity, Kind, Manifest, Payload, Stage, Step, entry_dir, failpoint, matches_recorded,
     resolved, stored,
 };
 
@@ -29,7 +29,7 @@ fn stage_location(paths: &Paths, stage: &Stage) -> Result<PathBuf> {
 fn discard_stage(paths: &Paths, stage: &Stage) -> Result<()> {
     let dir = stage_location(paths, stage)?;
     if identity(&dir)?.is_some() {
-        require(&dir, stage.identity)?;
+        require_recorded(&dir, stage.identity)?;
         require_same_mount_as_parent(&dir)?;
         delete_owned(&dir)?;
     }
@@ -160,15 +160,15 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
     let payload = manifest.payloads[index].clone();
     let source = resolved(paths, &payload.original)?;
     let destination = resolved(paths, &payload.retained)?;
-    require(parent(&source)?, payload.source_parent)?;
-    require(parent(&destination)?, payload.destination_parent)?;
-    require(&source, payload.identity)?;
+    require_recorded(parent(&source)?, payload.source_parent)?;
+    require_recorded(parent(&destination)?, payload.destination_parent)?;
+    require_recorded(&source, payload.identity)?;
     let source_parent =
         identity(parent(&source)?)?.say(|| text!("core-trash-source-unavailable"))?;
     let destination_parent =
         identity(parent(&destination)?)?.say(|| text!("core-trash-storage-unavailable"))?;
-    if !payload.source_parent.matches(source_parent)
-        || !payload.destination_parent.matches(destination_parent)
+    if !payload.source_parent.records(source_parent)
+        || !payload.destination_parent.records(destination_parent)
     {
         fail!("core-trash-storage-changed", path = source);
     }
@@ -197,7 +197,7 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
         failpoint("out.before_identity_write")?;
         write_manifest(paths, manifest)?;
         failpoint("out.after_identity_write")?;
-        require(&stage_dir, stage.identity)?;
+        require_recorded(&stage_dir, stage.identity)?;
         rename_owned(&staged, &destination)?;
         failpoint("out.after_publish")?;
         discard_stage(paths, &stage)?;
@@ -206,7 +206,7 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
         write_manifest(paths, manifest)?;
         manifest.payloads[index].step = Step::DeletingSource;
         write_manifest(paths, manifest)?;
-        require(&source, payload.identity)?;
+        require_recorded(&source, payload.identity)?;
         if !digest_matches(&source, &payload.digest)? || !same_tree(&source, &destination)? {
             fail!("core-trash-source-changed", path = source);
         }
@@ -222,8 +222,8 @@ pub(super) fn move_out(paths: &Paths, manifest: &mut Manifest, index: usize) -> 
 pub(super) fn verify_parents(paths: &Paths, payload: &Payload) -> Result<(PathBuf, PathBuf)> {
     let original = resolved(paths, &payload.original)?;
     let retained = resolved(paths, &payload.retained)?;
-    require(parent(&original)?, payload.source_parent)?;
-    require(parent(&retained)?, payload.destination_parent)?;
+    require_recorded(parent(&original)?, payload.source_parent)?;
+    require_recorded(parent(&retained)?, payload.destination_parent)?;
     Ok((original, retained))
 }
 
@@ -235,7 +235,7 @@ pub(super) fn verified_retained(path: &Path, payload: &Payload) -> Result<()> {
     // A Btrfs subvolume can change st_dev relative to its parent while a
     // same-mount rename keeps the subvolume inode. Only an actual metadata
     // copy receives a distinct recorded identity.
-    require(path, retained_identity(payload))?;
+    require_recorded(path, retained_identity(payload))?;
     require_same_mount_as_parent(path)?;
     if !digest_matches(path, &payload.digest)? {
         fail!("core-trash-retained-changed", path);
@@ -263,7 +263,7 @@ pub(super) fn return_payload(
         manifest.payloads[index].return_stage = None;
         write_manifest(paths, manifest)?;
     }
-    if rollback && matches_identity(source, payload.identity) {
+    if rollback && matches_recorded(source, payload.identity) {
         require_same_mount_as_parent(&original)?;
         // Removal may have stopped before its move, or a copied metadata
         // payload may still exist on both sides. A whole source is
@@ -271,7 +271,7 @@ pub(super) fn return_payload(
         if let Some(remaining) = saved {
             if !payload
                 .copied_identity
-                .is_some_and(|copied| copied.matches(remaining))
+                .is_some_and(|copied| copied.records(remaining))
             {
                 fail!("core-trash-restore-copy-changed", path = retained);
             }
@@ -298,7 +298,7 @@ pub(super) fn return_payload(
         // an interruption. The replacement stays; only the copy goes.
         require_same_mount_as_parent(&original)?;
         if saved.is_some() {
-            require(&retained, retained_identity(&payload))?;
+            require_recorded(&retained, retained_identity(&payload))?;
             delete_owned(&retained)?;
         }
         manifest.payloads[index].step = Step::Returned;
@@ -309,7 +309,7 @@ pub(super) fn return_payload(
         && let Some(remaining) = saved
         && payload
             .copied_identity
-            .is_some_and(|copied| copied.matches(remaining))
+            .is_some_and(|copied| copied.records(remaining))
     {
         // A copied source replaced since, like an editor's save through a
         // rename, is the user's newer version. It is never deleted.
@@ -327,9 +327,9 @@ pub(super) fn return_payload(
         return write_manifest(paths, manifest);
     }
     if let Some(returned) = payload.returned_identity
-        && matches_identity(source, returned)
+        && matches_recorded(source, returned)
     {
-        require(&original, returned)?;
+        require_recorded(&original, returned)?;
         require_same_mount_as_parent(&original)?;
         let whole = digest_matches(&original, &payload.digest)?
             && (saved.is_none() || same_tree(&original, &retained)?);
@@ -346,15 +346,15 @@ pub(super) fn return_payload(
             return return_payload(paths, manifest, index, rollback);
         }
         if let Some(found) = saved {
-            require(&retained, retained_identity(&payload))?;
-            require(&retained, found)?;
+            require_recorded(&retained, retained_identity(&payload))?;
+            require_seen(&retained, found)?;
             verified_retained(&retained, &payload)?;
             delete_owned(&retained)?;
         }
         manifest.payloads[index].step = Step::Returned;
         return write_manifest(paths, manifest);
     }
-    if !rollback && matches_identity(source, retained_identity(&payload)) && saved.is_none() {
+    if !rollback && matches_recorded(source, retained_identity(&payload)) && saved.is_none() {
         require_same_mount_as_parent(&original)?;
         manifest.payloads[index].step = Step::Returned;
         return write_manifest(paths, manifest);
@@ -388,7 +388,7 @@ pub(super) fn return_payload(
     write_manifest(paths, manifest)?;
     if destination_mount == source_mount {
         rename_owned(&retained, &original)?;
-        require(&original, retained_identity(&payload))?;
+        require_recorded(&original, retained_identity(&payload))?;
     } else {
         let stage = prepare_stage(paths, manifest, index, &original, true)?;
         let stage_dir = stage_location(paths, &stage)?;
@@ -398,7 +398,7 @@ pub(super) fn return_payload(
         failpoint("return.before_identity_write")?;
         write_manifest(paths, manifest)?;
         failpoint("return.after_identity_write")?;
-        require(&stage_dir, stage.identity)?;
+        require_recorded(&stage_dir, stage.identity)?;
         rename_owned(&staged, &original)?;
         failpoint("return.after_publish")?;
         discard_stage(paths, &stage)?;
@@ -417,7 +417,7 @@ pub(super) fn return_payload(
         let returned = manifest.payloads[index]
             .returned_identity
             .say(|| text!("core-trash-restore-copy-unidentified"))?;
-        require(&original, returned)?;
+        require_recorded(&original, returned)?;
         if !same_tree(&original, &retained)? {
             fail!(
                 "core-trash-restore-differs",
