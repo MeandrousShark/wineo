@@ -456,9 +456,10 @@ impl App {
         self.lookup_asks() || self.lookup_strip().is_some()
     }
 
-    /// The answer is yes, whether or not anything is looked up now.
+    /// `details::is_allowed` as last read, whether or not anything is looked
+    /// up now. Before a start `Look` asks the disk, which decides.
     pub(crate) fn lookup_allowed(&self) -> bool {
-        self.lookup.saved.lookup == Some(true)
+        self.lookup.saved.lookup == Some(true) && self.may_look_up()
     }
 
     fn lookup_runs(&self) -> bool {

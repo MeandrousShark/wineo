@@ -75,7 +75,7 @@ fn steam(summary: &str) -> Read {
 }
 
 /// `read` as the answer to what the app asked last.
-fn news(app: &App, read: Read) -> Message {
+pub(crate) fn news(app: &App, read: Read) -> Message {
     Message::GameDetails(Event::Read(app.game_details.generation, Box::new(read)))
 }
 

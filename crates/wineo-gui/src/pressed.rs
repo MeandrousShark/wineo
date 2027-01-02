@@ -148,7 +148,12 @@ impl Look {
         self.read_for(&environment, &entry(&self.paths, &self.name))
     }
 
+    /// Both whether to ask and whether a yes still holds go by this, so what
+    /// one asks about the other never refuses.
     fn read_for(&self, environment: &Environment, entry: &Entry) -> Option<AntiCheatWarning> {
+        if !details::is_allowed(&self.paths) {
+            return None;
+        }
         details::warned_on(
             self.capabilities,
             &self.paths,
@@ -210,11 +215,10 @@ impl Handoff {
         let runs_it = runs
             .as_ref()
             .is_none_or(|runs| now.get(target) == Some(runs));
-        let holds = details::is_allowed(paths)
-            && self
-                .look
-                .read_for(environment, &entry)
-                .is_some_and(|now| now.about == self.about);
+        let holds = self
+            .look
+            .read_for(environment, &entry)
+            .is_some_and(|now| now.about == self.about);
         if runs_it && holds && identity.is_still(&Identity::of(&entry)) {
             Ok(())
         } else {

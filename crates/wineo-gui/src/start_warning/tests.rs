@@ -12,7 +12,7 @@ use crate::OperationKind;
 use crate::layout_probe::{probe, texts};
 use crate::pad::{PadEvent, PadId, Raw};
 use crate::panel_buttons::tests::{Window, window};
-use crate::panel_details::tests::{anticheat_list, lay_down};
+use crate::panel_details::tests::{anticheat_list, lay_down, news};
 
 const NOTE: &str = "Its anti-cheat (BattlEye) doesn't work on Linux, according to \
      AreWeAntiCheatYet. Parts without it, like a story mode, may still run.";
@@ -1143,4 +1143,78 @@ fn a_play_right_after_the_games_settings_are_saved_starts() {
     let handoff = window.app.confirmed(question).unwrap();
     let environment = Environment::load(&paths, "alpha").unwrap();
     assert!(handoff.check(&paths, &environment).is_ok());
+}
+
+fn rescan(window: &mut Window) {
+    let app = &mut window.app;
+    let scan = rescan::read(&app.paths, &app.shown, false, None);
+    if let Some(changes) = app.shown.changes(scan, jiff::Timestamp::now()) {
+        drop(app.update(Message::Rescanned(Box::new(changes))));
+    }
+}
+
+/// Whether the panel has the anti-cheat row, from what's on disk now.
+fn shows_row(window: &mut Window) -> bool {
+    let request = window.app.details_request().unwrap();
+    let read = crate::panel_details::read(&window.app.paths, &request);
+    window.send(news(&window.app, read));
+    let card = &window.app.cards[0];
+    assert_eq!(card.name, "alpha");
+    window.app.anticheat_shown(card).is_some()
+}
+
+#[test]
+fn a_game_starts_at_once_when_the_library_file_breaks_after_a_yes() {
+    // Before the app has noticed, and after.
+    for noticed in [false, true] {
+        let mut window = listed();
+        rescan(&mut window);
+        assert!(shows_row(&mut window));
+        fs::write(window.app.paths.library_file(), "[broken").unwrap();
+        if noticed {
+            rescan(&mut window);
+            assert!(window.app.library_problem.is_some());
+            assert!(!shows_row(&mut window));
+        }
+        assert_eq!(window.app.lookup.saved().lookup, Some(true));
+        follow(&mut window, Message::Play);
+        assert!(!is_open(&window), "{noticed}");
+        assert_eq!(started(&window), Some("alpha"), "{noticed}");
+        assert_eq!(notice(&window), None, "{noticed}");
+    }
+
+    // It breaks under the open question, which goes, and Play works again.
+    let mut window = listed();
+    follow(&mut window, Message::Play);
+    assert!(is_open(&window));
+    fs::write(window.app.paths.library_file(), "[broken").unwrap();
+    rescan(&mut window);
+    follow(&mut window, Message::StartWarning(Event::Recheck));
+    assert!(!is_open(&window));
+    assert_eq!(notice(&window), None);
+    follow(&mut window, Message::Play);
+    assert_eq!(started(&window), Some("alpha"));
+}
+
+#[test]
+fn a_game_in_a_portable_folder_starts_at_once_whatever_its_library_file_says() {
+    let mut window = listed();
+    let home = window.app.paths.expand("~");
+    let paths = Paths::select(
+        |key| (key == "HOME").then(|| home.clone().into()),
+        Some(&home.join("portable")),
+    )
+    .unwrap();
+    lay_down(&paths, "alpha", "");
+    answer(&paths, true);
+    // The list is in the host's cache, which both have.
+    assert_eq!(paths.details_dir(), window.app.paths.details_dir());
+    window.app.paths = paths;
+    rescan(&mut window);
+    assert_eq!(window.app.lookup.saved().lookup, Some(true));
+    assert!(!shows_row(&mut window));
+    follow(&mut window, Message::Play);
+    assert!(!is_open(&window));
+    assert_eq!(started(&window), Some("alpha"));
+    assert_eq!(notice(&window), None);
 }
