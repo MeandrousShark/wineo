@@ -1187,6 +1187,31 @@ fn an_import_during_the_last_request_keeps_the_bar() {
 }
 
 #[test]
+fn a_turn_that_panics_stops_the_lookup_and_says_so() {
+    let parent = is_child("a_turn_that_panics_stops_the_lookup_and_says_so");
+    if let Some(server) = parent {
+        assert_eq!(server.count(), 1);
+        return;
+    }
+    let (_root, app) = library(&["1", "2"]);
+    let mut live = Live::new(app);
+    live.send(Event::Answer(true));
+    run_into_the_first_request(&mut live);
+    assert!(live.app.lookup_strip().is_some());
+    let desk = &live.app.lookup.desk;
+    desk.0
+        .breaks
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let_go();
+    live.run(|app| app.lookup.stuck.is_some());
+    assert!(!live.app.lookup_row_shown() && !live.app.lookup_runs());
+    let status = live.app.lookup_status();
+    assert_eq!(status.progress, None);
+    let reason = status.stuck.unwrap().to_string();
+    assert!(reason.contains("a turn broke"), "{reason}");
+}
+
+#[test]
 fn removing_every_game_ends_the_strip_for_good() {
     let parent = is_child("removing_every_game_ends_the_strip_for_good");
     if let Some(server) = parent {

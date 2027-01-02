@@ -100,6 +100,9 @@ struct Shared {
     changed: tokio::sync::Notify,
     /// The running work's, to stop it with.
     token: Mutex<Token>,
+    /// Makes the next turn panic.
+    #[cfg(test)]
+    breaks: std::sync::atomic::AtomicBool,
 }
 
 impl Default for Desk {
@@ -112,12 +115,19 @@ impl Default for Desk {
             look_again: false.into(),
             changed: tokio::sync::Notify::new(),
             token: Mutex::new(Token::new()),
+            #[cfg(test)]
+            breaks: false.into(),
         }))
     }
 }
 
 impl Desk {
     fn wants(&self) -> Wants {
+        #[cfg(test)]
+        assert!(
+            !self.0.breaks.load(std::sync::atomic::Ordering::Relaxed),
+            "a turn broke"
+        );
         let wants = self.0.wants.lock();
         wants.unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -207,7 +217,7 @@ async fn fill(
         // showing before the first request.
         for is_turn in [false, true] {
             let (held, cancel) = (desk.clone(), token.0.clone());
-            let Ok((back, next)) = tokio::task::spawn_blocking(move || {
+            let turn = tokio::task::spawn_blocking(move || {
                 if !is_turn {
                     if held.take_look_again() {
                         fill.look_again();
@@ -217,10 +227,14 @@ async fn fill(
                 }
                 let next = fill.turn(&|| held.wants(), &cancel);
                 (fill, next)
-            })
-            .await
-            else {
-                return Ok(());
+            });
+            let (back, next) = match turn.await {
+                Ok(turn) => turn,
+                // It panicked, and took `fill` with it.
+                Err(error) => {
+                    let stuck = Event::Stuck(task::unfinished(error));
+                    return output.send(Message::Lookup(stuck)).await;
+                }
             };
             fill = back;
             let next = match next {
