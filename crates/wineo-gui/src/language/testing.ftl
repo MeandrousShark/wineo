@@ -23,3 +23,4 @@ core-gog-review-unpacked = etwa { $size } (geschätzt)
 core-gog-package-no-space = Zu wenig Platz: { $needed }, frei { $free } auf { $place }.
 core-trash-manifest-missing = { $file } fehlt
 gog-setup-question = Fenster zeigen bei { $label }?
+gog-version-unavailable = nicht zu haben
